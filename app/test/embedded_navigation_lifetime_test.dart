@@ -9,6 +9,7 @@ import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/embedded_navigation.dart';
+import 'package:uni_launcher/widgets/navigation_options.dart';
 import 'package:uni_launcher/widgets/page_transition.dart';
 import 'fake_gateway.dart';
 
@@ -386,4 +387,86 @@ void main() {
     await h.flush();
     expect(h.creates, hasLength(1));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('unrendered map hides blank black texture and unavailable state exposes retry',
+      (t) async {
+    final h = LiveMapHarness(t);
+    h.nativeStatus = {
+      'id': 17,
+      'textureId': 71,
+      'phase': 'loading',
+      'ready': false,
+      'surfaceBlank': true,
+      'consumedFrames': 1,
+      'width': 600,
+      'height': 400,
+      'renderMode': 'realtime',
+    };
+    await h.show();
+    expect(find.byKey(const ValueKey('map-opaque-backdrop')), findsOneWidget);
+    expect(find.byKey(const ValueKey('map-live-texture')), findsOneWidget);
+    // Even if a splash frame incremented consumedFrames=1 while ready=false,
+    // the loading veil must keep hiding the white splash screen.
+    expect(find.byKey(const ValueKey('map-loading-veil')), findsOneWidget);
+
+    h.nativeStatus = {...h.nativeStatus, 'surfaceBlank': false};
+    await h.status(true);
+    expect(find.byKey(const ValueKey('map-loading-veil')), findsNothing);
+
+    // Simulate process death clearing the VirtualDisplay to transparent/black:
+    // surfaceBlank=true must immediately restore the themed veil instead of an empty card.
+    h.nativeStatus = {
+      ...h.nativeStatus,
+      'phase': 'loading',
+      'ready': false,
+      'surfaceBlank': true,
+      'reason': '正在重新连接实时地图',
+    };
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        LiveMapHarness.map.name,
+        const StandardMethodCodec()
+            .encodeMethodCall(MethodCall('status', h.nativeStatus)),
+        (_) {});
+    await h.flush();
+    expect(find.byKey(const ValueKey('map-loading-veil')), findsOneWidget);
+
+    h.nativeStatus = {
+      ...h.nativeStatus,
+      'phase': 'unavailable',
+      'ready': false,
+      'reason': '地图未输出画面，请重试或全屏打开',
+    };
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        LiveMapHarness.map.name,
+        const StandardMethodCodec()
+            .encodeMethodCall(MethodCall('status', h.nativeStatus)),
+        (_) {});
+    await h.flush();
+    expect(find.text('重新尝试嵌入'), findsOneWidget);
+    expect(find.text('切换导航应用'), findsOneWidget);
+    expect(find.text('全屏打开导航'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  test('navigationOptions disambiguates colliding app labels unless customized', () async {
+    final gateway = FakeGateway();
+    final controller = LauncherController(gateway);
+    addTearDown(() async {
+      controller.dispose();
+      await gateway.dispose();
+    });
+    final options = navigationOptions(controller, {
+      'apps': [
+        {'package': 'com.autonavi.amapauto', 'label': '高德地图'},
+        {'package': 'com.autonavi.amapautp.yh', 'label': '高德地图'},
+      ],
+      'navigation': {
+        'options': [
+          {'package': 'com.autonavi.amapauto', 'label': '高德地图 (车机版)'},
+          {'package': 'com.autonavi.amapautp.yh', 'label': '高德地图 (共存版)'},
+        ],
+      },
+    });
+    expect(options['com.autonavi.amapauto'], '高德地图 (车机版)');
+    expect(options['com.autonavi.amapautp.yh'], '高德地图 (共存版)');
+  });
 }

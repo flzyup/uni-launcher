@@ -52,6 +52,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
   bool desiredVisible = false;
   bool? sentVisible;
   bool scheduled = false, syncing = false;
+  bool _hasRenderedFrame = false;
   Size? desiredSize, sentSize;
   double? sentScale;
   Map<String, dynamic> status = {};
@@ -77,6 +78,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
     channel?.setMethodCallHandler(null);
     channel = null;
     nativeId = textureId = null;
+    _hasRenderedFrame = false;
     sentVisible = null;
     sentSize = null;
     sentScale = null;
@@ -95,6 +97,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
     channel?.setMethodCallHandler(null);
     channel = null;
     nativeId = textureId = null;
+    _hasRenderedFrame = false;
     sentVisible = sentSize = sentScale = null;
     status = {};
     pointers.clear();
@@ -222,10 +225,20 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
 
   void updateStatus(Map<String, dynamic> value) {
     final nextTexture = value['textureId'];
+    final nextPhase = value['phase'];
+    final nextReady = value['ready'] == true;
+    final surfaceBlank = value['surfaceBlank'] == true;
+    final nextRendered = (nextPhase == 'failed' ||
+            nextPhase == 'unavailable' ||
+            surfaceBlank)
+        ? false
+        : (_hasRenderedFrame || nextReady);
     if (mapEquals(status, value) &&
+        _hasRenderedFrame == nextRendered &&
         (nextTexture is! num || textureId == nextTexture.toInt())) return;
     setState(() {
       status = value;
+      _hasRenderedFrame = nextRendered;
       if (nextTexture is num) textureId = nextTexture.toInt();
     });
   }
@@ -316,10 +329,40 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
         onPointerUp: (e) => touch(e, size, 1),
         onPointerCancel: (e) => touch(e, size, 3),
         child: Stack(fit: StackFit.expand, children: [
+          ColoredBox(
+              key: const ValueKey('map-opaque-backdrop'),
+              color: SurfaceStyle.of(context).snapshotBase),
           if (textureId != null)
             Texture(
                 key: const ValueKey('map-live-texture'), textureId: textureId!),
-          if (status['ready'] != true)
+          if (status['ready'] != true && !_hasRenderedFrame)
+            Positioned.fill(
+                child: IgnorePointer(
+                    child: DecoratedBox(
+                        key: const ValueKey('map-loading-veil'),
+                        decoration: BoxDecoration(
+                            color: SurfaceStyle.of(context).snapshotBase),
+                        child: Center(
+                            child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                              UniIcon('nav',
+                                  size: Design.px(44),
+                                  color: SurfaceStyle.of(context).accent),
+                              SizedBox(height: Design.px(14)),
+                              Text(
+                                  status['reason']?.toString() ?? '正在载入实时地图',
+                                  style: TextStyle(
+                                      fontSize: Design.px(18),
+                                      color: SurfaceStyle.of(context).muted)),
+                              SizedBox(height: Design.px(14)),
+                              const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2)),
+                            ])))))
+          else if (status['ready'] != true)
             const Positioned(
                 right: 12,
                 top: 12,
@@ -392,7 +435,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                   onTap: () => c.command('launch-navigation')),
             ])),
       Expanded(
-          child: canEmbed && (!failed || textureId != null)
+          child: canEmbed && !failed
               ? LayoutBuilder(
                   builder: (context, constraints) => liveMap(constraints))
               : Center(
@@ -418,9 +461,18 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                               onPressed: () => c.command('launch-navigation'),
                               child: const Text('全屏打开导航')),
                         if (failed && allowed)
-                          TextButton(
-                              onPressed: () => setState(releaseNative),
-                              child: const Text('重新尝试嵌入')),
+                          Wrap(
+                              spacing: Design.px(12),
+                              alignment: WrapAlignment.center,
+                              children: [
+                                TextButton(
+                                    onPressed: () => setState(releaseNative),
+                                    child: const Text('重新尝试嵌入')),
+                                TextButton(
+                                    onPressed: () =>
+                                        showNavigationPicker(context, c),
+                                    child: const Text('切换导航应用')),
+                              ]),
                       ]))))
     ]);
   }
