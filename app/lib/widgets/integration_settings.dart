@@ -239,7 +239,8 @@ class IntegrationSettings extends StatelessWidget {
     if (!entries.containsKey(selected)) entries[selected] = '所选应用不可用';
     final border = OutlineInputBorder(
         borderRadius: BorderRadius.circular(s.controlRadius),
-        borderSide: BorderSide(color: s.text.withValues(alpha: .12)));
+        borderSide: BorderSide(
+            color: s.nocturne ? s.text.withValues(alpha: .12) : s.edge));
     return SizedBox(
         // 外面这层用稳定的 key：测试和其它页面定位这颗下拉都按它找。
         key: ValueKey(key),
@@ -251,6 +252,7 @@ class IntegrationSettings extends StatelessWidget {
             // 让 key 随值变化，等于换一颗新的 FormField，显示才跟得上状态。
             key: ValueKey('$key:$selected'),
             initialValue: selected,
+            dropdownColor: s.strong.withValues(alpha: .98),
             isExpanded: true,
             isDense: true,
             icon: Icon(Icons.keyboard_arrow_down,
@@ -259,7 +261,11 @@ class IntegrationSettings extends StatelessWidget {
             decoration: InputDecoration(
                 isDense: true,
                 filled: true,
-                fillColor: s.text.withValues(alpha: .02),
+                fillColor: s.nocturne
+                    ? s.text.withValues(alpha: .02)
+                    : s.liquidGlass
+                        ? s.text.withValues(alpha: s.dark ? .07 : .05)
+                        : s.soft,
                 contentPadding: EdgeInsets.symmetric(
                     horizontal: Design.dz(14), vertical: Design.dz(12)),
                 border: border,

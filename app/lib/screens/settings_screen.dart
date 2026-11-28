@@ -8,14 +8,13 @@ import '../model/page_motion.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_type.dart';
 import '../theme/launcher_theme.dart';
-import '../theme/technical_frame.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/liquid_press.dart';
+import '../widgets/liquid_material.dart';
 import '../widgets/desktop.dart';
 import '../widgets/bottom_dock.dart';
 import '../widgets/embedded_navigation.dart';
 import '../widgets/scene_background.dart';
-import '../widgets/wallpaper_library_sheet.dart';
 import '../widgets/uni_icon.dart';
 import '../widgets/launcher_dialog.dart';
 import '../widgets/system_settings.dart';
@@ -42,6 +41,7 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
+    final reveal = LiquidReveal.of(context);
     return SettingsControllerScope(
         controller: c,
         child: Padding(
@@ -52,7 +52,12 @@ class SettingsScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // sim `.ss-head`：58 高，返回键 53.33 圆形 + 标题 30 / 副标题 16.67。
-                  const SizedBox(height: 58, child: _SettingsHeader()),
+                  SizedBox(
+                      height: 58,
+                      child: reveal != null
+                          ? FadeTransition(
+                              opacity: reveal, child: const _SettingsHeader())
+                          : const _SettingsHeader()),
                   SizedBox(height: Design.dz(14)),
                   Expanded(
                       child: Row(
@@ -100,19 +105,14 @@ class _SettingsHeader extends StatelessWidget {
   Widget _content(BuildContext context) {
     final c = SettingsControllerScope.of(context), s = SurfaceStyle.of(context);
     return Row(children: [
-      InkWell(
+      DesignCircleButton(
           key: const ValueKey('settings-back'),
+          icon: Icons.arrow_back_ios_new,
+          label: '返回桌面',
           onTap: c.home,
-          borderRadius: BorderRadius.circular(Design.dz(53.33) / 2),
-          child: Container(
-              width: Design.dz(53.33),
-              height: Design.dz(53.33),
-              decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: s.text.withValues(alpha: .04),
-                  border: Border.all(color: s.text.withValues(alpha: .1))),
-              child: Icon(Icons.arrow_back_ios_new,
-                  size: Design.dz(24), color: s.text.withValues(alpha: .8)))),
+          size: Design.dz(53.33),
+          iconSize: Design.dz(24),
+          iconColor: s.nocturne ? s.text.withValues(alpha: .8) : s.text),
       SizedBox(width: Design.dz(20)),
       // 58 高的头部里要装 30 + 3 + 16.67 两行：不同字体度量会把两行的
       // 向上取整量凑到 59，从而撑出 1px 溢出条（黄黑斜纹）。
@@ -220,15 +220,28 @@ class _SettingsNav extends StatelessWidget {
 }
 
 /// 右侧主面板：sim `.ss-main`（25 圆角、白 2.8% 底、白 8% 描边、25/28.33 内边距）。
-class _SettingsMain extends StatelessWidget {
+///
+/// 切换皮肤时外层会在 `GlassSurface`（液态玻璃/经典）与 `DecoratedBox`（暗夜）
+/// 之间切换；通过稳定的 GlobalKey 保住内层各页签的状态，避免 `_AppearanceSettingsState`
+/// 被卸载重建导致 `_overflowing` 复位、整栏出现横向 `right: 0 <-> 10` 跳动及滚动回顶。
+class _SettingsMain extends StatefulWidget {
   final Widget child;
   const _SettingsMain({required this.child});
+
+  @override
+  State<_SettingsMain> createState() => _SettingsMainState();
+}
+
+class _SettingsMainState extends State<_SettingsMain> {
+  final _contentKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final pad = EdgeInsets.symmetric(
         horizontal: Design.dz(28.33), vertical: Design.dz(25));
-    if (!s.nocturne) return GlassSurface(padding: pad, child: child);
+    final keyedChild = KeyedSubtree(key: _contentKey, child: widget.child);
+    if (!s.nocturne) return GlassSurface(padding: pad, child: keyedChild);
     return DecoratedBox(
         key: const ValueKey('settings-main-contrast-plane'),
         decoration: BoxDecoration(
@@ -236,7 +249,7 @@ class _SettingsMain extends StatelessWidget {
                 s.wallpaperBacked ? s.surface : s.text.withValues(alpha: .028),
             borderRadius: BorderRadius.circular(s.radius),
             border: Border.all(color: s.text.withValues(alpha: .08))),
-        child: Padding(padding: pad, child: child));
+        child: Padding(padding: pad, child: keyedChild));
   }
 }
 
@@ -766,48 +779,62 @@ class _ThemeStyleBlock extends StatelessWidget {
         padding: AppearanceSettings.blockPadding(),
         trailing: Text('已安装 3 套',
             style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
-        child: Row(children: [
-          for (final (index, style) in styles.indexed) ...[
-            if (index > 0) SizedBox(width: Design.dz(9)),
-            Expanded(
-                child: ChoiceButton(
-                    key: ValueKey('theme-style-${style.$1}'),
-                    kind: ChoiceKind.tinted,
-                    height: 36,
-                    radius: 11,
-                    padding: EdgeInsets.symmetric(horizontal: Design.dz(13)),
-                    selected: a.themeStyle == style.$1,
-                    selectedBorder: s.accent.withValues(alpha: .7),
-                    selectedFill: s.accent.withValues(alpha: .1),
-                    fill: s.text.withValues(alpha: .05),
-                    border: s.text.withValues(alpha: .16),
-                    onPressed: () => c.setAppearance(a.copyWith(
-                        themeStyle: style.$1,
-                        glass: style.$1 == 'blueGlass' ? true : a.glass,
-                        radius: style.$1 == 'nocturne' && a.radius == 0
-                            ? Nocturne.defaultRadius
-                            : a.radius)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Flexible(
-                          child: Text(style.$2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: Design.dz(14)))),
-                      if (a.themeStyle == style.$1) ...[
-                        SizedBox(width: Design.dz(6)),
-                        Container(
-                            width: Design.dz(14),
-                            height: Design.dz(14),
-                            decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: s.accent.withValues(alpha: .9)),
-                            child: Icon(Icons.check,
-                                size: Design.dz(10), color: s.accentText))
-                      ]
-                    ])))
-          ],
-          SizedBox(width: Design.dz(9)),
-          const SizedBox(width: 86, child: _MoreStylesCard())
+        child: Column(children: [
+          Row(children: [
+            for (final (index, style) in styles.indexed) ...[
+              if (index > 0) SizedBox(width: Design.dz(9)),
+              Expanded(
+                  child: ChoiceButton(
+                      key: ValueKey('theme-style-${style.$1}'),
+                      kind: ChoiceKind.tinted,
+                      height: 36,
+                      radius: 11,
+                      padding: EdgeInsets.symmetric(horizontal: Design.dz(13)),
+                      selected: a.themeStyle == style.$1,
+                      selectedBorder: s.accent.withValues(alpha: .7),
+                      selectedFill: s.accent.withValues(alpha: .1),
+                      fill: s.text.withValues(alpha: .05),
+                      border: s.text.withValues(alpha: .16),
+                      onPressed: () => c.setAppearance(a.copyWith(
+                          themeStyle: style.$1,
+                          glass: style.$1 == 'blueGlass' ? true : a.glass,
+                          radius: style.$1 == 'nocturne' && a.radius == 0
+                              ? Nocturne.defaultRadius
+                              : a.radius)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(
+                            child: Text(style.$2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: Design.dz(14)))),
+                        if (a.themeStyle == style.$1) ...[
+                          SizedBox(width: Design.dz(6)),
+                          Container(
+                              width: Design.dz(14),
+                              height: Design.dz(14),
+                              decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: s.accent.withValues(alpha: .9)),
+                              child: Icon(Icons.check,
+                                  size: Design.dz(10), color: s.accentText))
+                        ]
+                      ])))
+            ],
+            SizedBox(width: Design.dz(9)),
+            const SizedBox(width: 86, child: _MoreStylesCard())
+          ]),
+          SettingRow(
+              label: '流光边缘',
+              note: '暗夜深色卡片流光；关闭后保留静态光晕',
+              height: 48,
+              divider: false,
+              trailing: DesignSwitch(
+                  key: const ValueKey('border-beam-switch'),
+                  value: a.borderBeam,
+                  onChanged: s.nocturne
+                      ? (value) =>
+                          c.setAppearance(a.copyWith(borderBeam: value))
+                      : null)),
         ]));
   }
 }
@@ -820,21 +847,35 @@ class _MoreStylesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final color = s.muted;
-    return InkWell(
-        borderRadius: BorderRadius.circular(s.controlRadius),
-        onTap: () => showLauncherToast(context, '更多外观样式随固件更新提供'),
-        child: Container(
-            height: Design.dz(36),
-            decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(s.controlRadius),
-                color: s.text.withValues(alpha: .02),
-                border: Border.all(color: s.text.withValues(alpha: .2))),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(Icons.add, size: Design.dz(15), color: color),
-              SizedBox(width: Design.dz(6)),
-              Text('更多',
-                  style: TextStyle(fontSize: Design.dz(13), color: color))
-            ])));
+    final radius = BorderRadius.circular(s.controlRadius);
+    final inner = Material(
+        color: Colors.transparent,
+        child: InkWell(
+            borderRadius: radius,
+            onTap: () => showLauncherToast(context, '更多外观样式随固件更新提供'),
+            child: SizedBox(
+                height: Design.dz(36),
+                child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.add, size: Design.dz(15), color: color),
+                      SizedBox(width: Design.dz(6)),
+                      Text('更多',
+                          style:
+                              TextStyle(fontSize: Design.dz(13), color: color))
+                    ]))));
+    return LiquidPress(
+        child: s.liquidGlass
+            ? LiquidMaterial(radius: radius, shadow: false, child: inner)
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                    borderRadius: radius,
+                    color: s.nocturne ? s.text.withValues(alpha: .02) : s.soft,
+                    border: Border.all(
+                        color: s.nocturne
+                            ? s.text.withValues(alpha: .2)
+                            : s.edge)),
+                child: inner));
   }
 }
 
@@ -879,20 +920,19 @@ class _ThemeModeBlock extends StatelessWidget {
   }
 }
 
-/// 主题配色：`.pcol` 圆角方块（f9 收到 38 大小的 13 圆角色块）。
+/// 主题配色：三套主题共用完全一致的鲜艳配色方案，色卡示例的质感样式与当前主题一致。
 class _PaletteBlock extends StatelessWidget {
   final LauncherController controller;
   const _PaletteBlock({required this.controller});
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context), c = controller, a = c.appearance;
+    Color swatchAccent(String id) =>
+        a.copyWith(palette: id).accent(s.dark);
+
     final items = <(String, String, Color)>[
-      for (final p in accentPresets) (p.id, p.name, p.seed),
-      (
-        'custom',
-        '自定义',
-        Color(0xFF000000 | int.parse(a.custom.substring(1), radix: 16))
-      )
+      for (final p in accentPresets) (p.id, p.name, swatchAccent(p.id)),
+      ('custom', '自定义', swatchAccent('custom')),
     ];
     return SettingBlock(
         title: '主题配色',
@@ -923,7 +963,7 @@ class _PaletteBlock extends StatelessWidget {
                       _PaletteDot(
                         key: ValueKey('dot-${item.$1}'),
                         id: item.$1,
-                        seed: item.$3,
+                        accent: item.$3,
                         selected: a.palette == item.$1,
                       ),
                       SizedBox(height: Design.dz(8)),
@@ -932,109 +972,164 @@ class _PaletteBlock extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: Design.dz(14),
-                              color: a.palette == item.$1 ? s.text : s.muted))
+                              color: a.palette == item.$1
+                                  ? s.tintedText
+                                  : s.muted))
                     ])))
           ]
         ]));
   }
 }
 
-/// 「主题配色」里那颗 38×38 的色球。
-///
-/// 照 sim board 09 的 `.pcol .dot` 一比一画：
-/// - 三段竖直渐变 `180deg, top, seed 55%, bottom`，三段是设计稿逐色标定的
-///   字面值（见 `AccentPreset.dotTop`），不是从 seed 往白/黑插值；
-/// - 顶上那层 `::before` 高光：左右内缩 3、从 top 2 起、占 45% 高，白 32%
-///   到全透明——没有它球面是平的，六颗球看着像六个纯色方块；
-/// - 选中时压一枚 20 号白勾（稿子就是 20，不是 16；16 在 38 的球上显得空）；
-/// - 「自定义」球是 `conic-gradient(from 210deg)`，色标顺序粉→琥珀→当前强调
-///   色→青→紫→粉；Flutter 的 SweepGradient 从正右起算，所以起始角要转
-///   210 − 90 = 120 度。
-///
-/// **两处不能跟着皮肤走**：
-/// 1. 高光恒用白色。稿子写的是 `rgba(var(--ink),.32)`，而浅色态 `--ink` 会翻
-///    成深墨——照抄的结果是六颗球顶上都糊了一层灰，球面变成「上暗中亮」的
-///    双环。球面是固定彩色，它的高光不会因为界面切成浅色就变成阴影。
-/// 2. 投影在浅底上要收回一半。`0 6px 14px -6px rgba(0,0,0,.55)` 是给近黑
-///    画布配的，原样压在浅底上就是球下面一圈黑晕。
+/// 「主题配色」里那颗 38×38 的示例色卡：
+/// - 颜色三套主题完全统一（共用同一组鲜艳 `accent`）；
+/// - 色卡质感严格匹配当前主题样式：暗夜为立体三段流光球 + 弧形高光，液态玻璃为通透光学晶面 +
+///   亮白折射边，经典为干净利落的轻缎面平面色块。
 class _PaletteDot extends StatelessWidget {
   final String id;
-  final Color seed;
+  final Color accent;
   final bool selected;
   const _PaletteDot(
       {super.key,
       required this.id,
-      required this.seed,
+      required this.accent,
       required this.selected});
 
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final isCustom = id == 'custom';
-    final preset = accentPresets.where((p) => p.id == id).firstOrNull;
     final size = Design.dz(38);
-    final radius = BorderRadius.circular(Design.dz(13));
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
+    final corner = s.nocturne
+        ? Design.dz(13)
+        : (s.controlRadius * .72).clamp(0.0, Design.dz(13));
+    final radius = BorderRadius.circular(corner);
+    final checkColor = s.accentText;
+
+    final BoxDecoration deco;
+    if (s.nocturne) {
+      final preset = accentPresets.where((p) => p.id == id).firstOrNull;
+      final top = s.dark && preset != null
+          ? preset.dotTop
+          : Color.lerp(accent, Colors.white, .24)!;
+      final mid = s.dark && preset != null ? preset.seed : accent;
+      final bottom = s.dark && preset != null
+          ? preset.dotBottom
+          : Color.lerp(accent, Colors.black, .20)!;
+      deco = BoxDecoration(
           borderRadius: radius,
-          border: Border.all(color: s.text.withValues(alpha: .12)),
+          border: Border.all(color: s.text.withValues(alpha: .14)),
           boxShadow: [
             BoxShadow(
-                color: Colors.black.withValues(alpha: s.dark ? .55 : .22),
-                offset: Offset(0, Design.dz(6)),
+                color: accent.withValues(alpha: s.dark ? .38 : .24),
+                offset: Offset(0, Design.dz(5)),
                 blurRadius: Design.dz(14),
-                spreadRadius: -Design.dz(6))
+                spreadRadius: -Design.dz(4))
           ],
           gradient: isCustom
               ? SweepGradient(
                   transform: const GradientRotation(120 * math.pi / 180),
-                  colors: customDotColors(s.accent))
+                  colors: customDotColors(accent))
               : LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: const [
-                      0,
-                      .55,
-                      1
-                    ],
+                  stops: const [0, .55, 1],
+                  colors: [top, mid, bottom]));
+    } else if (s.liquidGlass) {
+      deco = BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(
+              color: Colors.white.withValues(alpha: s.dark ? .46 : .78),
+              width: 1.2),
+          boxShadow: [
+            BoxShadow(
+                color: accent.withValues(alpha: s.dark ? .34 : .24),
+                offset: Offset(0, Design.dz(4)),
+                blurRadius: Design.dz(11),
+                spreadRadius: -Design.dz(3))
+          ],
+          gradient: isCustom
+              ? SweepGradient(
+                  transform: const GradientRotation(120 * math.pi / 180),
+                  colors: customDotColors(accent))
+              : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                   colors: [
-                      preset?.dotTop ?? seed,
-                      seed,
-                      preset?.dotBottom ?? seed,
-                    ])),
+                    Color.lerp(accent, Colors.white, .28)!
+                        .withValues(alpha: .94),
+                    accent.withValues(alpha: .86),
+                  ]));
+    } else {
+      deco = BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(
+              color: s.dark
+                  ? Colors.white.withValues(alpha: .18)
+                  : Colors.black.withValues(alpha: .10)),
+          gradient: isCustom
+              ? SweepGradient(
+                  transform: const GradientRotation(120 * math.pi / 180),
+                  colors: customDotColors(accent))
+              : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color.lerp(accent, Colors.white, .18)!,
+                    accent,
+                  ]));
+    }
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: deco,
       child: ClipRRect(
           borderRadius: radius,
           child: Stack(children: [
-            Positioned(
-                left: Design.dz(3),
-                right: Design.dz(3),
-                top: Design.dz(2),
-                height: size * .45,
-                child: DecoratedBox(
-                    decoration: BoxDecoration(
-                        borderRadius: BorderRadius.vertical(
-                            top: Radius.circular(Design.dz(12)),
-                            bottom: Radius.circular(Design.dz(10))),
-                        gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.white.withValues(alpha: .32),
-                              Colors.white.withValues(alpha: 0)
-                            ])))),
+            if (s.nocturne)
+              Positioned(
+                  left: Design.dz(3),
+                  right: Design.dz(3),
+                  top: Design.dz(2),
+                  height: size * .45,
+                  child: DecoratedBox(
+                      decoration: BoxDecoration(
+                          borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(Design.dz(12)),
+                              bottom: Radius.circular(Design.dz(10))),
+                          gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.white.withValues(alpha: .32),
+                                Colors.white.withValues(alpha: 0)
+                              ]))))
+            else if (s.liquidGlass)
+              Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: size * .34,
+                  child: DecoratedBox(
+                      decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.white.withValues(alpha: .24),
+                                Colors.white.withValues(alpha: 0)
+                              ])))),
             if (selected)
               Center(
                   child: Icon(Icons.check_rounded,
-                      size: Design.dz(19), color: Colors.white))
+                      size: Design.dz(19), color: checkColor))
           ])),
     );
   }
 }
 
-/// 桌面壁纸：`.wallrail` 横排 160×90 缩略图，标题行右侧是「查看全部」和
-/// 叠加开关（设计稿只有链接，开关是本项目已有能力，保留）。
+/// 桌面壁纸：全部壁纸按四列直接平铺展示，无需额外「查看全部」二级弹层。
 class WallpaperSetting extends StatelessWidget {
   final LauncherController controller;
   const WallpaperSetting({super.key, required this.controller});
@@ -1056,8 +1151,6 @@ class WallpaperSetting extends StatelessWidget {
                       ? s.muted
                       : s.text.withValues(alpha: .8))),
           SizedBox(width: Design.dz(6)),
-          // 用设计稿的开关，不用 Material Switch：后者是 52×32、滑块带描边，
-          // 摆在这一行里比右边的文字按钮还重，而且和下面各行里的开关长得不一样。
           DesignSwitch(
               key: const ValueKey('wallpaper-overlay'),
               value: a.wallpaper == 'gradient' ? true : a.wallpaperOverlay,
@@ -1065,19 +1158,14 @@ class WallpaperSetting extends StatelessWidget {
                   ? null
                   : (value) =>
                       c.setAppearance(a.copyWith(wallpaperOverlay: value))),
-          SizedBox(width: Design.dz(10)),
-          DesignTextAction('查看全部',
-              onPressed: () => showWallpaperLibrary(context, c))
         ]),
         child: LayoutBuilder(builder: (context, box) {
-          // 设计稿 `.wpt` 是 160×90 的固定缩略图，横排可滑。但 160×4 + 9×3 =
-          // 667 比这块内容区（约 631）宽出一截，第四张就会被切掉一角。这里按
-          // 「一行正好四张」反算宽度：(可用宽 - 3 道间距) / 4，封顶仍是 160；
-          // 高度按 16:9 跟着走，缩略图不会被拉扁。窗口更宽时四张仍是完整的
-          // 第一屏，多出来的滑出去。
+          const columns = 4;
           const gap = 9.0;
-          final tileWidth =
-              ((box.maxWidth - gap * 3) / 4).clamp(96.0, 160.0).floorToDouble();
+          final tileWidth = ((box.maxWidth - gap * (columns - 1)) / columns)
+              .clamp(96.0, 160.0)
+              .floorToDouble();
+          final tileHeight = tileWidth * 9 / 16;
           Widget tileAt(int index) {
             if (index == wallpaperPresets.length) {
               return _WallpaperRailTile(
@@ -1097,8 +1185,6 @@ class WallpaperSetting extends StatelessWidget {
                             wallpaperLuminance: picked.luminance,
                             mode: 'smart'));
                       } else if (context.mounted) {
-                        // 取消 / 无权限 / 没有文件选择器：必须回一句话，
-                        // 否则这一格按下去毫无反应，看着就是坏了。
                         showLauncherToast(context, '没有选中图片：本地导入需要文件选择器与存储权限');
                       }
                     } catch (_) {
@@ -1119,23 +1205,25 @@ class WallpaperSetting extends StatelessWidget {
                     a.copyWith(wallpaper: preset.id, mode: 'smart')));
           }
 
-          // 只有五张图，虚拟化没有意义：用 SingleChildScrollView + Row，
-          // 既保留横滑，也让这一排的高度由外面那层 SizedBox 定死，不必再
-          // 由 viewport 自己推。
-          return SizedBox(
-              height: tileWidth * 9 / 16,
-              child: SingleChildScrollView(
-                  key: const ValueKey('wallpaper-rail'),
-                  scrollDirection: Axis.horizontal,
-                  padding: EdgeInsets.zero,
-                  child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < items; i++) ...[
-                          if (i > 0) const SizedBox(width: gap),
-                          tileAt(i),
-                        ]
-                      ])));
+          final rows = <Widget>[];
+          for (var start = 0; start < items; start += columns) {
+            final end = math.min(start + columns, items);
+            if (rows.isNotEmpty) rows.add(const SizedBox(height: gap));
+            rows.add(SizedBox(
+                height: tileHeight,
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = start; i < end; i++) ...[
+                        if (i > start) const SizedBox(width: gap),
+                        tileAt(i),
+                      ]
+                    ])));
+          }
+          return Column(
+              key: const ValueKey('wallpaper-rail'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: rows);
         }));
   }
 }
@@ -1160,26 +1248,17 @@ class _WallpaperRailTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final radius = BorderRadius.circular(s.controlRadius);
-    // 壁纸缩略图要裁剪，只能用 Material 的 shape；但蓝玻璃的选中态必须是
-    // 四角短弧——和其他可选控件同一套框，否则「所有选中态一致」就破了。
     final side = BorderSide(
         color: selected
-            ? (s.technicalFrame
-                ? s.controlSide(true).color
-                : s.accent.withValues(alpha: .55))
-            : s.text.withValues(alpha: .1),
+            ? s.accent.withValues(alpha: s.nocturne ? .55 : .85)
+            : (s.nocturne ? s.text.withValues(alpha: .1) : s.edge),
         width: selected ? Design.dz(1.5) : 1);
-    final OutlinedBorder shape = s.technicalFrame
-        ? TechnicalFrameBorder(
-            radius: s.controlRadius,
-            cornerLength: Design.px(10),
-            cornerColor: selected ? s.accent : s.corner,
-            side: side)
-        : RoundedRectangleBorder(borderRadius: radius, side: side);
+    final OutlinedBorder shape =
+        RoundedRectangleBorder(borderRadius: radius, side: side);
     return SizedBox(
         width: width,
         child: Material(
-            color: s.text.withValues(alpha: .03),
+            color: s.nocturne ? s.text.withValues(alpha: .03) : s.soft,
             clipBehavior: Clip.antiAlias,
             shape: shape,
             child: InkWell(
@@ -1243,10 +1322,10 @@ class RadiusSetting extends StatelessWidget {
                   data: SliderTheme.of(context).copyWith(
                       trackHeight: Design.dz(6),
                       activeTrackColor: s.accent,
-                      inactiveTrackColor: s.text.withValues(alpha: .12),
-                      thumbColor: s.text,
+                      inactiveTrackColor: designSliderInactiveTrack(s),
+                      thumbColor: Colors.white,
                       overlayShape: SliderComponentShape.noOverlay,
-                      thumbShape: const _PillThumbShape(),
+                      thumbShape: DesignSliderThumb(s),
                       trackShape: const RoundedRectSliderTrackShape()),
                   child: Slider(
                       key: const ValueKey('radius-slider'),
@@ -1292,38 +1371,6 @@ class RadiusSetting extends StatelessWidget {
   }
 }
 
-/// 竖胶囊滑块（设计稿 `.sld b`：15×26、8 圆角）。
-class _PillThumbShape extends SliderComponentShape {
-  const _PillThumbShape();
-  @override
-  Size getPreferredSize(bool isEnabled, bool isDiscrete) =>
-      Size(Design.dz(15), Design.dz(26));
-  @override
-  void paint(PaintingContext context, Offset center,
-      {required Animation<double> activationAnimation,
-      required Animation<double> enableAnimation,
-      required bool isDiscrete,
-      required TextPainter labelPainter,
-      required RenderBox parentBox,
-      required SliderThemeData sliderTheme,
-      required TextDirection textDirection,
-      required double value,
-      required double textScaleFactor,
-      required Size sizeWithOverflow}) {
-    final canvas = context.canvas;
-    final rect = Rect.fromCenter(
-        center: center, width: Design.dz(15), height: Design.dz(26));
-    final paint = Paint()
-      ..color = sliderTheme.thumbColor ?? Colors.white
-      ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white, Color(0xFFE2EAE6)]).createShader(rect);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, Radius.circular(Design.dz(8))), paint);
-  }
-}
-
 /// sim f9 右栏：实时预览 / 主题色说明 / 玻璃质感 / 返回桌面查看。
 ///
 /// 预览框里放的是**真桌面**（顶栏 + 桌面 + 底栏），和源码同一条路径：
@@ -1360,19 +1407,40 @@ class DesktopPreview extends StatelessWidget {
       LiquidPress(
           child: SizedBox(
               height: Design.dz(50),
-              child: OutlinedButton(
-                  key: const ValueKey('back-to-desktop'),
-                  onPressed: c.home,
-                  style: s.selectionStyle(false).copyWith(
-                      foregroundColor: WidgetStatePropertyAll(s.accent)),
-                  child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.home_outlined, size: Design.dz(18)),
-                        SizedBox(width: Design.dz(9)),
-                        Text('返回桌面查看',
-                            style: TextStyle(fontSize: Design.dz(16)))
-                      ]))))
+              child: Builder(builder: (context) {
+                final fg = s.liquidGlass ? s.tintedText : s.accent;
+                final button = OutlinedButton(
+                    key: const ValueKey('back-to-desktop'),
+                    onPressed: c.home,
+                    style: s.selectionStyle(false).copyWith(
+                        foregroundColor: WidgetStatePropertyAll(fg),
+                        backgroundColor: s.liquidGlass
+                            ? const WidgetStatePropertyAll(Colors.transparent)
+                            : s.nocturne
+                                ? WidgetStatePropertyAll(
+                                    s.text.withValues(alpha: .05))
+                                : null,
+                        side: s.liquidGlass
+                            ? const WidgetStatePropertyAll(BorderSide.none)
+                            : s.nocturne
+                                ? WidgetStatePropertyAll(BorderSide(
+                                    color: s.text.withValues(alpha: .12)))
+                                : null),
+                    child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.home_outlined, size: Design.dz(18)),
+                          SizedBox(width: Design.dz(9)),
+                          Text('返回桌面查看',
+                              style: TextStyle(fontSize: Design.dz(16)))
+                        ]));
+                return s.liquidGlass
+                    ? LiquidMaterial(
+                        radius: BorderRadius.circular(s.controlRadius),
+                        shadow: false,
+                        child: button)
+                    : button;
+              })))
     ]);
   }
 
@@ -1396,13 +1464,54 @@ class DesktopPreview extends StatelessWidget {
               width: Design.dz(43.33),
               height: Design.dz(43.33),
               decoration: BoxDecoration(
-                  color: s.accent,
-                  borderRadius: BorderRadius.circular(Design.dz(14)),
-                  boxShadow: [
-                    BoxShadow(
-                        color: s.accent.withValues(alpha: .35),
-                        blurRadius: Design.dz(18))
-                  ])),
+                  gradient: s.liquidGlass
+                      ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color.lerp(s.accent, Colors.white, .28)!
+                                .withValues(alpha: .94),
+                            s.accent.withValues(alpha: .86),
+                          ])
+                      : s.nocturne
+                          ? s.accentFill
+                          : LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Color.lerp(s.accent, Colors.white, .18)!,
+                                s.accent,
+                              ]),
+                  border: s.liquidGlass
+                      ? Border.all(
+                          color: Colors.white
+                              .withValues(alpha: s.dark ? .46 : .78),
+                          width: 1.2)
+                      : s.nocturne
+                          ? Border.all(color: s.text.withValues(alpha: .14))
+                          : Border.all(
+                              color: s.dark
+                                  ? Colors.white.withValues(alpha: .18)
+                                  : Colors.black.withValues(alpha: .10)),
+                  borderRadius: BorderRadius.circular(s.nocturne
+                      ? Design.dz(14)
+                      : (s.controlRadius * .78).clamp(0.0, Design.dz(14))),
+                  boxShadow: s.nocturne
+                      ? [
+                          BoxShadow(
+                              color: s.accent.withValues(alpha: .35),
+                              blurRadius: Design.dz(18))
+                        ]
+                      : s.liquidGlass
+                          ? [
+                              BoxShadow(
+                                  color: s.accent
+                                      .withValues(alpha: s.dark ? .30 : .22),
+                                  offset: Offset(0, Design.dz(4)),
+                                  blurRadius: Design.dz(12),
+                                  spreadRadius: -Design.dz(3))
+                            ]
+                          : null)),
           SizedBox(width: Design.dz(16.67)),
           Expanded(
               child: Text('路线、播放按钮与选中状态\n使用同一组主题色',

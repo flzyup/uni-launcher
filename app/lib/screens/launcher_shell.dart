@@ -8,6 +8,8 @@ import '../widgets/native_slice_builder.dart';
 import '../widgets/scene_background.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/bottom_dock.dart';
+import '../widgets/liquid_material.dart';
+import '../theme/launcher_theme.dart';
 import 'settings_screen.dart';
 import '../ota/update_controller.dart';
 import '../ota/update_ui.dart';
@@ -126,17 +128,24 @@ class _LauncherShellState extends State<LauncherShell> {
                                                         opacity: controller.settings
                                                             ? 0
                                                             : 1,
-                                                        duration: const Duration(
-                                                            milliseconds: 180),
+                                                        // Liquid panels sample wallpaper immediately;
+                                                        // fading desktop cards beneath them changes
+                                                        // the material during the page reveal.
+                                                        duration: SurfaceStyle.of(context)
+                                                                .liquidGlass
+                                                            ? Duration.zero
+                                                            : const Duration(
+                                                                milliseconds:
+                                                                    180),
                                                         child: NativeSliceBuilder(
-                                                            valueListenable: controller
-                                                                .native,
+                                                            valueListenable:
+                                                                controller
+                                                                    .native,
                                                             select: (state) =>
                                                                 mapOf(state['globalDock'])['expanded'] ==
                                                                 true,
                                                             builder: (context, state) => TickerMode(
-                                                                enabled: !controller
-                                                                        .settings &&
+                                                                enabled: !controller.settings &&
                                                                     mapOf(state['globalDock'])['expanded'] !=
                                                                         true,
                                                                 child: Desktop(
@@ -147,26 +156,31 @@ class _LauncherShellState extends State<LauncherShell> {
                                                     ignoring:
                                                         !controller.settings,
                                                     child: AnimatedSwitcher(
-                                                        duration:
-                                                            const Duration(
-                                                                milliseconds:
-                                                                    180),
-                                                        child: controller
-                                                                .settings
+                                                        transitionBuilder: (child,
+                                                                animation) =>
+                                                            LiquidReveal(
+                                                                opacity:
+                                                                    animation,
+                                                                child: FadeTransition(
+                                                                    opacity: SurfaceStyle.of(context)
+                                                                            .liquidGlass
+                                                                        ? kAlwaysCompleteAnimation
+                                                                        : animation,
+                                                                    child:
+                                                                        child)),
+                                                        duration: const Duration(
+                                                            milliseconds: 180),
+                                                        child: controller.settings
                                                             ? SettingsScreen(
                                                                 key: const ValueKey(
                                                                     'settings-page'),
                                                                 controller:
                                                                     controller,
-                                                                update: controller
-                                                                            .gateway
-                                                                        is AndroidGateway
+                                                                update: controller.gateway is AndroidGateway
                                                                     ? update
                                                                     : null)
-                                                            : const SizedBox
-                                                                .shrink(
-                                                                key: ValueKey(
-                                                                    'settings-hidden')))),
+                                                            : const SizedBox.shrink(
+                                                                key: ValueKey('settings-hidden')))),
                                               ])),
                                           // Dock visibility arrives on the native
                                           // stream independently of configuration

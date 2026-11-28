@@ -40,7 +40,7 @@ void main() {
                 false);
             final label = '$skin/$mode/$palette/$custom/glass=$glass';
             final base = s.contrastBase;
-            for (final fg in [s.text, s.muted, s.accent]) {
+            for (final fg in [s.text, s.muted, s.tintedText]) {
               expect(contrastRatio(fg, base), greaterThanOrEqualTo(4.5),
                   reason: label);
             }
@@ -74,14 +74,50 @@ void main() {
                 ...s.liquidFill(sheet: true),
               ]) {
                 final plane = Color.alphaBlend(fill, s.liquidBackground(bg));
-                for (final fg in [s.text, s.muted, s.accent]) {
+                for (final fg in [s.text, s.muted, s.tintedText]) {
                   expect(contrastRatio(fg, plane), greaterThanOrEqualTo(4.5),
                       reason: '$label photo/$bg/$fill');
                 }
+                final selectedPlane = Color.alphaBlend(
+                    s.accent.withValues(alpha: s.selectionTintOpacity), plane);
+                expect(contrastRatio(s.selectedText, selectedPlane),
+                    greaterThanOrEqualTo(4.5),
+                    reason: '$label selected/photo/$bg/$fill');
               }
             }
           }
         }
+      }
+    }
+  });
+
+  test('all three themes share identical vibrant accent colors per palette',
+      () {
+    for (final mode in ['dark', 'light']) {
+      for (final (palette, custom) in colors) {
+        final classic = SurfaceStyle.from(
+            Appearance(
+                themeStyle: 'classic',
+                mode: mode,
+                palette: palette,
+                custom: custom),
+            mode == 'dark');
+        final glass = SurfaceStyle.from(
+            Appearance(
+                themeStyle: 'blueGlass',
+                mode: mode,
+                palette: palette,
+                custom: custom),
+            mode == 'dark');
+        final nocturne = SurfaceStyle.from(
+            Appearance(
+                themeStyle: 'nocturne',
+                mode: mode,
+                palette: palette,
+                custom: custom),
+            mode == 'dark');
+        expect(glass.accent, classic.accent, reason: '$mode/$palette');
+        expect(nocturne.accent, classic.accent, reason: '$mode/$palette');
       }
     }
   });

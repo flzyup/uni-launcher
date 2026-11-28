@@ -320,33 +320,28 @@ class _TransferPanelState extends State<_TransferPanel> {
         ]);
   }
 
-  /// `.ft-tab`：32 高、圆角 8.33、15px；选中是强调色 13% 底 + 44% 描边。
+  /// `.ft-tab`：32 高页签，统一走 [ChoiceButton] 按当前皮肤渲染。
   Widget _tabs(SurfaceStyle s) {
     Widget item(String label, int index, String keyName) {
       final active = _tab == index;
       return Expanded(
-          child: GestureDetector(
+          child: ChoiceButton(
               key: ValueKey(keyName),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _tab = index),
-              child: Container(
-                  height: Design.dz(32),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: active
-                          ? s.accent.withValues(alpha: .13)
-                          : s.text.withValues(alpha: .015),
-                      border: Border.all(
-                          color: active
-                              ? s.accent.withValues(alpha: .44)
-                              : s.text.withValues(alpha: .105)),
-                      borderRadius: BorderRadius.circular(Design.dz(8.33))),
-                  child: Text(label,
-                      style: TextStyle(
-                          fontSize: Design.dz(15),
-                          fontWeight:
-                              active ? FontWeight.w500 : FontWeight.w400,
-                          color: active ? s.accent : s.muted)))));
+              kind: ChoiceKind.tinted,
+              selected: active,
+              height: 32,
+              radius: 8.33,
+              padding: EdgeInsets.zero,
+              fill: s.text.withValues(alpha: .015),
+              border: s.text.withValues(alpha: .105),
+              selectedFill: s.accent.withValues(alpha: .13),
+              selectedBorder: s.accent.withValues(alpha: .44),
+              onPressed: () => setState(() => _tab = index),
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: Design.dz(15),
+                      fontWeight:
+                          active ? FontWeight.w500 : FontWeight.w400))));
     }
 
     return Padding(
@@ -390,25 +385,14 @@ class _TransferPanelState extends State<_TransferPanel> {
                     controller.command(v ? 'transfer-start' : 'transfer-stop'))
           ])));
 
-  Widget _closeButton(SurfaceStyle s) => Tooltip(
-      message: '关闭传文件',
-      child: Semantics(
-          button: true,
-          label: '关闭传文件',
-          child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => Navigator.pop(context),
-              child: Container(
-                  width: Design.dz(36),
-                  height: Design.dz(36),
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: s.text.withValues(alpha: .06),
-                      border: Border.all(color: s.text.withValues(alpha: .09))),
-                  child: Center(
-                      child: Icon(Icons.close,
-                          size: Design.dz(15),
-                          color: s.text.withValues(alpha: .70)))))));
+  Widget _closeButton(SurfaceStyle s) => DesignCircleButton(
+      icon: Icons.close,
+      label: '关闭传文件',
+      tooltip: true,
+      onTap: () => Navigator.pop(context),
+      size: Design.dz(36),
+      iconSize: Design.dz(15),
+      iconColor: s.nocturne ? s.text.withValues(alpha: .70) : s.text);
 
   /// `.ft-qr`：204 见方的浅色码箱（内衬 8）→ 188 的码，下面地址与说明。
   Widget _qrBlock(SurfaceStyle s, String url) => Padding(

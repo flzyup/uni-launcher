@@ -72,105 +72,48 @@ Future<void> showClimatePanel(
             bool valueLive(String key) =>
                 demo || VehicleField.fromNative(n, key).valid;
 
-            /// `.cmode`：48 高、圆角 13；选中是强调色渐变实底 + acc-d 字。
-            ///
-            /// 配色按皮肤分两路：
-            /// - 暗夜：完全照 `.cmode` 画（6% 底 / 16% 描边、字 58%、选中投影
-            ///   55%），`ChoiceButton` 那套 `.opt` 的字是 86%、投影 45%，
-            ///   摆在这排上未选中太亮、选中太淡，所以这里自绘。
-            /// - 经典 / 蓝玻璃：交给 [ChoiceButton]，选中态走各自的
-            ///   `selectionStyle`（蓝玻璃是四角短弧框），浅色深色都成立。
+            /// `.cmode`：48 高、圆角 13；统一走 [ChoiceButton]，与下方「出风方向」
+            /// 及设置页主按钮保持同一套三皮肤材质（暗夜渐变、液态玻璃光学层、经典实色）。
             Widget modePill(String mode, String label,
                 {required bool selected,
                 required double flex,
                 Widget Function(Color fg)? icon}) {
               final writable = climateWritable(n, mode);
-              final fg = !writable
-                  ? s.disabled
-                  : selected
-                      ? s.accentText
-                      : s.text;
               final onTap = !writable
                   ? null
                   : () => mode == 'power'
                       ? c.command('climate-power')
                       : c.command('climate-mode', value: mode);
-              Widget content(Color color) => FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (icon != null) ...[
-                      icon(color),
-                      SizedBox(width: Design.dz(8))
-                    ],
-                    Text(label,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: TextStyle(
-                            fontSize: Design.dz(15),
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.w400,
-                            color: color))
-                  ]));
-              if (!s.nocturne) {
-                return Expanded(
-                    flex: (flex * 100).round(),
-                    child: Opacity(
-                        opacity: 1,
-                        child: ChoiceButton(
-                            key: ValueKey('climate-mode-$mode'),
-                            selected: selected,
-                            onPressed: onTap,
-                            kind: ChoiceKind.filled,
-                            height: 48,
-                            radius: 13,
-                            padding: EdgeInsets.zero,
-                            child: content(!writable
-                                ? s.disabled
-                                : ChoiceButton.foregroundOf(
-                                    s, ChoiceKind.filled, selected)))));
-              }
+              final fg = !writable
+                  ? s.disabled
+                  : ChoiceButton.foregroundOf(s, ChoiceKind.filled, selected);
               return Expanded(
                   flex: (flex * 100).round(),
-                  child: Semantics(
-                      button: true,
+                  child: ChoiceButton(
+                      key: ValueKey('climate-mode-$mode'),
                       selected: selected,
-                      child: GestureDetector(
-                          key: ValueKey('climate-mode-$mode'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: onTap,
-                          child: Container(
-                              height: Design.dz(48),
-                              decoration: BoxDecoration(
-                                  borderRadius:
-                                      BorderRadius.circular(s.controlRadius),
-                                  color: selected
-                                      ? null
-                                      : ink.withValues(alpha: .06),
-                                  border: selected
-                                      ? null
-                                      : Border.all(
-                                          color: ink.withValues(alpha: .16)),
-                                  // 稿子 `.cmode.on` 还有一层 accent 投影：
-                                  // `0 8px 22px -8px rgba(var(--acc),.55)`。
-                                  boxShadow: selected
-                                      ? [
-                                          BoxShadow(
-                                              color: s.accent
-                                                  .withValues(alpha: .55),
-                                              offset: Offset(0, Design.dz(8)),
-                                              blurRadius: Design.dz(22),
-                                              spreadRadius: Design.dz(-8))
-                                        ]
-                                      : null,
-                                  gradient: selected
-                                      ? LinearGradient(
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
-                                          transform: GradientRotation(
-                                              -10 * math.pi / 180),
-                                          colors: [s.accentHi, s.accentLo])
-                                      : null),
-                              child: content(fg)))));
+                      onPressed: onTap,
+                      kind: ChoiceKind.filled,
+                      height: 48,
+                      radius: 13,
+                      padding: EdgeInsets.symmetric(horizontal: Design.dz(10)),
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (icon != null) ...[
+                              icon(fg),
+                              SizedBox(width: Design.dz(8))
+                            ],
+                            Text(label,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                    fontSize: Design.dz(15),
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: fg))
+                          ]))));
             }
 
             return SingleChildScrollView(
@@ -191,32 +134,20 @@ Future<void> showClimatePanel(
                             SizedBox(height: Design.dz(4)),
                             Text('操作预览 · 不控制车辆',
                                 style: TextStyle(
-                                    fontSize: Design.dz(12.5),
-                                    color: ink.withValues(alpha: .42)))
+                                    fontSize: Design.dz(12.5), color: s.muted))
                           ]
                         ]),
                     const Spacer(),
-                    Tooltip(
-                        message: '关闭空调',
-                        child: Semantics(
-                            button: true,
-                            label: '关闭空调',
-                            child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => Navigator.pop(context),
-                                child: Container(
-                                    width: Design.dz(36),
-                                    height: Design.dz(36),
-                                    decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: ink.withValues(alpha: .06),
-                                        border: Border.all(
-                                            color: ink.withValues(alpha: .09))),
-                                    child: Center(
-                                        child: Icon(Icons.close,
-                                            size: Design.dz(15),
-                                            color:
-                                                ink.withValues(alpha: .70)))))))
+                    DesignCircleButton(
+                        icon: Icons.close,
+                        label: '关闭空调',
+                        tooltip: true,
+                        onTap: () => Navigator.pop(context),
+                        size: Design.dz(36),
+                        iconSize: Design.dz(15),
+                        iconColor: s.nocturne
+                            ? ink.withValues(alpha: .70)
+                            : ink)
                   ]),
                   SizedBox(height: Design.dz(16)),
                   _caption(context, '温度与风量', top: 0),
@@ -349,8 +280,7 @@ Future<void> showClimatePanel(
                         child: Text(vehicleCommandLabel(n),
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                                fontSize: Design.dz(12),
-                                color: ink.withValues(alpha: .42)))),
+                                fontSize: Design.dz(12), color: s.muted))),
                 ]));
           }));
 }
@@ -386,9 +316,7 @@ Widget _tempCard(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title,
-                style: TextStyle(
-                    fontSize: Design.dz(12.5),
-                    color: ink.withValues(alpha: .42))),
+                style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
             SizedBox(height: Design.dz(8)),
             // 与风量卡那 44 高的虚线圆环同高，三张卡的中线才对得齐。
             SizedBox(
@@ -425,14 +353,18 @@ Widget _tempCard(
             SizedBox(height: Design.dz(10)),
             Row(children: [
               Icon(Icons.ac_unit,
-                  size: Design.dz(11),
-                  color: const Color(0xFF6FD3FF).withValues(alpha: .6)),
+                  size: Design.dz(12),
+                  color: s.dark
+                      ? const Color(0xFF7AD2FF)
+                      : const Color(0xFF085E9E)),
               SizedBox(width: Design.dz(8)),
               Expanded(child: _TempBar(position: pos)),
               SizedBox(width: Design.dz(8)),
               Icon(Icons.wb_sunny_outlined,
-                  size: Design.dz(11),
-                  color: const Color(0xFFFFB057).withValues(alpha: .65))
+                  size: Design.dz(12),
+                  color: s.dark
+                      ? const Color(0xFFFFC278)
+                      : const Color(0xFFB85200))
             ])
           ])));
 }
@@ -443,7 +375,9 @@ class _TempBar extends StatelessWidget {
   const _TempBar({required this.position});
   @override
   Widget build(BuildContext context) {
-    final ink = SurfaceStyle.of(context).text;
+    final s = SurfaceStyle.of(context), ink = s.text;
+    final cool = s.dark ? const Color(0xFF6FD3FF) : const Color(0xFF0E6DB4);
+    final warm = s.dark ? const Color(0xFFFFB057) : const Color(0xFFB85200);
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth;
       return SizedBox(
@@ -458,10 +392,10 @@ class _TempBar extends StatelessWidget {
                     decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(Design.dz(2)),
                         gradient: LinearGradient(colors: [
-                          const Color(0xFF6FD3FF).withValues(alpha: .55),
-                          ink.withValues(alpha: .08),
-                          ink.withValues(alpha: .08),
-                          const Color(0xFFFFB057).withValues(alpha: .60)
+                          cool.withValues(alpha: s.dark ? .65 : .72),
+                          ink.withValues(alpha: .10),
+                          ink.withValues(alpha: .10),
+                          warm.withValues(alpha: s.dark ? .70 : .75)
                         ], stops: const [
                           0,
                           .45,
@@ -514,9 +448,7 @@ Widget _fanCard(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('风量',
-                style: TextStyle(
-                    fontSize: Design.dz(12.5),
-                    color: ink.withValues(alpha: .42))),
+                style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
             SizedBox(height: Design.dz(8)),
             Row(children: [
               SpecStepButton(
@@ -573,10 +505,10 @@ Widget _fanCard(
                   maxLines: 1,
                   softWrap: false,
                   style: TextStyle(
-                      fontSize: Design.dz(10.5),
+                      fontSize: Design.dz(11),
                       height: 1.0,
                       letterSpacing: Design.dz(.6),
-                      color: s.accent.withValues(alpha: .75)))
+                      color: s.tintedText))
             ])
           ])));
 }

@@ -6,6 +6,8 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_type.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
+import 'liquid_material.dart';
+import 'liquid_press.dart';
 import 'setting_block.dart';
 import 'choice_button.dart';
 
@@ -486,22 +488,14 @@ class VehicleMemorySettings extends StatelessWidget {
       {required String name, required bool demo}) {
     final state = '${plan['state'] ?? ''}';
     final reason = '${plan['reason'] ?? ''}'.trim();
-    return Tooltip(
-        message: [
-          timing(plan['delay']),
-          _bootState(state),
-          if (reason.isNotEmpty) reason
-        ].where((part) => part.isNotEmpty).join(' · '),
-        child: Container(
-            key: ValueKey('boot-plan-${plan['key']}'),
-            width: Design.dz(168),
-            height: Design.dz(64),
+    final radius = BorderRadius.circular(s.controlRadius);
+    final planBody = SizedBox(
+        key: ValueKey('boot-plan-${plan['key']}'),
+        width: Design.dz(168),
+        height: Design.dz(64),
+        child: Padding(
             padding: EdgeInsets.fromLTRB(
                 Design.dz(14), Design.dz(9), Design.dz(8), Design.dz(9)),
-            decoration: BoxDecoration(
-                color: s.text.withValues(alpha: .022),
-                border: Border.all(color: s.text.withValues(alpha: .08)),
-                borderRadius: BorderRadius.circular(Design.dz(14))),
             child: Row(children: [
               Expanded(
                   child: Column(
@@ -544,6 +538,23 @@ class VehicleMemorySettings extends StatelessWidget {
                         value: '${plan['key']}'))
               ])
             ])));
+    return Tooltip(
+        message: [
+          timing(plan['delay']),
+          _bootState(state),
+          if (reason.isNotEmpty) reason
+        ].where((part) => part.isNotEmpty).join(' · '),
+        child: s.liquidGlass
+            ? LiquidMaterial(radius: radius, shadow: false, child: planBody)
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                    color: s.nocturne ? s.text.withValues(alpha: .022) : s.soft,
+                    border: Border.all(
+                        color: s.nocturne
+                            ? s.text.withValues(alpha: .08)
+                            : s.edge),
+                    borderRadius: radius),
+                child: planBody));
   }
 
   Widget _tileIcon(
@@ -563,35 +574,47 @@ class VehicleMemorySettings extends StatelessWidget {
                   height: Design.dz(20),
                   child: Icon(icon, size: Design.dz(16), color: color))));
 
-  /// 「＋ 添加计划」小卡（`.plan.add`，虚线框在 Flutter 里用弱实线代替）。
+  /// 「＋ 添加计划」小卡（`.plan.add`），按当前主题渲染。
   Widget _addPlanTile(
-          BuildContext context,
-          LauncherController c,
-          Map<String, Map<String, dynamic>> appsById,
-          int maxDelay,
-          SurfaceStyle s) =>
-      InkWell(
-          key: const ValueKey('boot-launch-add'),
-          borderRadius: BorderRadius.circular(Design.dz(14)),
-          onTap: () => _addPlan(context, c, appsById, maxDelay),
-          child: Container(
-              width: Design.dz(104),
-              height: Design.dz(64),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  border: Border.all(color: s.text.withValues(alpha: .16)),
-                  borderRadius: BorderRadius.circular(Design.dz(14))),
-              child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text('＋',
-                        style:
-                            TextStyle(fontSize: Design.dz(16), color: s.muted)),
-                    SizedBox(height: Design.dz(3)),
-                    Text('添加计划',
-                        style: TextStyle(
-                            fontSize: Design.dz(12.5), color: s.muted))
-                  ])));
+      BuildContext context,
+      LauncherController c,
+      Map<String, Map<String, dynamic>> appsById,
+      int maxDelay,
+      SurfaceStyle s) {
+    final radius = BorderRadius.circular(s.controlRadius);
+    final inner = Material(
+        color: Colors.transparent,
+        child: InkWell(
+            key: const ValueKey('boot-launch-add'),
+            borderRadius: radius,
+            onTap: () => _addPlan(context, c, appsById, maxDelay),
+            child: SizedBox(
+                width: Design.dz(104),
+                height: Design.dz(64),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text('＋',
+                          style: TextStyle(
+                              fontSize: Design.dz(16), color: s.muted)),
+                      SizedBox(height: Design.dz(3)),
+                      Text('添加计划',
+                          style: TextStyle(
+                              fontSize: Design.dz(12.5), color: s.muted))
+                    ]))));
+    return LiquidPress(
+        child: s.liquidGlass
+            ? LiquidMaterial(radius: radius, shadow: false, child: inner)
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                    color: s.nocturne ? Colors.transparent : s.soft,
+                    border: Border.all(
+                        color: s.nocturne
+                            ? s.text.withValues(alpha: .16)
+                            : s.edge),
+                    borderRadius: radius),
+                child: inner));
+  }
 
   /// 启动执行顺序：一条渐隐细线 + 等距节点。
   Widget _bootTimeline(SurfaceStyle s, List<Map<String, dynamic>> plans,

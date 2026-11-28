@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import '../widgets/choice_button.dart';
+import '../widgets/liquid_material.dart';
+import '../widgets/liquid_press.dart';
 import '../widgets/setting_block.dart';
 import '../widgets/launcher_dialog.dart';
 import 'update_controller.dart';
@@ -171,6 +173,8 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController u,
               final busy = u.state == 'downloading' || u.state == 'verifying';
               Widget badge(String label, String v, Color color) => DecoratedBox(
                   decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(
+                          (s.controlRadius * .5).clamp(0.0, Design.px(10))),
                       border: Border.all(color: color),
                       color: color.withValues(alpha: .12)),
                   child: Padding(
@@ -178,6 +182,25 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController u,
                       child: Text('$label  $v',
                           style: TextStyle(
                               color: color, fontSize: Design.px(20)))));
+              Widget secondaryAction(String label, VoidCallback onPressed) {
+                final button = OutlinedButton(
+                    onPressed: onPressed,
+                    style: s.liquidGlass
+                        ? s.weakSelectionStyle(false).copyWith(
+                            side:
+                                const WidgetStatePropertyAll(BorderSide.none),
+                            backgroundColor: const WidgetStatePropertyAll(
+                                Colors.transparent))
+                        : null,
+                    child: Text(label));
+                return LiquidPress(
+                    child: s.liquidGlass
+                        ? LiquidMaterial(
+                            radius: BorderRadius.circular(s.controlRadius),
+                            shadow: false,
+                            child: button)
+                        : button);
+              }
               return SingleChildScrollView(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,32 +247,28 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController u,
                     SizedBox(height: Design.px(22)),
                     Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                       if (busy && u.state == 'downloading')
-                        OutlinedButton(
-                            onPressed: u.cancel, child: const Text('取消下载')),
+                        secondaryAction('取消下载', u.cancel),
                       if (u.state == 'found') ...[
-                        OutlinedButton(
-                            onPressed: () {
-                              u.dismiss();
-                              Navigator.pop(context);
-                            },
-                            child: const Text('稍后提醒')),
+                        secondaryAction('稍后提醒', () {
+                          u.dismiss();
+                          Navigator.pop(context);
+                        }),
                         SizedBox(width: Design.px(12)),
-                        FilledButton(
-                            onPressed: () => u.download(),
-                            child: Text(
-                                '下载更新${a is Map && a['size_bytes'] is num ? '  ${(a['size_bytes'] / 1024 / 1024).toStringAsFixed(1)} MB' : ''}'))
+                        LiquidPress(
+                            child: FilledButton(
+                                onPressed: () => u.download(),
+                                child: Text(
+                                    '下载更新${a is Map && a['size_bytes'] is num ? '  ${(a['size_bytes'] / 1024 / 1024).toStringAsFixed(1)} MB' : ''}')))
                       ],
                       if (u.state == 'error' ||
                           u.state == 'invalid-package' ||
                           u.state == 'idle' ||
                           u.state == 'incompatible' ||
                           u.state == 'latest')
-                        OutlinedButton(
-                            onPressed: () => u.check(manual: true),
-                            child: const Text('重新检查')),
+                        secondaryAction(
+                            '重新检查', () => u.check(manual: true)),
                       if (u.state == 'permission' || u.state == 'install')
-                        OutlinedButton(
-                            onPressed: u.install, child: const Text('重新打开安装'))
+                        secondaryAction('重新打开安装', u.install)
                     ])
                   ]));
             }));

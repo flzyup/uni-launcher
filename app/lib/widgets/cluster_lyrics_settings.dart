@@ -8,6 +8,8 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_type.dart';
 import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
+import 'liquid_material.dart';
+import 'liquid_press.dart';
 import 'setting_block.dart';
 
 /// Settings for the lyric cast: which display the words land on, where exactly they sit on
@@ -523,17 +525,39 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
   }
 
   Widget _stepButton(IconData icon, String key, VoidCallback? onTap) =>
-      SizedBox(
-          width: Design.dz(Design.compactControlHeight),
-          height: Design.dz(Design.compactControlHeight),
-          child: OutlinedButton(
-              key: ValueKey(key),
-              style: OutlinedButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-              onPressed: onTap,
-              child: Icon(icon, size: Design.dz(16))));
+      Builder(builder: (context) {
+        final s = SurfaceStyle.of(context);
+        final button = OutlinedButton(
+            key: ValueKey(key),
+            style: s.weakSelectionStyle(false).copyWith(
+                backgroundColor: s.liquidGlass
+                    ? const WidgetStatePropertyAll(Colors.transparent)
+                    : s.nocturne
+                        ? WidgetStatePropertyAll(s.text.withValues(alpha: .05))
+                        : null,
+                side: s.liquidGlass
+                    ? const WidgetStatePropertyAll(BorderSide.none)
+                    : s.nocturne
+                        ? WidgetStatePropertyAll(
+                            BorderSide(color: s.text.withValues(alpha: .10)))
+                        : null,
+                padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                minimumSize: const WidgetStatePropertyAll(Size.zero),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            onPressed: onTap,
+            child: Icon(icon, size: Design.dz(16)));
+        return SizedBox(
+            width: Design.dz(Design.compactControlHeight),
+            height: Design.dz(Design.compactControlHeight),
+            child: LiquidPress(
+                enabled: onTap != null,
+                child: s.liquidGlass
+                    ? LiquidMaterial(
+                        radius: BorderRadius.circular(s.controlRadius),
+                        shadow: false,
+                        child: button)
+                    : button));
+      });
 
   /// 紧凑开关行。
   ///

@@ -129,14 +129,17 @@ class _LibraryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context), tint = _tint(s);
-    return Material(
-        color: s.text.withValues(alpha: .035),
-        // 深蓝玻璃那套有自己的框架描边（technicalFrame），别把它覆盖成圆角矩形。
-        shape: s.technicalFrame
-            ? s.controlShape().copyWith(side: s.controlSide(false))
-            : RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(s.controlRadius),
-                side: BorderSide(color: s.text.withValues(alpha: .08))),
+    final radius = BorderRadius.circular(s.controlRadius);
+    final tile = Material(
+        color: s.liquidGlass
+            ? Colors.transparent
+            : (s.nocturne ? s.text.withValues(alpha: .035) : s.soft),
+        shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: s.liquidGlass
+                ? BorderSide.none
+                : BorderSide(
+                    color: s.nocturne ? s.text.withValues(alpha: .08) : s.edge)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
             key: ValueKey('add-${spec.type}'),
@@ -213,6 +216,10 @@ class _LibraryTile extends StatelessWidget {
                           style: TextStyle(
                               fontSize: Design.dz(12), color: s.muted)),
                     ]))));
+    return LiquidPress(
+        child: s.liquidGlass
+            ? LiquidMaterial(radius: radius, shadow: false, child: tile)
+            : tile);
   }
 }
 
@@ -395,8 +402,7 @@ class _CardEditorState extends State<_CardEditor> {
   }
 }
 
-/// 稿子 `#f17` 的尺寸块：74 高、圆角 14，选中 = 50% 主题色描边 + 8% 同色底 +
-/// 文案「4×3 · 当前」，未选 = 10% 墨色描边 + 次要文字。
+/// 稿子 `#f17` 的尺寸块：74 高，统一走 [ChoiceButton] 按当前皮肤渲染。
 class _SizeOption extends StatelessWidget {
   final (int, int) size;
   final bool selected;
@@ -408,29 +414,26 @@ class _SizeOption extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     final label = '${size.$1}×${size.$2}${selected ? ' · 当前' : ''}';
     return Semantics(
-        button: true,
         selected: selected,
         label: '${size.$1} × ${size.$2}',
-        child: Material(
-            color: selected ? s.accent.withValues(alpha: .08) : Colors.transparent,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(Design.dz(14)),
-                side: BorderSide(
+        child: ChoiceButton(
+            key: ValueKey('card-size-${size.$1}-${size.$2}'),
+            kind: ChoiceKind.tinted,
+            selected: selected,
+            height: 74,
+            radius: 14,
+            padding: EdgeInsets.symmetric(horizontal: Design.dz(8)),
+            selectedFill: s.accent.withValues(alpha: .08),
+            selectedBorder: s.accent.withValues(alpha: .5),
+            border: s.text.withValues(alpha: .1),
+            onPressed: onTap,
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: Design.dz(13),
                     color: selected
-                        ? s.accent.withValues(alpha: .5)
-                        : s.text.withValues(alpha: .1))),
-            child: InkWell(
-                key: ValueKey('card-size-${size.$1}-${size.$2}'),
-                onTap: onTap,
-                borderRadius: BorderRadius.circular(Design.dz(14)),
-                child: SizedBox(
-                    height: Design.dz(74),
-                    child: Center(
-                        child: Text(label,
-                            style: TextStyle(
-                                fontSize: Design.dz(13),
-                                color: selected
-                                    ? s.text.withValues(alpha: .85)
-                                    : s.muted)))))));
+                        ? (s.nocturne
+                            ? s.text.withValues(alpha: .85)
+                            : s.tintedText)
+                        : s.muted))));
   }
 }

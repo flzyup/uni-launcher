@@ -327,7 +327,7 @@ class _Cover extends StatelessWidget {
   }
 }
 
-/// `.pl-ctl .c`：54 圆、5.5% 墨底 + 9% 描边，图标 24。
+/// `.pl-ctl .c`：54 圆控制键，按当前主题渲染。
 class _RoundButton extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -337,29 +337,17 @@ class _RoundButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final enabled = onTap != null;
-    return Semantics(
-        button: true,
-        enabled: enabled,
+    return DesignCircleButton(
+        icon: icon,
         label: label,
-        child: GestureDetector(
-            onTap: onTap,
-            child: Container(
-                width: Design.px(54),
-                height: Design.px(54),
-                decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: s.text.withValues(alpha: .055),
-                    border: Border.all(color: s.text.withValues(alpha: .09))),
-                child: Icon(icon,
-                    size: Design.px(24),
-                    color: enabled
-                        ? s.text.withValues(alpha: .82)
-                        : s.disabled))));
+        onTap: onTap,
+        size: Design.px(54),
+        iconSize: Design.px(24),
+        iconColor: s.nocturne ? s.text.withValues(alpha: .82) : s.text);
   }
 }
 
-/// `.pl-ctl .play`：72 圆、强调色渐变、外圈光。
+/// `.pl-ctl .play`：72 圆播放键，按当前主题渲染。
 class _PlayButton extends StatelessWidget {
   final bool playing;
   final VoidCallback? onTap;
@@ -368,35 +356,54 @@ class _PlayButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final enabled = onTap != null;
-    return Semantics(
-        button: true,
+    final radius = BorderRadius.circular(Design.px(36));
+    final BoxDecoration deco;
+    if (s.nocturne) {
+      deco = BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [s.accentHi, s.accentLo]),
+          boxShadow: [
+            BoxShadow(
+                color: s.accent.withValues(alpha: .10),
+                spreadRadius: Design.px(5)),
+            BoxShadow(
+                color: s.accent.withValues(alpha: .45),
+                offset: Offset(0, Design.px(16)),
+                blurRadius: Design.px(38),
+                spreadRadius: -Design.px(12))
+          ]);
+    } else if (s.liquidGlass) {
+      deco = BoxDecoration(
+          shape: BoxShape.circle,
+          color: s.accent.withValues(alpha: s.dark ? .84 : .92),
+          border: Border.all(
+              color: Colors.white.withValues(alpha: s.dark ? .28 : .52)));
+    } else {
+      deco = BoxDecoration(shape: BoxShape.circle, color: s.accent);
+    }
+    final inner = Container(
+        width: Design.px(72),
+        height: Design.px(72),
+        decoration: deco,
+        child: Icon(playing ? Icons.pause : Icons.play_arrow,
+            size: Design.px(28),
+            color: enabled ? s.accentText : s.disabled));
+    return LiquidPress(
         enabled: enabled,
-        label: playing ? '暂停' : '播放',
-        child: GestureDetector(
-            key: const ValueKey('music-player-toggle'),
-            onTap: onTap,
-            child: Container(
-                width: Design.px(72),
-                height: Design.px(72),
-                decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [s.accentHi, s.accentLo]),
-                    boxShadow: [
-                      BoxShadow(
-                          color: s.accent.withValues(alpha: .10),
-                          spreadRadius: Design.px(5)),
-                      BoxShadow(
-                          color: s.accent.withValues(alpha: .45),
-                          offset: Offset(0, Design.px(16)),
-                          blurRadius: Design.px(38),
-                          spreadRadius: -Design.px(12))
-                    ]),
-                child: Icon(playing ? Icons.pause : Icons.play_arrow,
-                    size: Design.px(28),
-                    color: enabled ? s.accentText : s.disabled))));
+        child: Semantics(
+            button: true,
+            enabled: enabled,
+            label: playing ? '暂停' : '播放',
+            child: GestureDetector(
+                key: const ValueKey('music-player-toggle'),
+                onTap: onTap,
+                child: s.liquidGlass
+                    ? LiquidMaterial(
+                        radius: radius, shadow: false, child: inner)
+                    : inner)));
   }
 }
 
@@ -493,47 +500,60 @@ class _SourcePill extends StatelessWidget {
             ],
         builder: (context, state) {
           final demo = mediaIsDemo(state);
-          return Material(
+          final radius = BorderRadius.circular(s.controlRadius);
+          final content = Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: Design.px(16), vertical: Design.px(10)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                // 稿子那颗 7px 小圆点：示例态粉色，有真实会话时取强调色。
+                Container(
+                    width: Design.px(7),
+                    height: Design.px(7),
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: demo ? const Color(0xFFFF3A3A) : s.accent,
+                        boxShadow: s.nocturne
+                            ? [
+                                BoxShadow(
+                                    color: (demo
+                                            ? const Color(0xFFFF3A3A)
+                                            : s.accent)
+                                        .withValues(alpha: .55),
+                                    blurRadius: Design.px(8))
+                              ]
+                            : null)),
+                SizedBox(width: Design.px(9)),
+                Text(mediaSourceLabel(state),
+                    style: TextStyle(
+                        fontSize: Design.px(14.5),
+                        color: s.nocturne
+                            ? s.text.withValues(alpha: .78)
+                            : s.text)),
+                SizedBox(width: Design.px(8)),
+                Icon(Icons.keyboard_arrow_down,
+                    size: Design.px(16), color: s.muted),
+              ]));
+          final ink = Material(
               type: MaterialType.transparency,
               child: InkWell(
                   key: const ValueKey('media-app-picker'),
                   onTap: () => showMusicPicker(context, controller),
-                  borderRadius: BorderRadius.circular(Design.px(14)),
-                  child: Container(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: Design.px(16), vertical: Design.px(10)),
+                  borderRadius: radius,
+                  child: content));
+          return LiquidPress(
+              child: s.liquidGlass
+                  ? LiquidMaterial(radius: radius, shadow: false, child: ink)
+                  : DecoratedBox(
                       decoration: BoxDecoration(
-                          color: s.text.withValues(alpha: .05),
-                          borderRadius: BorderRadius.circular(Design.px(14)),
-                          border:
-                              Border.all(color: s.text.withValues(alpha: .10))),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        // 稿子那颗 7px 小圆点：示例态粉色，有真实会话时取强调色。
-                        Container(
-                            width: Design.px(7),
-                            height: Design.px(7),
-                            decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color:
-                                    demo ? const Color(0xFFFF3A3A) : s.accent,
-                                boxShadow: [
-                                  BoxShadow(
-                                      color: (demo
-                                              ? const Color(0xFFFF3A3A)
-                                              : s.accent)
-                                          .withValues(alpha: .55),
-                                      blurRadius: Design.px(8))
-                                ])),
-                        SizedBox(width: Design.px(9)),
-                        Text(mediaSourceLabel(state),
-                            style: TextStyle(
-                                fontSize: Design.px(14.5),
-                                color: s.text.withValues(alpha: .78))),
-                        SizedBox(width: Design.px(8)),
-                        Icon(Icons.keyboard_arrow_down,
-                            size: Design.px(16),
-                            color: s.text.withValues(alpha: .42)),
-                      ]))));
+                          color: s.nocturne
+                              ? s.text.withValues(alpha: .05)
+                              : s.soft,
+                          borderRadius: radius,
+                          border: Border.all(
+                              color: s.nocturne
+                                  ? s.text.withValues(alpha: .10)
+                                  : s.edge)),
+                      child: ink));
         });
   }
 }

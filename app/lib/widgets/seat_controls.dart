@@ -5,30 +5,66 @@ import '../controller/launcher_controller.dart';
 import '../model/seat_control.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
-import 'choice_button.dart';
+import 'liquid_material.dart';
+import 'liquid_press.dart';
 import 'oem_climate_icon.dart';
 import 'spec_panel.dart';
 
-/// 设计稿 `.sg`：44 高、圆角 12、15px；通风是青色系（`.b`）、加热是橙色系
-/// （`.h`）、中性「关」是墨色系；选中态换成实色渐变 + 深色字。
-///
-/// 主驾一条七档（通风 3/2/1、关、加热 1/2/3），副驾四条（关、加热 1/2/3）。
+enum _SeatRole { vent, heat, off }
+
+/// 通风 / 加热在浅色与深色模式下的语义色板，所有文字与底色组合均经 WCAG >= 4.5:1 校准。
+class _SeatPalette {
+  final Color ink;
+  final Color fill;
+  final Color deep;
+  final Color onFill;
+  const _SeatPalette(
+      {required this.ink,
+      required this.fill,
+      required this.deep,
+      required this.onFill});
+
+  static _SeatPalette of(SurfaceStyle s, _SeatRole role) {
+    if (role == _SeatRole.vent) {
+      return s.dark
+          ? const _SeatPalette(
+              ink: Color(0xFF7AD2FF),
+              fill: Color(0xFF64C8FF),
+              deep: Color(0xFF3D9BE0),
+              onFill: Color(0xFF04121E))
+          : const _SeatPalette(
+              ink: Color(0xFF085E9E),
+              fill: Color(0xFF0E6DB4),
+              deep: Color(0xFF0A558F),
+              onFill: Colors.white);
+    }
+    return s.dark
+        ? const _SeatPalette(
+            ink: Color(0xFFFFC278),
+            fill: Color(0xFFFFB25C),
+            deep: Color(0xFFE8933A),
+            onFill: Color(0xFF1F1104))
+        : const _SeatPalette(
+            ink: Color(0xFFA64B00),
+            fill: Color(0xFFB85200),
+            deep: Color(0xFF964100),
+            onFill: Colors.white);
+  }
+}
+
+/// 设计稿 `.sg`：44 高档位键；主驾七档（通风 3/2/1、关、加热 1/2/3），副驾四档（关、加热 1/2/3）。
+/// 三套主题（暗夜 / 液态玻璃 / 经典）各自沿用对应皮肤的按钮材质，通风冷蓝与加热暖橙在明暗两态均保持清晰可读。
 class SeatControls extends StatelessWidget {
   final LauncherController controller;
   final Map<String, dynamic> native;
   const SeatControls(
       {super.key, required this.controller, required this.native});
 
-  static const _ventColor = Color(0xFF64C8FF);
-  static const _heatColor = Color(0xFFFFB25C);
-  // 稿子 `.sg.b.on / .sg.h.on` 的渐变上下端与深色字，不是简单压暗。
-  static const _ventDeep = Color(0xFF3D9BE0);
-  static const _heatDeep = Color(0xFFE8933A);
-  static const _ventInk = Color(0xFF04121E);
-  static const _heatInk = Color(0xFF1F1104);
-
   @override
   Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final vent = _SeatPalette.of(s, _SeatRole.vent);
+    final heat = _SeatPalette.of(s, _SeatRole.heat);
     final driverHeat = SeatControlState.fromNative(native, 'driverHeat');
     final driverVent = SeatControlState.fromNative(native, 'driverVent');
     final passengerHeat = SeatControlState.fromNative(native, 'passengerHeat');
@@ -45,23 +81,27 @@ class SeatControls extends StatelessWidget {
               ],
               chips: [
                 _SeatChip(
+                    key: const ValueKey('seat-chip-driverVent'),
+                    active: (driverVent.level ?? 0) > 0,
                     icon: OemSeatIcon(
                         ventilation: true,
                         level: driverVent.level,
-                        color: _ventColor,
+                        color: vent.ink,
                         size: Design.dz(22)),
-                    color: _ventColor,
+                    role: _SeatRole.vent,
                     label: driverVent.level == null
                         ? '通风 · —'
                         : (driverVent.level == 0
                             ? '通风 · 关'
                             : '通风 · ${driverVent.level}')),
                 _SeatChip(
+                    key: const ValueKey('seat-chip-driverHeat'),
+                    active: (driverHeat.level ?? 0) > 0,
                     icon: OemSeatIcon(
                         level: driverHeat.level,
-                        color: _heatColor,
+                        color: heat.ink,
                         size: Design.dz(22)),
-                    color: _heatColor,
+                    role: _SeatRole.heat,
                     label: driverHeat.level == null
                         ? '加热 · —'
                         : (driverHeat.level == 0
@@ -76,7 +116,7 @@ class SeatControls extends StatelessWidget {
                       enabled: driverVent.writable,
                       label: '$level',
                       selected: driverVent.level == level,
-                      color: _ventColor,
+                      role: _SeatRole.vent,
                       onTap: () => controller.command('seat-vent',
                           zone: 'left', value: '$level')),
                 _SeatStep(
@@ -89,6 +129,7 @@ class SeatControls extends StatelessWidget {
                             driverVent.writable),
                     label: '关',
                     selected: driverHeat.level == 0 && driverVent.level == 0,
+                    role: _SeatRole.off,
                     onTap: () {
                       if ((driverHeat.level ?? 0) > 0) {
                         controller.command('seat-heat',
@@ -104,14 +145,22 @@ class SeatControls extends StatelessWidget {
                       enabled: driverHeat.writable,
                       label: '$level',
                       selected: driverHeat.level == level,
-                      color: _heatColor,
+                      role: _SeatRole.heat,
                       onTap: () => controller.command('seat-heat',
                           zone: 'left', value: '$level')),
               ],
               footer: const [
-                _SeatFooter(label: '‹ 通风', flex: 3, color: _ventColor),
+                _SeatFooter(
+                    key: ValueKey('seat-footer-driverVent'),
+                    label: '‹ 通风',
+                    flex: 3,
+                    role: _SeatRole.vent),
                 Spacer(flex: 1),
-                _SeatFooter(label: '加热 ›', flex: 3, color: _heatColor),
+                _SeatFooter(
+                    key: ValueKey('seat-footer-driverHeat'),
+                    label: '加热 ›',
+                    flex: 3,
+                    role: _SeatRole.heat),
               ])),
       SizedBox(width: Design.dz(14)),
       Expanded(
@@ -122,12 +171,14 @@ class SeatControls extends StatelessWidget {
               unknown: [if (passengerHeat.level == null) 'passengerHeat'],
               chips: [
                 _SeatChip(
+                    key: const ValueKey('seat-chip-passengerHeat'),
+                    active: (passengerHeat.level ?? 0) > 0,
                     icon: OemSeatIcon(
                         passenger: true,
                         level: passengerHeat.level,
-                        color: _heatColor,
+                        color: heat.ink,
                         size: Design.dz(22)),
-                    color: _heatColor,
+                    role: _SeatRole.heat,
                     label: passengerHeat.level == null
                         ? '加热 · —'
                         : (passengerHeat.level == 0
@@ -140,6 +191,7 @@ class SeatControls extends StatelessWidget {
                     key: const ValueKey('seat-passengerHeat-0'),
                     label: '关',
                     selected: passengerHeat.level == 0,
+                    role: _SeatRole.off,
                     onTap: () => controller.command('seat-heat',
                         zone: 'right', value: '0')),
                 for (final level in [1, 2, 3])
@@ -147,40 +199,75 @@ class SeatControls extends StatelessWidget {
                       key: ValueKey('seat-passengerHeat-$level'),
                       label: '$level',
                       selected: passengerHeat.level == level,
-                      color: _heatColor,
+                      role: _SeatRole.heat,
                       onTap: () => controller.command('seat-heat',
                           zone: 'right', value: '$level')),
               ],
               footer: const [
                 Spacer(flex: 1),
-                _SeatFooter(label: '加热 ›', flex: 3, color: _heatColor),
+                _SeatFooter(
+                    key: ValueKey('seat-footer-passengerHeat'),
+                    label: '加热 ›',
+                    flex: 3,
+                    role: _SeatRole.heat),
               ]))
     ]);
   }
 }
 
-/// 标题右侧那枚「通风 · 关」小标签：7% 同色底 + 22% 描边 + 11.5 字号。
+/// 标题行状态胶囊（「通风 · 关」「加热 · 1」），按当前皮肤与明暗保证对比度。
 class _SeatChip extends StatelessWidget {
   final Widget icon;
   final String label;
-  final Color color;
+  final _SeatRole role;
+  final bool active;
   const _SeatChip(
-      {required this.icon, required this.label, required this.color});
+      {super.key,
+      required this.icon,
+      required this.label,
+      required this.role,
+      required this.active});
   @override
-  Widget build(BuildContext context) => Container(
-      padding: EdgeInsets.fromLTRB(
-          Design.dz(6), Design.dz(3), Design.dz(9), Design.dz(3)),
-      decoration: BoxDecoration(
-          color: color.withValues(alpha: .07),
-          border: Border.all(color: color.withValues(alpha: .22)),
-          borderRadius: BorderRadius.circular(Design.dz(9))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        icon,
-        SizedBox(width: Design.dz(5)),
-        Text(label,
-            style: TextStyle(
-                fontSize: Design.dz(11.5), color: color.withValues(alpha: .85)))
-      ]));
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final p = _SeatPalette.of(s, role);
+    final radius = BorderRadius.circular(
+        (s.controlRadius * .56).clamp(0.0, Design.dz(10)));
+    final inner = Padding(
+        padding: EdgeInsets.fromLTRB(
+            Design.dz(7), Design.dz(3.5), Design.dz(10), Design.dz(3.5)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          icon,
+          SizedBox(width: Design.dz(5)),
+          Text(label,
+              style: TextStyle(
+                  fontSize: Design.dz(12.5),
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: p.ink))
+        ]));
+    if (s.liquidGlass) {
+      return LiquidMaterial(
+          radius: radius,
+          shadow: false,
+          child: DecoratedBox(
+              decoration: BoxDecoration(
+                  color: p.fill.withValues(
+                      alpha: active
+                          ? (s.dark ? .20 : .14)
+                          : (s.dark ? .10 : .08)),
+                  borderRadius: radius),
+              child: inner));
+    }
+    return DecoratedBox(
+        decoration: BoxDecoration(
+            color: p.fill.withValues(
+                alpha: active ? (s.dark ? .16 : .12) : (s.dark ? .08 : .07)),
+            border: Border.all(
+                color: p.ink.withValues(
+                    alpha: active ? (s.dark ? .42 : .36) : (s.dark ? .26 : .22))),
+            borderRadius: radius),
+        child: inner);
+  }
 }
 
 class _SeatCard extends StatelessWidget {
@@ -213,7 +300,8 @@ class _SeatCard extends StatelessWidget {
             Text(title,
                 style: TextStyle(
                     fontSize: Design.dz(14.5),
-                    color: ink.withValues(alpha: .85))),
+                    fontWeight: FontWeight.w500,
+                    color: ink.withValues(alpha: .88))),
             // 读不到车辆状态时在名字后面点一个破折号，与稿子的空值一致。
             for (final key in unknown)
               Padding(
@@ -221,8 +309,7 @@ class _SeatCard extends StatelessWidget {
                   child: Text('—',
                       key: ValueKey('seat-unknown-$key'),
                       style: TextStyle(
-                          fontSize: Design.dz(13),
-                          color: ink.withValues(alpha: .35)))),
+                          fontSize: Design.dz(13), color: s.muted))),
             // 稿子里第一枚标签紧跟车名（左），其余靠右（主驾的「加热」）。
             if (leadingChip && chips.isNotEmpty) ...[
               SizedBox(width: Design.dz(12)),
@@ -247,117 +334,146 @@ class _SeatCard extends StatelessWidget {
         ]));
   }
 
-  /// `.sg` 的选中/未选中两套底：选中是实色渐变 + 深字，未选中是同色 4% 底 +
-  /// 35% 描边 + 同色 75% 字。按钮本体仍用 [OutlinedButton]，方便读屏和测试
-  /// 直接读 `onPressed`。
+  /// 档位按钮：三套主题统一材质，同时保留通风冷蓝、加热暖橙、关闭中性的清晰语义。
+  /// 按钮本体保留 [OutlinedButton] + `step.key`，便于读屏与契约测试直接读取 `onPressed`。
   Widget _step(_SeatStep step, SurfaceStyle s, Color ink) {
-    final accent = step.color;
     final on = step.selected;
+    final enabled = writable && step.enabled;
     final radius = BorderRadius.circular(s.controlRadius);
-    // 经典 / 蓝玻璃没有「通风青」「加热橙」这套档位色，交给统一的选择控件，
-    // 选中态由皮肤自己给（蓝玻璃是四角短弧框），与同页的空调模式一致。
-    if (!s.nocturne) {
-      return ChoiceButton(
-          key: step.key,
-          selected: on,
-          onPressed: writable && step.enabled ? step.onTap : null,
-          kind: ChoiceKind.filled,
-          height: 44,
-          radius: 12,
-          padding: EdgeInsets.zero,
-          child: Text(step.label, style: TextStyle(fontSize: Design.dz(15))));
+    final isOff = step.role == _SeatRole.off;
+    final palette = isOff ? null : _SeatPalette.of(s, step.role);
+
+    final Color foreground;
+    if (!enabled) {
+      foreground = s.disabled;
+    } else if (s.liquidGlass) {
+      foreground = isOff
+          ? (on ? s.selectedText : s.text)
+          : palette!.ink;
+    } else if (on) {
+      foreground = isOff ? s.accentText : palette!.onFill;
+    } else {
+      foreground = isOff ? s.text : palette!.ink;
     }
-    final deep = accent == SeatControls._ventColor
-        ? SeatControls._ventDeep
-        : accent == SeatControls._heatColor
-            ? SeatControls._heatDeep
-            : accent == null
-                ? null
-                : Color.lerp(accent, Colors.black, .16);
-    final onInk = accent == SeatControls._ventColor
-        ? SeatControls._ventInk
-        : SeatControls._heatInk;
-    final List<Color>? gradient =
-        on && accent != null ? [accent, deep ?? accent] : null;
-    final foreground = !step.enabled || !writable
-        ? ink.withValues(alpha: .22)
+
+    final button = OutlinedButton(
+        key: step.key,
+        onPressed: enabled ? step.onTap : null,
+        style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            disabledBackgroundColor: Colors.transparent,
+            side: BorderSide.none,
+            padding: EdgeInsets.zero,
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(borderRadius: radius),
+            foregroundColor: foreground,
+            disabledForegroundColor: foreground),
+        child: Text(step.label,
+            style: TextStyle(
+                fontSize: Design.dz(15),
+                fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                color: foreground)));
+
+    if (s.liquidGlass) {
+      final fillColor = on
+          ? (isOff
+              ? s.accent.withValues(alpha: s.selectionTintOpacity)
+              : palette!.fill.withValues(alpha: s.dark ? .24 : .16))
+          : Colors.transparent;
+      return LiquidPress(
+          enabled: enabled,
+          child: LiquidMaterial(
+              radius: radius,
+              shadow: false,
+              child: DecoratedBox(
+                  decoration:
+                      BoxDecoration(color: fillColor, borderRadius: radius),
+                  child: button)));
+    }
+
+    if (s.nocturne) {
+      final Gradient? gradient = !on || !enabled
+          ? null
+          : isOff
+              ? s.accentFill
+              : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  transform: const GradientRotation(-10 * math.pi / 180),
+                  colors: [palette!.fill, palette.deep]);
+      final glowColor = isOff ? s.accent : palette!.fill;
+      return DecoratedBox(
+          decoration: BoxDecoration(
+              borderRadius: radius,
+              color: gradient != null
+                  ? null
+                  : (!enabled
+                      ? s.soft
+                      : isOff
+                          ? ink.withValues(alpha: .06)
+                          : palette!.fill
+                              .withValues(alpha: s.dark ? .08 : .07)),
+              gradient: gradient,
+              boxShadow: gradient == null
+                  ? null
+                  : [
+                      BoxShadow(
+                          color: glowColor.withValues(alpha: .26),
+                          offset: Offset(0, Design.dz(4)),
+                          blurRadius: Design.dz(12),
+                          spreadRadius: -Design.dz(6))
+                    ],
+              border: gradient != null
+                  ? null
+                  : Border.all(
+                      color: isOff
+                          ? ink.withValues(alpha: .17)
+                          : palette!.ink
+                              .withValues(alpha: s.dark ? .32 : .28))),
+          child: button);
+    }
+
+    // 经典主题：选中态纯色实底、无渐变无投影，未选中走 s.soft + s.edge 描边。
+    final classicBg = !enabled
+        ? s.soft
         : on
-            ? (accent != null ? onInk : s.accent)
-            : accent?.withValues(
-                    alpha: accent == SeatControls._ventColor ? .75 : .8) ??
-                ink.withValues(alpha: .6);
+            ? (isOff ? s.accent : palette!.fill)
+            : s.soft;
+    final classicBorder = on && enabled
+        ? null
+        : Border.all(
+            color: isOff ? s.edge : palette!.ink.withValues(alpha: .26));
     return DecoratedBox(
         decoration: BoxDecoration(
-            borderRadius: radius,
-            color: gradient != null
-                ? null
-                : on
-                    ? s.accent.withValues(alpha: .10)
-                    : accent?.withValues(alpha: .04) ??
-                        ink.withValues(alpha: .02),
-            gradient: gradient == null
-                ? null
-                : LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    transform: GradientRotation(-10 * math.pi / 180),
-                    colors: gradient),
-            // 稿子选中档还有一层同色投影：`0 6px 16px -8px rgba(...,.55)`。
-            boxShadow: gradient == null
-                ? null
-                : [
-                    BoxShadow(
-                        color: accent!.withValues(alpha: .55),
-                        offset: Offset(0, Design.dz(6)),
-                        blurRadius: Design.dz(16),
-                        spreadRadius: Design.dz(-8))
-                  ],
-            border: Border.all(
-                color: gradient != null
-                    ? Colors.transparent
-                    : on
-                        ? s.accent.withValues(alpha: .55)
-                        : accent?.withValues(alpha: .35) ??
-                            ink.withValues(alpha: .08))),
-        child: OutlinedButton(
-            key: step.key,
-            onPressed: writable && step.enabled ? step.onTap : null,
-            style: OutlinedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                disabledBackgroundColor: Colors.transparent,
-                side: BorderSide.none,
-                padding: EdgeInsets.zero,
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(borderRadius: radius),
-                foregroundColor: foreground,
-                disabledForegroundColor: foreground),
-            child: Text(step.label,
-                style: TextStyle(
-                    fontSize: Design.dz(15),
-                    fontWeight: on && gradient != null
-                        ? FontWeight.w600
-                        : on
-                            ? FontWeight.w500
-                            : FontWeight.w400))));
+            borderRadius: radius, color: classicBg, border: classicBorder),
+        child: button);
   }
 }
 
 class _SeatFooter extends StatelessWidget {
   final String label;
   final int flex;
-  final Color color;
+  final _SeatRole role;
   const _SeatFooter(
-      {required this.label, required this.flex, required this.color});
+      {super.key,
+      required this.label,
+      required this.flex,
+      required this.role});
   @override
-  Widget build(BuildContext context) => Expanded(
-      flex: flex,
-      child: Text(label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-              fontSize: Design.dz(10.5),
-              letterSpacing: Design.dz(1.05),
-              color: color.withValues(alpha: .55))));
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final p = _SeatPalette.of(s, role);
+    return Expanded(
+        flex: flex,
+        child: Text(label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                fontSize: Design.dz(12),
+                fontWeight: FontWeight.w500,
+                letterSpacing: Design.dz(.8),
+                color: p.ink)));
+  }
 }
 
 class _SeatStep {
@@ -365,7 +481,7 @@ class _SeatStep {
   final String label;
   final bool selected;
   final bool enabled;
-  final Color? color;
+  final _SeatRole role;
   final VoidCallback onTap;
   const _SeatStep(
       {this.key,
@@ -373,5 +489,5 @@ class _SeatStep {
       required this.selected,
       required this.onTap,
       this.enabled = true,
-      this.color});
+      required this.role});
 }

@@ -9,6 +9,7 @@ import 'choice_button.dart';
 import 'liquid_press.dart';
 import 'liquid_material.dart';
 import 'uni_icon.dart';
+import 'border_beam.dart';
 
 /// 把浮层面板的底色抬到至少 98% 不透明。
 ///
@@ -93,16 +94,17 @@ class GlassSurface extends StatelessWidget {
     final color = dock && s.technicalFrame
         ? s.dock
         : (sheet
-            // 浮层面板背后是**内容**而不是桌面画布，必须给足实底：classic
-            // 浅色的 `surface` 只有 55% 白，底下的卡片、大数字会透上来，
-            // 同一套文字在上半截和下半截对比度不一样，看起来像字重变了
-            // （用户就是这么报的）。暗夜分支早已单独给 0xFA 实底，这里补上
-            // 同一件事，三套皮肤对齐到 98%。
-            ? _opaque(switch (tone) {
-                SurfaceTone.normal => s.surface,
-                SurfaceTone.strong => s.strong,
-                SurfaceTone.soft => s.soft,
-              })
+            ? (s.dark
+                ? _opaque(switch (tone) {
+                    SurfaceTone.normal => s.surface,
+                    SurfaceTone.strong => s.strong,
+                    SurfaceTone.soft => s.soft,
+                  })
+                : (switch (tone) {
+                    SurfaceTone.normal => s.surface,
+                    SurfaceTone.strong => s.strong,
+                    SurfaceTone.soft => s.soft,
+                  }).withValues(alpha: .88))
             : switch (tone) {
                 SurfaceTone.normal => s.surface,
                 SurfaceTone.strong => s.strong,
@@ -197,14 +199,17 @@ class GlassSurface extends StatelessWidget {
         child: clipped);
   }
 
-  Widget _liquid(SurfaceStyle s, BorderRadius shape, Widget body) =>
-      LiquidMaterial(
-          radius: shape,
-          // 菜单、底栏与各类面板共用 Regular 玻璃；内容卡保留较薄材质。
-          sheet: sheet || !card,
-          content: card,
-          shadow: shadow,
-          child: body);
+  Widget _liquid(SurfaceStyle s, BorderRadius shape, Widget body) {
+    // 底栏内的空调与音乐胶囊（tone == soft 且非顶层浮层/卡片）采用内嵌胶囊光学层，
+    // 拥有清晰的磨砂底纹与顶光折射边；其余面板与菜单保持 Regular 玻璃材质。
+    final innerCapsule = tone == SurfaceTone.soft && !sheet && !dock && !card;
+    return LiquidMaterial(
+        radius: shape,
+        sheet: !innerCapsule && (sheet || !card),
+        content: card,
+        shadow: shadow,
+        child: body);
+  }
 
   /// 整页玻璃：压在**桌面**上的一整张（「全部应用」这类铺满的页面）。
   ///
@@ -223,14 +228,10 @@ class GlassSurface extends StatelessWidget {
     // 浅色这层到 91% 白，白描边会整条消失，改用深墨细线：边界清楚，玻璃才
     // 像「一张浮起来的片」而不是糊在壁纸上的一团。
     final edge = borderColor ??
-        (light
-            ? s.text.withValues(alpha: .12)
-            : s.text.withValues(alpha: .08));
+        (light ? s.text.withValues(alpha: .12) : s.text.withValues(alpha: .08));
     return DecoratedBox(
         decoration: BoxDecoration(
-            color: fill,
-            borderRadius: shape,
-            border: Border.all(color: edge)),
+            color: fill, borderRadius: shape, border: Border.all(color: edge)),
         child: ClipRRect(borderRadius: shape, child: body));
   }
 
@@ -282,24 +283,15 @@ class GlassSurface extends StatelessWidget {
             ? LinearGradient(
                 begin: const Alignment(-.2, -.98),
                 end: const Alignment(.2, .98),
-                stops: const [
-                    0,
-                    .42,
-                    .74,
-                    1
-                  ],
+                stops: const [0, .42, .74, 1],
                 // 四档颜色统一在 Nocturne 里定义（黑阶表 / 浅色表）。
-                colors:
-                    lightNocturne ? Nocturne.cardGlassLight : Nocturne.cardGlass)
+                colors: lightNocturne
+                    ? Nocturne.cardGlassLight
+                    : Nocturne.cardGlass)
             : LinearGradient(
                 begin: const Alignment(-.2, -.98),
                 end: const Alignment(.2, .98),
-                stops: const [
-                    0,
-                    .42,
-                    .74,
-                    1
-                  ],
+                stops: const [0, .42, .74, 1],
                 colors: lightNocturne
                     ? const [
                         Color(0x3DFFFFFF),
@@ -390,7 +382,9 @@ class GlassSurface extends StatelessWidget {
               Positioned.fill(
                   child: DecoratedBox(
                       decoration: BoxDecoration(
-                          gradient: fill,
+                          // 浅色暗夜弹层已由上层 veilLight/veilDeep 给出玻璃底，
+                          // 不再叠加第二层 cardGlassLight 白渐变（否则合成 95% 泛白）。
+                          gradient: sheet && lightNocturne ? null : fill,
                           borderRadius: shape,
                           // 浅色这层已经很实，白描边看不见，换深墨细线。
                           border: Border.all(
@@ -439,7 +433,16 @@ class GlassSurface extends StatelessWidget {
                       Colors.white.withValues(alpha: .16),
                       const Color(0x00FFFFFF)
                     ])))),
-              body,
+              if (card && s.dark && s.borderBeam)
+                Positioned.fill(
+                    child: BorderBeam(
+                        radius: shape.topLeft.x,
+                        color: glow ?? s.accent,
+                        lowPower: s.lowPower)),
+              if (card && s.dark && s.borderBeam)
+                RepaintBoundary(child: body)
+              else
+                body,
             ])));
   }
 
@@ -523,12 +526,87 @@ class IconAction extends StatelessWidget {
         enabled = onTap != null || onLongPress != null;
     final fg = !enabled
         ? s.disabled
-        : solid && !s.technicalFrame
+        : solid
             ? s.accentText
             : active
-                ? s.accent
+                ? (s.liquidGlass ? s.selectedText : s.accent)
                 : s.text;
     final effectiveColor = enabled ? (foregroundColor ?? fg) : fg;
+    final radius = BorderRadius.circular(s.controlRadius);
+    final showSurface = framed && (solid || soft || (active && enabled));
+    final Color materialColor;
+    if (!showSurface) {
+      materialColor = Colors.transparent;
+    } else if (s.liquidGlass) {
+      materialColor = solid
+          ? (enabled
+              ? s.accent.withValues(alpha: s.dark ? .82 : .90)
+              : Colors.transparent)
+          : active && enabled
+              ? s.accent.withValues(alpha: s.selectionTintOpacity)
+              : Colors.transparent;
+    } else if (s.nocturne) {
+      materialColor = solid
+          ? Colors.transparent
+          : active && enabled
+              ? s.accent.withValues(alpha: .12)
+              : (soft ? s.text.withValues(alpha: .05) : Colors.transparent);
+    } else {
+      materialColor = solid
+          ? (enabled ? s.accent : s.soft)
+          : active && enabled
+              ? s.accent.withValues(alpha: .10)
+              : (soft ? s.soft : Colors.transparent);
+    }
+    final ink = Material(
+        color: materialColor,
+        borderRadius: radius,
+        child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            onLongPress: onLongPress,
+            highlightColor: s.accent.withValues(alpha: .24),
+            hoverColor: s.accent.withValues(alpha: .08),
+            focusColor: s.accent.withValues(alpha: .16),
+            splashColor: s.accent.withValues(alpha: .16),
+            overlayColor: WidgetStateProperty.resolveWith<Color>((states) =>
+                s.accent.withValues(
+                    alpha: states.contains(WidgetState.pressed) ? .24 : .08)),
+            child: Center(
+                child: child ??
+                    DesignIcon(icon, size: iconSize, color: effectiveColor))));
+    Widget body = ink;
+    if (showSurface && s.liquidGlass) {
+      final decorated = active && enabled && !solid
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                      color: s.accent.withValues(alpha: s.dark ? .70 : .64),
+                      width: 1.15)),
+              child: ink)
+          : ink;
+      body = LiquidMaterial(radius: radius, shadow: false, child: decorated);
+    } else if (showSurface && s.nocturne) {
+      body = DecoratedBox(
+          decoration: BoxDecoration(
+              gradient: solid && enabled ? s.accentFill : null,
+              color: solid && !enabled ? s.soft : null,
+              border: !solid && soft && !active
+                  ? Border.all(color: s.text.withValues(alpha: .09))
+                  : null,
+              borderRadius: radius),
+          child: ink);
+    } else if (showSurface && !s.nocturne && !s.liquidGlass && !solid) {
+      body = DecoratedBox(
+          decoration: BoxDecoration(
+              border: Border.all(
+                  color: active && enabled
+                      ? s.accent.withValues(alpha: .40)
+                      : s.edge),
+              borderRadius: radius),
+          child: ink);
+    }
     return Tooltip(
         message: label,
         child: LiquidPress(
@@ -537,41 +615,7 @@ class IconAction extends StatelessWidget {
                 button: true,
                 label: label,
                 enabled: enabled,
-                child: SizedBox(
-                    width: size,
-                    height: size,
-                    child: Material(
-                        shape: s.technicalFrame && framed && (active || solid || soft)
-                            ? s.controlShape(selected: active && enabled)
-                            : null,
-                        color: s.technicalFrame && framed && active && enabled
-                            ? s.accent.withValues(alpha: .11)
-                            : solid && s.technicalFrame
-                                ? s.soft
-                                : solid
-                                    ? (enabled ? s.accent : s.soft)
-                                    : (soft ? s.soft : Colors.transparent),
-                        borderRadius:
-                            s.technicalFrame && framed && (active || solid || soft)
-                                ? null
-                                : BorderRadius.circular(s.controlRadius),
-                        child: InkWell(
-                            borderRadius:
-                                BorderRadius.circular(s.controlRadius),
-                            onTap: onTap,
-                            onLongPress: onLongPress,
-                            highlightColor: s.accent.withValues(alpha: .24),
-                            hoverColor: s.accent.withValues(alpha: .08),
-                            focusColor: s.accent.withValues(alpha: .16),
-                            splashColor: s.accent.withValues(alpha: .16),
-                            overlayColor: WidgetStateProperty.resolveWith<Color>(
-                                (states) => s.accent.withValues(
-                                    alpha: states.contains(WidgetState.pressed)
-                                        ? .24
-                                        : .08)),
-                            child: Center(
-                                child: child ??
-                                    DesignIcon(icon, size: iconSize, color: effectiveColor))))))));
+                child: SizedBox(width: size, height: size, child: body))));
   }
 }
 

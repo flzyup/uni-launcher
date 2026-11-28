@@ -4,6 +4,8 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
 import 'diagnostics_settings.dart';
+import 'liquid_material.dart';
+import 'liquid_press.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
 import 'simulation_settings.dart';
@@ -86,51 +88,69 @@ class SystemSettingsPanel extends StatelessWidget {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
-                                        // 原车系统设置是唯一的「大入口」，给一块主题色淡底。
-                                        Material(
-                                            color: Colors.transparent,
-                                            child: InkWell(
-                                                key: const ValueKey(
-                                                    'system-setting-official-root'),
-                                                onTap: () => controller.command(
-                                                    'open-official',
-                                                    value: 'settings'),
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                        s.controlRadius),
-                                                child: Container(
-                                                    height: Design.dz(46),
-                                                    padding: EdgeInsets.symmetric(
-                                                        horizontal:
-                                                            Design.dz(14)),
-                                                    decoration: BoxDecoration(
-                                                        color: s.accent.withValues(
-                                                            alpha: .07),
-                                                        borderRadius: BorderRadius.circular(
-                                                            s.controlRadius),
-                                                        border: Border.all(
-                                                            color: s.accent.withValues(alpha: .26))),
-                                                    child: Row(children: [
-                                                      Icon(
-                                                          Icons
-                                                              .settings_outlined,
-                                                          size: Design.dz(20),
-                                                          color: s.accent),
-                                                      SizedBox(
-                                                          width: Design.dz(11)),
-                                                      Text('原车系统设置',
-                                                          style: TextStyle(
-                                                              fontSize:
-                                                                  Design.dz(
-                                                                      15.5),
-                                                              color: s.accent)),
-                                                      const Spacer(),
-                                                      Icon(Icons.chevron_right,
-                                                          size: Design.dz(18),
+                                        // 原车系统设置是唯一的「大入口」，按当前主题给主题色淡底。
+                                        Builder(builder: (context) {
+                                          final radius = BorderRadius.circular(
+                                              s.controlRadius);
+                                          final fg = s.tintedText;
+                                          final row = SizedBox(
+                                              height: Design.dz(46),
+                                              child: Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                      horizontal:
+                                                          Design.dz(14)),
+                                                  child: Row(children: [
+                                                    Icon(
+                                                        Icons.settings_outlined,
+                                                        size: Design.dz(20),
+                                                        color: fg),
+                                                    SizedBox(
+                                                        width: Design.dz(11)),
+                                                    Text('原车系统设置',
+                                                        style: TextStyle(
+                                                            fontSize:
+                                                                Design.dz(15.5),
+                                                            color: fg)),
+                                                    const Spacer(),
+                                                    Icon(Icons.chevron_right,
+                                                        size: Design.dz(18),
+                                                        color: fg.withValues(
+                                                            alpha: .7))
+                                                  ])));
+                                          final ink = Material(
+                                              color: s.liquidGlass
+                                                  ? s.accent.withValues(
+                                                      alpha:
+                                                          s.selectionTintOpacity *
+                                                              .6)
+                                                  : Colors.transparent,
+                                              child: InkWell(
+                                                  key: const ValueKey(
+                                                      'system-setting-official-root'),
+                                                  onTap: () => controller
+                                                      .command('open-official',
+                                                          value: 'settings'),
+                                                  borderRadius: radius,
+                                                  child: row));
+                                          return LiquidPress(
+                                              child: s.liquidGlass
+                                                  ? LiquidMaterial(
+                                                      radius: radius,
+                                                      shadow: false,
+                                                      child: ink)
+                                                  : DecoratedBox(
+                                                      decoration: BoxDecoration(
                                                           color: s.accent
                                                               .withValues(
-                                                                  alpha: .7))
-                                                    ])))),
+                                                                  alpha: .07),
+                                                          borderRadius: radius,
+                                                          border: Border.all(
+                                                              color: s.accent
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          .26))),
+                                                      child: ink));
+                                        }),
                                         SizedBox(height: Design.dz(10)),
                                         if (groups.isEmpty)
                                           Padding(

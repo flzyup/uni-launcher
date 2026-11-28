@@ -5,6 +5,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import 'liquid_material.dart';
+import 'liquid_press.dart';
 import 'uni_icon.dart';
 
 /// 选择器弹层（导航 / 音乐）里的一行。
@@ -37,46 +39,54 @@ class PickerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final ink = s.text;
-    return Semantics(
-        button: true,
-        selected: selected,
-        label: name,
-        child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: Container(
-                height: Design.dz(64),
-                padding: EdgeInsets.symmetric(horizontal: Design.dz(16)),
-                decoration: BoxDecoration(
-                    color: selected
-                        ? ink.withValues(alpha: .055)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(Design.dz(16))),
-                child: Row(children: [
-                  leading,
-                  SizedBox(width: Design.dz(16)),
-                  Expanded(
-                      child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                        Text(name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: Design.dz(16),
-                                color: ink.withValues(alpha: .88))),
-                        if (detail != null)
-                          Padding(
-                              padding: EdgeInsets.only(top: Design.dz(3)),
-                              child: Text(detail!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: Design.dz(12), color: s.muted)))
-                      ])),
-                  if (tag != null) PickerTag(tag!)
-                ]))));
+    final radius = BorderRadius.circular(s.controlRadius);
+    final inner = Container(
+        height: Design.dz(64),
+        padding: EdgeInsets.symmetric(horizontal: Design.dz(16)),
+        decoration: BoxDecoration(
+            color: selected
+                ? (s.nocturne || s.liquidGlass
+                    ? ink.withValues(alpha: .055)
+                    : s.accent.withValues(alpha: .10))
+                : Colors.transparent,
+            borderRadius: radius),
+        child: Row(children: [
+          leading,
+          SizedBox(width: Design.dz(16)),
+          Expanded(
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: Design.dz(16),
+                        color: ink.withValues(alpha: .88))),
+                if (detail != null)
+                  Padding(
+                      padding: EdgeInsets.only(top: Design.dz(3)),
+                      child: Text(detail!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: Design.dz(12), color: s.muted)))
+              ])),
+          if (tag != null) PickerTag(tag!)
+        ]));
+    final Widget surface = s.liquidGlass && selected
+        ? LiquidMaterial(radius: radius, shadow: false, child: inner)
+        : inner;
+    return LiquidPress(
+        child: Semantics(
+            button: true,
+            selected: selected,
+            label: name,
+            child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTap,
+                child: surface)));
   }
 }
 
@@ -86,22 +96,23 @@ class PickerTag extends StatelessWidget {
   const PickerTag(this.text, {super.key});
   @override
   Widget build(BuildContext context) {
-    final accent = SurfaceStyle.of(context).accent;
+    final s = SurfaceStyle.of(context);
+    final fg = s.tintedText;
     return Container(
         padding: EdgeInsets.symmetric(
             horizontal: Design.dz(9), vertical: Design.dz(4)),
         decoration: BoxDecoration(
-            color: accent.withValues(alpha: .10),
-            border: Border.all(color: accent.withValues(alpha: .26)),
-            borderRadius: BorderRadius.circular(Design.dz(7))),
+            color: s.accent.withValues(alpha: .10),
+            border: Border.all(color: s.accent.withValues(alpha: .26)),
+            borderRadius: BorderRadius.circular(
+                (s.controlRadius * .5).clamp(0.0, Design.dz(8)))),
         child: Text(text,
             style: TextStyle(
                 fontSize: Design.dz(10.5),
                 letterSpacing: Design.dz(10.5) * .10,
-                color: accent.withValues(alpha: .92))));
+                color: fg)));
   }
 }
-
 /// 稿子的 `.pick-ic`：42×42 / 圆角 12 / 品牌色底 + 160° 明暗渐变 +
 /// 左上角径向高光 + 外投影。装了应用就贴真实图标，没有才画这块色板。
 class PickerIcon extends StatelessWidget {

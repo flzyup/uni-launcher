@@ -18,20 +18,20 @@ class AccentPreset {
 
 const accentPresets = [
   AccentPreset(
-      'mint', '青屿', Color(0xFF31B9A2), Color(0xFF71E4CE), Color(0xFF087568),
-      dotTop: Color(0xFF6FF0D4), dotBottom: Color(0xFF1F937D)),
+      'mint', '活力青', Color(0xFF00CFAF), Color(0xFF19F0CB), Color(0xFF00C2A2),
+      dotTop: Color(0xFF5CFCE2), dotBottom: Color(0xFF009E86)),
   AccentPreset(
-      'blue', '冰川', Color(0xFF4B92DE), Color(0xFF8FC8FF), Color(0xFF245F9E),
-      dotTop: Color(0xFF8CC6F8), dotBottom: Color(0xFF346FB4)),
+      'blue', '电光蓝', Color(0xFF1F80FF), Color(0xFF4DA3FF), Color(0xFF0A66FF),
+      dotTop: Color(0xFF75B8FF), dotBottom: Color(0xFF005CE6)),
   AccentPreset(
-      'violet', '鸢尾', Color(0xFF9570D5), Color(0xFFCEB5FF), Color(0xFF7550A4),
-      dotTop: Color(0xFFB99AEB), dotBottom: Color(0xFF7352B0)),
+      'violet', '星云紫', Color(0xFF8B4DFF), Color(0xFFA970FF), Color(0xFF843DFF),
+      dotTop: Color(0xFFBE94FF), dotBottom: Color(0xFF6B21FF)),
   AccentPreset(
-      'amber', '琥珀', Color(0xFFD49A47), Color(0xFFF4CF8A), Color(0xFF8B5E1E),
-      dotTop: Color(0xFFF2C877), dotBottom: Color(0xFFAE7A2E)),
+      'amber', '元气橙', Color(0xFFFF8826), Color(0xFFFF9E3D), Color(0xFFFF7A1A),
+      dotTop: Color(0xFFFFB866), dotBottom: Color(0xFFE66300)),
   AccentPreset(
-      'rose', '玫瑰', Color(0xFFCB748A), Color(0xFFF4B1C4), Color(0xFF98465F),
-      dotTop: Color(0xFFEC9DB2), dotBottom: Color(0xFFA8566E)),
+      'rose', '律动粉', Color(0xFFFF4791), Color(0xFFFF66A3), Color(0xFFFF3D87),
+      dotTop: Color(0xFFFF85B8), dotBottom: Color(0xFFE01E6C)),
 ];
 
 /// 「自定义」色球的顺时针彩虹，起点对齐 sim 的 `conic-gradient(from 210deg)`：
@@ -104,6 +104,7 @@ class Appearance {
   /// 或者嫌它花，直接关；关掉后回落到原来那条细渐变进度。
   final bool dockMusicFluid;
   final bool dockMusicVisual;
+  final bool borderBeam;
 
   /// 开机落在第几页：`-1` 表示「上次停留的那一页」，其余是 0 起的页索引。
   ///
@@ -124,6 +125,7 @@ class Appearance {
       this.dockMusicProgressBackground = true,
       this.dockMusicFluid = true,
       this.dockMusicVisual = true,
+      this.borderBeam = false,
       this.bootPage = -1,
       this.pageTransition = 'slide',
       this.spectrumStyle = 'segments',
@@ -161,6 +163,7 @@ class Appearance {
         dockMusicVisual: json['dockMusicVisual'] is bool
             ? json['dockMusicVisual'] as bool
             : true,
+        borderBeam: json['borderBeam'] == true,
         // 非法值一律回落到「上次停留」，而不是第 1 页：宁可保持默认语义，
         // 也不要把一个读不懂的数字当成用户的明确选择。
         bootPage: json['bootPage'] is num
@@ -199,6 +202,7 @@ class Appearance {
           bool? dockMusicProgressBackground,
           bool? dockMusicFluid,
           bool? dockMusicVisual,
+          bool? borderBeam,
           String? pageTransition,
           String? spectrumStyle,
           String? wallpaper,
@@ -220,6 +224,7 @@ class Appearance {
               dockMusicProgressBackground ?? this.dockMusicProgressBackground,
           dockMusicFluid: dockMusicFluid ?? this.dockMusicFluid,
           dockMusicVisual: dockMusicVisual ?? this.dockMusicVisual,
+          borderBeam: borderBeam ?? this.borderBeam,
           bootPage: (bootPage ?? this.bootPage).clamp(-1, 19),
           pageTransition: pageTransition ?? this.pageTransition,
           spectrumStyle: spectrumStyles.contains(spectrumStyle)
@@ -243,6 +248,7 @@ class Appearance {
         'dockMusicProgressBackground': dockMusicProgressBackground,
         'dockMusicFluid': dockMusicFluid,
         'dockMusicVisual': dockMusicVisual,
+        'borderBeam': borderBeam,
         'bootPage': bootPage,
         'pageTransition': pageTransition,
         'spectrumStyle': spectrumStyle,
@@ -267,8 +273,7 @@ class Appearance {
   /// 透明玻璃，见 [Nocturne.cardGlassLight]），所以 mode 重新生效：
   /// dark / light 强制，smart / system 跟随壁纸与系统。
   bool isDark(bool systemDark) =>
-      mode == 'dark' ||
-      ({'smart', 'system'}.contains(mode) && systemDark);
+      mode == 'dark' || ({'smart', 'system'}.contains(mode) && systemDark);
   bool backgroundIsDark(bool systemDark) {
     if (wallpaper == 'gradient') return isDark(systemDark);
     if (wallpaper == 'custom') {
@@ -297,7 +302,7 @@ class Appearance {
   Color accent(bool dark) {
     if (palette == 'custom') {
       final h = HSLColor.fromColor(seed()).hue;
-      return HSLColor.fromAHSL(1, h, dark ? .68 : .78, dark ? .66 : .26)
+      return HSLColor.fromAHSL(1, h, dark ? .82 : .86, dark ? .64 : .48)
           .toColor();
     }
     final p = accentPresets.firstWhere((p) => p.id == palette);
