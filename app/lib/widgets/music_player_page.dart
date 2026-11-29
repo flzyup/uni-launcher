@@ -1,13 +1,8 @@
 part of 'card_content.dart';
 
-/// 稿子 f5 里音乐页固定的三档配光色：
-/// `.ovl2` 的粉（左下大片）+ 紫（右上），以及 `.pl-cv::before` 封面上那圈更浓的粉。
-///
-/// 这三处**不吃主题强调色**——跟着 accent 走在暗夜里会变成薄荷绿，封面底下那片
-/// 粉红就没了（用户 2026-11-13 对着设计稿截图指出来的就是这个）。
-const _musicPink = Color(0xFFE2558E);
-const _musicViolet = Color(0xFF8E6CFF);
-const _musicHalo = Color(0xFFFF5FA8);
+/// 音乐页的配光色**不再写死**稿子的粉与紫：改成从当前封面取主色
+/// （`ArtworkPalette`），取不到才退回设计稿那圈粉。用户 2026-11-27 指出
+/// 换成别的封面时，固定粉光像镶了一圈不相干的红边。
 
 /// 音乐卡的**铺满档**（稿子 f5 的版式）。
 ///
@@ -19,7 +14,13 @@ const _musicHalo = Color(0xFFFF5FA8);
 /// 按用户 2026-11-13 的决定换成实时频谱，与右侧控制键同底。
 class _MusicCardFull extends StatelessWidget {
   final LauncherController controller;
-  const _MusicCardFull({required this.controller});
+
+  /// 只出「舞台」不出整页：不铺封面模糊底、不加右上角换音源胶囊。
+  ///
+  /// 桌面上的大卡（8×6 起）复用这套版式，但卡片自己已经有玻璃底、
+  /// 也不该在卡里换音源，所以由调用方套一层 `FittedBox` 等比缩放居中。
+  final bool stageOnly;
+  const _MusicCardFull({required this.controller, this.stageOnly = false});
 
   @override
   Widget build(BuildContext context) {
@@ -36,23 +37,40 @@ class _MusicCardFull extends StatelessWidget {
     final backdrop = !s.nocturne
         ? Colors.transparent
         : (s.dark ? const Color(0xE8030406) : const Color(0x85F2F6F6));
-    return ColoredBox(
-        color: backdrop,
-        child: NativeSliceBuilder(
-            valueListenable: controller.native,
-            select: (state) => [
-                  state['media'],
-                  state['apps'],
-                  state['appNames'],
-                  state['integrationPreferences'],
-                  state['demo'],
-                  state['mediaDemo'],
-                ],
-            builder: (context, state) =>
-                CanvasScope(child: _page(context, state))));
+    return NativeSliceBuilder(
+        valueListenable: controller.native,
+        select: (state) => [
+              state['media'],
+              state['apps'],
+              state['appNames'],
+              state['integrationPreferences'],
+              state['demo'],
+              state['mediaDemo'],
+            ],
+        builder: (context, state) {
+          final media = mapOf(state['media']);
+          final demo = mediaIsDemo(state);
+          // 光色跟封面走：取色算好之前先不出这两层（不闪一下粉），
+          // 算不出来（示例模式 / 无封面）才用设计稿的粉。
+          final content = ArtworkTintBuilder(
+              media: media,
+              demo: demo,
+              // 卡里复用时长宽由外面的 `FittedBox` 决定，所以这里不能套
+              // `CanvasScope`（它会按父级宽度铺满 1600 画布再拉伸）。
+              builder: (context, tint) => stageOnly
+                  ? _page(context, state, tint)
+                  : CanvasScope(child: _page(context, state, tint)));
+          if (stageOnly) return content;
+          return AnimatedBuilder(
+              animation: controller,
+              builder: (context, _) => controller.appearance.artworkBackdrop
+                  ? ArtworkBackdrop(
+                      media: media, demo: demo, child: content)
+                  : ColoredBox(color: backdrop, child: content));
+        });
   }
 
-  Widget _page(BuildContext context, Map<String, dynamic> state) {
+  Widget _page(BuildContext context, Map<String, dynamic> state, Color? tint) {
     final s = SurfaceStyle.of(context);
     final media = mapOf(state['media']);
     final demo = mediaIsDemo(state);
@@ -61,10 +79,83 @@ class _MusicCardFull extends StatelessWidget {
     final album = _mediaValue(state, 'collection', '环线', '');
     final subtitle =
         [artist, album].where((value) => value.isNotEmpty).join(' · ');
+    // 稿子 `.ovl2` 是固定的粉 + 紫；换成绿/蓝封面时那层粉就是不相干的红光
+    // （用户 2026-11-27）。改成跟封面主色走，第二团光取同色相偏 38°。
+    final wash = tint ?? ArtworkPalette.fallback;
+    final wash2 = ArtworkTintBuilder.shift(wash, 38);
+    // 左列：封面 + 频谱。
+    //
+    // 卡片里复用（stageOnly）时**顶对齐**，两者间距给到 100（画布单位）：
+    // 封面与右列标题齐平，频谱落在右列进度条上方，整块的重心明显比原来
+    // 「封面贴顶 + 频谱贴到控件底」更靠上（用户 2026-11-28：「封面跟频谱
+    // 同步往上挪一点，整体重心要合理」）。间距不再用 spaceBetween 均分——
+    // 那样左右两列的拉伸关系会被 IntrinsicHeight 的 intrinsic 高度左右，
+    // 大卡里实测频谱只落到一半（8×6 出图确认过），不可控。
+    final spectrum = ClipRect(
+        child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => const LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [
+                    Colors.transparent,
+                    Colors.white,
+                    Colors.white,
+                    Colors.transparent
+                  ],
+                  stops: [0, .06, .94, 1],
+                ).createShader(bounds),
+            child: AudioSpectrum(
+                key: const ValueKey('music-player-spectrum'),
+                playing: !demo && media['playing'] == true,
+                // 画法跟随设置里的频谱样式，与卡片 / 底栏一致。
+                height: 84)));
+    final cover = _Cover(media: media, demo: demo, tint: tint);
+    // 封面**比右列标题低一档**：齐平看着像被人用尺子对齐过，标题压不住画面
+    // （用户 2026-11-28：「不要和大标题齐平」）。大卡档 56 画布。铺满页 65 是
+    // 量出来的：48 时频谱下沿比进度条（含 00:17 那排时间数字）底边高 17.3
+    // 画布，补上后两者齐平（用户：「频谱的下沿跟右边进度条数字底部对齐」）。
+    //
+    // 铺满页原来是「左列底边对齐右列底边」——左列（封面 402 + 间距 + 频谱 84）
+    // 比右列矮七十来画布，底边一对齐，整块封面连频谱都被压到底部，用户
+    // 2026-11-28：「点击卡片后放大的页面，左边封面和频谱也按卡片那个高度调整
+    // 一下，现在偏低了一点」。改成和卡片一致：两列都顶对齐，左列给一点顶部
+    // 偏移，频谱落到进度条那一带。
+    final left = SizedBox(
+        width: Design.px(372),
+        child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(height: Design.px(stageOnly ? 56 : 69)),
+              cover,
+              // 卡里（stageOnly）间距 29：实测 100 时频谱下沿比进度条的时间数字
+              // 低 71 画布（6×5 / 10×6 按各自缩放折算都是这个数，舞台内部是
+              // 固定 1176×720，所以一个常量就够）。收到 29 之后频谱下沿与
+              // 铺满页一样压在时间数字底边上（用户 2026-11-28：「大卡档左边
+              // 部分也按铺满页最新的调整」）。
+              SizedBox(height: Design.px(stageOnly ? 29 : 16)),
+              spectrum,
+            ]));
+    final row = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          left,
+          SizedBox(width: Design.px(80)),
+          SizedBox(
+              width: Design.px(724),
+              child: _side(context, media,
+                  demo: demo, title: title, subtitle: subtitle)),
+        ]);
     return Stack(children: [
-      // 稿子 `.ovl2`：左下粉光 + 右上紫光，暗夜才加（浅色皮肤先不动）。
+      // 稿子 `.ovl2`：左下主光 + 右上副光，暗夜才加（浅色皮肤先不动）。
+      //
+      // 卡里复用（stageOnly）时不画：这两团光是按整页尺寸调的，缩进卡片后
+      // 光斑被舞台边界裁出一个直角罩子（2026-11-28 12×5 实测），卡片自己
+      // 的玻璃底已经给了层次。
       // 浅色暗夜也不加：这两团光是对着近黑底调出来的，铺在白雾上只会发脏。
-      if (s.nocturne && s.dark) ...[
+      if (s.nocturne && s.dark && !stageOnly) ...[
         Positioned.fill(
             child: IgnorePointer(
                 child: DecoratedBox(
@@ -73,8 +164,8 @@ class _MusicCardFull extends StatelessWidget {
                             center: const Alignment(-.5, .42),
                             radius: .92,
                             colors: [
-              _musicPink.withValues(alpha: .21),
-              _musicPink.withValues(alpha: 0)
+              wash.withValues(alpha: .19),
+              wash.withValues(alpha: 0)
             ]))))),
         Positioned.fill(
             child: IgnorePointer(
@@ -84,58 +175,20 @@ class _MusicCardFull extends StatelessWidget {
                             center: const Alignment(.78, -.68),
                             radius: .7,
                             colors: [
-              _musicViolet.withValues(alpha: .10),
-              _musicViolet.withValues(alpha: 0)
+              wash2.withValues(alpha: .09),
+              wash2.withValues(alpha: 0)
             ]))))),
       ],
-      // 两列**底部对齐**：左边最后一格是频谱、右边最后一格是控制键，
-      // 两者底边落在同一条线上（用户要求「频谱与按钮部分对齐」）。
-      Center(
-          child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-            SizedBox(
-                width: Design.px(372),
-                child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _Cover(media: media, demo: demo),
-                      SizedBox(height: Design.px(16)),
-                      // 稿子 `.pl-vol2` 那条音量滑条的位置：原车没有可写音量通道，
-                      // 这里换成实时频谱，画法固定音柱（不要 segments 的底格）。
-                      ClipRect(
-                          child: ShaderMask(
-                              blendMode: BlendMode.dstIn,
-                              shaderCallback: (bounds) => const LinearGradient(
-                                    begin: Alignment.centerLeft,
-                                    end: Alignment.centerRight,
-                                    colors: [
-                                      Colors.transparent,
-                                      Colors.white,
-                                      Colors.white,
-                                      Colors.transparent
-                                    ],
-                                    stops: [0, .06, .94, 1],
-                                  ).createShader(bounds),
-                              child: AudioSpectrum(
-                                  key: const ValueKey('music-player-spectrum'),
-                                  playing: !demo && media['playing'] == true,
-                                  // 画法跟随设置里的频谱样式，与卡片 / 底栏一致。
-                                  height: 84))),
-                    ])),
-            SizedBox(width: Design.px(80)),
-            SizedBox(
-                width: Design.px(724),
-                child: _side(context, media,
-                    demo: demo, title: title, subtitle: subtitle)),
-          ])),
-      // `.v2-src`：右上角换音源
-      Positioned(
-          right: Design.px(84),
-          top: Design.px(14),
-          child: _SourcePill(controller: controller)),
+      // 两列都顶对齐、各自按自然高度排（左列 405、右列 ~542）。不再用
+      // IntrinsicHeight 做等高拉伸：大卡里 intrinsic 算出来的高度和实际
+      // 渲染对不上，spaceBetween 会把频谱丢在半空（8×6 出图确认过）。
+      Center(child: row),
+      // `.v2-src`：右上角换音源（卡里不出现，卡片上没有换音源的语义）
+      if (!stageOnly)
+        Positioned(
+            right: Design.px(84),
+            top: Design.px(14),
+            child: _SourcePill(controller: controller)),
     ]);
   }
 
@@ -209,6 +262,7 @@ class _MusicCardFull extends StatelessWidget {
           SizedBox(height: Design.px(26)),
           RepaintBoundary(
               child: MediaProgress(
+                  key: const ValueKey('music-player-progress'),
                   media: media,
                   trackHeight: Design.px(4),
                   thumbRadius: Design.px(5),
@@ -238,21 +292,29 @@ class _MusicCardFull extends StatelessWidget {
   }
 }
 
-/// `.pl-cv`：372 封面 + 30 圆角 + 粉色外光 + 底部倒影。
+/// `.pl-cv`：372 封面 + 30 圆角 + 跟封面走的外光 + 底部光溢。
 class _Cover extends StatelessWidget {
   final Map<String, dynamic> media;
   final bool demo;
-  const _Cover({required this.media, required this.demo});
+
+  /// 封面主色；为 null 表示没有封面（示例模式 / 原车没给 artwork）。
+  final Color? tint;
+  const _Cover({required this.media, required this.demo, this.tint});
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final side = Design.px(372);
     final corner = Design.px(30);
-    // 稿子 `.pl-cv::before`：粉 26% → 紫 13%（44%）→ 透明（72%）。浅色皮肤压淡。
+    // 稿子 `.pl-cv::before` 是一圈很浓的粉；实车上看着像镶了道红边，换成
+    // 封面主色之后再把浓度收掉，只在四周留一层薄光（用户 2026-11-27）。
+    final glow = tint ?? ArtworkPalette.fallback;
+    final glow2 = ArtworkTintBuilder.shift(glow, 38);
     final halo = s.dark ? 1.0 : .55;
     return SizedBox(
         width: side,
-        height: side + Design.px(14 + 74),
+        // 原来这里给底部倒影留了 88：倒影去掉后不能还留着，否则封面和频谱
+        // 之间空出一大块。留 30 只是给外圈那点光一点呼吸。
+        height: side + Design.px(30),
         child: Stack(clipBehavior: Clip.none, children: [
           Positioned(
               left: -Design.px(64),
@@ -263,13 +325,13 @@ class _Cover extends StatelessWidget {
                   decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: RadialGradient(colors: [
-                        _musicHalo.withValues(alpha: .26 * halo),
-                        _musicViolet.withValues(alpha: .13 * halo),
-                        _musicHalo.withValues(alpha: 0)
+                        glow.withValues(alpha: .17 * halo),
+                        glow2.withValues(alpha: .08 * halo),
+                        glow.withValues(alpha: 0)
                       ], stops: const [
                         0,
-                        .44,
-                        .72
+                        .42,
+                        .74
                       ])))),
           Container(
               width: side,
@@ -277,52 +339,17 @@ class _Cover extends StatelessWidget {
               decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(corner),
                   boxShadow: [
+                    // 四面等宽的一圈薄光：偏移归零、模糊收小、浓度压低。
+                    // 原来是 40 下偏移 + 96 模糊，等于在封面底下倒了一滩光，
+                    // 既和底部的倒影条叠成硬边，换个色又像一圈红晕。
                     BoxShadow(
-                        color: _musicHalo.withValues(alpha: .55 * halo),
-                        offset: Offset(0, Design.px(42)),
-                        blurRadius: Design.px(82),
-                        spreadRadius: -Design.px(34))
+                        color: glow.withValues(alpha: .34 * halo),
+                        blurRadius: Design.px(34),
+                        spreadRadius: -Design.px(10))
                   ]),
               child: ClipRRect(
                   borderRadius: BorderRadius.circular(corner),
                   child: MediaArtwork(media: media, demo: demo))),
-          // `.rf`：封面正下方的倒影
-          Positioned(
-              left: side * .14,
-              right: side * .14,
-              top: side + Design.px(14),
-              height: Design.px(74),
-              child: ClipRect(
-                  child: ShaderMask(
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (bounds) => const LinearGradient(
-                            begin: Alignment.centerLeft,
-                            end: Alignment.centerRight,
-                            colors: [
-                              Colors.transparent,
-                              Colors.white,
-                              Colors.white,
-                              Colors.transparent
-                            ],
-                            stops: [0, .22, .78, 1],
-                          ).createShader(bounds),
-                      child: DecoratedBox(
-                          decoration: BoxDecoration(
-                              borderRadius: BorderRadius.vertical(
-                                  bottom: Radius.circular(Design.px(26))),
-                              gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    _musicPink.withValues(alpha: .22 * halo),
-                                    _musicPink.withValues(alpha: .05 * halo),
-                                    _musicPink.withValues(alpha: 0)
-                                  ],
-                                  stops: const [
-                                    0,
-                                    .42,
-                                    .84
-                                  ])))))),
         ]));
   }
 }

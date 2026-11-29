@@ -229,23 +229,30 @@ class _LyricsViewState extends State<LyricsView> {
     final count = visibleLines;
     final total = lyrics.lines.length;
     final anchor = active < 0 ? 0 : active;
-    // 奇数列（播放器整屏 7 行）当前句正好居中；偶数列（卡片 4 行）按稿子
+    // 奇数列（卡片 5 行、播放器 5 行）当前句正好居中；偶数列（4 行）按稿子
     // 留两行已唱、一行未唱，所以偏下一点。
     final bias = count.isOdd ? (count - 1) ~/ 2 : (count - 1) * 2 ~/ 3;
-    final start =
-        total <= count ? 0 : (anchor - bias).clamp(0, total - count);
+    // 槽位固定，不把 start 夹回 total - count：夹了之后唱到最后一句时当前行会
+    // 滑到窗口最底下（2026-11-27 实测截图，看着像歌词要掉出去）。现在越界的
+    // 槽位留空，当前句始终停在 [bias] 那一行，起唱前两句也是同样的位置。
+    final start = active < 0 ? 0 : anchor - bias;
     final normalHeight = widget.lineHeight ?? 29;
     final activeHeight = widget.activeLineHeight ?? normalHeight;
     final normalSize = widget.fontSize ?? 17.5;
     final activeSize = widget.activeFontSize ?? normalSize;
     final rows = <Widget>[];
     var height = 0.0;
-    final end = start + count < total ? start + count : total;
-    for (var i = start; i < end; i++) {
+    for (var slot = 0; slot < count; slot++) {
+      final i = start + slot;
+      final inside = i >= 0 && i < total;
       // 还没有时间轴时（active < 0）不点名当前行，整窗按「未唱」处理。
-      final on = active >= 0 && i == anchor;
+      final on = inside && active >= 0 && i == anchor;
       final row = on ? activeHeight : normalHeight;
       height += row;
+      if (!inside) {
+        rows.add(SizedBox(height: row, width: double.infinity));
+        continue;
+      }
       final lineKey = ValueKey('lyric-line-$i-${on ? "active" : "idle"}');
       final timelineLine = i < _timeline.lines.length ? _timeline.lines[i] : null;
       final activeStyle = TextStyle(

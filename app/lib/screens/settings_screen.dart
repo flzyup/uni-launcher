@@ -611,12 +611,22 @@ class SpectrumSettings extends StatelessWidget {
           SettingRow(
               label: '音乐进度动态背景',
               note: '背景长度同步播放进度，光晕向进度线左侧展开',
-              divider: false,
               trailing: DesignSwitch(
                   key: const ValueKey('dock-music-progress-switch'),
                   value: c.appearance.dockMusicProgressBackground,
                   onChanged: (value) => c.setAppearance(c.appearance
-                      .copyWith(dockMusicProgressBackground: value))))
+                      .copyWith(dockMusicProgressBackground: value)))),
+          // 只影响点开卡片后的整页播放器：桌面小卡保持玻璃底，用了封面底会
+          // 脏，而且和别的卡不统一。
+          SettingRow(
+              label: '全屏音乐封面背景',
+              note: '用当前曲目封面做模糊底；关掉回玻璃底',
+              divider: false,
+              trailing: DesignSwitch(
+                  key: const ValueKey('artwork-backdrop-switch'),
+                  value: c.appearance.artworkBackdrop,
+                  onChanged: (value) => c.setAppearance(c.appearance
+                      .copyWith(artworkBackdrop: value))))
         ]));
   }
 }

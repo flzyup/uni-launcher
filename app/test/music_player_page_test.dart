@@ -259,6 +259,47 @@ void main() {
     await g.dispose();
   });
 
+  testWidgets('铺满档：频谱下沿与进度条时间数字底边对齐', (t) async {
+    final g = FakeGateway();
+    final c = await ready(t, g);
+    final spectrum =
+        t.getRect(find.byKey(const ValueKey('music-player-spectrum')));
+    final progress =
+        t.getRect(find.byKey(const ValueKey('music-player-progress')));
+    // 用户 2026-11-28：「频谱的下沿跟右边进度条数字底部对齐，左边整体再下移
+    // 一点」。左列原来是底边对齐右列，整块被压到底部；现在顶对齐 + 69 画布
+    // 顶部偏移，频谱下沿正好压在时间数字的底边（实测差 0.2）。
+    expect(spectrum.bottom, closeTo(progress.bottom, 1.5));
+    // 封面仍比大标题低一档，不要齐平（同一天的另一条要求）。
+    final title = t.getRect(find.byKey(const ValueKey('music-player-title')));
+    final cover = t.getRect(find.byType(MediaArtwork));
+    expect(cover.top, greaterThan(title.top + 20));
+    await t.pumpWidget(const SizedBox());
+    c.dispose();
+    await g.dispose();
+  });
+
+  testWidgets('大卡档（stage）：频谱下沿同样压着进度条时间数字', (t) async {
+    t.view.physicalSize = const Size(1600, 900);
+    t.view.devicePixelRatio = 1;
+    final g = FakeGateway();
+    final c = LauncherController(g);
+    await c.initialize();
+    c.cards = [const LauncherCard('m', 'music', '音乐', 0, 0, 10, 6, 0)];
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    final spectrum =
+        t.getRect(find.byKey(const ValueKey('music-player-spectrum')));
+    final progress =
+        t.getRect(find.byKey(const ValueKey('music-player-progress')));
+    // 舞台内部是固定 1176×720，各尺寸只差缩放比；原来封面到频谱给 100 画布，
+    // 频谱下沿比时间数字低 71 画布（6×5 / 10×6 折算后一致），收到 29 才对齐。
+    expect(spectrum.bottom, closeTo(progress.bottom, 1.5));
+    await t.pumpWidget(const SizedBox());
+    c.dispose();
+    await g.dispose();
+  });
+
   testWidgets('铺满档歌词只占 5 行，中间高亮行明显大于普通行', (t) async {
     final g = FakeGateway();
     const texts = [
