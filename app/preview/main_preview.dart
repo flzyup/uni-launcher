@@ -198,6 +198,25 @@ Future<void> main() async {
       },
     };
   }
+  // UNI_PREVIEW_ARTWORK=<本地图片路径>：假网关的 media 只有标题/艺人，没有
+  // 封面，所有音乐视觉（卡片封面、铺满档背景）都只能看到兜底同心圆。指一张
+  // 本地图，转成 base64 塞进 media.artwork，同时关掉演示模式，走真实渲染路径。
+  final artworkPath = env['UNI_PREVIEW_ARTWORK'];
+  if (artworkPath != null && artworkPath.isNotEmpty) {
+    try {
+      final encoded = base64Encode(File(artworkPath).readAsBytesSync());
+      gateway.state = {
+        ...gateway.state,
+        'mediaDemo': false,
+        'media': {
+          ...Map<String, dynamic>.from(gateway.state['media'] as Map),
+          'artwork': encoded,
+        },
+      };
+    } catch (error) {
+      debugPrint('UNI-Preview artwork: $error');
+    }
+  }
   // UNI_PREVIEW_MEDIA_ACTIONS=favorite|playMode|both：音乐卡上「收藏 / 播放
   // 模式」两个按钮的显示条件只有一条 —— 原生上报的 `actionCaps` 里对应位为
   // true。而假网关的 media 只有标题/艺人/播放态，没有这个字段，所以预览里
@@ -218,6 +237,12 @@ Future<void> main() async {
         'actionCaps': {'favorite': favorite, 'playMode': playMode},
         'favorited': env['UNI_PREVIEW_MEDIA_FAVORITED'] == '1',
         'playMode': env['UNI_PREVIEW_MEDIA_PLAY_MODE'] ?? 'REPEAT_ALL',
+        // 传输键（上一首 / 播放 / 下一首）走 `canPrevious/canToggle/canNext`，
+        // 假网关默认一个都不报，卡片上的键会全画成灰的、看不出层级。
+        'available': true,
+        'canPrevious': true,
+        'canToggle': true,
+        'canNext': true,
       },
     };
   }
@@ -543,6 +568,13 @@ class _PreviewHostState extends State<_PreviewHost> {
         debugPrint('UNI-Preview tap-key $name @ $hit');
         await _tapAtGlobal(hit);
         await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+      // UNI_PREVIEW_EDIT=1：先长按进编辑态再拍。编辑态在卡顶压了一条
+      // 64 画布的拖动条，内容区比网格算出来的矮一截——音乐卡在这里溢出过
+      // （2026-11-27），出图对照要能把这一态单独拍下来。
+      if (Platform.environment['UNI_PREVIEW_EDIT'] == '1') {
+        widget.controller.beginEdit();
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       }
       await capture(_canvasKey, shot);
       exit(0);

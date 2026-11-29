@@ -32,34 +32,40 @@ class _MediaCover extends StatelessWidget {
 
   /// 圆角；不传沿用卡片圆角的 .93 倍（稿子音乐的封面是 22）。
   final double? radius;
-
-  /// 封面投影颜色；不传用卡片阴影。稿子音乐卡是粉色光晕。
-  final Color? glow;
   const _MediaCover(
-      {required this.demo,
-      required this.size,
-      required this.media,
-      this.radius,
-      this.glow});
+      {required this.demo, required this.size, required this.media, this.radius});
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final corner = radius ?? s.radius * .93;
-    return RepaintBoundary(
-        child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(corner),
-                boxShadow: [
-                  BoxShadow(
-                      color: glow ?? s.shadow,
-                      offset: Offset(0, Design.px(8)),
-                      blurRadius: Design.px(16))
-                ]),
-            child: ClipRRect(
-                borderRadius: BorderRadius.circular(corner),
-                child: MediaArtwork(media: media, demo: demo))));
+    // 播放大档那圈外光已经是「跟封面取色的四面薄光」，这里同步：
+    // 原来桌面上传的是稿子的固定粉 `cardGlow('music')`，换成彩色封面就是
+    // 一圈不相干的红边（用户 2026-11-27）；其余档位用的是中性卡片阴影，
+    // 大卡和小卡于是两种观感。现在统一成同一套规则，尺寸按封面边长等比缩，
+    // 保证 86 的小封面不会挂一圈 34 的光。
+    final halo = s.dark ? 1.0 : .55;
+    return ArtworkTintBuilder(
+        media: media,
+        demo: demo,
+        builder: (context, tint) {
+          final glow = tint ?? ArtworkPalette.fallback;
+          return RepaintBoundary(
+              child: Container(
+                  width: size,
+                  height: size,
+                  decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(corner),
+                      boxShadow: [
+                        // 偏移归零、模糊收小、浓度压低：四面等宽的一圈薄光。
+                        BoxShadow(
+                            color: glow.withValues(alpha: .34 * halo),
+                            blurRadius: size * .091,
+                            spreadRadius: -size * .027)
+                      ]),
+                  child: ClipRRect(
+                      borderRadius: BorderRadius.circular(corner),
+                      child: MediaArtwork(media: media, demo: demo))));
+        });
   }
 }
 
@@ -260,6 +266,212 @@ class _CompactPlayButton extends StatelessWidget {
   }
 }
 
+/// 「上一首 / 播放 / 下一首」三键。
+///
+/// 稿子只给了单颗播放键，h ≥ 3 的卡想换曲只能点开弹层。宽度够（w ≥ 5）时
+/// 在底部频谱右侧补一排：侧键是细环小圆、中间是强调色实心圆，与底栏和播放页
+/// 的层级一致。能力位跟播放页同一套（canPrevious / canToggle / canNext），
+/// 原生报不支持就画成灰的——亮一个点了没反应的键比没有更糟。
+class _TransportRow extends StatelessWidget {
+  final Map<String, dynamic> media;
+  final LauncherController controller;
+  final bool demo;
+  final double scale;
+
+  /// 只画中间那颗播放键：3 行卡的右侧列本来就窄（扣掉封面只剩两百多），
+  /// 三颗键会把频谱挤成一条，这里只留最常用的那颗。
+  final bool playOnly;
+
+  const _TransportRow(
+      {required this.media,
+      required this.controller,
+      required this.demo,
+      this.scale = 1,
+      this.playOnly = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final available = demo || media['available'] == true;
+    bool can(String key) => demo || media[key] == true;
+    VoidCallback? send(String action, String? gate) =>
+        !available || (gate != null && !can(gate))
+            ? null
+            : () => controller.command(action);
+    final playing = media['playing'] == true;
+    // 侧键 36 / 主键 44（稿面单位）：draft 档的频谱是 34k 高，键再大就把
+    // 底行撑高、从歌词窗里扣行数。
+    final side = Design.dz(36) * scale, main = Design.dz(44) * scale;
+
+    Widget round(
+            {required String key,
+            required IconData icon,
+            required String label,
+            required VoidCallback? onTap}) {
+      final enabled = onTap != null;
+      return Semantics(
+          button: true,
+          enabled: enabled,
+          label: label,
+          child: GestureDetector(
+              key: ValueKey(key),
+              onTap: onTap,
+              child: Container(
+                  width: side,
+                  height: side,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: s.text.withValues(alpha: .055),
+                      border:
+                          Border.all(color: s.text.withValues(alpha: .09))),
+                  child: Icon(icon,
+                      size: side * .5,
+                      color: enabled
+                          ? s.text.withValues(alpha: .82)
+                          : s.disabled))));
+    }
+
+    final play = () {
+      final onTap = send('toggle-play', 'canToggle');
+      final enabled = onTap != null;
+      return Semantics(
+          button: true,
+          enabled: enabled,
+          label: playing ? '暂停' : '播放',
+          child: GestureDetector(
+              key: const ValueKey('music-card-transport-play'),
+              onTap: onTap,
+              child: Container(
+                  width: main,
+                  height: main,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [s.accentHi, s.accentLo]),
+                      boxShadow: enabled
+                          ? [
+                              BoxShadow(
+                                  color: s.accent.withValues(alpha: .26),
+                                  blurRadius: main * .34,
+                                  spreadRadius: -main * .1)
+                            ]
+                          : null),
+                  child: Icon(playing ? Icons.pause : Icons.play_arrow,
+                      size: main * .52,
+                      color: enabled ? s.accentText : s.disabled))));
+    }();
+
+    if (playOnly) return play;
+    // 键距跟铺满页同一比例：铺满页侧键 54、键距 44（比值 .815），这里按
+    // 侧键尺寸换算。原来写死 dz(10)，三颗键挤成一坨（用户 2026-11-28：
+    // 「这三个图标的间距也跟铺满页的图标间距统一一下」）。
+    final gap = side * (44 / 54);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      round(
+          key: 'music-card-transport-previous',
+          icon: Icons.skip_previous_rounded,
+          label: '上一首',
+          onTap: send('previous', 'canPrevious')),
+      SizedBox(width: gap),
+      play,
+      SizedBox(width: gap),
+      round(
+          key: 'music-card-transport-next',
+          icon: Icons.skip_next_rounded,
+          label: '下一首',
+          onTap: send('next', 'canNext')),
+    ]);
+  }
+}
+
+/// 两列档底部那一排：收藏贴左、播放模式贴右、传输键居中。
+///
+/// 用户 2026-11-27 定的版式：两颗动作键从歌名旁边拆开，分别摆在「上一首 /
+/// 播放 / 下一首」的左右两端，和上方频谱的两端对齐；传输键靠两侧等宽的空槽
+/// 居中，所以中间那组永远是正中对齐，不看图标个数。
+/// 窄卡放不下时整排等比缩一档——比出黄黑溢出条好。
+class _TwoColumnControls extends StatelessWidget {
+  final Map<String, dynamic> media;
+  final LauncherController controller;
+  final bool demo;
+
+  /// 高度够（h ≥ 5）给三颗传输键，否则只留中间那颗播放键。
+  final bool playOnly;
+
+  const _TwoColumnControls(
+      {required this.media,
+      required this.controller,
+      required this.demo,
+      required this.playOnly});
+
+  /// 这一排的占高：动作键 38×1.5 的可点区比传输键的 44 还高一线，按它算。
+  static double get rowHeight =>
+      Design.px(38) * MusicActionButtons.sizeFactor;
+
+  @override
+  Widget build(BuildContext context) {
+    final caps = mapOf(media['actionCaps']);
+    final hasFavorite = caps['favorite'] == true;
+    final hasMode = caps['playMode'] == true;
+    final actions = (hasFavorite ? 1 : 0) + (hasMode ? 1 : 0);
+    // 动作键一颗 = 38×1.5 可点区 + 4×1.5 前留白；传输键 = 36 + 44 + 36 加两道 10。
+    final transportWidth = playOnly
+        ? Design.dz(44)
+        : Design.dz(36) * 2 + Design.dz(44) + Design.dz(10) * 2;
+    return LayoutBuilder(builder: (context, box) {
+      final need = actions *
+              (Design.px(38) + Design.px(4)) *
+              MusicActionButtons.sizeFactor +
+          transportWidth;
+      // 留 4% 余量；下限 .7 是再缩就看不清的最小档。
+      final k = need <= 0
+          ? 1.0
+          : (box.maxWidth * .96 / need).clamp(.7, 1.0).toDouble();
+      final transport = _TransportRow(
+          media: media,
+          controller: controller,
+          demo: demo,
+          scale: k,
+          playOnly: playOnly);
+      if (!hasFavorite && !hasMode) return transport;
+      // 两侧各一个等宽 Expanded：传输键因此恒在正中，与左边有没有收藏键无关。
+      // 右端补一颗前留白的等量右边距，心形与循环图标到两端的距离才一样。
+      final inset = Design.px(4) * MusicActionButtons.sizeFactor;
+      return Row(
+          key: const ValueKey('music-card-controls'),
+          children: [
+            Expanded(
+                child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: hasFavorite
+                        ? MusicActionButtons(
+                            media: media,
+                            controller: controller,
+                            iconSize: 22,
+                            scale: k,
+                            favoriteOnly: true)
+                        : const SizedBox.shrink())),
+            transport,
+            Expanded(
+                child: Align(
+                    alignment: Alignment.centerRight,
+                    child: hasMode
+                        ? Padding(
+                            padding: EdgeInsets.only(right: inset),
+                            child: MusicActionButtons(
+                                media: media,
+                                controller: controller,
+                                iconSize: 22,
+                                scale: k,
+                                playModeOnly: true))
+                        : const SizedBox.shrink())),
+          ]);
+    });
+  }
+}
+
 class _MusicCard extends StatelessWidget {
   final LauncherCard card;
   final LauncherController controller;
@@ -271,22 +483,22 @@ class _MusicCard extends StatelessWidget {
   Widget build(BuildContext context) {
     // 铺满档：网格把这张卡铺到整块桌面区域（desktop.dart 的 _CardFocus 会把它
     // 归一成 12×6），版式换成稿子 f5 那套。
-    if (card.w >= 12) return _MusicCardFull(controller: controller);
+    //
+    // 必须同时要求 h ≥ 6：12 格宽只是「够宽」，用户在编辑态可以把一张卡拖成
+    // 12×1~12×5，稿子 f5 那套（大封面 + 大歌词 + 大频谱）根本塞不进四五行，
+    // 实测分别溢出 309/179/49/70 px。矮的宽卡按普通分档走（12×4 是稿子档、
+    // 12×5 是两列档），铺满只有 12×6 才有资格。
+    if (card.w >= 12 && card.h >= 6) return _MusicCardFull(controller: controller);
     final demo = mediaIsDemo(state), media = mapOf(state['media']);
-    final compact = card.h <= 2;
-    // 一格外档（4×1）：卡高只有 ~100 逻辑像素，卡头和 86 的封面都放不下。
-    // 这一档不画卡头，封面按卡高算，只留「封面 + 曲目 + 播放键」一行。
-    final bare = card.h <= 1;
+    // 版式与全部尺寸参数由 solver 一处决定（model/music_card_spec.dart）。
+    // 以前这些判断散在这里：compact = h<=2、bare = h<=1、draft = w==4&&h>=4、
+    // large = w==8&&h==6，尺寸常数也各写一份。
+    final spec = solveMusicCard(w: card.w, h: card.h);
     // 小卡（4×1 / 4×2）的收藏键：原生按音源实际能力报 actionCaps，不支持就
     // 连这块留白都不占（见 MusicActionButtons 的类注释）。
     final caps = mapOf(media['actionCaps']);
     final canFavorite = caps['favorite'] == true;
     final canPlayMode = caps['playMode'] == true;
-    // 稿子 f1 给的是 4×4（502×482）：封面 + 信息块在上、迷你歌词窗在中、细进度条
-    // 与音柱贴在底下。4×5 / 4×6 只是多给歌词行，8×6 太宽仍走两列。
-    final draft = card.w == 4 && card.h >= 4;
-    final large = card.w == 8 && card.h == 6;
-    final lyricCard = draft || large;
     final metadata = _MusicMetadata(
         title: _mediaValue(state, 'title', '午夜立交', '暂无播放'),
         artist: _mediaValue(state, 'artist', '昼夜电台', '等待媒体会话'),
@@ -294,30 +506,35 @@ class _MusicCard extends StatelessWidget {
         // 「收藏 / 播放模式」两个按钮要拿当前音源的能力与状态。
         media: media,
         controller: controller,
-        compact: compact,
+        compact: spec.dense,
         centered: false,
         // 两行档把两颗键挪到播放键左边（见 compact 分支），歌名行不再挂。
-        showActions: !compact);
-    final double spectrumHeight = compact
-        ? 0.0
-        : draft
-            ? 34
-            : card.h == 3
-                ? 40
-                : large
-                    ? 58
-                    : 34;
-    final spectrum = compact
+        // 三行档也不挂：右侧那列扣掉封面只剩一百出头，两颗键能把「午夜立交」
+        // 挤成「立交」（实测 3×3 / 5×3），曲目名比收藏键重要。
+        // 两列档同样不挂：这两颗键挪到右列底部，和传输键排成一行（见
+        // _TwoColumnControls），左列的歌名于是能占满整列宽度。
+        showActions: !spec.compact &&
+            spec.layout != MusicCardLayout.standard &&
+            !spec.twoColumn);
+    final spectrum = spec.spectrumHeight <= 0
         ? const SizedBox.shrink(key: ValueKey('music-card-spectrum-disabled'))
         : AudioSpectrum(
             playing: !demo && media['playing'] == true,
-            height: spectrumHeight,
+            // 卡片宽度从 3 格到 11 格差三倍多，柱数跟着实际宽度走；
+            // 底栏与铺满档宽度固定，仍是 24 段（见 spectrum_painter）。
+            autoBars: true,
+            height: spec.spectrumHeight,
           );
     // 稿子 f1 这张卡没有卡片头：来源应用在播放器弹层里看，换应用也挪到弹层右上角
     // 那颗 `.mu-act` 去了（卡片上留那两颗键等于同一件事做两遍）。
+    // 大卡档同样不画：它整块是播放页的版式，头顶再挂一条来源标识等于把
+    // 播放页截图贴进卡片，还白白吃掉七十来画布的高度（用户 2026-11-28）。
     Widget heading() => AnimatedBuilder(
         animation: controller,
-        builder: (context, _) => controller.editing || draft || bare
+        builder: (context, _) => controller.editing ||
+                spec.draft ||
+                spec.bare ||
+                spec.stage
             ? const SizedBox.shrink()
             : Column(children: [
                 Row(children: [
@@ -327,11 +544,10 @@ class _MusicCard extends StatelessWidget {
                           titleBar: true,
                           compact: true)),
                 ]),
-                SizedBox(height: Design.px(compact ? 10 : 16)),
+                SizedBox(height: Design.px(spec.compact ? 10 : 16)),
               ]));
 
     const lyricRowHeight = 44.0;
-    const lyricFontSize = 26.0;
 
     Widget lyricsView(int lines, double fontSize) => Center(
         key: const ValueKey('music-card-lyrics'),
@@ -363,15 +579,53 @@ class _MusicCard extends StatelessWidget {
                     textAlign: TextAlign.center))));
 
     /// 稿子 `.lmini`：左侧 2px 渐变竖线 + 上下淡出的迷你歌词窗。
-    Widget miniLyrics(BuildContext context, double height, double k) {
+    ///
+    /// 行数按 [card] 的实际高度算，夹在 1~5 行（上限是用户定的 5 行：
+    /// 原来 7 行在实车上一屏过密，也没有余量给底部那一排键）。
+    /// 下限不设 3：编辑态内容区被拖动条压矮后窗口只剩七十来画布，
+    /// 硬塞 3 行会压出黄黑溢出条（2026-11-27 实测 4×4 / 5×4）。
+    Widget miniLyrics(
+        BuildContext context, BoxConstraints inner, double k, Size card) {
       final s = SurfaceStyle.of(context);
-      final normalSize = Design.dz(17.5) * k, activeSize = Design.dz(25) * k;
-      final normalRow = Design.dz(29) * k, activeRow = Design.dz(41) * k;
-      // 稿子窗口 154 = 29 + 29 + 41 + 29 再加一点余量；高卡多给几行。
-      final lines =
-          height <= 0 ? 3 : ((height - activeRow) / normalRow).floor() + 1;
-      return RepaintBoundary(
-          child: Stack(children: [
+      final maxHeight = inner.maxHeight;
+      // 字号跟歌名（dz(24)k）的比例从原来的 0.73 提到 0.85：3 格宽的卡上
+      // 原来的 dz(17.5)k 实测只有歌名一半高，用户 2026-11-28 反馈「缩得太小」。
+      //
+      // 但**不能再跟着 k 一路涨**：k 在 5 格宽（约 1.46）就被 clamp 到 1.25，
+      // 5×4 / 6×4 的当前行算下来 35 画布，比歌名（24k = 30）还大一圈，用户
+      // 2026-11-28：「5×4 和 6×4 的歌词太大了」。字号系数单独压在 1.05，
+      // 3 格宽（k = .62）不受影响，4~6 格宽统一收到 21 / 29.4。
+      final fontK = math.min(k, 1.05);
+      final normalSize = Design.dz(20) * fontK,
+          activeSize = Design.dz(28) * fontK;
+      final normalRow = Design.dz(29) * fontK,
+          activeRow = Design.dz(41) * fontK;
+      // 行数按收窄后的行高算（跟显示用的一致），否则会按大行高算少一行、
+      // 歌词块缩在中间显得空。
+      final lines = maxHeight < activeRow
+          ? 1
+          : (((maxHeight - activeRow) / normalRow).floor() + 1)
+              .clamp(1, MusicCardSpec.maxLyricLines);
+      // 高卡（3×5 / 3×6 / 4×6）上 5 行只占一半高，空白全落在歌词上下：整块
+      // 按可用高度等比放大，歌词撑满区域、字号也追到歌名的九成。
+      // 行数先用未放大的行高算，否则放大后行数变少、反而更空。
+      //
+      // 放大上限按卡宽分档：4 格宽的卡 k 本身就有 .84，再放到 1.4 字就过头
+      // （用户 2026-11-28：「4×5 和 4×6 歌词太大」）；只有 3 格宽（k 被夹在
+      // .62）才需要 1.4 补足。
+      final base = activeRow + normalRow * (lines - 1);
+      final boostCap = k >= .75 ? 1.1 : 1.4;
+      final boost = base <= 0
+          ? 1.0
+          : (maxHeight * .92 / base).clamp(1.0, boostCap);
+      // 窗高按「当前行 + 其余普通行」定死，不再撑满 Expanded 的剩余高度：
+      // 左侧那条渐变竖线原来跟着窗拉到进度条，中间只三行字，看着空一大截。
+      // 现在竖线只圈住歌词本身，空出来的地方留给下面的传输键。
+      final height = math.min(base * boost, maxHeight);
+      return SizedBox(
+          height: height,
+          child: RepaintBoundary(
+              child: Stack(children: [
         Positioned(
             left: 0,
             top: 0,
@@ -413,18 +667,25 @@ class _MusicCard extends StatelessWidget {
                       ],
                       stops: [0, .11, .84, 1],
                     ).createShader(bounds),
-                child: Center(
-                    child: LyricsView(
-                        key: const ValueKey('music-card-lyrics'),
-                        media: media,
-                        mini: true,
-                        visibleLines: lines.clamp(3, 7),
-                        lineHeight: normalRow,
-                        fontSize: normalSize,
-                        activeFontSize: activeSize,
-                        activeLineHeight: activeRow,
-                        textAlign: TextAlign.start)))),
-      ]));
+                // 窗口本身是「行高 × 行数」的定高块，碰上编辑态那种被压到
+                // 三十来画布的窄条时仍会顶出去（歌词压到进度条上）。scaleDown
+                // 只会缩不会放：高度够时原样 1:1，不够时整块等比缩进去。
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                        width: inner.maxWidth,
+                        child: LyricsView(
+                            key: const ValueKey('music-card-lyrics'),
+                            media: media,
+                            mini: true,
+                            visibleLines: lines.clamp(1, 7),
+                            lineHeight: normalRow * boost,
+                            fontSize: normalSize * boost,
+                            activeFontSize: activeSize * boost,
+                            activeLineHeight: activeRow * boost,
+                            textAlign: TextAlign.start))))),
+      ])));
     }
 
     /// 稿子 f1 的 4×4：封面 150（`.mu-cv`）+ 右侧标题 24 / 副标题 14.5（`mu-info`）
@@ -433,7 +694,8 @@ class _MusicCard extends StatelessWidget {
     Widget draftBody(BuildContext context, BoxConstraints box,
         Map<String, dynamic> media, bool demo) {
       final s = SurfaceStyle.of(context);
-      final k = (box.maxWidth / Design.dz(442)).clamp(.7, 1.25);
+      final size = Size(box.maxWidth, box.maxHeight);
+      final k = spec.scale(size);
       final artist = _mediaValue(state, 'artist', '昼夜电台', '等待媒体会话');
       final album = _mediaValue(state, 'collection', '环线', '');
       final subtitle =
@@ -442,10 +704,9 @@ class _MusicCard extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _MediaCover(
               demo: demo,
-              size: Design.dz(150) * k,
+              size: spec.cover(size),
               media: media,
-              radius: Design.dz(22) * k,
-              glow: s.cardGlow('music') ?? s.shadow),
+              radius: spec.radius(s.radius, size)),
           SizedBox(width: Design.dz(16) * k),
           Expanded(
               child: Padding(
@@ -489,34 +750,83 @@ class _MusicCard extends StatelessWidget {
                       ]))),
         ]),
         SizedBox(height: Design.dz(18) * k),
+        // 歌词窗：窗高由内容决定（见 miniLyrics），在剩余空间里垂直居中，
+        // 这样竖线只圈住歌词、上下留白均分。
         Expanded(
             child: LayoutBuilder(
                 builder: (context, inner) =>
-                    miniLyrics(context, inner.maxHeight, k))),
-        SizedBox(height: Design.dz(8) * k),
+                    Center(child: miniLyrics(context, inner, k, size)))),
+        // 传输键贴进度条上方独立一排（用户 2026-11-28：3×6 上跟着歌词居中
+        // 会吊在半空，看着「太靠上」，要和进度条一起构成底部控制区）。
+        //
+        // 键按稿面固定尺寸排，不跟 k 缩到底：k 在 3~4 格宽的卡上被夹到
+        // .62，键只剩三十来画布，用户反馈「图标太小」。1.15 档 = 主键 60 /
+        // 侧键 48（1920 口径），是车机正常触控尺寸；3 格宽放不下整排时由
+        // FittedBox 等比缩，不会顶破卡片。
+        if (spec.fullTransport) ...[
+          SizedBox(height: Design.dz(12)),
+          SizedBox(
+              width: double.infinity,
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.center,
+                  child: _TransportRow(
+                      media: media,
+                      controller: controller,
+                      demo: demo,
+                      scale: 1.15))),
+        ],
+        SizedBox(height: Design.dz(12) * k),
         RepaintBoundary(
             child: MediaProgress(
                 dense: true,
                 media: media,
                 onSeek: (v) => controller.command('seek', value: '$v'))),
         SizedBox(height: Design.dz(8) * k),
+        // 底行只剩频谱：h = 4 的稿子档高度刚够几行歌词，底行再加一颗 44
+        // 的键会顶破 Column（实测 5×4 出黄黑溢出条）；h ≥ 5 的键已经提到
+        // 歌词下面单独一行了。
         // AudioSpectrum 的 height 走 1920 稿面单位（内部再乘 1600/1920），
         // 这里要的是卡片按 k 缩放后的逻辑像素，所以再乘回去。
         AudioSpectrum(
             playing: !demo && media['playing'] == true,
-            height:
-                spectrumHeight * k * Design.artworkWidth / Design.canvasWidth),
+            autoBars: true,
+            height: spec.spectrumHeight *
+                k *
+                Design.artworkWidth /
+                Design.canvasWidth),
       ]);
     }
 
     Widget body(BoxConstraints box) {
-      final compactCover = Design.px(compact ? 86 : 132);
-      if (bare) {
+      final avail = Size(box.maxWidth, box.maxHeight);
+      // 大卡档：整块复用铺满播放页那套版式（左封面 + 频谱，右标题 / 标签 /
+      // 歌词 / 进度 / 控制键）。舞台按 980×620 的设计尺寸排好，再等比缩进
+      // 卡片并居中——两列档在 8×6 以上会把封面撑到 400、右侧信息挤成窄栏
+      // （用户 2026-11-28 截图），铺满页这套收在中间一条反而更稳。
+      // 980×620 是 1600 画布单位（= 稿面 1176×744）；内容实测约 572 高，
+      // 留 48 的余量给字体 métrics 的浮动。
+      if (spec.stage) {
+        // 舞台在卡里**略偏上**（上留白略小于下留白）。纯 Center 是上下均分，
+        // 大卡里右列控件压到底、左列封面顶在中间，整块看着有点沉（用户
+        // 2026-11-28：「封面跟频谱同步往上挪一点，整体重心要合理」）。
+        // y = -.25 相当于把剩余空白按 3:5 分给上下。
+        return Align(
+            alignment: const Alignment(0, -.25),
+            child: FittedBox(
+                fit: BoxFit.contain,
+                child: SizedBox(
+                    width: Design.px(1176),
+                    height: Design.px(720),
+                    child: _MusicCardFull(
+                        controller: controller, stageOnly: true))));
+      }
+      if (spec.bare) {
         // 一格档：所有尺寸按卡高反推，不写死。封面直接吃满可用高度（上下只留
         // 6 画布的内边距），否则 4 格宽的一行里封面会缩成一小块；播放键缩到
         // 封面七成，跟封面重新构成一条水平的东西，而不是一小一大两块。
         final s = SurfaceStyle.of(context);
-        final side = math.min(box.maxHeight, Design.px(120));
+        final side = spec.cover(avail);
         // 播放键对齐红绿灯那颗环的量级（环外径 60），一格档里两颗圆并排看着
         // 一样大；上限 62 而不是 px(56)=46.7——那个值实心圆只剩 36，比环小一圈。
         // 比例 .78 照旧管着编辑态被压矮时跟着缩，FittedBox 再兜一层。
@@ -605,12 +915,12 @@ class _MusicCard extends StatelessWidget {
                   onTap: () => controller.command('toggle-play'))),
         ]);
       }
-      if (compact) {
+      if (spec.compact) {
         // 两行档补一颗播放/暂停键：不然想暂停只能点进播放器弹层。
         // 可用性判定跟 MediaPanel 的 toggle-play 保持同一套（demo 视为可用）。
         final canToggle = media['canToggle'] == true;
         return Row(children: [
-          _MediaCover(demo: demo, size: compactCover, media: media),
+          _MediaCover(demo: demo, size: spec.cover(avail), media: media),
           SizedBox(width: Design.px(16)),
           Expanded(child: metadata),
           // 「收藏 / 播放模式」紧挨播放键：曲目那列本来就窄，键挂回歌名后面
@@ -628,10 +938,10 @@ class _MusicCard extends StatelessWidget {
               onTap: () => controller.command('toggle-play')),
         ]);
       }
-      if (draft) return draftBody(context, box, media, demo);
-      if (!lyricCard) {
+      if (spec.draft) return draftBody(context, box, media, demo);
+      if (spec.layout == MusicCardLayout.standard) {
         return Row(children: [
-          _MediaCover(demo: demo, size: compactCover, media: media),
+          _MediaCover(demo: demo, size: spec.cover(avail), media: media),
           SizedBox(width: Design.px(22)),
           Expanded(
               child: Column(
@@ -640,11 +950,23 @@ class _MusicCard extends StatelessWidget {
                   children: [
                 metadata,
                 SizedBox(height: Design.px(12)),
-                spectrum
+                // 3 行卡没有歌词，右侧列下半块本来就空着：宽度够时把播放键
+                // 并到频谱右边，不额外占纵向（实测 4×3 的上下各留 50 才空）。
+                if (spec.transport)
+                  Row(children: [
+                    Expanded(child: spectrum),
+                    SizedBox(width: Design.px(14)),
+                    _TransportRow(
+                        media: media,
+                        controller: controller,
+                        demo: demo,
+                        playOnly: true),
+                  ])
+                else
+                  spectrum
               ]))
         ]);
       }
-      final largeCover = Design.px(260);
       return Row(children: [
         Expanded(
             flex: 4,
@@ -659,21 +981,45 @@ class _MusicCard extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               _MediaCover(
-                                  demo: demo, size: largeCover, media: media),
+                                  demo: demo, size: spec.cover(avail), media: media),
                               SizedBox(height: Design.px(18)),
                               metadata,
+                              SizedBox(height: Design.px(12)),
+                              // 左列原来到歌手名就结束，封面一放大下半截就空；
+                              // 补上稿子那三颗音质标签，两栏的份量才齐。
+                              const _MediaTags(),
                             ]))))),
         SizedBox(width: Design.px(26)),
         Expanded(
             flex: 5,
-            child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: lyricsView(7, lyricFontSize)),
-                  SizedBox(height: Design.px(12)),
-                  spectrum,
-                ])),
+            child: LayoutBuilder(
+                builder: (context, inner) => Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 行数按右列实际高度算，夹 1~5；底部那块（12 间隔 +
+                      // 频谱 + 14 间隔 + 一排键）先扣掉，否则会算多一行、
+                      // 最后一行被 Expansion 之外的空间裁掉。
+                      Expanded(
+                          child: lyricsView(
+                              spec.fullLyricLinesFor(inner.maxHeight -
+                                  Design.px(12) -
+                                  Design.px(spec.spectrumHeight) -
+                                  Design.px(14) -
+                                  _TwoColumnControls.rowHeight),
+                              spec.lyricFontSize)),
+                      SizedBox(height: Design.px(12)),
+                      spectrum,
+                      // 底部一排：收藏 / 播放模式 + 上一首 / 播放 / 下一首，
+                      // 两组键在右列宽度内均分（见 _TwoColumnControls）。
+                      // 原来三颗键靠左竖排、动作键挂在歌名旁边，右列右半边整片空。
+                      SizedBox(height: Design.px(14)),
+                      _TwoColumnControls(
+                          media: media,
+                          controller: controller,
+                          demo: demo,
+                          playOnly: !spec.fullTransport),
+                    ]))),
       ]);
     }
 
@@ -681,22 +1027,16 @@ class _MusicCard extends StatelessWidget {
         // 一格档按真实尺寸排版：minHeight 190 是「卡头 + 一行内容」的基准，
         // 卡高只有 ~100 px 时走 FittedBox 会被整体缩到一半，封面和字反而更小。
         // minWidth 同理——这个尺寸的卡不需要等比兜底。
-        minWidth: bare ? 0 : 340,
-        minHeight: bare
-            ? 0
-            : (compact
-                ? 190
-                : card.h == 3
-                    ? 290
-                    : 320),
-        padded: !bare,
+        minWidth: spec.minWidth,
+        minHeight: spec.minHeight,
+        padded: !spec.bare,
         child: GestureDetector(
             key: const ValueKey('music-card-open-panel'),
             behavior: HitTestBehavior.opaque,
             onTap: controller.editing
                 ? null
                 : () => showMusicPlayer(context, controller, cardId: card.id),
-            child: bare
+            child: spec.bare
                 ? Padding(
                     // 一格高的卡只有 ~100 px：28 的上下留白会吃掉一半，
                     // 水平也收到 14，让封面和标题占满整行。
@@ -710,7 +1050,7 @@ class _MusicCard extends StatelessWidget {
                         Expanded(
                             child: LayoutBuilder(
                                 builder: (context, box) => body(box))),
-                        if (!compact && !draft) ...[
+                        if (spec.outerProgress) ...[
                           SizedBox(height: Design.px(10)),
                           RepaintBoundary(
                               child: MediaProgress(

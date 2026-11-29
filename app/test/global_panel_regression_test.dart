@@ -565,6 +565,19 @@ void main() {
                   height: size.$4,
                   child: CardContent(card: card, controller: c)))));
       await t.pumpAndSettle();
+      // 大卡档（w ≥ 8 且 h ≥ 5）：整块换播放页版式，卡头、歌词窗与频谱的 key
+      // 都换成 `music-player-*` 那一套（见 _MusicCardFull 的 stageOnly）。
+      if (size.$1 >= 8 && size.$2 >= 5) {
+        expect(find.text('正在播放'), findsNothing);
+        expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
+        expect(find.byKey(const ValueKey('music-player-lyrics')), findsOneWidget);
+        expect(find.byType(AudioSpectrum), findsOneWidget);
+        expect(find.byType(MediaArtwork), findsWidgets);
+        // 播放页那套圆键（54 / 72）而不是卡片的三颗小键。
+        expect(find.byKey(const ValueKey('music-player-toggle')), findsOneWidget);
+        expect(t.takeException(), isNull);
+        continue;
+      }
       final draft = size.$1 == 4 && size.$2 >= 4;
       // 「正在播放」是卡片头上来源标识的副标题；稿子尺寸没有卡片头。
       expect(find.text('正在播放'), draft ? findsNothing : findsOneWidget);
@@ -786,6 +799,15 @@ void main() {
                           'music', 'music', '音乐', 0, 0, size.$1, size.$2, 0),
                       controller: c)))));
       await t.pump(const Duration(milliseconds: 200));
+      // 大卡档走播放页版式：标题是 `music-player-title`（单行 ellipsis），
+      // 没有跑马灯那套 `music-card-*` key。
+      if (size.$1 >= 8 && size.$2 >= 5) {
+        final title = t.widget<Text>(find.byKey(const ValueKey('music-player-title')));
+        expect(title.maxLines, 1);
+        expect(title.overflow, TextOverflow.ellipsis);
+        expect(t.takeException(), isNull);
+        continue;
+      }
       // 稿子的 4×4+ 把专辑并进副标题那行，没有独立的 music-card-album。
       final draft = size.$1 == 4 && size.$2 >= 4;
       for (final key in [
