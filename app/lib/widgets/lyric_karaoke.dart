@@ -4,6 +4,145 @@ import '../model/lyric_timeline.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 
+/// Single-[Text] pixel-level karaoke line with a soft gradient wipe edge.
+///
+/// Renders a single [Text] widget wrapped in a [ShaderMask] whose horizontal
+/// linear gradient tracks `completedWidth + currentWordWidth * wordProgress01`,
+/// aligned to the actual rendered start of the line for [TextAlign.start],
+/// [TextAlign.center], and [TextAlign.end].
+class SoftKaraokeLine extends StatelessWidget {
+  final Key? textKey;
+  final String text;
+  final String completed;
+  final String currentWord;
+  final double wordProgress01;
+  final TextStyle style;
+  final Color sungColor;
+  final Color unsungColor;
+  final TextAlign textAlign;
+  final double softEdgePx;
+
+  const SoftKaraokeLine({
+    super.key,
+    this.textKey,
+    required this.text,
+    required this.completed,
+    required this.currentWord,
+    required this.wordProgress01,
+    required this.style,
+    required this.sungColor,
+    required this.unsungColor,
+    this.textAlign = TextAlign.start,
+    this.softEdgePx = 10.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (text.isEmpty) return const SizedBox.shrink();
+    final progress = wordProgress01.clamp(0.0, 1.0);
+    // Fully unsung or fully sung short-circuits without building a shader.
+    if (completed.isEmpty && (currentWord.isEmpty || progress <= 0.001)) {
+      return Text(
+        text,
+        key: textKey,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        textAlign: textAlign,
+        style: style.copyWith(color: unsungColor, shadows: null),
+      );
+    }
+    if (completed.length >= text.length && currentWord.isEmpty) {
+      return Text(
+        text,
+        key: textKey,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        textAlign: textAlign,
+        style: style.copyWith(color: sungColor),
+      );
+    }
+
+    return LayoutBuilder(builder: (context, constraints) {
+      final maxW = constraints.hasBoundedWidth && constraints.maxWidth.isFinite
+          ? constraints.maxWidth
+          : 0.0;
+      if (maxW <= 0.0) {
+        return Text(
+          text,
+          key: textKey,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          textAlign: textAlign,
+          style: style.copyWith(color: sungColor),
+        );
+      }
+
+      final scaler = MediaQuery.textScalerOf(context);
+      final dir = Directionality.of(context);
+      final measureStyle = style.copyWith(color: Colors.white, shadows: null);
+
+      double measureWidth(String value) {
+        if (value.isEmpty) return 0.0;
+        final painter = TextPainter(
+          text: TextSpan(text: value, style: measureStyle),
+          textDirection: dir,
+          maxLines: 1,
+          textScaler: scaler,
+          textWidthBasis: TextWidthBasis.longestLine,
+        )..layout(maxWidth: double.infinity);
+        final w = painter.width;
+        painter.dispose();
+        return w;
+      }
+
+      final fullW = measureWidth(text);
+      final visibleW = fullW > maxW ? maxW : fullW;
+      final doneW = measureWidth(completed);
+      final nextW = currentWord.isEmpty
+          ? doneW
+          : measureWidth(completed + currentWord);
+      final wordW = (nextW - doneW).clamp(0.0, double.infinity);
+      final wipeInTextPx = (doneW + wordW * progress).clamp(0.0, visibleW);
+
+      final textStartPx = switch (textAlign) {
+        TextAlign.center => ((maxW - visibleW) * 0.5).clamp(0.0, maxW),
+        TextAlign.right || TextAlign.end => (maxW - visibleW).clamp(0.0, maxW),
+        _ => 0.0,
+      };
+      final edge = softEdgePx < 2.0 ? 2.0 : softEdgePx;
+      final wipePx = textStartPx + wipeInTextPx;
+      final solidStop = ((wipePx - edge * 0.35) / maxW).clamp(0.0, 1.0);
+      final fadeStop = ((wipePx + edge * 0.65) / maxW).clamp(solidStop, 1.0);
+
+      // Paint base text with white fill so ShaderMask applies exact sung/unsung colors.
+      return ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [sungColor, sungColor, unsungColor, unsungColor],
+          stops: [0.0, solidStop, fadeStop, 1.0],
+        ).createShader(bounds),
+        child: SizedBox(
+          width: double.infinity,
+          child: Text(
+            text,
+            key: textKey,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            textAlign: textAlign,
+            style: style.copyWith(color: Colors.white),
+          ),
+        ),
+      );
+    });
+  }
+}
+
 /// One line whose sung part is painted in the highlight colour.
 ///
 /// Two identical text layers are stacked and the top one is clipped to the measured width

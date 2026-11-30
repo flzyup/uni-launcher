@@ -30,6 +30,8 @@ import '../ota/update_controller.dart';
 import '../ota/update_ui.dart';
 import '../widgets/ambient_light_settings.dart';
 import '../widgets/cluster_lyrics_settings.dart';
+import '../widgets/day_night_sheet.dart';
+import '../widgets/home_double_tap_sheet.dart';
 import '../widgets/storage_cleaner_panel.dart';
 import '../widgets/color_picker.dart';
 import '../widgets/native_slice_builder.dart';
@@ -433,6 +435,9 @@ class BootAndHomeSettings extends StatelessWidget {
               title: '开机与 HOME 键',
               dense: true,
               note: '通电后进哪个桌面 · 按圆键回哪个桌面',
+              trailing: DesignTextAction('双击最近任务',
+                  key: const ValueKey('home-double-tap-entry'),
+                  onPressed: () => showHomeDoubleTapSheet(context, c)),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -851,11 +856,25 @@ class _ThemeModeBlock extends StatelessWidget {
       ('light', Icons.light_mode_outlined, '浅色'),
       ('dark', Icons.dark_mode_outlined, '深色'),
     ];
+    final s = SurfaceStyle.of(context);
     return SettingBlock(
         title: '主题风格',
         note: a.themeStyle == 'nocturne' ? '浅色为透明玻璃，深色为近黑玻璃' : '智能调色会匹配壁纸明暗',
         dense: true,
         padding: AppearanceSettings.blockPadding(),
+        trailing: InkWell(
+            key: const ValueKey('daynight-linkage-entry'),
+            borderRadius: BorderRadius.circular(Design.dz(6)),
+            onTap: () => showDayNightSheet(context, c),
+            child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: Design.dz(4)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('日夜联动',
+                      style: TextStyle(
+                          fontSize: Design.dz(12.5), color: s.accent)),
+                  Icon(Icons.chevron_right,
+                      size: Design.dz(14), color: s.accent),
+                ]))),
         child: Row(children: [
           for (final (index, mode) in modes.indexed) ...[
             if (index > 0) SizedBox(width: Design.dz(11.67)),

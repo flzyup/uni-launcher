@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
@@ -15,6 +16,7 @@ import 'dock_climate_button.dart';
 import 'dock_nav_icons.dart';
 import 'dock_window_scope.dart';
 import 'native_slice_builder.dart';
+import 'lyric_karaoke.dart';
 import 'media_artwork.dart';
 import 'marquee_text.dart';
 import '../model/vehicle_data.dart';
@@ -259,17 +261,14 @@ class BottomDock extends StatelessWidget {
                           fontSize: Design.px(23 * dockScale),
                           fontWeight: FontWeight.w500)),
                   SizedBox(height: Design.px(4)),
-                  // 有歌词时第二行显示当前一句歌词（非逐字），无歌词回退歌手。
-                  MarqueeText(
-                      key: const ValueKey('dock-artist-marquee'),
-                      data: lyric.isNotEmpty
-                          ? lyric
-                          : '${media['artist'] ?? '等待媒体会话'}',
-                      style: TextStyle(
-                          fontSize: Design.px(14 * dockScale),
-                          color: lyric.isNotEmpty
-                              ? s.accent.withValues(alpha: .62)
-                              : s.muted))
+                  // 有逐字歌词时启用平滑柔边逐字擦除，否则显示当前句或回退歌手。
+                  _DockLyricLine(
+                      media: media,
+                      fallbackLyric: lyric,
+                      fallbackArtist: '${media['artist'] ?? '等待媒体会话'}',
+                      fontSize: Design.px(14 * dockScale),
+                      accentColor: s.accent,
+                      mutedColor: s.muted)
                 ]);
             final Widget musicInfo = InkWell(
                 key: const ValueKey('music-info'),
@@ -855,4 +854,125 @@ Future<void> showVehiclePanel(
           valueListenable: c.native,
           select: (n) => [n['demo'], n['vehicle'], n['climate']],
           builder: (context, n) => VehicleReadout(controller: c, native: n)));
+}
+
+/// 底栏音乐区第二行：带逐字时间轴时做 30fps 平滑柔边擦除，无逐字时回退 MarqueeText。
+class _DockLyricLine extends StatefulWidget {
+  final Map<String, dynamic> media;
+  final String fallbackLyric;
+  final String fallbackArtist;
+  final double fontSize;
+  final Color accentColor;
+  final Color mutedColor;
+
+  const _DockLyricLine({
+    required this.media,
+    required this.fallbackLyric,
+    required this.fallbackArtist,
+    required this.fontSize,
+    required this.accentColor,
+    required this.mutedColor,
+  });
+
+  @override
+  State<_DockLyricLine> createState() => _DockLyricLineState();
+}
+
+class _DockLyricLineState extends State<_DockLyricLine> {
+  Timer? _timer;
+  Object? _rawTimeline;
+  LyricTimeline _timeline = LyricTimeline.empty;
+  bool _tickersEnabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTimeline();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (enabled == _tickersEnabled) return;
+    _tickersEnabled = enabled;
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(_DockLyricLine old) {
+    super.didUpdateWidget(old);
+    _syncTimeline();
+    _syncTimer();
+  }
+
+  void _syncTimeline() {
+    final raw = widget.media['lyricTimeline'];
+    if (!identical(raw, _rawTimeline) && raw != _rawTimeline) {
+      _rawTimeline = raw;
+      _timeline = LyricTimeline.parse(raw);
+    }
+  }
+
+  void _syncTimer() {
+    final shouldTick = _tickersEnabled &&
+        _timeline.hasWordTiming &&
+        widget.media['playing'] == true &&
+        widget.media['positionKnown'] == true;
+    if (shouldTick) {
+      _timer ??= Timer.periodic(const Duration(milliseconds: 33), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_timeline.hasWordTiming && widget.media['positionKnown'] == true) {
+      final pos = MediaTimeline.fromJson(widget.media)
+          .at(DateTime.now().millisecondsSinceEpoch);
+      final idx = _timeline.indexAt(pos);
+      if (idx >= 0 && idx < _timeline.lines.length) {
+        final line = _timeline.lines[idx];
+        if (line.wordTimed && line.text.trim().isNotEmpty) {
+          final fill = line.wordFillAt(pos);
+          return SoftKaraokeLine(
+            textKey: const ValueKey('dock-artist-marquee'),
+            text: line.text.trim(),
+            completed: fill.completed,
+            currentWord: fill.currentWord,
+            wordProgress01: fill.wordProgress01,
+            style: TextStyle(
+              fontSize: widget.fontSize,
+              height: 1.15,
+              color: widget.accentColor,
+            ),
+            sungColor: widget.accentColor,
+            unsungColor: widget.mutedColor,
+            textAlign: TextAlign.start,
+            softEdgePx: 8.0,
+          );
+        }
+      }
+    }
+    return MarqueeText(
+        key: const ValueKey('dock-artist-marquee'),
+        data: widget.fallbackLyric.isNotEmpty
+            ? widget.fallbackLyric
+            : widget.fallbackArtist,
+        style: TextStyle(
+            fontSize: widget.fontSize,
+            color: widget.fallbackLyric.isNotEmpty
+                ? widget.accentColor.withValues(alpha: .62)
+                : widget.mutedColor));
+  }
 }

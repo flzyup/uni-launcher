@@ -26,15 +26,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.json.JSONObject;
+import xyz.i4o.uni.launcher.core.HomeKeyPolicy;
 import xyz.i4o.uni.launcher.integration.NavigationChrome;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
+import xyz.i4o.uni.launcher.overlay.OemRecentsSuppressor;
 import xyz.i4o.uni.launcher.overlay.SystemNavigationPolicy;
 import xyz.i4o.uni.launcher.platform.LiveNavigationHost;
 
 /** Home window and Flutter bridge; shared integrations live in LauncherRuntime. */
 public final class MainActivity extends FlutterActivity {
     private static java.lang.ref.WeakReference<MainActivity> active=new java.lang.ref.WeakReference<>(null);
+    private static final HomeKeyPolicy.Detector homeDoubleDetector=new HomeKeyPolicy.Detector();
+    private static volatile String lastHomeEvent="暂无 Home 按键记录";
+    private static volatile long lastHomeEventAtMs=0L;
     private static boolean bootRedirectEvaluated = false;
     /** 切走时抓下的最后一帧；切回时先贴上去，Flutter 画好再撤（见 installResumeSnapshot）。 */
     private android.widget.ImageView resumeSnapshot;
@@ -818,6 +823,9 @@ public final class MainActivity extends FlutterActivity {
     @Override protected void onPause(){
         captureResumeSnapshot();
         LauncherVisibility.set(false);
+        if(mapHost!=null&&mapHost.interceptColdStartHijack()){
+            ui.postDelayed(this::bringSelfToFront,320);
+        }
         super.onPause();
     }
 
@@ -1047,8 +1055,67 @@ public final class MainActivity extends FlutterActivity {
             UniLog.w(LogTags.APP,"HOME 拉起桌面失败",e);
         }
     }
+    /** 呼出 UNI 最近任务：优先走全局底栏覆盖面板，未开启底栏时回落桌面内嵌 Flutter 通道。 */
+    public static void requestRecents(String via){
+        if(GlobalDockService.showRecentsNow(via))return;
+        MainActivity host=active.get();
+        if(host==null)return;
+        host.bringSelfToFront();
+        host.runOnUiThread(()->{
+            try{if(host.channel!=null)host.channel.invokeMethod("open-recents",null);}
+            catch(RuntimeException e){UniLog.w(LogTags.APP,"请桌面打开最近任务失败",e);}
+        });
+    }
+
+    public static String lastHomeEvent(){return lastHomeEvent;}
+    public static long lastHomeEventAtMs(){return lastHomeEventAtMs;}
+
+    /** 设置页自测：模拟一次单击或双击 Home。 */
+    public static void simulateHomeTap(Context context,boolean doubleTap){
+        MainActivity host=active.get();
+        if(host==null)return;
+        host.runOnUiThread(()->{
+            homeDoubleDetector.reset();
+            if(doubleTap){
+                long now=android.os.SystemClock.uptimeMillis();
+                homeDoubleDetector.onPress(now,true,true);
+                HomeKeyPolicy.Action act=homeDoubleDetector.onPress(now+120L,true,true);
+                lastHomeEventAtMs=System.currentTimeMillis();
+                if(act==HomeKeyPolicy.Action.SHOW_RECENTS){
+                    lastHomeEvent="自测双击 → 最近任务";
+                    requestRecents("self-test-double");
+                }
+            }else{
+                lastHomeEventAtMs=System.currentTimeMillis();
+                lastHomeEvent="自测单击 → 回首屏";
+                GlobalDockService.dismissPanelNow("self-test");
+                if(host.channel!=null)host.channel.invokeMethod("home-first",null);
+            }
+            if(host.rt!=null)host.rt.publish();
+        });
+    }
+
+    public static void syncOemRecentsSuppression(Context context){
+        if(context==null)return;
+        android.content.SharedPreferences sp=context.getSharedPreferences("launcher",Context.MODE_PRIVATE);
+        boolean want=sp.getBoolean("homeDoubleRecents",true)&&sp.getBoolean("homeSuppressOemRecents",false);
+        OemRecentsSuppressor.sync(context.getApplicationContext(),sp,want);
+    }
+
     private void dispatchHomeFirst(String via){
-        UniLog.event(LogTags.APP,"HOME 回首屏","channel",via,"at",System.currentTimeMillis());
+        android.content.SharedPreferences sp=getSharedPreferences("launcher",Context.MODE_PRIVATE);
+        boolean doubleEnabled=sp.getBoolean("homeDoubleRecents",true);
+        HomeKeyPolicy.Action act=homeDoubleDetector.onPress(android.os.SystemClock.uptimeMillis(),true,doubleEnabled);
+        lastHomeEventAtMs=System.currentTimeMillis();
+        if(act==HomeKeyPolicy.Action.SHOW_RECENTS){
+            lastHomeEvent="双击 ("+via+") → 最近任务";
+            UniLog.event(LogTags.APP,"HOME 双击打开最近任务","channel",via,"at",lastHomeEventAtMs);
+            requestRecents("home-double:"+via);
+            if(rt!=null)rt.publish();
+            return;
+        }
+        lastHomeEvent="单击 ("+via+") → 回首屏";
+        UniLog.event(LogTags.APP,"HOME 回首屏","channel",via,"at",lastHomeEventAtMs);
         // 面板窗口（全部应用 / 最近任务 / 媒体 / 空调）是独立 overlay，压在 Activity
         // 之上；先直接收掉，不等 Dart 往返，否则用户看到的是「HOME 按了没反应」。
         GlobalDockService.dismissPanelNow("home");
@@ -1146,7 +1213,12 @@ public final class MainActivity extends FlutterActivity {
         }
         luminance/=sampleBitmap.getWidth()*sampleBitmap.getHeight();
         sampleBitmap.recycle();
-        File[] old=dir.listFiles();if(old!=null)for(File file:old)if(!file.equals(out)&&file.getName().startsWith("custom-"))file.delete();
+        // 保留最近 20 张导入的本地壁纸，避免切换日/夜双槽或轮播时误删另一槽位图片。
+        File[] old=dir.listFiles((d,name)->name.startsWith("custom-"));
+        if(old!=null&&old.length>20){
+            java.util.Arrays.sort(old,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
+            for(int i=20;i<old.length;i++)if(!old[i].equals(out))old[i].delete();
+        }
         cropped.recycle();
         Map<String,Object> result=new HashMap<>();result.put("path",out.getAbsolutePath());result.put("luminance",luminance);return result;
     }

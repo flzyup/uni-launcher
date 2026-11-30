@@ -34,6 +34,8 @@
   <uses-permission android:name="android.permission.REORDER_TASKS"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+  <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+  <uses-permission android:name="android.permission.TETHER_PRIVILEGED"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.BLUETOOTH"/>
   <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
@@ -108,6 +110,18 @@
       <intent-filter><action android:name="android.intent.action.USER_UNLOCKED"/></intent-filter>
     </receiver>
     <receiver android:name=".DefaultHomeAlarmReceiver" android:exported="false"/>
+    <!-- 按键增强：全局静态接收方向盘有序广播（桌面不在前台也能收；未配动作一律放行原厂）。 -->
+    <receiver android:name=".integration.OemKeyReceiver" android:enabled="true" android:exported="true">
+      <intent-filter android:priority="2147483647">
+        <category android:name="android.intent.category.DEFAULT"/>
+        <action android:name="android.intent.action.MEDIA_BUTTON"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_RVOICEASSIST_EVENT"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_CUSTOM_EVENT"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_RSRC_EVENT"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_RCALL_EVENT"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_RMULTIFUNCTION_EVENT"/>
+      </intent-filter>
+    </receiver>
         <meta-data android:name="flutterEmbedding" android:value="2"/>
   </application>
 </manifest>

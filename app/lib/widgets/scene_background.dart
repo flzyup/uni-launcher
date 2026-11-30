@@ -20,7 +20,8 @@ class SceneBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final wallpaper = appearance;
-    final hasWallpaper = wallpaper != null && wallpaper.wallpaper != 'gradient';
+    final activeWallpaper = wallpaper?.effectiveWallpaper(s.dark) ?? 'gradient';
+    final hasWallpaper = wallpaper != null && activeWallpaper != 'gradient';
     // Keep the content at one stable parent/slot. Wrapping it in a new
     // decoration for settings (or switching wallpaper/theme) would dispose
     // the live map and release its display, bringing AMap onto the main screen.
@@ -256,17 +257,19 @@ class WallpaperImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final preset = appearance.wallpaperPreset;
+    final dark = SurfaceStyle.of(context).dark;
+    final activeId = appearance.effectiveWallpaper(dark);
+    final activePath = appearance.effectiveWallpaperPath(dark);
+    final preset = appearance.effectiveWallpaperPreset(dark);
     if (preset?.asset != null) {
       // cacheWidth already matches the panel width, so this is a 1:1 blit: mipmaps
       // cost VRAM and upload time without changing a single pixel.
       return Image.asset(preset!.asset!,
           fit: fit, cacheWidth: cacheWidth, filterQuality: FilterQuality.low);
     }
-    if (appearance.wallpaper == 'custom' &&
-        appearance.wallpaperPath.isNotEmpty) {
-      return Image.file(File(appearance.wallpaperPath),
-          key: ValueKey(appearance.wallpaperPath),
+    if (activeId == 'custom' && activePath.isNotEmpty) {
+      return Image.file(File(activePath),
+          key: ValueKey(activePath),
           fit: fit,
           cacheWidth: cacheWidth,
           filterQuality: FilterQuality.low,
@@ -288,7 +291,9 @@ class WallpaperInk extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    if (!s.liquidGlass || appearance.wallpaper == 'gradient') return child;
+    if (!s.liquidGlass || appearance.effectiveWallpaper(s.dark) == 'gradient') {
+      return child;
+    }
     final dark = appearance.backgroundIsDark(s.dark);
     final ink = SurfaceStyle.from(
         appearance.copyWith(mode: dark ? 'dark' : 'light'), dark,

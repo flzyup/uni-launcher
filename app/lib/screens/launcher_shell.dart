@@ -8,6 +8,7 @@ import '../widgets/native_slice_builder.dart';
 import '../widgets/scene_background.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/bottom_dock.dart';
+import '../widgets/recent_tasks_panel.dart';
 import 'settings_screen.dart';
 import '../ota/update_controller.dart';
 import '../ota/update_ui.dart';
@@ -27,12 +28,26 @@ class _LauncherShellState extends State<LauncherShell> {
   @override
   void initState() {
     super.initState();
+    widget.controller.onOpenRecentsRequested = _openFallbackRecents;
     if (widget.controller.gateway is AndroidGateway) {
       update.onAvailable = () {
         if (mounted) showUpdateDialog(context, update);
       };
       update.initialize();
     }
+  }
+
+  void _openFallbackRecents() {
+    if (!mounted) return;
+    widget.controller.presentGlobalPanel('recents').then((handled) {
+      if (handled || !mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (_) => Dialog.fullscreen(
+          child: RecentTasksPanel(controller: widget.controller),
+        ),
+      );
+    });
   }
 
   late final ValueNotifier<double> pagePosition =

@@ -53,6 +53,8 @@ public final class LyricTimelineProvider {
             };
     private final Map<String, Long> misses = new ConcurrentHashMap<>();
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
+    /** Tracks embedded line-only keys that have already tried online word-timing promotion. */
+    private final Set<String> wordUpgradeAttempted = ConcurrentHashMap.newKeySet();
     /** Told once per background answer so the UI can repaint without waiting for a media event. */
     private final Runnable arrived;
 
@@ -153,13 +155,20 @@ public final class LyricTimelineProvider {
         CacheEntry cachedEntry = memoryGet(key);
         if (cachedEntry != null) {
             // When an embedded lyric update arrives (player finished loading lyrics or published
-            // a fresh payload for this track), upgrade the cached entry.
-            if (cachedEntry.embedded && embeddedLrc != null && !embeddedLrc.trim().isEmpty()) {
+            // a fresh payload for this track), upgrade the cached entry — but never downgrade an
+            // already promoted word-timed timeline back to plain line-only lyrics.
+            if (cachedEntry.embedded && !cachedEntry.wordTimed
+                    && embeddedLrc != null && !embeddedLrc.trim().isEmpty()) {
                 CacheEntry fresh = fromEmbedded(embeddedLrc);
-                if (fresh != null && !fresh.timeline.isEmpty()) {
+                if (fresh != null && !fresh.timeline.isEmpty()
+                        && (fresh.wordTimed || fresh.timeline.lineCount() > cachedEntry.timeline.lineCount())) {
                     memoryPut(key, fresh);
-                    return fresh.toResult(key);
+                    cachedEntry = fresh;
                 }
+            }
+            if (cachedEntry.embedded && !cachedEntry.wordTimed) {
+                maybeUpgradeEmbeddedToWordTimed(title, artist, durationMs, ownerPackage,
+                        key, mediaId, embeddedLrc);
             }
             if (cachedEntry.leadMerged) return cachedEntry.toResult(key);
             CacheEntry merged = CacheEntry.of(withLead(cachedEntry.timeline, embeddedLrc),
@@ -174,7 +183,22 @@ public final class LyricTimelineProvider {
                 UniLog.fail(LogTags.LYRIC, "lyric/embedded-mismatch", "title", title, "artist", artist);
                 embedded = null;
             } else {
+                // If disk cache already holds a word-timed version for this track, use it
+                // immediately while preserving any intro/credit lines from the player's LRC.
+                if (!embedded.wordTimed) {
+                    LyricTimeline onDiskWord = catalog.cached(title, artist, durationMs, "");
+                    if (!onDiskWord.isEmpty() && onDiskWord.hasWordTiming()) {
+                        CacheEntry promoted = CacheEntry.of(
+                                withLead(onDiskWord, embeddedLrc), "本地缓存", false, true);
+                        memoryPut(key, promoted);
+                        return promoted.toResult(key);
+                    }
+                }
                 memoryPut(key, embedded);
+                if (!embedded.wordTimed) {
+                    maybeUpgradeEmbeddedToWordTimed(title, artist, durationMs, ownerPackage,
+                            key, mediaId, embeddedLrc);
+                }
                 return embedded.toResult(key);
             }
         }
@@ -307,9 +331,64 @@ public final class LyricTimelineProvider {
         }
     }
 
+    /**
+     * When the player only supplied line-level LRC, keep showing it immediately while asking the
+     * 6 online catalogues once in the background for a genuine word-timed version. Only a
+     * word-timed hit replaces the embedded entry; plain online hits are ignored so player accuracy
+     * is never regressed.
+     */
+    private void maybeUpgradeEmbeddedToWordTimed(
+            final String title,
+            final String artist,
+            final long durationMs,
+            final String ownerPackage,
+            final String key,
+            final String mediaId,
+            final String embeddedLrc) {
+        if (durationMs > 0 && durationMs < MIN_DURATION_MS) return;
+        Long missedAt = misses.get(key);
+        if (missedAt != null && System.currentTimeMillis() - missedAt < MISS_TTL_MS) return;
+        if (!wordUpgradeAttempted.add(key)) return;
+        if (!inFlight.add(key)) return;
+        try {
+            worker.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        LyricCatalog.Result result = catalog.load(title, artist, durationMs,
+                                ownerPackage, mediaId, new LyricCatalog.Upgrade() {
+                                    @Override
+                                    public void onBetter(LyricCatalog.Result better) {
+                                        if (better != null && better.timeline.hasWordTiming()) {
+                                            memoryPut(key, CacheEntry.of(
+                                                    withLead(better.timeline, embeddedLrc),
+                                                    better.sourceLabel, false, true));
+                                            notifyArrived();
+                                        }
+                                    }
+                                });
+                        if (result != null && !result.isEmpty() && result.timeline.hasWordTiming()) {
+                            memoryPut(key, CacheEntry.of(
+                                    withLead(result.timeline, embeddedLrc),
+                                    result.sourceLabel, false, true));
+                            notifyArrived();
+                        }
+                    } catch (RuntimeException ignored) {
+                        // Keep the embedded line-level lyric intact on any lookup failure.
+                    } finally {
+                        inFlight.remove(key);
+                    }
+                }
+            });
+        } catch (RuntimeException rejected) {
+            inFlight.remove(key);
+        }
+    }
+
     /** Drops learned misses, e.g. after the user changed the lyric source setting. */
     public void forgetMisses() {
         misses.clear();
+        wordUpgradeAttempted.clear();
     }
 
     public void shutdown() {
@@ -318,6 +397,7 @@ public final class LyricTimelineProvider {
             memory.clear();
         }
         misses.clear();
+        wordUpgradeAttempted.clear();
     }
 
     /** Serialised snapshot kept in memory so a steady track costs no re-serialisation. */

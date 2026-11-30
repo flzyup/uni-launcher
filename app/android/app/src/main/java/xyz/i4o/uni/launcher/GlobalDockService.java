@@ -582,6 +582,17 @@ public final class GlobalDockService extends Service {
         UniLog.event(LogTags.DOCK,"HOME 收起面板","panel",closing,"by",reason);
         return true;
     }
+    /** 双击 Home / 按键增强直接呼出 UNI 最近任务面板。 */
+    public static boolean showRecentsNow(String reason){
+        GlobalDockService service=active;
+        if(service==null)return false;
+        service.main.post(()->{
+            if(active!=service)return;
+            if(!"recents".equals(service.panel))service.toggleRecents();
+            UniLog.event(LogTags.DOCK,"拉起最近任务面板","by",reason);
+        });
+        return true;
+    }
     private void toggleRecents(){
         if("recents".equals(panel)){dismissPanel();return;}
         dismissPanel();

@@ -137,4 +137,55 @@ public final class LyricTimelineTest {
         // An LRC that only has lines after the timed document's first line adds nothing.
         assertEquals(timed.lineCount(), LyricTimelineProvider.withLead(timed,
                 "[00:20.00]第一句\n[00:25.00]第二句").lineCount());
-    }}
+    }
+
+    @Test
+    public void plainEmbeddedLrcPromotesFromWordTimedDiskCacheWithLeadLines() throws Exception {
+        java.io.File dir = java.nio.file.Files.createTempDirectory("uni-lyric-promote").toFile();
+        try {
+            String title = "爱爱爱";
+            String artist = "方大同";
+            long durationMs = 210_000L;
+            String lrc = "[00:00.00]作词：周耀辉\n[00:01.00]作曲：方大同\n[00:18.00]在哪里记载\n[00:22.00]第一个桃花贼";
+            String yrc = "[18000,3000](18000,500,0)在(18500,500,0)哪(19000,500,0)里(19500,500,0)记(20000,1000,0)载\n"
+                    + "[22000,3000](22000,1000,0)第(23000,2000,0)一个";
+            LyricTimeline wordTimed = LyricTimeline.parseEnhanced(yrc);
+            assertTrue(wordTimed.hasWordTiming());
+
+            // Pre-populate disk cache with the word-timed document.
+            String key = LyricCatalog.key(title, artist, durationMs);
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-1")
+                    .digest(key.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16))
+                        .append(Character.forDigit(b & 0xF, 16));
+            }
+            org.json.JSONObject payload = new org.json.JSONObject();
+            payload.put("cv", 2);
+            payload.put("provider", LyricCatalog.NETEASE);
+            payload.put("quality", wordTimed.qualityScore());
+            payload.put("timeline", wordTimed.toJson());
+            java.nio.file.Files.write(new java.io.File(dir, hex + ".lyric.json").toPath(),
+                    payload.toString().getBytes(StandardCharsets.UTF_8));
+
+            LyricTimelineProvider provider = new LyricTimelineProvider(dir);
+            try {
+                LyricTimelineProvider.Result res = provider.resolve(
+                        title, artist, durationMs, "com.netease.cloudmusic.iot", lrc, "");
+                assertTrue(res.wordTimed);
+                assertTrue(res.timeline.hasWordTiming());
+                // Credit lines from embedded LRC are preserved ahead of the word-timed vocal lines.
+                assertEquals(4, res.timeline.lineCount());
+                assertEquals("作词：周耀辉", res.timeline.at(500).text);
+            } finally {
+                provider.shutdown();
+            }
+        } finally {
+            for (java.io.File f : dir.listFiles() == null ? new java.io.File[0] : dir.listFiles()) {
+                f.delete();
+            }
+            dir.delete();
+        }
+    }
+}

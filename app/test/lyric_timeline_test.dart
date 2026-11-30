@@ -4,6 +4,7 @@ import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/model/lyric_timeline.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/lyric_karaoke.dart';
+import 'package:uni_launcher/widgets/lyrics_view.dart';
 
 /// The payload shape `LyricTimeline.toJson()` produces on the Android side.
 const _payload = '{"v":1,"lines":['
@@ -104,6 +105,50 @@ void main() {
       ),
     ));
     expect(find.byType(KaraokeText), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('wordFillAt computes continuous intra-word progress without snapping', () {
+    final timeline = LyricTimeline.parse(_payload);
+    final line = timeline.lines.first;
+    final mid = line.wordFillAt(1750);
+    expect(mid.wordTimed, isTrue);
+    expect(mid.completed, '你');
+    expect(mid.currentWord, '好');
+    expect(mid.wordProgress01, closeTo(0.5, 0.001));
+    final done = line.wordFillAt(3200);
+    expect(done.completed, '你好世界');
+    expect(done.currentWord, '');
+    expect(done.wordProgress01, 1.0);
+  });
+
+  testWidgets('LyricsView renders SoftKaraokeLine on active word-timed row',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+      home: Scaffold(
+        body: SizedBox(
+          width: 480,
+          child: LyricsView(
+            mini: true,
+            visibleLines: 3,
+            media: const {
+              'title': '测试歌曲',
+              'artist': '测试歌手',
+              'lyricTimeline': _payload,
+              'lyricTimelineWords': true,
+              'playing': false,
+              'positionKnown': true,
+              'positionMs': 1750,
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(SoftKaraokeLine), findsOneWidget);
+    expect(find.byKey(const ValueKey('lyric-line-0-active')), findsOneWidget);
+    expect(find.text('你好世界'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

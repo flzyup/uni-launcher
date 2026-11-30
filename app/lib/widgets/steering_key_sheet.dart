@@ -34,6 +34,7 @@ Future<void> showSteeringKeySheet(
             final media = mapOf(native['media']);
             final enabled = prefs['steeringKeysEnabled'] != false;
             return _SteeringKeyBody(
+                controller: controller,
                 enabled: enabled,
                 // 真实诊断数据早就在 media 里了：MediaAdapter.snapshot() 把
                 // SteeringKeyBridge.snapshot()（接入方式/接受键数/收到次数/
@@ -41,6 +42,7 @@ Future<void> showSteeringKeySheet(
                 // 执行次数/失败次数）一起塞进来了。之前以为要改原生，是我看漏。
                 keys: mapOf(media['steeringKeys']),
                 inject: mapOf(media['steeringInject']),
+                keyEnh: mapOf(native['keyEnhancement']),
                 onToggle: (v) =>
                     controller.command('steering-keys', enabled: v));
           }),
@@ -58,6 +60,7 @@ const _mapping = <(String, String, String, bool)>[
 ];
 
 class _SteeringKeyBody extends StatelessWidget {
+  final LauncherController controller;
   final bool enabled;
 
   /// `media.steeringKeys` ← SteeringKeyBridge.snapshot()
@@ -65,12 +68,39 @@ class _SteeringKeyBody extends StatelessWidget {
 
   /// `media.steeringInject` ← SteeringKeyInjector.snapshot()（含 kugou 旁路）
   final Map<String, dynamic> inject;
+
+  /// `keyEnhancement` ← OemKeyRuntime.snapshot()
+  final Map<String, dynamic> keyEnh;
   final ValueChanged<bool> onToggle;
   const _SteeringKeyBody(
-      {required this.enabled,
+      {required this.controller,
+      required this.enabled,
       required this.keys,
       required this.inject,
+      required this.keyEnh,
       required this.onToggle});
+
+  static const _enhActions = <(String, String)>[
+    ('none', '放行原厂'),
+    ('home', '回桌面'),
+    ('recents', '最近任务'),
+    ('camera360', '360 环影'),
+    ('voice', '车机语音'),
+    ('close_windows', '一键关窗'),
+    ('open_windows', '一键通风'),
+    ('toggle_hotspot', '开关热点'),
+    ('drive_mode', '切驾驶模式'),
+    ('ambient_toggle', '开关氛围灯'),
+  ];
+
+  static const _enhSlots = <(String, String)>[
+    ('voiceClick', '语音键 · 单击'),
+    ('voiceDouble', '语音键 · 双击'),
+    ('voiceLong', '语音键 · 长按'),
+    ('customClick', '自定义键 · 单击'),
+    ('customDouble', '自定义键 · 双击'),
+    ('customLong', '自定义键 · 长按'),
+  ];
 
   /// 统计三格。三项里只有前两项源码给了计数器：
   /// · 按键注入 → steeringInject.injected（真实）
@@ -107,7 +137,8 @@ class _SteeringKeyBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return SingleChildScrollView(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Text('方向盘媒体键接管',
             style: TextStyle(fontSize: Design.px(20), color: s.text)),
@@ -219,7 +250,107 @@ class _SteeringKeyBody extends StatelessWidget {
         _chip(s, '按键注入 injectInputEvent'),
         _chip(s, '回环抑制 250ms'),
       ]),
-    ]);
+      SizedBox(height: Design.px(22)),
+      _keyEnhancementSection(s),
+    ]));
+  }
+
+  Widget _keyEnhancementSection(SurfaceStyle s) {
+    final enhEnabled = keyEnh['enabled'] != false;
+    final slots = mapOf(keyEnh['slots']);
+    final lastKey = '${keyEnh['lastKey'] ?? '暂无按键记录'}';
+    final lastResult = '${keyEnh['lastResult'] ?? ''}';
+    return Container(
+      padding: EdgeInsets.all(Design.px(18)),
+      decoration: BoxDecoration(
+        color: s.soft,
+        borderRadius: BorderRadius.circular(s.controlRadius * .8),
+        border: Border.all(color: s.edge),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Text('按键增强 · 全局多手势自定义映射',
+                style: TextStyle(
+                    fontSize: Design.px(21),
+                    fontWeight: FontWeight.w500,
+                    color: s.text)),
+            SizedBox(width: Design.px(14)),
+            DesignSwitch(
+              key: const ValueKey('key-enh-enabled-switch'),
+              value: enhEnabled,
+              onChanged: (v) =>
+                  controller.command('key-enh-enabled', enabled: v),
+            ),
+            SizedBox(width: Design.px(14)),
+            Expanded(
+              child: Text(
+                '最近按键：$lastKey${lastResult.isNotEmpty ? ' → $lastResult' : ''}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: Design.px(15), color: s.muted),
+              ),
+            ),
+          ]),
+          SizedBox(height: Design.px(6)),
+          Text(
+            '桌面不在前台也能通过车机有序广播捕获语音键与自定义键；未配置的槽位严格放行车机原厂功能。',
+            style: TextStyle(fontSize: Design.px(15), color: s.muted),
+          ),
+          SizedBox(height: Design.px(14)),
+          for (final (slotId, slotLabel) in _enhSlots) ...[
+            Padding(
+              padding: EdgeInsets.only(bottom: Design.px(10)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: Design.px(180),
+                    child: Text(slotLabel,
+                        style: TextStyle(
+                            fontSize: Design.px(16.5), color: s.text)),
+                  ),
+                  Expanded(
+                    child: Wrap(
+                      spacing: Design.px(7),
+                      runSpacing: Design.px(7),
+                      children: [
+                        for (final (actId, actLabel) in _enhActions)
+                          ChoiceButton(
+                            key: ValueKey('key-enh-$slotId-$actId'),
+                            kind: ChoiceKind.filled,
+                            height: 34,
+                            shrink: true,
+                            selected:
+                                '${slots[slotId] ?? 'none'}' == actId,
+                            onPressed: enhEnabled
+                                ? () => controller.command('key-enh-map',
+                                    zone: slotId, value: actId)
+                                : null,
+                            child: Text(actLabel,
+                                style: TextStyle(fontSize: Design.px(14))),
+                          ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: Design.px(8)),
+                  DesignTextAction(
+                    '自测',
+                    key: ValueKey('key-enh-test-$slotId'),
+                    chevron: false,
+                    onPressed: enhEnabled
+                        ? () =>
+                            controller.command('key-enh-test', value: slotId)
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Widget _keyRow(SurfaceStyle s, String label, String code, String icon,

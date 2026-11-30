@@ -172,6 +172,9 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   StreamSubscription<Map<String, dynamic>>? _subscription;
   Future<void> _saveTail = Future.value();
   Timer? _radiusSyncTimer;
+  Timer? _carouselTimer;
+  bool _appForeground = true;
+  VoidCallback? onOpenRecentsRequested;
   // Budgets include both the UTF-16 source key and compressed image bytes.
   final _icons = _SnapshotImages(256, 4 * 1024 * 1024);
   final _recentImages = _SnapshotImages(48, 6 * 1024 * 1024);
@@ -197,6 +200,54 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didHaveMemoryPressure() => trimMemory();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (_appForeground == visible) return;
+    _appForeground = visible;
+    _syncWallpaperCarousel();
+  }
+
+  void _syncWallpaperCarousel() {
+    _carouselTimer?.cancel();
+    _carouselTimer = null;
+    if (_disposed || !_appForeground || !appearance.wallpaperCarousel) return;
+    final mins = appearance.wallpaperCarouselMinutes.clamp(1, 1440);
+    _carouselTimer = Timer.periodic(Duration(minutes: mins), (_) {
+      if (_disposed || !_appForeground || !appearance.wallpaperCarousel) return;
+      advanceWallpaperCarousel();
+    });
+  }
+
+  /// 切换到下一张轮播壁纸（若用户未自定义池，则从内置预设照片轮播）。
+  void advanceWallpaperCarousel() {
+    final pool = appearance.carouselWallpapers.isNotEmpty
+        ? appearance.carouselWallpapers
+        : wallpaperPresets
+            .where((p) => p.id != 'gradient')
+            .map((p) => p.id)
+            .toList(growable: false);
+    if (pool.isEmpty) return;
+    final dark = appearance.isDark(native.value['dark'] == true);
+    final currentKey = appearance.effectiveWallpaper(dark) == 'custom'
+        ? appearance.effectiveWallpaperPath(dark)
+        : appearance.effectiveWallpaper(dark);
+    final idx = pool.indexOf(currentKey);
+    final nextEntry = pool[(idx + 1) % pool.length];
+    final isPreset = Appearance.presetById(nextEntry) != null;
+    final nextId = isPreset ? nextEntry : 'custom';
+    final nextPath = isPreset ? '' : nextEntry;
+    if (appearance.dualWallpaper && dark) {
+      setAppearance(appearance.copyWith(
+          nightWallpaper: nextId,
+          nightWallpaperPath: isPreset ? appearance.nightWallpaperPath : nextPath));
+    } else {
+      setAppearance(appearance.copyWith(
+          wallpaper: nextId,
+          wallpaperPath: isPreset ? appearance.wallpaperPath : nextPath));
+    }
+  }
   LauncherController(this.gateway);
   Future<void> initialize() async {
     await initializePrelude();
@@ -227,6 +278,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       (gateway as AndroidGateway).onHostRebound(_hostRebound);
       // 底栏引擎没有桌面，点音乐只能请这一侧代开：原生转一条 focus-music-card 过来。
       (gateway as AndroidGateway).onFocusMusicCard(focusMusicCard);
+      (gateway as AndroidGateway)
+          .onOpenRecents(() => onOpenRecentsRequested?.call());
     }
     // 只要外观和布局。这一段只读偏好，不碰任何适配器，第一帧用的就是正确
     // 的主题；完整快照（车辆/媒体/天气/图标）随后补齐。
@@ -321,6 +374,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       UniLog.w(UniLogTags.app, '旧布局无法读取，已恢复默认卡片');
     }
     _settleBootPage();
+    _syncWallpaperCarousel();
   }
 
   /// 把手势之外的开机页落下去：`appearance.bootPage` 是用户明确选的，
@@ -678,7 +732,12 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setAppearance(Appearance next, {bool save = true}) {
+    final carouselChanged =
+        next.wallpaperCarousel != appearance.wallpaperCarousel ||
+            next.wallpaperCarouselMinutes !=
+                appearance.wallpaperCarouselMinutes;
     appearance = next;
+    if (carouselChanged) _syncWallpaperCarousel();
     notifyListeners();
     if (save) persist();
   }
@@ -1017,6 +1076,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     _radiusSyncTimer?.cancel();
+    _carouselTimer?.cancel();
     if (_observingMemory) WidgetsBinding.instance.removeObserver(this);
     _icons.clear();
     _recentImages.clear();
