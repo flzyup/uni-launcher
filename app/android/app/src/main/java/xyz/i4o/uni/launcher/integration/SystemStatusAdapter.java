@@ -60,7 +60,8 @@ public final class SystemStatusAdapter {
                 main.post(()->{if(running)changed.run();});
             }
         }
-        if(running)worker.postDelayed(this,xyz.i4o.uni.launcher.LauncherVisibility.visible()?2000:5000);
+        // 桌面切后台时大幅拉长采样间隔至 30s（Wi-Fi/蓝牙/网络变化由 BroadcastReceiver 即时推送），降低后台功耗。
+        if(running)worker.postDelayed(this,xyz.i4o.uni.launcher.LauncherVisibility.visible()?2000:30000);
     }};
     // 只列变化的字段名：采样每 2 秒一次，整份快照落盘会把车机存储写满。
     private static String changedKeys(String before,String after){

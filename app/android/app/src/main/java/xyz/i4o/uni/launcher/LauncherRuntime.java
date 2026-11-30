@@ -24,6 +24,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.json.JSONObject;
 import org.json.JSONArray;
+import xyz.i4o.uni.launcher.core.AutomationEngine;
+import xyz.i4o.uni.launcher.core.AutomationRule;
 import xyz.i4o.uni.launcher.core.ClimateState;
 import xyz.i4o.uni.launcher.core.CommandPolicy;
 import xyz.i4o.uni.launcher.core.SteeringKeyPolicy;
@@ -31,6 +33,7 @@ import xyz.i4o.uni.launcher.core.SimulationMode;
 import xyz.i4o.uni.launcher.integration.*;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
+import xyz.i4o.uni.launcher.overlay.OemRecentsSuppressor;
 
 /** One Application-scoped native data source for all Flutter engines.
  * Adapter access and listener delivery are serialized on Android's main thread.
@@ -64,6 +67,10 @@ public final class LauncherRuntime {
     private final BootLaunch bootLaunch;
     private final WirelessAdb wirelessAdb;
     private final EmulatorLocation simulationLocation;
+    private final DayNightAdapter dayNight;
+    private final OemWindowController windows;
+    private final HotspotController hotspot;
+    private final AutomationManager automation;
     /**
      * 需要 Activity 才能弹系统权限框的能力。面板窗口没有 Activity，统一借用主窗口。
      * 没接上（例如只有底栏在跑）时清理器自己降级，不会卡住。
@@ -97,7 +104,8 @@ public final class LauncherRuntime {
         JSONObject climate, telemetry, systemStatus, weather, calendar, navigation,
             integrationPreferences, debugBridge, vehicleMemory, bootLaunch,
             wirelessAdb, trafficLights, fullMedia, strippedMedia, appNames,
-            transfer, quark, cleaner;
+            transfer, quark, cleaner, dayNight, windows, hotspot, keyEnhancement,
+            automation, homeDoubleTap;
         String design, projectedKey;
         JSONArray projectedApps;
         boolean demo, mediaDemo, hideNavigation, globalNavigation, globalNavigationGranted, dark;
@@ -141,6 +149,13 @@ public final class LauncherRuntime {
         apps=new AppRepository(context);catalog=new OfficialCatalog(context);
         bootLaunch=new BootLaunch(context,prefs,apps,main,this::publish);
         wirelessAdb=new WirelessAdb(context,prefs,main,this::publish);
+        dayNight=new DayNightAdapter(context,prefs,this::publish);
+        windows=new OemWindowController(context,this::publish);
+        hotspot=new HotspotController(context,prefs,this::publish);
+        automation=new AutomationManager(prefs,main,this::publish);
+        OemRecentsSuppressor.restoreIfNeeded(context,prefs);
+        MainActivity.syncOemRecentsSuppression(context);
+        OemKeyRuntime.ensureDynamicRegistered(context);
         long afterRepos=android.os.SystemClock.uptimeMillis();
         vehicle=new VehicleTelemetry(context,this::publish);navigation=new NavigationApps(context,prefs);
         long afterTelemetry=android.os.SystemClock.uptimeMillis();
@@ -244,6 +259,11 @@ public final class LauncherRuntime {
         section(sb,"日历",()->calendar.snapshot());
         section(sb,"局域网传输",()->transfer.snapshot());
         section(sb,"调试桥",()->debugBridge.snapshot());
+        section(sb,"日夜联动",()->dayNight.snapshot());
+        section(sb,"车窗",()->windows.snapshot(simulationMode().vehicleDemo));
+        section(sb,"热点",()->hotspot.snapshot());
+        section(sb,"按键增强",()->OemKeyRuntime.snapshot(prefs));
+        section(sb,"自动任务",()->automation.snapshot());
         return sb.toString();
     }
 
@@ -365,7 +385,7 @@ public final class LauncherRuntime {
                 // 「开机进入：上次停留」要用的那一页。放在 prelude 里是因为
                 // 页码必须在第一帧之前定下来，晚一包就会先画第 1 页再跳。
                 .put("lastDesktopPage",lastDesktopPage())
-                .put("dark",(context.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
+                .put("dark",dayNight.isNight());
         }catch(Exception ignored){}
         return packet;
     }
@@ -430,7 +450,8 @@ public final class LauncherRuntime {
             t.hideNavigation=prefs.getBoolean("hideNavigation",false);
             t.globalNavigation=prefs.getBoolean("globalNavigation",false);
             t.globalNavigationGranted=context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")==android.content.pm.PackageManager.PERMISSION_GRANTED;
-            t.dark=(context.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+            t.dayNight=dayNight.snapshot();
+            t.dark=t.dayNight.optBoolean("night",false);
             JSONObject climate=new JSONObject().put("left",simulator.left).put("right",simulator.right).put("fan",simulator.fan).put("power",simulator.power)
                 .put("auto",simulator.auto).put("ac",simulator.ac).put("sync",simulator.sync).put("recirc",simulator.recirc).put("blowing",simulator.blowing)
                 .put("driverHeat",simulator.driverHeat).put("driverVent",simulator.driverVent).put("passengerHeat",simulator.passengerHeat);
@@ -479,6 +500,17 @@ public final class LauncherRuntime {
             t.transfer=transfer.snapshot();
             t.quark=quark.snapshot();
             t.cleaner=cleaner.snapshot();
+            t.windows=windows.snapshot(t.demo);
+            t.hotspot=hotspot.snapshot();
+            t.keyEnhancement=OemKeyRuntime.snapshot(prefs);
+            t.automation=automation.snapshot();
+            t.homeDoubleTap=new JSONObject()
+                .put("enabled",prefs.getBoolean("homeDoubleRecents",true))
+                .put("suppressOem",prefs.getBoolean("homeSuppressOemRecents",false))
+                .put("suppressStatus",OemRecentsSuppressor.statusText())
+                .put("lastEvent",MainActivity.lastHomeEvent())
+                .put("lastEventAtMs",MainActivity.lastHomeEventAtMs());
+            automation.tick(buildAutomationSnapshot(t),this::executeAutomationRule);
         }catch(Exception e){UniLog.e(LogTags.APP,"快照构建失败",e);}
         if(inDeliver)activeTurn=t;
         return t;
@@ -567,6 +599,12 @@ public final class LauncherRuntime {
                 .put("transfer",t.transfer)
                 .put("quark",t.quark)
                 .put("cleaner",t.cleaner)
+                .put("dayNight",t.dayNight)
+                .put("windows",t.windows)
+                .put("hotspot",t.hotspot)
+                .put("keyEnhancement",t.keyEnhancement)
+                .put("automation",t.automation)
+                .put("homeDoubleTap",t.homeDoubleTap)
                 .put("partial",!(wantApps&&wantDesign&&wantMedia));
 
             if(wantApps){cursor.apps=appsRevision;cursor.icons=true;cursor.projectedSource=projectedKey;}
@@ -641,6 +679,19 @@ public final class LauncherRuntime {
                     double luminance=p.optDouble("wallpaperLuminance",Double.NaN);
                     if(Double.isNaN(luminance)||luminance<0||luminance>1)return false;
                 }
+                if(p.has("nightWallpaperPath")&&p.optString("nightWallpaperPath","").length()>1024)return false;
+                if(p.has("nightWallpaperLuminance")){
+                    double lum=p.optDouble("nightWallpaperLuminance",Double.NaN);
+                    if(Double.isNaN(lum)||lum<0||lum>1)return false;
+                }
+                if(p.has("wallpaperCarouselMinutes")){
+                    int mins=p.optInt("wallpaperCarouselMinutes",30);
+                    if(mins<1||mins>1440)return false;
+                }
+                if(p.has("carouselWallpapers")){
+                    JSONArray cw=p.optJSONArray("carouselWallpapers");
+                    if(cw==null||cw.length()>24)return false;
+                }
                 if(p.has("dockMusicProgressBackground")&&!(p.get("dockMusicProgressBackground") instanceof Boolean))return false;
                 if(p.has("wallpaperOverlay")&&!(p.get("wallpaperOverlay") instanceof Boolean))return false;
                 if(!"small".equals(p.optString("dockSize","large"))&&!"medium".equals(p.optString("dockSize"))&&!"large".equals(p.optString("dockSize"))&&!"extraLarge".equals(p.optString("dockSize")))return false;
@@ -664,8 +715,7 @@ public final class LauncherRuntime {
                 SharedPreferences.Editor editor=prefs.edit().putString("savedDesign",raw)
                 // 启动底色跟随外观：下次冷启动时窗口就能直接用这个色，
                 // 不必等 Flutter 把界面画出来才知道背景该是什么。
-                .putInt("bootCanvasArgb",designCanvasArgb(p,
-                    (context.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES));
+                .putInt("bootCanvasArgb",designCanvasArgb(p,dayNight.isNight()));
                 // 异步写盘：内存立即生效，不阻塞主线程等待磁盘提交；布局变更由
                 // trackDesign 的内容指纹在下次快照时推进 designRevision。
                 editor.apply();
@@ -831,6 +881,112 @@ public final class LauncherRuntime {
         if("wireless-adb-run".equals(action)){
             wirelessAdb.ensureNow();publish();return true;
         }
+        // ---- 日夜联动 ----
+        if("daynight-strategy".equals(action)){
+            dayNight.setStrategy(value);publish();return true;
+        }
+        if("daynight-schedule".equals(action)){
+            String[] parts=value==null?new String[0]:value.split(",");
+            if(parts.length==2){
+                try{dayNight.setSchedule(Integer.parseInt(parts[0].trim()),Integer.parseInt(parts[1].trim()));}
+                catch(NumberFormatException ignored){}
+            }
+            publish();return true;
+        }
+        if("daynight-sync-amap".equals(action)){
+            dayNight.setSyncAmap(request.optBoolean("enabled",false));publish();return true;
+        }
+        // ---- Home 键双击最近任务 ----
+        if("home-double-recents".equals(action)){
+            prefs.edit().putBoolean("homeDoubleRecents",request.optBoolean("enabled",true)).apply();
+            MainActivity.syncOemRecentsSuppression(context);
+            publish();return true;
+        }
+        if("home-suppress-oem-recents".equals(action)){
+            prefs.edit().putBoolean("homeSuppressOemRecents",request.optBoolean("enabled",false)).apply();
+            MainActivity.syncOemRecentsSuppression(context);
+            publish();return true;
+        }
+        if("home-key-test".equals(action)){
+            MainActivity.simulateHomeTap(context,"double".equals(value));
+            return true;
+        }
+        // ---- 按键增强（方控多手势自定义映射） ----
+        if("key-enh-enabled".equals(action)){
+            OemKeyRuntime.setEnabled(prefs,request.optBoolean("enabled",true));publish();return true;
+        }
+        if("key-enh-map".equals(action)){
+            // zone=slot, value="action|target" 或 "action"
+            String raw=value==null?"":value;
+            int sep=raw.indexOf('|');
+            String act=sep>=0?raw.substring(0,sep):raw;
+            String tgt=sep>=0?raw.substring(sep+1):"";
+            OemKeyRuntime.setMapping(prefs,zone,act,tgt);publish();return true;
+        }
+        if("key-enh-test".equals(action)){
+            OemKeyRuntime.simulate(context,value);publish();return true;
+        }
+        // ---- 车窗读写与一键控制 ----
+        if("window-close-all".equals(action)){
+            windows.setAllWindows(OemWindowController.CLOSE_PERCENT,simulationMode().vehicleDemo,"ui");
+            publish();return true;
+        }
+        if("window-vent-all".equals(action)){
+            windows.setAllWindows(OemWindowController.VENT_PERCENT,simulationMode().vehicleDemo,"ui");
+            publish();return true;
+        }
+        if("window-set".equals(action)){
+            int pct=0;try{pct=Integer.parseInt(value==null?"0":value.trim());}catch(NumberFormatException ignored){}
+            if(zone==null||zone.isEmpty()||"all".equals(zone))
+                windows.setAllWindows(pct,simulationMode().vehicleDemo,"ui");
+            else
+                windows.setWindow(zone,pct,simulationMode().vehicleDemo);
+            publish();return true;
+        }
+        if("window-refresh".equals(action)){
+            windows.refreshAsync();return true;
+        }
+        // ---- 自动热点 ----
+        if("hotspot-toggle".equals(action)){
+            hotspot.toggleAsync("ui");publish();return true;
+        }
+        if("hotspot-set".equals(action)){
+            hotspot.setEnabledAsync(request.optBoolean("enabled",true),"ui");publish();return true;
+        }
+        if("hotspot-auto-enabled".equals(action)){
+            hotspot.setAutoEnabled(request.optBoolean("enabled",false));publish();return true;
+        }
+        if("hotspot-auto-run".equals(action)){
+            hotspot.setEnabledAsync(true,"manual-auto");publish();return true;
+        }
+        // ---- 智能自动任务引擎 ----
+        if("automation-enabled".equals(action)){
+            automation.setEnabled(request.optBoolean("enabled",true));publish();return true;
+        }
+        if("automation-save".equals(action)){
+            try{
+                AutomationRule rule=AutomationRule.fromJson(new JSONObject(value));
+                if(rule==null||!automation.addOrUpdate(rule))toast("自动任务规则无效或已达上限");
+            }catch(Exception e){toast("自动任务规则格式无效");}
+            publish();return true;
+        }
+        if("automation-toggle".equals(action)){
+            automation.toggleRule(value,request.optBoolean("enabled",true));publish();return true;
+        }
+        if("automation-remove".equals(action)){
+            automation.removeRule(value);publish();return true;
+        }
+        if("automation-run".equals(action)){
+            if(!automation.runNow(value,this::executeAutomationRule))toast("规则不存在");
+            publish();return true;
+        }
+        // ---- 氛围灯一键开关（供按键增强与自动任务调用） ----
+        if("ambient-toggle".equals(action)){
+            boolean next=request.has("enabled")?request.optBoolean("enabled",false):!prefs.getBoolean("ambientQuickEnabled",false);
+            prefs.edit().putBoolean("ambientQuickEnabled",next).apply();
+            toast(next?"已请求开启氛围灯":"已请求关闭氛围灯");
+            publish();return true;
+        }
         if("refresh-system-settings".equals(action)){new Thread(()->{systemSettings.refresh();navigationAudio.refresh();main.post(()->{settingsRevision++;publish();});},"uni-settings").start();return true;}
         if("open-system-setting".equals(action)){if(!systemSettings.open(value))toast("系统设置入口不可用或权限不足");return true;}
         if("navigation-audio-mode".equals(action)){if(navigationAudio.setMode(value))settingsRevision++;else toast("导航混音模式不可用或原车未确认变更");publish();return true;}
@@ -956,14 +1112,14 @@ public final class LauncherRuntime {
         onMain(()->{
             boolean first=listeners.isEmpty();
             listeners.put(owner,listener);
-            if(first){media.setSteeringEnabled(prefs.getBoolean("steeringKeysEnabled",true));media.setInstrumentEnabled(prefs.getBoolean("instrumentSyncEnabled",true));media.setDimClusterEnabled(prefs.getBoolean("dimClusterEnabled",false));media.setPreferredPackage(prefs.getString("mediaPackage","auto"));vehicle.start();weather.start();systemStatus.start();calendar.start();trafficLights.start();}
+            if(first){media.setSteeringEnabled(prefs.getBoolean("steeringKeysEnabled",true));media.setInstrumentEnabled(prefs.getBoolean("instrumentSyncEnabled",true));media.setDimClusterEnabled(prefs.getBoolean("dimClusterEnabled",false));media.setPreferredPackage(prefs.getString("mediaPackage","auto"));vehicle.start();weather.start();systemStatus.start();calendar.start();trafficLights.start();dayNight.start();}
             publish();return null;
         });
     }
 
     public void removeListener(Object owner){
         onMain(()->{
-            if(listeners.remove(owner)!=null&&listeners.isEmpty()){media.stop();vehicle.stop();weather.stop();systemStatus.stop();calendar.stop();trafficLights.stop();}
+            if(listeners.remove(owner)!=null&&listeners.isEmpty()){media.stop();vehicle.stop();weather.stop();systemStatus.stop();calendar.stop();trafficLights.stop();dayNight.stop();}
             return null;
         });
     }
@@ -1020,7 +1176,105 @@ public final class LauncherRuntime {
     }
 
     public void setHomeVisible(boolean visible){
-        onMain(()->{if(homeVisible!=visible){homeVisible=visible;publish();}return null;});
+        onMain(()->{
+            if(homeVisible!=visible){
+                homeVisible=visible;
+                dayNight.setForeground(visible);
+                if(visible){
+                    windows.refreshAsync();
+                    hotspot.applyAutoStart("home");
+                    automation.triggerStartup(AutomationRule.COND_ENTER_HOME,this::executeAutomationRule);
+                }
+                publish();
+            }
+            return null;
+        });
+    }
+
+    private AutomationEngine.Snapshot buildAutomationSnapshot(TurnSnapshot t){
+        Double tempC=null;
+        Integer aqi=null,pm25=null,speed=null,ignition=null;
+        try{
+            JSONObject fields=t.telemetry==null?null:t.telemetry.optJSONObject("fields");
+            if(fields!=null){
+                tempC=validDouble(fields.optJSONObject("ambientTemp"));
+                aqi=validInt(fields.optJSONObject("aqi"));
+                pm25=validInt(fields.optJSONObject("pm25"));
+                speed=validInt(fields.optJSONObject("speed"));
+                ignition=validInt(fields.optJSONObject("ignitionState"));
+            }
+            if(tempC==null&&t.weather!=null&&t.weather.has("temp")){
+                double w=t.weather.optDouble("temp",Double.NaN);
+                if(!Double.isNaN(w))tempC=w;
+            }
+        }catch(Exception ignored){}
+        return new AutomationEngine.Snapshot(tempC,aqi,pm25,speed,t.dark,ignition);
+    }
+
+    private static Double validDouble(JSONObject f){
+        if(f==null||!f.optBoolean("valid",false))return null;
+        double v=f.optDouble("value",Double.NaN);
+        return Double.isNaN(v)?null:v;
+    }
+
+    private static Integer validInt(JSONObject f){
+        if(f==null||!f.optBoolean("valid",false))return null;
+        double v=f.optDouble("value",Double.NaN);
+        return Double.isNaN(v)?null:(int)Math.round(v);
+    }
+
+    private void executeAutomationRule(AutomationRule rule,String trigger){
+        if(rule==null)return;
+        boolean demo=simulationMode().vehicleDemo;
+        switch(rule.action){
+            case AutomationRule.ACTION_LAUNCH_APP:
+                if(!rule.target.isEmpty())apps.launch(rule.target);
+                break;
+            case AutomationRule.ACTION_HOTSPOT_ON:
+                hotspot.setEnabledAsync(true,"auto:"+rule.id);
+                break;
+            case AutomationRule.ACTION_HOTSPOT_OFF:
+                hotspot.setEnabledAsync(false,"auto:"+rule.id);
+                break;
+            case AutomationRule.ACTION_SEAT_HEAT_DRIVER:
+                applyClimateAutomation("seat-heat","left",rule.target.isEmpty()?"2":rule.target,demo);
+                break;
+            case AutomationRule.ACTION_SEAT_HEAT_PASSENGER:
+                applyClimateAutomation("seat-heat","right",rule.target.isEmpty()?"2":rule.target,demo);
+                break;
+            case AutomationRule.ACTION_SEAT_VENT_DRIVER:
+                applyClimateAutomation("seat-vent","left",rule.target.isEmpty()?"2":rule.target,demo);
+                break;
+            case AutomationRule.ACTION_CIRC_INNER:
+                applyClimateAutomation("climate-mode","","recirc",demo);
+                break;
+            case AutomationRule.ACTION_CIRC_OUTER:
+                applyClimateAutomation("climate-mode","","recirc",demo);
+                break;
+            case AutomationRule.ACTION_AC_ON:
+                applyClimateAutomation("climate-mode","","ac",demo);
+                break;
+            case AutomationRule.ACTION_AUTO_AC_ON:
+                applyClimateAutomation("climate-mode","","auto",demo);
+                break;
+            case AutomationRule.ACTION_CLOSE_WINDOWS:
+                windows.setAllWindows(OemWindowController.CLOSE_PERCENT,demo,"auto:"+rule.id);
+                break;
+            case AutomationRule.ACTION_DRIVE_MODE:
+                if(!demo&&!rule.target.isEmpty())vehicle.command("drive-mode","",rule.target);
+                break;
+            case AutomationRule.ACTION_AMBIENT_ON:
+            case AutomationRule.ACTION_AMBIENT_OFF:
+                prefs.edit().putBoolean("ambientQuickEnabled",AutomationRule.ACTION_AMBIENT_ON.equals(rule.action)).apply();
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void applyClimateAutomation(String action,String zone,String value,boolean demo){
+        if(demo)simulator.apply(action,zone,value);
+        else vehicle.command(action,zone,value);
     }
 
     /** 开机后若开启「开机自动播放音乐」，恢复上次音源；只处理启动后 5 分钟内，
@@ -1039,6 +1293,8 @@ public final class LauncherRuntime {
     public void scheduleBootLaunch(){
         onMain(()->{
             bootLaunch.schedule();
+            hotspot.applyAutoStart("boot");
+            automation.triggerStartup(AutomationRule.COND_BOOT,this::executeAutomationRule);
             return null;
         });
     }

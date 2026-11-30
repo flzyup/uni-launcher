@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import xyz.i4o.uni.launcher.audio.SpectrumBridge;
+import xyz.i4o.uni.launcher.core.NavBlackHealPolicy;
 import xyz.i4o.uni.launcher.integration.NavigationApps;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
@@ -96,7 +97,24 @@ public final class LiveNavigationHost {
     }
     public void setVisible(boolean visible){
         boolean changed=hostVisible!=visible;hostVisible=visible;
-        if(map!=null){if(!visible)map.cancelTouch();if(changed&&visible&&map.requestedVisible)map.activate();else map.publish();}
+        if(map!=null){
+            if(!visible){map.cancelTouch();map.pauseWatchdog();}
+            if(changed&&visible&&map.requestedVisible)map.activate();
+            else map.publish();
+        }
+    }
+    /** 高德冷启动跳板 Activity 抢占主屏拦回：若正处于嵌入冷启动保护窗内，返回 true 并调度迁回虚拟屏。 */
+    public boolean interceptColdStartHijack(){
+        LiveMap current=map;
+        if(current==null||current.disposed||!current.requestedVisible)return false;
+        if(!current.heal.shouldInterceptColdStartHijack(SystemClock.uptimeMillis()))return false;
+        UniLog.event(LogTags.NAV,"拦回高德冷启动跳板","id",current.id,"package",current.pkg);
+        main.postDelayed(()->{
+            if(map==current&&!current.disposed&&current.requestedVisible){
+                try{current.placeExistingTask();}catch(Throwable ignored){}
+            }
+        },260);
+        return true;
     }
     public boolean hasActiveVisibleMap(){
         return !closed&&hostVisible&&map!=null&&!map.disposed&&map.requestedVisible;
@@ -213,6 +231,8 @@ public final class LiveNavigationHost {
         final AtomicBoolean awaitingFrame=new AtomicBoolean(true);
         final AtomicLong consumedFrames=new AtomicLong();
         final AtomicReference<MotionEvent> pendingMove=new AtomicReference<>();
+        final NavBlackHealPolicy heal=new NavBlackHealPolicy();
+        private static final long WATCHDOG_INTERVAL_MS=3000L;
         TextureRegistry.SurfaceTextureEntry texture;
         Surface surface;
         VirtualDisplay display;
@@ -222,9 +242,28 @@ public final class LiveNavigationHost {
         volatile int lastStackId=-1;
         /** 纹理像素缩放：只降分辨率，密度同比降，保证导航 App 看到的 dp 尺寸不变。 */
         final float scale;
-        boolean disposed,requestedVisible=true,ready,pointerDown,coldLaunch,surfaceBlank=true,sawTaskOnDisplay,recoveringLoss;
+        boolean disposed,requestedVisible=true,ready,pointerDown,watchdogActive,
+                coldLaunch,surfaceBlank=true,sawTaskOnDisplay,recoveringLoss;
         long downTime,activatedAtMs,coldBaselineFrames;
         String phase="loading",reason="正在载入实时地图";
+        final Runnable watchdog=new Runnable(){
+            @Override public void run(){
+                if(disposed||!watchdogActive)return;
+                if(hostVisible&&requestedVisible){
+                    boolean off=isTaskOffDisplay();
+                    NavBlackHealPolicy.Decision d=heal.evaluate(SystemClock.uptimeMillis(),true,ready,off);
+                    if(d.action==NavBlackHealPolicy.Action.RELAUNCH){
+                        UniLog.event(LogTags.NAV,"地图黑屏一级自愈(重拉)","id",id,"reason",d.reason);
+                        ready=false;awaitingFrame.set(true);phase="loading";reason="正在恢复地图画面";publish();
+                        activate();
+                    }else if(d.action==NavBlackHealPolicy.Action.REBUILD){
+                        UniLog.event(LogTags.NAV,"地图黑屏二级自愈(重建虚拟屏)","id",id,"reason",d.reason);
+                        rebuildDisplay();
+                    }
+                }
+                if(!disposed&&watchdogActive)main.postDelayed(this,WATCHDOG_INTERVAL_MS);
+            }
+        };
         final Runnable drainMove=()->{
             MotionEvent move=pendingMove.getAndSet(null);
             if(move==null)return;
@@ -317,6 +356,11 @@ public final class LiveNavigationHost {
             status.put("activationCount",activationCount);status.put("resizeCount",resizeCount);
             status.put("launchCount",launchCount);status.put("taskMoves",taskMoves);
             status.put("consumedFrames",consumedFrames.get());
+            status.put("healStage",heal.stage());
+            status.put("healRelaunchCount",heal.relaunchCount());
+            status.put("healRebuildCount",heal.rebuildCount());
+            status.put("hijackInterceptCount",heal.hijackInterceptCount());
+            status.put("healReason",heal.lastReason());
             return status;
         }
         void publish(){if(!disposed)channel.invokeMethod("status",status());}
@@ -326,6 +370,7 @@ public final class LiveNavigationHost {
             texture.surfaceTexture().setDefaultBufferSize(width,height);
             texture.setOnFrameConsumedListener(()->{
                 final long frameNo=consumedFrames.incrementAndGet();
+                heal.onFrameArrived(SystemClock.uptimeMillis());
                 if(awaitingFrame.compareAndSet(true,false))main.post(()->{
                     if(disposed)return;
                     onCandidateFrame(generation,frameNo);
@@ -511,6 +556,8 @@ public final class LiveNavigationHost {
                     }
                     focusEmbeddedStackAsync();
                 }
+                heal.onActivated(SystemClock.uptimeMillis(),existing==null);
+                startWatchdog();
                 activationCount++;placementAttempts=0;int epoch=++generation;
                 main.postDelayed(()->verifyPlacement(epoch),200);
                 main.postDelayed(()->verifyFrameProgress(epoch,baselineFrames,0),1800);
@@ -518,6 +565,63 @@ public final class LiveNavigationHost {
                 publish();
                 scheduleHealthWatch();
             }catch(Exception|LinkageError error){surfaceBlank=true;phase="unavailable";reason="地图实时接入失败，请使用全屏入口";UniLog.w(LogTags.NAV,"Live display launch",error,"tag","UniMap");UniLog.fail(LogTags.NAV,"nav/map","id",id,"package",pkg,"reason","activate-failed");publish();}
+        }
+        void startWatchdog(){
+            if(disposed||watchdogActive)return;
+            watchdogActive=true;
+            main.removeCallbacks(watchdog);
+            main.postDelayed(watchdog,WATCHDOG_INTERVAL_MS);
+        }
+        void pauseWatchdog(){
+            watchdogActive=false;
+            main.removeCallbacks(watchdog);
+            heal.onDeactivated();
+        }
+        /** 权威判据：若导航应用有存活 task 但全都不在我们的 VirtualDisplay 上，说明画面已丢失。 */
+        boolean isTaskOffDisplay(){
+            if(display==null||display.getDisplay()==null)return false;
+            int ourDisplayId=display.getDisplay().getDisplayId();
+            try{
+                Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+                java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
+                List<?> stacks=(List<?>)all.invoke(manager);
+                if(stacks==null)return false;
+                boolean foundOnOurs=false,foundElsewhere=false;
+                for(Object stack:stacks){
+                    Class<?> type=stack.getClass();
+                    int did=type.getField("displayId").getInt(stack);
+                    String[] names=(String[])type.getField("taskNames").get(stack);
+                    if(names==null)continue;
+                    for(String name:names){
+                        if(name!=null&&name.startsWith(pkg+"/")){
+                            if(did==ourDisplayId)foundOnOurs=true;
+                            else foundElsewhere=true;
+                        }
+                    }
+                }
+                return foundElsewhere&&!foundOnOurs;
+            }catch(Throwable ignored){return false;}
+        }
+        /** 二级自愈：安全释放旧 VirtualDisplay 与纹理后干净重建，并把新 textureId 推给 Flutter。 */
+        void rebuildDisplay(){
+            if(disposed)return;
+            cancelTouch();
+            ready=false;awaitingFrame.set(true);phase="loading";reason="正在重建地图画布";
+            int oldDisplayId=display!=null&&display.getDisplay()!=null?display.getDisplay().getDisplayId():Display.DEFAULT_DISPLAY;
+            if(oldDisplayId!=Display.DEFAULT_DISPLAY)clearDisplayTasks(oldDisplayId);
+            if(display!=null){try{display.release();}catch(Throwable ignored){}display=null;}
+            if(surface!=null){try{surface.release();}catch(Throwable ignored){}surface=null;}
+            if(texture!=null){try{texture.setOnFrameConsumedListener(null);texture.release();}catch(Throwable ignored){}texture=null;}
+            inputForwarder=null;forwardEvent=null;
+            try{
+                createDisplay();
+                publish();
+                activate();
+            }catch(Throwable e){
+                phase="unavailable";reason="地图重建失败，请手动重试或全屏打开";
+                UniLog.w(LogTags.NAV,"地图重建失败",e);
+                publish();
+            }
         }
         ComponentName placeExistingTask()throws Exception{
             Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
@@ -686,7 +790,14 @@ public final class LiveNavigationHost {
             });
         }
         void close(){
-            if(disposed)return;cancelTouch();disposed=true;generation++;main.removeCallbacks(timeout);main.removeCallbacks(healthTick);channel.setMethodCallHandler(null);
+            if(disposed)return;
+            pauseWatchdog();
+            cancelTouch();
+            disposed=true;
+            generation++;
+            main.removeCallbacks(timeout);
+            main.removeCallbacks(healthTick);
+            channel.setMethodCallHandler(null);
             MotionEvent stale=pendingMove.getAndSet(null);
             if(stale!=null)stale.recycle();
             int displayId=display!=null&&display.getDisplay()!=null?display.getDisplay().getDisplayId():Display.DEFAULT_DISPLAY;

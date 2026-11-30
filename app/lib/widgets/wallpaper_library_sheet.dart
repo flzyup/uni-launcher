@@ -85,6 +85,7 @@ class _WallpaperLibrary extends StatefulWidget {
 
 class _WallpaperLibraryState extends State<_WallpaperLibrary> {
   _Category? _filter;
+  bool _editingNight = false;
 
   static const _perPage = 8;
 
@@ -106,11 +107,22 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
       if (mounted) showLauncherToast(context, '没有选中图片：本地导入需要文件选择器与存储权限');
       return;
     }
-    c.setAppearance(c.appearance.copyWith(
-        wallpaper: 'custom',
-        wallpaperPath: picked.path,
-        wallpaperLuminance: picked.luminance,
-        mode: 'smart'));
+    final a = c.appearance;
+    final pool = <String>{...a.carouselWallpapers, picked.path}.take(24).toList();
+    if (a.dualWallpaper && _editingNight) {
+      c.setAppearance(a.copyWith(
+          nightWallpaper: 'custom',
+          nightWallpaperPath: picked.path,
+          nightWallpaperLuminance: picked.luminance,
+          carouselWallpapers: pool));
+    } else {
+      c.setAppearance(a.copyWith(
+          wallpaper: 'custom',
+          wallpaperPath: picked.path,
+          wallpaperLuminance: picked.luminance,
+          carouselWallpapers: pool,
+          mode: a.dualWallpaper ? a.mode : 'smart'));
+    }
     if (mounted) setState(() => _filter = _Category.local);
   }
 
@@ -118,35 +130,127 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final items = _visible;
-    return SingleChildScrollView(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _dynamicRow(s),
-      SizedBox(height: Design.px(20)),
-      _tabs(s),
-      SizedBox(height: Design.px(20)),
-      if (items.isEmpty)
-        _emptyState(s)
-      else
-        LayoutBuilder(builder: (context, box) {
-          // 四列等宽：容器宽度减三档间距再除以四，跟着弹层实际宽度走。
-          final width = (box.maxWidth - Design.px(14) * 3) / 4;
-          return Wrap(
-              spacing: Design.px(14),
-              runSpacing: Design.px(14),
-              children: [
-                for (final item in items.take(_perPage))
-                  SizedBox(width: width, child: _tile(item, s))
-              ]);
-        }),
-      if (items.length > _perPage) ...[
-        SizedBox(height: Design.px(14)),
-        Text('第 1 / ${(items.length / _perPage).ceil()} 屏 · 每屏 $_perPage 张',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: Design.px(16), color: s.muted)),
-      ],
-      SizedBox(height: Design.px(22)),
-      _footer(s),
-    ]));
+    return ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) => SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _dualAndCarouselRow(s),
+          SizedBox(height: Design.px(14)),
+          _dynamicRow(s),
+          SizedBox(height: Design.px(16)),
+          _tabs(s),
+          SizedBox(height: Design.px(20)),
+          if (items.isEmpty)
+            _emptyState(s)
+          else
+            LayoutBuilder(builder: (context, box) {
+              // 四列等宽：容器宽度减三档间距再除以四，跟着弹层实际宽度走。
+              final width = (box.maxWidth - Design.px(14) * 3) / 4;
+              return Wrap(
+                  spacing: Design.px(14),
+                  runSpacing: Design.px(14),
+                  children: [
+                    for (final item in items.take(_perPage))
+                      SizedBox(width: width, child: _tile(item, s))
+                  ]);
+            }),
+          if (items.length > _perPage) ...[
+            SizedBox(height: Design.px(14)),
+            Text('第 1 / ${(items.length / _perPage).ceil()} 屏 · 每屏 $_perPage 张',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: Design.px(16), color: s.muted)),
+          ],
+          SizedBox(height: Design.px(22)),
+          _footer(s),
+        ])));
+  }
+
+  Widget _dualAndCarouselRow(SurfaceStyle s) {
+    final c = widget.controller, a = c.appearance;
+    return Container(
+      padding: EdgeInsets.symmetric(
+          horizontal: Design.px(18), vertical: Design.px(14)),
+      decoration: BoxDecoration(
+          color: s.soft,
+          borderRadius: BorderRadius.circular(s.controlRadius * .8),
+          border: Border.all(color: s.edge)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Text('日夜双槽壁纸',
+                style: TextStyle(fontSize: Design.px(19), color: s.text)),
+            SizedBox(width: Design.px(12)),
+            DesignSwitch(
+                key: const ValueKey('wallpaper-dual-switch'),
+                value: a.dualWallpaper,
+                onChanged: (v) {
+                  c.setAppearance(a.copyWith(dualWallpaper: v));
+                  if (!v && _editingNight) setState(() => _editingNight = false);
+                }),
+            SizedBox(width: Design.px(18)),
+            if (a.dualWallpaper) ...[
+              ChoiceButton(
+                key: const ValueKey('wallpaper-slot-day'),
+                kind: ChoiceKind.filled,
+                height: 36,
+                shrink: true,
+                selected: !_editingNight,
+                onPressed: () => setState(() => _editingNight = false),
+                child: Text('日间槽位', style: TextStyle(fontSize: Design.px(15))),
+              ),
+              SizedBox(width: Design.px(8)),
+              ChoiceButton(
+                key: const ValueKey('wallpaper-slot-night'),
+                kind: ChoiceKind.filled,
+                height: 36,
+                shrink: true,
+                selected: _editingNight,
+                onPressed: () => setState(() => _editingNight = true),
+                child: Text('夜间槽位', style: TextStyle(fontSize: Design.px(15))),
+              ),
+            ] else
+              Expanded(
+                child: Text('开启后可为日间与夜间分别配置独立壁纸，随日夜联动自动切换',
+                    style: TextStyle(fontSize: Design.px(15), color: s.muted)),
+              ),
+          ]),
+          SizedBox(height: Design.px(12)),
+          Row(children: [
+            Text('定时轮播壁纸',
+                style: TextStyle(fontSize: Design.px(19), color: s.text)),
+            SizedBox(width: Design.px(12)),
+            DesignSwitch(
+                key: const ValueKey('wallpaper-carousel-switch'),
+                value: a.wallpaperCarousel,
+                onChanged: (v) =>
+                    c.setAppearance(a.copyWith(wallpaperCarousel: v))),
+            SizedBox(width: Design.px(16)),
+            for (final mins in const [5, 15, 30, 60]) ...[
+              Padding(
+                padding: EdgeInsets.only(right: Design.px(8)),
+                child: ChoiceButton(
+                  key: ValueKey('wallpaper-carousel-$mins'),
+                  kind: ChoiceKind.filled,
+                  height: 34,
+                  shrink: true,
+                  selected: a.wallpaperCarouselMinutes == mins,
+                  onPressed: () => c.setAppearance(
+                      a.copyWith(wallpaperCarouselMinutes: mins)),
+                  child: Text('${mins}分钟',
+                      style: TextStyle(fontSize: Design.px(14))),
+                ),
+              ),
+            ],
+            const Spacer(),
+            DesignTextAction('立即轮换',
+                key: const ValueKey('wallpaper-carousel-next'),
+                chevron: false,
+                onPressed: c.advanceWallpaperCarousel),
+          ]),
+        ],
+      ),
+    );
   }
 
   Widget _dynamicRow(SurfaceStyle s) => Row(children: [
@@ -214,9 +318,12 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
 
   Widget _tile(_WallpaperItem item, SurfaceStyle s) {
     final a = widget.controller.appearance;
+    final editNight = a.dualWallpaper && _editingNight;
     final isCustom = item.id == 'custom';
-    final hasCustom = a.wallpaperPath.isNotEmpty;
-    final selected = a.wallpaper == item.id;
+    final slotPath = editNight ? a.nightWallpaperPath : a.wallpaperPath;
+    final slotId = editNight ? a.nightWallpaper : a.wallpaper;
+    final hasCustom = slotPath.isNotEmpty;
+    final selected = slotId == item.id;
     return Material(
         color: selected
             ? Color.alphaBlend(s.accent.withValues(alpha: .11), s.soft)
@@ -232,8 +339,16 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
             key: ValueKey('library-wallpaper-${item.id}'),
             onTap: isCustom && !hasCustom
                 ? _pickLocal
-                : () => widget.controller.setAppearance(
-                    a.copyWith(wallpaper: item.id, mode: 'smart')),
+                : () {
+                    if (editNight) {
+                      widget.controller
+                          .setAppearance(a.copyWith(nightWallpaper: item.id));
+                    } else {
+                      widget.controller.setAppearance(a.copyWith(
+                          wallpaper: item.id,
+                          mode: a.dualWallpaper ? a.mode : 'smart'));
+                    }
+                  },
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               AspectRatio(
                   aspectRatio: 16 / 9,
@@ -242,8 +357,12 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                       SceneBackground(
                           wallpaperCacheWidth: 360,
                           appearance: isCustom
-                              ? a.copyWith(wallpaper: 'custom')
-                              : a.copyWith(wallpaper: item.id),
+                              ? a.copyWith(
+                                  dualWallpaper: false,
+                                  wallpaper: 'custom',
+                                  wallpaperPath: slotPath)
+                              : a.copyWith(
+                                  dualWallpaper: false, wallpaper: item.id),
                           child: const SizedBox.expand())
                     else
                       Center(

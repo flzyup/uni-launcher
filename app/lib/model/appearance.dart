@@ -89,13 +89,20 @@ class Appearance {
       spectrumStyle,
       desktopName,
       wallpaper,
-      wallpaperPath;
+      wallpaperPath,
+      nightWallpaper,
+      nightWallpaperPath;
   final String dockSize;
   final String dockLayout;
   final double radius;
   final double? wallpaperLuminance;
+  final double? nightWallpaperLuminance;
   final bool glass;
   final bool wallpaperOverlay;
+  final bool dualWallpaper;
+  final bool wallpaperCarousel;
+  final int wallpaperCarouselMinutes;
+  final List<String> carouselWallpapers;
   final bool dockMusicProgressBackground;
 
   /// 底栏音乐的「烟雾流体」进度：shader 画的三层刀口 + 拖影。
@@ -131,6 +138,13 @@ class Appearance {
       this.spectrumStyle = 'segments',
       this.wallpaper = 'gradient',
       this.wallpaperPath = '',
+      this.dualWallpaper = false,
+      this.nightWallpaper = 'graphite',
+      this.nightWallpaperPath = '',
+      this.nightWallpaperLuminance,
+      this.wallpaperCarousel = false,
+      this.wallpaperCarouselMinutes = 30,
+      this.carouselWallpapers = const [],
       this.dockSize = 'large',
       this.dockLayout = 'floating',
       this.wallpaperLuminance});
@@ -181,6 +195,29 @@ class Appearance {
                 (json['wallpaperPath'] as String).length <= 1024
             ? json['wallpaperPath']
             : '',
+        dualWallpaper: json['dualWallpaper'] == true,
+        nightWallpaper: [...wallpaperPresets.map((item) => item.id), 'custom']
+                .contains(json['nightWallpaper'])
+            ? json['nightWallpaper']
+            : 'graphite',
+        nightWallpaperPath: json['nightWallpaperPath'] is String &&
+                (json['nightWallpaperPath'] as String).length <= 1024
+            ? json['nightWallpaperPath']
+            : '',
+        nightWallpaperLuminance: json['nightWallpaperLuminance'] is num
+            ? (json['nightWallpaperLuminance'] as num).toDouble().clamp(0, 1)
+            : null,
+        wallpaperCarousel: json['wallpaperCarousel'] == true,
+        wallpaperCarouselMinutes: json['wallpaperCarouselMinutes'] is num
+            ? (json['wallpaperCarouselMinutes'] as num).toInt().clamp(1, 1440)
+            : 30,
+        carouselWallpapers: json['carouselWallpapers'] is List
+            ? (json['carouselWallpapers'] as List)
+                .whereType<String>()
+                .where((item) => item.isNotEmpty && item.length <= 1024)
+                .take(24)
+                .toList(growable: false)
+            : const [],
         dockSize:
             dockSizes.contains(json['dockSize']) ? json['dockSize'] : 'large',
         dockLayout: dockLayouts.contains(json['dockLayout'])
@@ -207,6 +244,13 @@ class Appearance {
           String? spectrumStyle,
           String? wallpaper,
           String? wallpaperPath,
+          bool? dualWallpaper,
+          String? nightWallpaper,
+          String? nightWallpaperPath,
+          double? nightWallpaperLuminance,
+          bool? wallpaperCarousel,
+          int? wallpaperCarouselMinutes,
+          List<String>? carouselWallpapers,
           String? dockSize,
           String? dockLayout,
           int? bootPage,
@@ -232,6 +276,16 @@ class Appearance {
               : this.spectrumStyle,
           wallpaper: wallpaper ?? this.wallpaper,
           wallpaperPath: wallpaperPath ?? this.wallpaperPath,
+          dualWallpaper: dualWallpaper ?? this.dualWallpaper,
+          nightWallpaper: nightWallpaper ?? this.nightWallpaper,
+          nightWallpaperPath: nightWallpaperPath ?? this.nightWallpaperPath,
+          nightWallpaperLuminance:
+              nightWallpaperLuminance ?? this.nightWallpaperLuminance,
+          wallpaperCarousel: wallpaperCarousel ?? this.wallpaperCarousel,
+          wallpaperCarouselMinutes:
+              (wallpaperCarouselMinutes ?? this.wallpaperCarouselMinutes)
+                  .clamp(1, 1440),
+          carouselWallpapers: carouselWallpapers ?? this.carouselWallpapers,
           dockSize: dockSizes.contains(dockSize) ? dockSize! : this.dockSize,
           dockLayout:
               dockLayouts.contains(dockLayout) ? dockLayout! : this.dockLayout,
@@ -258,14 +312,42 @@ class Appearance {
         if (wallpaperPath.isNotEmpty) 'wallpaperPath': wallpaperPath,
         if (wallpaperLuminance != null)
           'wallpaperLuminance': wallpaperLuminance,
+        if (dualWallpaper) 'dualWallpaper': true,
+        if (dualWallpaper) 'nightWallpaper': nightWallpaper,
+        if (dualWallpaper && nightWallpaperPath.isNotEmpty)
+          'nightWallpaperPath': nightWallpaperPath,
+        if (dualWallpaper && nightWallpaperLuminance != null)
+          'nightWallpaperLuminance': nightWallpaperLuminance,
+        if (wallpaperCarousel) 'wallpaperCarousel': true,
+        if (wallpaperCarousel)
+          'wallpaperCarouselMinutes': wallpaperCarouselMinutes,
+        if (carouselWallpapers.isNotEmpty)
+          'carouselWallpapers': carouselWallpapers,
       };
 
-  WallpaperPreset? get wallpaperPreset {
+  WallpaperPreset? get wallpaperPreset => presetById(wallpaper);
+
+  static WallpaperPreset? presetById(String id) {
     for (final preset in wallpaperPresets) {
-      if (preset.id == wallpaper) return preset;
+      if (preset.id == id) return preset;
     }
     return null;
   }
+
+  /// 当前生效的壁纸 ID（开启日夜双槽时，夜间态自动切到夜间槽位）。
+  String effectiveWallpaper(bool dark) =>
+      dualWallpaper && dark ? nightWallpaper : wallpaper;
+
+  /// 当前生效的自定义壁纸本地路径。
+  String effectiveWallpaperPath(bool dark) =>
+      dualWallpaper && dark ? nightWallpaperPath : wallpaperPath;
+
+  /// 当前生效的自定义壁纸亮度。
+  double? effectiveWallpaperLuminance(bool dark) =>
+      dualWallpaper && dark ? nightWallpaperLuminance : wallpaperLuminance;
+
+  WallpaperPreset? effectiveWallpaperPreset(bool dark) =>
+      presetById(effectiveWallpaper(dark));
 
   bool get usesBackdropBlur => glass;
 
@@ -275,13 +357,14 @@ class Appearance {
   bool isDark(bool systemDark) =>
       mode == 'dark' || ({'smart', 'system'}.contains(mode) && systemDark);
   bool backgroundIsDark(bool systemDark) {
-    if (wallpaper == 'gradient') return isDark(systemDark);
-    if (wallpaper == 'custom') {
-      return wallpaperLuminance == null
-          ? isDark(systemDark)
-          : wallpaperLuminance! < .48;
+    final dark = isDark(systemDark);
+    final activeId = effectiveWallpaper(dark);
+    if (activeId == 'gradient') return dark;
+    if (activeId == 'custom') {
+      final lum = effectiveWallpaperLuminance(dark);
+      return lum == null ? dark : lum < .48;
     }
-    return wallpaperPreset?.dark ?? isDark(systemDark);
+    return effectiveWallpaperPreset(dark)?.dark ?? dark;
   }
 
   Color seed() => palette == 'custom'

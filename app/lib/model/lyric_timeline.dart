@@ -21,6 +21,23 @@ class LyricWord {
   const LyricWord(this.startMs, this.durationMs, this.text);
 }
 
+/// Exact intra-word karaoke fill state for smooth pixel-level wiping.
+class LyricWordFill {
+  final String completed;
+  final String currentWord;
+  final double wordProgress01;
+  final bool wordTimed;
+
+  const LyricWordFill({
+    this.completed = '',
+    this.currentWord = '',
+    this.wordProgress01 = 0.0,
+    this.wordTimed = false,
+  });
+
+  static const empty = LyricWordFill();
+}
+
 class LyricLine {
   final int timeMs;
   final int durationMs;
@@ -41,6 +58,39 @@ class LyricLine {
 
   /// End of this line; a line without a duration holds the screen for five seconds.
   int get endMs => durationMs > 0 ? timeMs + durationMs : timeMs + LyricTimeline.holdMs;
+
+  /// Computes exact completed prefix, active word, and 0..1 progress inside that word
+  /// at [positionMs] for continuous pixel-level karaoke wiping.
+  LyricWordFill wordFillAt(int positionMs) {
+    if (!wordTimed) return LyricWordFill.empty;
+    final at = positionMs < 0 ? 0 : positionMs;
+    final sung = StringBuffer();
+    for (var i = 0; i < words.length; i++) {
+      final word = words[i];
+      if (at < word.startMs) {
+        return LyricWordFill(
+          completed: sung.toString(),
+          wordTimed: true,
+        );
+      }
+      if (word.durationMs > 0 && at < word.startMs + word.durationMs) {
+        final raw = (at - word.startMs) / word.durationMs;
+        final clamped = raw < 0.0 ? 0.0 : (raw > 1.0 ? 1.0 : raw);
+        return LyricWordFill(
+          completed: sung.toString(),
+          currentWord: word.text,
+          wordProgress01: clamped,
+          wordTimed: true,
+        );
+      }
+      sung.write(word.text);
+    }
+    return LyricWordFill(
+      completed: sung.toString(),
+      wordProgress01: 1.0,
+      wordTimed: true,
+    );
+  }
 }
 
 /// One row of the scrolling window; [offset] is relative to the active line.
@@ -129,6 +179,19 @@ class LyricCursor {
     final count = _codePoints(text);
     final ratio = _clamp01(elapsedMs / lineDurationMs);
     return _takeCodePoints(text, (ratio * count).floor());
+  }
+
+  /// Continuous 0..1 fill inside [currentWord] for pixel-level wiping.
+  double get wordProgress01 {
+    if (!wordTimed) return 0.0;
+    if (trailingWord) return 1.0;
+    return _clamp01(wordProgressPermille / 1000.0);
+  }
+
+  /// Continuous 0..1 progress across the whole line (used when falling back to estimated fill).
+  double get estimatedProgress01 {
+    if (text.isEmpty || lineDurationMs <= 0 || elapsedMs <= 0) return 0.0;
+    return _clamp01(elapsedMs / lineDurationMs);
   }
 
   /// Position inside the line, 0..1, or -1 when unknown.

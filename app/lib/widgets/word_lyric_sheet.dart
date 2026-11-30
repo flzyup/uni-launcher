@@ -8,6 +8,7 @@ import '../model/lyrics.dart' show MediaTimeline;
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'card_content.dart' show mapOf;
+import 'lyric_karaoke.dart';
 import 'lyric_tuning_panel.dart';
 import 'launcher_dialog.dart';
 
@@ -43,8 +44,8 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
   @override
   void initState() {
     super.initState();
-    // 只有这一页打开时才跑；250ms 足够让进度条跟手，又不会像逐帧那样吃预算。
-    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+    // 只有这一页打开时才跑；50ms 让柔边逐字擦除顺滑跟手。
+    _tick = Timer.periodic(const Duration(milliseconds: 50), (_) {
       if (mounted) setState(() {});
     });
   }
@@ -110,13 +111,9 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
     final title = '${media['title'] ?? '暂无播放'}';
     final current = line == null ? '—' : line.text;
     final upcoming = next?.text ?? '';
-    // 逐字填充：已唱部分用强调色，未唱部分保持暗。句首没有逐字数据时按句均分。
-    final sung = line != null && line.words.isNotEmpty
-        ? line.words
-            .where((w) => now >= w.startMs + w.durationMs)
-            .map((w) => w.text)
-            .join()
-        : '';
+    final fill = line?.wordFillAt(now) ?? LyricWordFill.empty;
+    final previewStyle = TextStyle(
+        fontSize: Design.px(44), fontWeight: FontWeight.w300, color: s.accent);
     return Container(
         padding: EdgeInsets.fromLTRB(
             Design.px(26), Design.px(20), Design.px(26), Design.px(18)),
@@ -133,26 +130,23 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                 style: TextStyle(fontSize: Design.px(15), color: s.muted)),
           ]),
           SizedBox(height: Design.px(18)),
-          Text.rich(
-              TextSpan(children: [
-                TextSpan(
-                    text: sung,
-                    style: TextStyle(
-                        fontSize: Design.px(44),
-                        fontWeight: FontWeight.w300,
-                        color: s.accent)),
-                TextSpan(
-                    text: sung.isEmpty
-                        ? current
-                        : current
-                            .substring(sung.length.clamp(0, current.length)),
-                    style: TextStyle(
-                        fontSize: Design.px(44),
-                        fontWeight: FontWeight.w300,
-                        color: s.muted)),
-              ]),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis),
+          if (fill.wordTimed)
+            SoftKaraokeLine(
+              text: current,
+              completed: fill.completed,
+              currentWord: fill.currentWord,
+              wordProgress01: fill.wordProgress01,
+              style: previewStyle,
+              sungColor: s.accent,
+              unsungColor: s.muted,
+              textAlign: TextAlign.start,
+              softEdgePx: 14.0,
+            )
+          else
+            Text(current,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: previewStyle.copyWith(color: s.muted)),
           SizedBox(height: Design.px(12)),
           Text(upcoming,
               maxLines: 1,

@@ -4,6 +4,7 @@ import '../model/lyric_timeline.dart';
 import '../model/lyrics.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import 'lyric_karaoke.dart';
 
 /// Reused by the card and detail panel; scrolls only on a timestamp change.
 class LyricsView extends StatefulWidget {
@@ -39,6 +40,8 @@ class _LyricsViewState extends State<LyricsView> {
   final scroll = ScrollController();
   Timer? timer;
   Lyrics lyrics = const Lyrics([]);
+  LyricTimeline _timeline = LyricTimeline.empty;
+  int _positionMs = 0;
   int active = -1;
   String payload = '';
   Object? _rawTimeline;
@@ -50,6 +53,8 @@ class _LyricsViewState extends State<LyricsView> {
   List<double> _lineOffsets = const [0];
   double get rowHeight => Design.px(widget.lineHeight ?? 36);
   int get visibleLines => widget.visibleLines ?? (widget.compact ? 1 : 3);
+  bool get _karaokeActive =>
+      widget.currentLineMaxLines == null && _timeline.hasWordTiming;
   @override
   void initState() {
     super.initState();
@@ -78,6 +83,8 @@ class _LyricsViewState extends State<LyricsView> {
       _rawLyrics = '';
       payload = '';
       lyrics = const Lyrics([]);
+      _timeline = LyricTimeline.empty;
+      _positionMs = 0;
       active = -1;
     }
     refresh(reset: trackChanged);
@@ -103,11 +110,12 @@ class _LyricsViewState extends State<LyricsView> {
       final timeline = LyricTimeline.parse(rawTimeline);
       // 外层只知道「源变了」，可 payload 必须能表达「换的是哪一首歌」：
       // 两首歌行数相同、首行都在 0 ms 时，只用长度打标签会让 changed 永远为 false，
-      // 界面就停在上一首的词上。签名里带上曲目与来源。
+      // 界面就停在上一首的词上。签名里带上曲目、来源与是否含逐字时间戳。
       final next = _signature(timeline, raw);
       changed = payload != next;
       if (changed) {
         payload = next;
+        _timeline = timeline;
         lyrics = timeline.lines.isEmpty
             ? Lyrics.parse(raw)
             : Lyrics.fromTimeline(timeline);
@@ -120,9 +128,12 @@ class _LyricsViewState extends State<LyricsView> {
     updateLine(reset: changed || reset);
     if (lyrics.timed &&
         widget.media['playing'] == true &&
-        widget.media['positionKnown'] == true)
-      timer = Timer.periodic(
-          const Duration(milliseconds: 250), (_) => updateLine());
+        widget.media['positionKnown'] == true) {
+      final period = _karaokeActive
+          ? const Duration(milliseconds: 33)
+          : const Duration(milliseconds: 250);
+      timer = Timer.periodic(period, (_) => updateLine());
+    }
   }
 
   /// Identity of the document currently on screen.
@@ -140,15 +151,16 @@ class _LyricsViewState extends State<LyricsView> {
         ? 'raw:${raw.length}:${raw.hashCode}'
         : 'T${timeline.lines.length}@${timeline.lines.first.timeMs}'
             '-${timeline.lines.last.timeMs}:${timeline.lines.first.text.hashCode}'
-            '${timeline.lines.last.text.hashCode}';
+            '${timeline.lines.last.text.hashCode}:w${timeline.hasWordTiming ? 1 : 0}';
     return '$title|$artist|$source|$label|$body';
   }
 
   void updateLine({bool reset = false}) {
     final timeline = MediaTimeline.fromJson(widget.media);
-    var next = timeline.known
-        ? lyrics.activeAt(timeline.at(DateTime.now().millisecondsSinceEpoch))
-        : -1;
+    final pos = timeline.known
+        ? timeline.at(DateTime.now().millisecondsSinceEpoch)
+        : 0;
+    var next = timeline.known ? lyrics.activeAt(pos) : -1;
     final liveLine = widget.media['lyricLine']?.toString().trim() ?? '';
     if (liveLine.isNotEmpty && lyrics.lines.isNotEmpty) {
       if (next < 0 ||
@@ -176,8 +188,16 @@ class _LyricsViewState extends State<LyricsView> {
         }
       }
     }
-    if (next == active && !reset) return;
-    if (mounted) setState(() => active = next);
+    final lineChanged = next != active;
+    final karaokeTick = _karaokeActive && next >= 0 && pos != _positionMs;
+    if (!lineChanged && !karaokeTick && !reset) return;
+    if (mounted) {
+      setState(() {
+        active = next;
+        _positionMs = pos;
+      });
+    }
+    if (!lineChanged && !reset) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_tickersEnabled || !scroll.hasClients) return;
       final rawTarget = next < 0
@@ -226,38 +246,53 @@ class _LyricsViewState extends State<LyricsView> {
       final on = active >= 0 && i == anchor;
       final row = on ? activeHeight : normalHeight;
       height += row;
+      final lineKey = ValueKey('lyric-line-$i-${on ? "active" : "idle"}');
+      final timelineLine = i < _timeline.lines.length ? _timeline.lines[i] : null;
+      final activeStyle = TextStyle(
+          fontSize: on ? activeSize : normalSize,
+          height: 1.16,
+          fontWeight: on ? FontWeight.w500 : FontWeight.w400,
+          color: on
+              ? s.accent
+              : s.text.withValues(
+                  alpha: active < 0 || i > anchor
+                      ? .19
+                      : i == anchor - 1
+                          ? .32
+                          : .16),
+          shadows: on
+              ? [
+                  Shadow(
+                      color: s.accent.withValues(alpha: .38), blurRadius: 22),
+                  Shadow(color: s.accent.withValues(alpha: .14), blurRadius: 5),
+                ]
+              : null);
+      final Widget lineWidget;
+      if (on && timelineLine != null && timelineLine.wordTimed) {
+        final fill = timelineLine.wordFillAt(_positionMs);
+        lineWidget = SoftKaraokeLine(
+          textKey: lineKey,
+          text: lyrics.lines[i].text,
+          completed: fill.completed,
+          currentWord: fill.currentWord,
+          wordProgress01: fill.wordProgress01,
+          style: activeStyle,
+          sungColor: s.accent,
+          unsungColor: s.text.withValues(alpha: .42),
+          textAlign: TextAlign.start,
+        );
+      } else {
+        lineWidget = Text(lyrics.lines[i].text,
+            key: lineKey,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.start,
+            style: activeStyle);
+      }
       rows.add(SizedBox(
           height: row,
           width: double.infinity,
-          child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(lyrics.lines[i].text,
-                  key: ValueKey('lyric-line-$i-${on ? "active" : "idle"}'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.start,
-                  style: TextStyle(
-                      fontSize: on ? activeSize : normalSize,
-                      height: 1.16,
-                      fontWeight: on ? FontWeight.w500 : FontWeight.w400,
-                      color: on
-                          ? s.accent
-                          : s.text.withValues(
-                              alpha: active < 0 || i > anchor
-                                  ? .19
-                                  : i == anchor - 1
-                                      ? .32
-                                      : .16),
-                      shadows: on
-                          ? [
-                              Shadow(
-                                  color: s.accent.withValues(alpha: .38),
-                                  blurRadius: 22),
-                              Shadow(
-                                  color: s.accent.withValues(alpha: .14),
-                                  blurRadius: 5),
-                            ]
-                          : null)))));
+          child: Align(alignment: Alignment.centerLeft, child: lineWidget)));
     }
     return Semantics(
         label: '歌词',
@@ -388,24 +423,46 @@ class _LyricsViewState extends State<LyricsView> {
                 padding:
                     EdgeInsets.symmetric(vertical: rowHeight * (count - 1) / 2),
                 itemCount: lyrics.lines.length,
-                itemBuilder: (context, i) => SizedBox(
-                    height: _lineHeights.isEmpty ? rowHeight : _lineHeights[i],
-                    child: Align(
-                        alignment: widget.textAlign == TextAlign.start
-                            ? Alignment.centerLeft
-                            : Alignment.center,
-                        child: Text(lyrics.lines[i].text,
-                            key: ValueKey(
-                                'lyric-line-$i-${active == i ? "active" : "idle"}'),
-                            softWrap: true,
-                            textAlign: widget.textAlign,
-                            style: TextStyle(
-                                fontSize: fontSize,
-                                height: 1.18,
-                                color: i == active ? s.accent : s.muted,
-                                fontWeight: i == active
-                                    ? FontWeight.w500
-                                    : FontWeight.w400)))),
+                itemBuilder: (context, i) {
+                  final on = i == active;
+                  final lineKey =
+                      ValueKey('lyric-line-$i-${on ? "active" : "idle"}');
+                  final timelineLine =
+                      i < _timeline.lines.length ? _timeline.lines[i] : null;
+                  final baseStyle = TextStyle(
+                      fontSize: fontSize,
+                      height: 1.18,
+                      color: on ? s.accent : s.muted,
+                      fontWeight: on ? FontWeight.w500 : FontWeight.w400);
+                  final Widget child;
+                  if (on && timelineLine != null && timelineLine.wordTimed) {
+                    final fill = timelineLine.wordFillAt(_positionMs);
+                    child = SoftKaraokeLine(
+                      textKey: lineKey,
+                      text: lyrics.lines[i].text,
+                      completed: fill.completed,
+                      currentWord: fill.currentWord,
+                      wordProgress01: fill.wordProgress01,
+                      style: baseStyle,
+                      sungColor: s.accent,
+                      unsungColor: s.muted,
+                      textAlign: widget.textAlign,
+                    );
+                  } else {
+                    child = Text(lyrics.lines[i].text,
+                        key: lineKey,
+                        softWrap: true,
+                        textAlign: widget.textAlign,
+                        style: baseStyle);
+                  }
+                  return SizedBox(
+                      height: _lineHeights.isEmpty ? rowHeight : _lineHeights[i],
+                      child: Align(
+                          alignment: widget.textAlign == TextAlign.start
+                              ? Alignment.centerLeft
+                              : Alignment.center,
+                          child: child));
+                },
               ));
         }));
   }

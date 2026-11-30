@@ -10,6 +10,7 @@ import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'setting_block.dart';
 import 'choice_button.dart';
+import 'automation_settings.dart';
 
 /// 记忆配置：启动桌面时把驾驶模式与自动启停恢复到固定位置。
 ///
@@ -461,10 +462,26 @@ class VehicleMemorySettings extends StatelessWidget {
         title: '开机自启动',
         note: '以开机时刻为基准，桌面进程晚起来也能补上'
             '${enabled ? '' : ' · 当前不生效'}',
-        trailing: DesignSwitch(
-            key: const ValueKey('boot-launch-enabled'),
-            value: enabled,
-            onChanged: (v) => c.command('boot-launch-enabled', enabled: v)),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          InkWell(
+              key: const ValueKey('automation-sheet-entry'),
+              borderRadius: BorderRadius.circular(Design.dz(6)),
+              onTap: () => showAutomationCarControlSheet(context, c),
+              child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: Design.dz(4)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('车窗 · 热点 · 自动任务',
+                        style: TextStyle(
+                            fontSize: Design.dz(12.5), color: s.accent)),
+                    Icon(Icons.chevron_right,
+                        size: Design.dz(14), color: s.accent),
+                  ]))),
+          SizedBox(width: Design.dz(12)),
+          DesignSwitch(
+              key: const ValueKey('boot-launch-enabled'),
+              value: enabled,
+              onChanged: (v) => c.command('boot-launch-enabled', enabled: v)),
+        ]),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(height: Design.dz(2)),
