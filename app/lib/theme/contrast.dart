@@ -32,7 +32,7 @@ Color readableColor(Color color, Iterable<Color> backgrounds,
 }
 
 Color foregroundOn(Color background) =>
-    contrastRatio(const Color(0xFF07111F), background) >=
+    contrastRatio(const Color(0xFF04080E), background) >=
             contrastRatio(Colors.white, background)
-        ? const Color(0xFF07111F)
+        ? const Color(0xFF04080E)
         : Colors.white;

@@ -62,7 +62,7 @@ class SettingsChoiceCard extends StatelessWidget {
                           style: TextStyle(
                               fontSize: Design.dz(compact ? 15 : 19),
                               color: selected
-                                  ? s.accent
+                                  ? s.tintedText
                                   : s.text
                                       .withValues(alpha: compact ? .7 : .82)))),
                 if (detail != null) ...[
@@ -121,7 +121,9 @@ class PageEffectPreview extends StatelessWidget {
         clipBehavior: Clip.hardEdge,
         decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(Design.dz(11)),
-            color: Colors.black.withValues(alpha: .32)),
+            color: s.dark
+                ? Colors.black.withValues(alpha: .32)
+                : s.text.withValues(alpha: .06)),
         child: Center(
             child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,

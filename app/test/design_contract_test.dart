@@ -307,13 +307,8 @@ void main() {
     g.wallpaper = const PickedWallpaper('/tmp/dark-wallpaper.jpg', .16);
     await t.pumpAndSettle();
     final custom = find.byKey(const ValueKey('wallpaper-custom'));
-    // 壁纸条是横向懒加载列表，最后一格（本地图片）在视口外，得先滚过去。
-    await t.scrollUntilVisible(custom, 240,
-        scrollable: find
-            .descendant(
-                of: find.byKey(const ValueKey('wallpaper-rail')),
-                matching: find.byType(Scrollable))
-            .first);
+    // 全部壁纸已平铺展示，若纵向超出视口则滚动外层外观页让本地图片露出。
+    await t.ensureVisible(custom);
     await t.pumpAndSettle();
     await t.tap(custom);
     await t.pumpAndSettle();
@@ -494,16 +489,20 @@ void main() {
   });
 
   testWidgets(
-      'appearance and cluster lyrics each fit one screen without scrolling',
+      'appearance scrolls cleanly to bottom and cluster lyrics fits one screen',
       (t) async {
     final (c, _) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
-    // 外观页够一屏时不滚动：五块由 spaceBetween 撑满一屏。要盯的是两端留白
-    // 一致、以及左栏下沿与右栏「返回桌面查看」落在同一条线上——之前左边
-    // 比按钮高 8、比上沿多空 8，看着就是不齐。（放不下时它会滚，见下一条。）
-    final left = t.getRect(
-        find.byKey(const PageStorageKey('appearance-settings-scroll')));
+    // 全部 8 张壁纸平铺为 2×4 网格后，外观页在 1080p 下可平滑滚到底部，
+    // 滚到底时最后一块与滚动视口下沿、右栏「返回桌面查看」保持齐平。
+    const scrollKey = PageStorageKey('appearance-settings-scroll');
+    final pos = scrollByKey(t, scrollKey);
+    if (pos.maxScrollExtent > 0) {
+      pos.jumpTo(pos.maxScrollExtent);
+      await t.pumpAndSettle();
+    }
+    final left = t.getRect(find.byKey(scrollKey));
     final lastBlock = t.getRect(find.byType(RadiusSetting));
     final backButton = t.getRect(find.byKey(const ValueKey('back-to-desktop')));
     expect(lastBlock.bottom, closeTo(left.bottom, .5));
@@ -521,17 +520,14 @@ void main() {
     expect(t.takeException(), null);
   });
 
-  /// 外观页放不下时必须滚，而不是把「卡片圆角」裁掉。
-  ///
-  /// 车机原生状态栏和本桌面自己的顶栏同时出现时，可视高度被啃掉一截；
-  /// 以前这页写死 `SizedBox(height: maxHeight)`，内容直接溢出边线，
-  /// 最后一块（卡片圆角）只露出半截，用户 2026-11-19 截图就是它。
+  /// 外观页放不下时必须滚，而不是把「卡片圆角」裁掉；高屏够放时自动收起滚动条。
   testWidgets('appearance page scrolls when the viewport shrinks', (t) async {
     final (c, _) = await launch(t);
+    t.view.physicalSize = const Size(1920, 1280);
     c.openSettings();
     await t.pumpAndSettle();
     const key = PageStorageKey('appearance-settings-scroll');
-    // 正常一屏：滚动条不亮，也不该有任何可滚距离。
+    // 高视口够放全部平铺壁纸：滚动条不亮，也不该有任何可滚距离。
     expect(scrollByKey(t, key).maxScrollExtent, 0);
     expect(
         t
@@ -543,7 +539,7 @@ void main() {
             .thumbVisibility,
         isFalse);
 
-    // 少掉一条状态栏的高度：内容放不下，滚起来并亮出滚动条。
+    // 1080p / 900p 视口高度收紧：内容放不下，滚起来并亮出滚动条。
     t.view.physicalSize = const Size(1920, 900);
     await t.pumpAndSettle();
     final pos = scrollByKey(t, key);

@@ -160,6 +160,7 @@ public final class LauncherRuntime {
         vehicle=new VehicleTelemetry(context,this::publish);navigation=new NavigationApps(context,prefs);
         long afterTelemetry=android.os.SystemClock.uptimeMillis();
         trafficLights=new AmapTrafficLightAdapter(context,navigation::selected,this::publish);
+        navigation.onChanged=()->main.post(()->{trafficLights.navigationChanged();publish();});
         media=new MediaAdapter(context,this::publish);weather=new OfficialWeatherAdapter(context,this::publish);systemStatus=new SystemStatusAdapter(context,this::publish);calendar=new SystemCalendarAdapter(context,this::publish);
         long afterAdapters=android.os.SystemClock.uptimeMillis();
         systemSettings=new SystemSettingsRepository(context);navigationAudio=new NavigationAudioAdapter(context);
@@ -201,6 +202,21 @@ public final class LauncherRuntime {
     }
 
     public SharedPreferences prefs(){return prefs;}
+
+    /** 内嵌导航在连续崩溃后自动切换候选包时，刷新运行时导航快照与红绿灯监听。 */
+    public static void notifyNavigationFailover(Context context){
+        LauncherRuntime current=instance;
+        if(current==null&&context!=null){
+            try{current=get(context);}catch(Throwable ignored){}
+        }
+        final LauncherRuntime target=current;
+        if(target==null)return;
+        main.post(()->{
+            target.navigation.invalidateAuto();
+            target.trafficLights.navigationChanged();
+            target.publish();
+        });
+    }
 
     /**
      * Live subsystem states for the diagnostic package.
@@ -739,7 +755,11 @@ public final class LauncherRuntime {
             String key="select-player".equals(action)?"mediaPackage":"navigationPackage";
             prefs.edit().putString(key,value).apply();
             if("select-player".equals(action)&&!listeners.isEmpty())media.setPreferredPackage(value);
-            if("select-navigation".equals(action))trafficLights.navigationChanged();
+            if("select-navigation".equals(action)){
+                NavigationApps.clearUnstable("auto".equals(value)?"":value);
+                navigation.invalidateAuto();
+                trafficLights.navigationChanged();
+            }
             publish();return true;
         }
         if("embed-navigation".equals(action)){prefs.edit().putBoolean("embedNavigation",request.optBoolean("enabled",true)).apply();publish();return true;}

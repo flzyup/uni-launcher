@@ -9,24 +9,23 @@ void main() {
   /// `#E68383`——明度被顶到 .71、HSV 彩度从 .80 掉到 .43，屏幕上是一块浅粉。
   /// 注意 HSL 的 saturation 在这里几乎不变（.67 → .66），所以判据是**明度**
   /// 与**彩度**，不是 HSL 饱和度。
-  test('custom accent keeps the picked hue and lands on the design lightness',
-      () {
+  test('custom accent keeps the picked hue and lands on vibrant lightness', () {
     const a = Appearance(palette: 'custom', custom: '#D42A2A');
     final dark = HSLColor.fromColor(a.accent(true));
     expect(dark.hue, closeTo(0, 6), reason: '暗底强调色丢了色相');
-    expect(dark.lightness, closeTo(.66, .02), reason: '暗底强调色没落在稿子的明度');
-    expect(dark.saturation, greaterThan(.6));
+    expect(dark.lightness, closeTo(.64, .03), reason: '暗底强调色没落在鲜艳明度');
+    expect(dark.saturation, greaterThan(.75));
 
     final light = HSLColor.fromColor(a.accent(false));
     expect(light.hue, closeTo(0, 6), reason: '浅底强调色丢了色相');
-    expect(light.lightness, closeTo(.26, .02));
-    expect(light.saturation, greaterThan(.6));
+    expect(light.lightness, closeTo(.48, .03), reason: '浅底强调色应保持鲜艳明快');
+    expect(light.saturation, greaterThan(.75));
 
-    // 旧做法的偏差是「太亮」：明度被推到 .71，整颗色发白。
+    // 旧做法的偏差是「往白插值太淡」：明度被推到 .71，整颗色发白成浅粉。
     final oldStyle = Color.lerp(const Color(0xFFD42A2A), Colors.white, .42)!;
     expect(HSLColor.fromColor(oldStyle).lightness,
         greaterThan(dark.lightness + .03),
-        reason: '这条用例的意义就是证明旧的 lerp 确实偏亮');
+        reason: '这条用例的意义就是证明旧的 lerp 确实偏亮发白');
   });
 
   /// 色球是「三段同色相、明度递减」，不是两段插值。

@@ -803,6 +803,7 @@ public final class MainActivity extends FlutterActivity {
 
     @Override protected void onStart(){
         super.onStart();
+        LauncherVisibility.set(true);
         UniLog.enter(LogTags.APP,"launcher/onStart","at",System.currentTimeMillis());
         // 先把上一次离开时的画面贴上去，再让 Flutter 慢慢重绘 —— 顺序不能反。
         showResumeSnapshot();
@@ -822,7 +823,7 @@ public final class MainActivity extends FlutterActivity {
 
     @Override protected void onPause(){
         captureResumeSnapshot();
-        LauncherVisibility.set(false);
+        if(mapHost==null||!mapHost.hasActiveVisibleMap())LauncherVisibility.set(false);
         if(mapHost!=null&&mapHost.interceptColdStartHijack()){
             ui.postDelayed(this::bringSelfToFront,320);
         }

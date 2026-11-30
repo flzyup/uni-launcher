@@ -271,29 +271,22 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
   Widget _tabs(SurfaceStyle s) {
     Widget tab(String label, _Category? filter, int count) {
       final selected = _filter == filter;
-      return Material(
-          color: selected ? s.accent.withValues(alpha: .11) : s.soft,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(s.controlRadius),
-              side: BorderSide(
-                  color: selected ? s.accent.withValues(alpha: .55) : s.edge)),
-          child: InkWell(
-              key: ValueKey('wallpaper-tab-${filter?.name ?? 'all'}'),
-              onTap: () => setState(() => _filter = filter),
-              child: Padding(
-                  padding: EdgeInsets.symmetric(
-                      horizontal: Design.px(22), vertical: Design.px(11)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(label,
-                        style: TextStyle(
-                            fontSize: Design.px(19),
-                            color: selected ? s.accent : s.text)),
-                    SizedBox(width: Design.px(8)),
-                    Text('$count',
-                        style: TextStyle(
-                            fontSize: Design.px(16), color: s.muted)),
-                  ]))));
+      final fg = ChoiceButton.foregroundOf(s, ChoiceKind.tinted, selected);
+      return ChoiceButton(
+          key: ValueKey('wallpaper-tab-${filter?.name ?? 'all'}'),
+          kind: ChoiceKind.tinted,
+          selected: selected,
+          shrink: true,
+          height: null,
+          padding: EdgeInsets.symmetric(
+              horizontal: Design.px(22), vertical: Design.px(11)),
+          onPressed: () => setState(() => _filter = filter),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(label, style: TextStyle(fontSize: Design.px(19), color: fg)),
+            SizedBox(width: Design.px(8)),
+            Text('$count',
+                style: TextStyle(fontSize: Design.px(16), color: s.muted)),
+          ]));
     }
 
     int countOf(_Category? filter) => filter == null
@@ -337,11 +330,11 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
             : s.soft,
         clipBehavior: Clip.antiAlias,
         shape: s.controlShape(selected: selected).copyWith(
-            side: s.technicalFrame
-                ? s.controlSide(selected)
-                : BorderSide(
-                    color: selected ? s.accent : s.edge,
-                    width: selected ? Design.px(2) : 1)),
+            side: BorderSide(
+                color: selected
+                    ? s.accent
+                    : (s.nocturne ? s.text.withValues(alpha: .10) : s.edge),
+                width: selected ? Design.px(2) : 1)),
         child: InkWell(
             key: ValueKey('library-wallpaper-${item.id}'),
             onTap: isCustom && !hasCustom

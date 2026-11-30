@@ -16,7 +16,49 @@ import xyz.i4o.uni.launcher.log.UniLog;
 
 /** Resolve installed navigation only; never launch a guessed component. */
 public final class NavigationApps {
-    private static final String[] CANDIDATES={"com.autonavi.amapauto","com.autonavi.amapautp.yh","com.autonavi.amapautolite","com.autonavi.amapauto32","com.autonavi.minimap","com.baidu.BaiduMap","com.baidu.navi","com.tencent.map"};
+    private static final String[] CANDIDATES={
+        "com.autonavi.amapauto","com.autonavi.amapautp.yh","com.autonavi.amapautolite","com.autonavi.amapauto32",
+        "com.autonavi.amap","com.autonavi.minimap","com.baidu.naviauto","com.baidu.BaiduMap","com.baidu.navi",
+        "com.tencent.wecarnavi","com.tencent.mapauto","com.tencent.map","com.huawei.petalmap"
+    };
+    private static final long CRASH_WINDOW_MS=90_000L;
+    private static final long UNSTABLE_COOLDOWN_MS=10*60_000L;
+    private static final java.util.concurrent.ConcurrentHashMap<String,Long> LAST_CRASH_AT=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String,Long> UNSTABLE_UNTIL=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String,String> FAILOVER_SUBSTITUTE=new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 记录导航进程在内嵌虚拟屏上的异常崩溃；90 秒内连续崩溃 2 次即判定不稳定并触发切换。 */
+    public static boolean recordCrashAndShouldFailover(String pkg){
+        if(pkg==null||pkg.isEmpty())return false;
+        long now=android.os.SystemClock.elapsedRealtime();
+        Long previous=LAST_CRASH_AT.put(pkg,now);
+        if(previous!=null&&now-previous<=CRASH_WINDOW_MS){
+            UNSTABLE_UNTIL.put(pkg,now+UNSTABLE_COOLDOWN_MS);
+            return true;
+        }
+        return false;
+    }
+
+    public static boolean isUnstable(String pkg){
+        if(pkg==null||pkg.isEmpty())return false;
+        Long until=UNSTABLE_UNTIL.get(pkg);
+        if(until==null)return false;
+        if(android.os.SystemClock.elapsedRealtime()<until)return true;
+        UNSTABLE_UNTIL.remove(pkg,until);
+        FAILOVER_SUBSTITUTE.remove(pkg);
+        return false;
+    }
+
+    /** 用户手动切换导航应用时清除先前的异常冷却标记，尊重最新手动选择。 */
+    public static void clearUnstable(String pkg){
+        if(pkg==null||pkg.isEmpty()){
+            LAST_CRASH_AT.clear();UNSTABLE_UNTIL.clear();FAILOVER_SUBSTITUTE.clear();
+            return;
+        }
+        LAST_CRASH_AT.remove(pkg);
+        UNSTABLE_UNTIL.remove(pkg);
+        FAILOVER_SUBSTITUTE.remove(pkg);
+    }
     // LiveNavigationHost creates short-lived NavigationApps helpers. Share only
     // package queries and one package receiver per Application, never Activities.
     private static final Map<Context,PackageQueries> QUERIES=new IdentityHashMap<>();
@@ -67,9 +109,19 @@ public final class NavigationApps {
     }
     public String selected(){
         String saved=prefs.getString("navigationPackage","auto");
-        if(!"auto".equals(saved)){traceSelection(saved,"pinned","用户指定的导航应用");return saved;}
-        if(!autoResolved){
-            // 首次：同步解析一次（冷启动付一次），之后一律读缓存。
+        if(!"auto".equals(saved)){
+            if(isUnstable(saved)){
+                String sub=FAILOVER_SUBSTITUTE.get(saved);
+                if(sub!=null&&!sub.isEmpty()&&!isUnstable(sub)&&queries.get(sub).launch!=null){
+                    traceSelection(sub,"failover","原指定导航异常退出，自动回落稳定导航");
+                    return sub;
+                }
+            }
+            traceSelection(saved,"pinned","用户指定的导航应用");
+            return saved;
+        }
+        if(!autoResolved||(autoCandidate!=null&&isUnstable(autoCandidate))){
+            // 首次或当前自动候选已被标记异常：同步重选可用候选。
             autoCandidate=resolveAuto();
             autoResolvedAt=android.os.SystemClock.elapsedRealtime();
             autoGeneration=queries.generation();
@@ -80,6 +132,39 @@ public final class NavigationApps {
         }
         traceSelection(autoCandidate,"auto",autoReason);
         return autoCandidate;
+    }
+
+    /** 将持续崩溃的导航包标记为不稳定，并自动寻找下一个已安装且健康的候选包。 */
+    public String failoverFromUnstable(String crashedPkg){
+        if(crashedPkg!=null&&!crashedPkg.isEmpty()){
+            UNSTABLE_UNTIL.put(crashedPkg,android.os.SystemClock.elapsedRealtime()+UNSTABLE_COOLDOWN_MS);
+        }
+        String healthy="";
+        for(String p:CANDIDATES){
+            if(p.equals(crashedPkg)||isUnstable(p))continue;
+            if(queries.get(p).launch!=null){healthy=p;break;}
+        }
+        if(healthy.isEmpty()){
+            try{
+                org.json.JSONArray all=options("");
+                for(int i=0;i<all.length();i++){
+                    String p=all.getJSONObject(i).optString("package","");
+                    if(!p.isEmpty()&&!p.equals(crashedPkg)&&!isUnstable(p)&&queries.get(p).launch!=null){
+                        healthy=p;break;
+                    }
+                }
+            }catch(Exception ignored){}
+        }
+        if(!healthy.isEmpty()&&crashedPkg!=null&&!crashedPkg.isEmpty()){
+            FAILOVER_SUBSTITUTE.put(crashedPkg,healthy);
+            UniLog.w(LogTags.NAV,"导航应用连续异常退出，自动切换至可用导航","from",crashedPkg,"to",healthy);
+        }
+        autoResolved=false;
+        return healthy;
+    }
+
+    public void invalidateAuto(){
+        autoResolved=false;
     }
     /**
      * 后台刷新 auto 结果。
@@ -132,20 +217,20 @@ public final class NavigationApps {
                 context.getSystemService(Context.ACTIVITY_SERVICE);
             if(manager!=null){
                 // REAL_GET_TASKS still exposes map tasks here. Prefer the most
-                // recently active installed map so the official and yh AMap APKs
-                // can coexist without forcing a manual source selection.
+                // recently active healthy map so official and yh AMap APKs coexist.
                 for(android.app.ActivityManager.RunningTaskInfo task:manager.getRunningTasks(32)){
                     String pkg=task.topActivity==null?"":task.topActivity.getPackageName();
-                    for(String p:CANDIDATES)if(p.equals(pkg)&&queries.get(p).launch!=null){autoReason="正在前台运行的地图任务";return p;}
+                    for(String p:CANDIDATES)if(p.equals(pkg)&&!isUnstable(p)&&queries.get(p).launch!=null){autoReason="正在前台运行的地图任务";return p;}
                 }
                 for(android.app.ActivityManager.RecentTaskInfo task:manager.getRecentTasks(32,0)){
                     String pkg=task.baseIntent==null||task.baseIntent.getComponent()==null?"":
                         task.baseIntent.getComponent().getPackageName();
-                    for(String p:CANDIDATES)if(p.equals(pkg)&&queries.get(p).launch!=null){autoReason="最近使用过的地图任务";return p;}
+                    for(String p:CANDIDATES)if(p.equals(pkg)&&!isUnstable(p)&&queries.get(p).launch!=null){autoReason="最近使用过的地图任务";return p;}
                 }
             }
         }catch(Exception|LinkageError ignored){}
-        for(String p:CANDIDATES)if(queries.get(p).launch!=null){autoReason="已安装的候选导航应用";return p;}
+        for(String p:CANDIDATES)if(!isUnstable(p)&&queries.get(p).launch!=null){autoReason="已安装的候选导航应用";return p;}
+        for(String p:CANDIDATES)if(queries.get(p).launch!=null){autoReason="兜底已安装导航应用";return p;}
         autoReason="未找到已安装的导航应用";
         return "";
     }
@@ -287,8 +372,12 @@ public final class NavigationApps {
                     if(queries.get(pkg).launch!=null)seen.putIfAbsent(pkg,labelOf(pkg));
                 }
             }
+            java.util.Map<String,Integer> labelCounts=new java.util.HashMap<>();
+            for(String v:seen.values())labelCounts.put(v,labelCounts.getOrDefault(v,0)+1);
             for(java.util.Map.Entry<String,String> e:seen.entrySet()){
-                list.put(new JSONObject().put("package",e.getKey()).put("label",e.getValue()));
+                String pkg=e.getKey(),lbl=e.getValue();
+                if(labelCounts.getOrDefault(lbl,0)>1)lbl=disambiguateLabel(pkg,lbl);
+                list.put(new JSONObject().put("package",pkg).put("label",lbl));
             }
         }catch(Exception ignored){}
         optionsCache=list;optionsGeneration=generation;optionsLocale=locale;
@@ -296,6 +385,14 @@ public final class NavigationApps {
     }
     private String labelOf(String pkg){
         return queries.get(pkg).label;
+    }
+    private static String disambiguateLabel(String pkg,String base){
+        if("com.autonavi.amapauto".equals(pkg))return base+" (车机版)";
+        if("com.autonavi.amapautp.yh".equals(pkg))return base+" (共存版)";
+        if("com.autonavi.amapautolite".equals(pkg))return base+" (极速版)";
+        int dot=pkg.lastIndexOf('.');
+        String suffix=dot>=0&&dot+1<pkg.length()?pkg.substring(dot+1):pkg;
+        return base+" ("+suffix+")";
     }
     private static final class AppEntry {
         final Intent launch;

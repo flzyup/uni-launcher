@@ -8,6 +8,7 @@ import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/screens/global_dock_app.dart';
 import 'package:uni_launcher/widgets/card_content.dart';
 import 'package:uni_launcher/widgets/dock_climate_button.dart';
+import 'package:uni_launcher/widgets/dock_music_progress_background.dart';
 import 'package:uni_launcher/widgets/spectrum_painter.dart';
 import 'package:uni_launcher/screens/settings_screen.dart';
 import 'fake_gateway.dart';
@@ -195,6 +196,81 @@ void main() {
     expect(visual.width, closeTo(metadata.width, .1));
     expect(visual.width, greaterThan(frame.width * .25));
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('liquid dock progress fills the glass height and stops ticking',
+      (t) async {
+    Future<void> show(
+            {bool playing = true,
+            bool reduceMotion = false,
+            int duration = 200000,
+            int position = 60000}) =>
+        t.pumpWidget(host(
+            MediaQuery(
+                data: MediaQueryData(disableAnimations: reduceMotion),
+                child: SizedBox(
+                  width: 400,
+                  height: 72,
+                  child: DockMusicProgressBackground(
+                      enabled: true,
+                      media: {
+                        'playing': playing,
+                        'positionMs': position,
+                        'durationMs': duration
+                      },
+                      child: const SizedBox.expand(key: ValueKey('controls'))),
+                )),
+            a: const Appearance(themeStyle: 'blueGlass', mode: 'dark')));
+
+    final progress = find.byKey(const ValueKey('dock-music-progress'));
+    await show();
+    await t.pump(const Duration(milliseconds: 80));
+    final controls = t.getRect(find.byKey(const ValueKey('controls')));
+    final lens = t.getRect(progress);
+    expect(lens, controls);
+    expect(
+        progress,
+        paints
+          ..rect()
+          ..rect()
+          ..rect()
+          ..path()
+          ..line()
+          ..circle());
+    expect(progress, paintsExactlyCountTimes(#drawRRect, 0));
+    expect(t.binding.transientCallbackCount, 1);
+
+    await show(playing: false);
+    await t.pumpAndSettle();
+    expect(
+        progress,
+        paints
+          ..rect()
+          ..rect()
+          ..rect()
+          ..path()
+          ..line()
+          ..circle());
+    expect(t.binding.transientCallbackCount, 0);
+
+    await show(reduceMotion: true);
+    await t.pumpAndSettle();
+    expect(
+        progress,
+        paints
+          ..rect()
+          ..rect()
+          ..rect()
+          ..path()
+          ..line()
+          ..circle());
+    expect(t.binding.transientCallbackCount, 0);
+
+    await show(duration: 0);
+    await t.pumpAndSettle();
+    expect(progress, paintsExactlyCountTimes(#drawRRect, 0));
+    expect(progress, paintsExactlyCountTimes(#drawRect, 0));
+    expect(t.binding.transientCallbackCount, 0);
   });
 
   testWidgets('glass climate and music frames align in both dock layouts',

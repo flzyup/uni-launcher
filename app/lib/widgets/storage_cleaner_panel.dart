@@ -5,6 +5,8 @@ import '../model/storage_cleaner.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
+import 'liquid_material.dart';
+import 'liquid_press.dart';
 import 'uni_icon.dart';
 
 /// 右下角 UNI 菜单的第四项入口。全局底栏开着时交给独立面板窗口渲染（同一个面板），
@@ -287,20 +289,10 @@ class _Summary extends StatelessWidget {
                 ? '${state.categories.length} 个类目 · $hit 项命中'
                     '${last.isEmpty ? '' : ' · 上次清理 $last'}'
                 : '已清理干净';
-    return Container(
+    final cardRadius = BorderRadius.circular(s.radius);
+    final summaryContent = Padding(
         padding: EdgeInsets.fromLTRB(
             Design.dz(24), Design.dz(22), Design.dz(24), Design.dz(22)),
-        clipBehavior: Clip.hardEdge,
-        decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Design.dz(25)),
-            border: Border.all(color: s.text.withValues(alpha: .08)),
-            gradient: LinearGradient(
-                begin: const Alignment(-.2, -1),
-                end: const Alignment(.2, 1),
-                colors: [
-                  s.text.withValues(alpha: .05),
-                  s.text.withValues(alpha: .016)
-                ])),
         // 车内这块高度有限，字体回退到系统字体时内容会高出一截：内容不够
         // 高时用 minHeight 把「不会动的」压到底，够了就让它自己滚。
         child: LayoutBuilder(builder: (context, box) {
@@ -356,8 +348,10 @@ class _Summary extends StatelessWidget {
                                 alignment: Alignment.centerLeft,
                                 widthFactor: state.progress.clamp(0.02, 1.0),
                                 child: DecoratedBox(
-                                    decoration:
-                                        BoxDecoration(gradient: s.accentFill))))
+                                    decoration: BoxDecoration(
+                                        gradient:
+                                            s.nocturne ? s.accentFill : null,
+                                        color: s.nocturne ? null : s.accent))))
                       ]))),
             ],
             SizedBox(height: Design.dz(26)),
@@ -374,8 +368,9 @@ class _Summary extends StatelessWidget {
                         Expanded(
                             flex: (releaseFraction * 1000).round(),
                             child: DecoratedBox(
-                                decoration:
-                                    BoxDecoration(gradient: s.accentFill))),
+                                decoration: BoxDecoration(
+                                    gradient: s.nocturne ? s.accentFill : null,
+                                    color: s.nocturne ? null : s.accent))),
                       if (usedFraction > 0)
                         Expanded(
                             flex: (usedFraction * 1000).round(),
@@ -492,6 +487,28 @@ class _Summary extends StatelessWidget {
                   constraints: BoxConstraints(minHeight: box.maxHeight),
                   child: IntrinsicHeight(child: body)));
         }));
+    if (s.liquidGlass) {
+      return LiquidMaterial(
+          sheet: true, shadow: false, radius: cardRadius, child: summaryContent);
+    }
+    return ClipRRect(
+        borderRadius: cardRadius,
+        child: DecoratedBox(
+            decoration: BoxDecoration(
+                borderRadius: cardRadius,
+                border: Border.all(
+                    color: s.nocturne ? s.text.withValues(alpha: .08) : s.edge),
+                color: s.nocturne ? null : s.surface,
+                gradient: s.nocturne
+                    ? LinearGradient(
+                        begin: const Alignment(-.2, -1),
+                        end: const Alignment(.2, 1),
+                        colors: [
+                          s.text.withValues(alpha: .05),
+                          s.text.withValues(alpha: .016)
+                        ])
+                    : null),
+            child: summaryContent));
   }
 
   static int _groupBytes(CleanerState state, String group) => state.categories
@@ -622,13 +639,10 @@ class _ListCard extends StatelessWidget {
         rows.add(_row(s, item));
       }
     }
-    return Container(
+    final radius = BorderRadius.circular(s.radius);
+    final listBody = Padding(
         padding: EdgeInsets.fromLTRB(
             Design.dz(20), Design.dz(14), Design.dz(20), Design.dz(8)),
-        decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Design.dz(25)),
-            border: Border.all(color: s.text.withValues(alpha: .08)),
-            color: s.text.withValues(alpha: .028)),
         child: rows.isEmpty
             ? Center(
                 child: Text(state.scanning ? '正在扫描…' : '还没有扫描结果',
@@ -637,6 +651,17 @@ class _ListCard extends StatelessWidget {
                 key: const PageStorageKey('cleaner-list-scroll'),
                 padding: EdgeInsets.zero,
                 children: rows));
+    if (s.liquidGlass) {
+      return LiquidMaterial(
+          sheet: true, shadow: false, radius: radius, child: listBody);
+    }
+    return DecoratedBox(
+        decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+                color: s.nocturne ? s.text.withValues(alpha: .08) : s.edge),
+            color: s.nocturne ? s.text.withValues(alpha: .028) : s.surface),
+        child: listBody);
   }
 
   Widget _hint(SurfaceStyle s, String text) => Container(
@@ -744,16 +769,37 @@ class _ListCard extends StatelessWidget {
                     ])))));
   }
 
-  Widget _check(SurfaceStyle s, bool on, bool enabled) => Container(
-      width: Design.dz(21),
-      height: Design.dz(21),
-      decoration: BoxDecoration(
+  Widget _check(SurfaceStyle s, bool on, bool enabled) {
+    final BoxDecoration deco;
+    if (s.nocturne) {
+      deco = BoxDecoration(
           shape: BoxShape.circle,
           gradient: on ? s.accentFill : null,
-          border: on ? null : Border.all(color: s.text.withValues(alpha: .2))),
-      child: on
-          ? Icon(Icons.check, size: Design.dz(13), color: s.accentText)
-          : null);
+          border: on ? null : Border.all(color: s.text.withValues(alpha: .2)));
+    } else if (s.liquidGlass) {
+      deco = BoxDecoration(
+          shape: BoxShape.circle,
+          color: on
+              ? s.accent.withValues(alpha: s.dark ? .84 : .92)
+              : Colors.transparent,
+          border: Border.all(
+              color: on
+                  ? Colors.white.withValues(alpha: s.dark ? .26 : .52)
+                  : s.edge));
+    } else {
+      deco = BoxDecoration(
+          shape: BoxShape.circle,
+          color: on ? s.accent : Colors.transparent,
+          border: on ? null : Border.all(color: s.edge));
+    }
+    return Container(
+        width: Design.dz(21),
+        height: Design.dz(21),
+        decoration: deco,
+        child: on
+            ? Icon(Icons.check, size: Design.dz(13), color: s.accentText)
+            : null);
+  }
 
   Widget _risk(SurfaceStyle s, String label, Color fg, Color border) =>
       Container(
@@ -819,122 +865,176 @@ class _FootBar extends StatelessWidget {
                     ? '已选 ${selected.length} 项 · ${formatBytes(selectedBytes)}'
                     : '没有选中任何内容';
     final canClean = !state.running && !waitingPermission && selectedBytes > 0;
-    return Container(
+    final barRadius = BorderRadius.circular(s.controlRadius);
+    final barContent = SizedBox(
         height: Design.dz(62),
-        padding: EdgeInsets.symmetric(horizontal: Design.dz(18)),
+        child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: Design.dz(18)),
+            child: Row(children: [
+              Container(
+                  width: Design.dz(6),
+                  height: Design.dz(6),
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: state.running || state.error.isNotEmpty
+                          ? s.accent
+                          : s.text.withValues(alpha: .3))),
+              SizedBox(width: Design.dz(9)),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                    Text(status,
+                        key: const ValueKey('cleaner-status'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyle(fontSize: Design.dz(13), color: s.muted)),
+                    if (note.isNotEmpty) ...[
+                      SizedBox(height: Design.dz(2)),
+                      Text(note,
+                          key: const ValueKey('cleaner-note'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: Design.dz(11.5), color: s.muted))
+                    ]
+                  ])),
+              SizedBox(width: Design.dz(12)),
+              if (waitingPermission) ...[
+                _ghost(s, '重试授权', onGrant),
+                SizedBox(width: Design.dz(10))
+              ],
+              if (state.running) ...[
+                _ghost(s, state.cleaning ? '停止清理' : '停止扫描', onStop),
+                SizedBox(width: Design.dz(10))
+              ],
+              // 设计稿把「重新扫描」放在页头，本页头的按钮位被设置页外壳占着，
+              // 挪到底栏：扫完想再扫一次不必退出重进。确认态下不给，免得
+              // 一边问「确认清理」一边又允许重扫，把勾选状态搅乱。
+              if (!state.running && !waitingPermission && !confirming) ...[
+                _ghost(s, '重新扫描', onRescan),
+                SizedBox(width: Design.dz(10))
+              ],
+              if (confirming) ...[
+                _ghost(s, '取消', onCancelConfirm),
+                SizedBox(width: Design.dz(10))
+              ],
+              _primary(
+                  s,
+                  confirming
+                      ? '确认清理 ${formatBytes(selectedBytes)}'
+                      : waitingPermission
+                          ? '等待存储权限'
+                          : state.running
+                              ? (state.cleaning ? '清理中…' : '扫描中…')
+                              : selectedBytes > 0
+                                  ? '清理 ${formatBytes(selectedBytes)}'
+                                  : '暂无可清理内容',
+                  canClean ? (confirming ? onClean : onConfirm) : null)
+            ])));
+    if (s.liquidGlass) {
+      return LiquidMaterial(
+          sheet: true, shadow: false, radius: barRadius, child: barContent);
+    }
+    return DecoratedBox(
         decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Design.dz(18)),
-            border: Border.all(color: s.text.withValues(alpha: .08)),
-            color: s.text.withValues(alpha: .035)),
-        child: Row(children: [
-          Container(
-              width: Design.dz(6),
-              height: Design.dz(6),
-              decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: state.running || state.error.isNotEmpty
-                      ? s.accent
-                      : s.text.withValues(alpha: .3))),
-          SizedBox(width: Design.dz(9)),
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                Text(status,
-                    key: const ValueKey('cleaner-status'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: Design.dz(13), color: s.muted)),
-                if (note.isNotEmpty) ...[
-                  SizedBox(height: Design.dz(2)),
-                  Text(note,
-                      key: const ValueKey('cleaner-note'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyle(fontSize: Design.dz(11.5), color: s.muted))
-                ]
-              ])),
-          SizedBox(width: Design.dz(12)),
-          if (waitingPermission) ...[
-            _ghost(s, '重试授权', onGrant),
-            SizedBox(width: Design.dz(10))
-          ],
-          if (state.running) ...[
-            _ghost(s, state.cleaning ? '停止清理' : '停止扫描', onStop),
-            SizedBox(width: Design.dz(10))
-          ],
-          // 设计稿把「重新扫描」放在页头，本页头的按钮位被设置页外壳占着，
-          // 挪到底栏：扫完想再扫一次不必退出重进。确认态下不给，免得
-          // 一边问「确认清理」一边又允许重扫，把勾选状态搅乱。
-          if (!state.running && !waitingPermission && !confirming) ...[
-            _ghost(s, '重新扫描', onRescan),
-            SizedBox(width: Design.dz(10))
-          ],
-          if (confirming) ...[
-            _ghost(s, '取消', onCancelConfirm),
-            SizedBox(width: Design.dz(10))
-          ],
-          _primary(
-              s,
-              confirming
-                  ? '确认清理 ${formatBytes(selectedBytes)}'
-                  : waitingPermission
-                      ? '等待存储权限'
-                      : state.running
-                          ? (state.cleaning ? '清理中…' : '扫描中…')
-                          : selectedBytes > 0
-                              ? '清理 ${formatBytes(selectedBytes)}'
-                              : '暂无可清理内容',
-              canClean ? (confirming ? onClean : onConfirm) : null)
-        ]));
+            borderRadius: barRadius,
+            border: Border.all(
+                color: s.nocturne ? s.text.withValues(alpha: .08) : s.edge),
+            color: s.nocturne ? s.text.withValues(alpha: .035) : s.surface),
+        child: barContent);
   }
 
-  /// `.cl-go`：44 高、22 圆角、主题色渐变、深色字。
-  Widget _primary(SurfaceStyle s, String label, VoidCallback? onTap) => InkWell(
-      borderRadius: BorderRadius.circular(Design.dz(22)),
-      onTap: onTap,
-      child: Container(
-          height: Design.dz(44),
-          padding: EdgeInsets.symmetric(horizontal: Design.dz(26)),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(Design.dz(22)),
-              gradient: onTap == null ? null : s.accentFill,
-              color: onTap == null ? s.text.withValues(alpha: .06) : null,
-              boxShadow: onTap == null
-                  ? null
-                  : [
-                      BoxShadow(
-                          color: s.accent.withValues(alpha: .55),
-                          blurRadius: Design.dz(26),
-                          spreadRadius: -Design.dz(12),
-                          offset: Offset(0, Design.dz(10)))
-                    ]),
-          child: Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: Design.dz(16),
-                  fontWeight: FontWeight.w600,
-                  color: onTap == null ? s.muted : s.accentText))));
+  /// `.cl-go`：44 高主按钮，按当前主题渲染。
+  Widget _primary(SurfaceStyle s, String label, VoidCallback? onTap) {
+    final enabled = onTap != null;
+    final radius = BorderRadius.circular(
+        s.nocturne ? Design.dz(22) : s.controlRadius);
+    final BoxDecoration deco;
+    if (s.nocturne) {
+      deco = BoxDecoration(
+          borderRadius: radius,
+          gradient: enabled ? s.accentFill : null,
+          color: enabled ? null : s.text.withValues(alpha: .06),
+          boxShadow: enabled
+              ? [
+                  BoxShadow(
+                      color: s.accent.withValues(alpha: .55),
+                      blurRadius: Design.dz(26),
+                      spreadRadius: -Design.dz(12),
+                      offset: Offset(0, Design.dz(10)))
+                ]
+              : null);
+    } else if (s.liquidGlass) {
+      deco = BoxDecoration(
+          borderRadius: radius,
+          color: enabled
+              ? s.accent.withValues(alpha: s.dark ? .84 : .92)
+              : Colors.transparent);
+    } else {
+      deco = BoxDecoration(
+          borderRadius: radius,
+          color: enabled ? s.accent : s.soft,
+          border: enabled ? null : Border.all(color: s.edge));
+    }
+    final inner = Material(
+        color: Colors.transparent,
+        child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            child: Container(
+                height: Design.dz(44),
+                padding: EdgeInsets.symmetric(horizontal: Design.dz(26)),
+                alignment: Alignment.center,
+                decoration: deco,
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: Design.dz(16),
+                        fontWeight: FontWeight.w600,
+                        color: enabled ? s.accentText : s.muted)))));
+    return LiquidPress(
+        enabled: enabled,
+        child: s.liquidGlass
+            ? LiquidMaterial(radius: radius, shadow: false, child: inner)
+            : inner);
+  }
 
-  /// `.cl-ghost`：42 高、21 圆角、白 12% 描边。
-  Widget _ghost(SurfaceStyle s, String label, VoidCallback onTap) => InkWell(
-      borderRadius: BorderRadius.circular(Design.dz(21)),
-      onTap: onTap,
-      child: Container(
-          height: Design.dz(42),
-          padding: EdgeInsets.symmetric(horizontal: Design.dz(18)),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(Design.dz(21)),
-              color: s.text.withValues(alpha: .04),
-              border: Border.all(color: s.text.withValues(alpha: .12))),
-          child: Text(label,
-              maxLines: 1,
-              style: TextStyle(fontSize: Design.dz(14.5), color: s.muted))));
+  /// `.cl-ghost`：42 高次按钮，按当前主题渲染。
+  Widget _ghost(SurfaceStyle s, String label, VoidCallback onTap) {
+    final radius = BorderRadius.circular(
+        s.nocturne ? Design.dz(21) : s.controlRadius);
+    final inner = Material(
+        color: Colors.transparent,
+        child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            child: SizedBox(
+                height: Design.dz(42),
+                child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: Design.dz(18)),
+                    child: Center(
+                        child: Text(label,
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: Design.dz(14.5),
+                                color: s.nocturne ? s.muted : s.text)))))));
+    return LiquidPress(
+        child: s.liquidGlass
+            ? LiquidMaterial(radius: radius, shadow: false, child: inner)
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                    borderRadius: radius,
+                    color: s.nocturne ? s.text.withValues(alpha: .04) : s.soft,
+                    border: Border.all(
+                        color: s.nocturne
+                            ? s.text.withValues(alpha: .12)
+                            : s.edge)),
+                child: inner));
+  }
 }
 
 /// 「4.01」/「862」这类拆成数字与单位两段：大字只放数字。

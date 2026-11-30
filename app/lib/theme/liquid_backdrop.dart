@@ -6,8 +6,10 @@ import 'dart:ui' as ui;
 class LiquidBackdrop {
   final double saturation, gain, lift;
   const LiquidBackdrop._(this.saturation, this.gain, this.lift);
-  static const light = LiquidBackdrop._(1.75, .40, .53);
-  static const dark = LiquidBackdrop._(1.45, .25, .015);
+  // Keep a readable floor/ceiling but retain more of the backdrop's range.
+  // High lift with low gain flattens a whole settings sheet into milk paint.
+  static const light = LiquidBackdrop._(1.45, .50, .50);
+  static const dark = LiquidBackdrop._(1.30, .32, .008);
   static LiquidBackdrop of(bool darkMode) => darkMode ? dark : light;
 
   List<double> get matrix {

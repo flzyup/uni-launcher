@@ -28,9 +28,15 @@ Future<void> showNavigationPicker(
 /// 强调色 + 项目线条图标——色板只是图标底，真图标贴上去之后它基本看不见。
 const _brand = <String, (Color, String)>{
   'com.autonavi.amapauto': (Color(0xFF1B86FF), 'map-amap'),
+  'com.autonavi.amapautp.yh': (Color(0xFF1B86FF), 'map-amap'),
+  'com.autonavi.amapautolite': (Color(0xFF1B86FF), 'map-amap'),
+  'com.autonavi.amapauto32': (Color(0xFF1B86FF), 'map-amap'),
   'com.autonavi.amap': (Color(0xFF1B86FF), 'map-amap'),
+  'com.autonavi.minimap': (Color(0xFF1B86FF), 'map-amap'),
   'com.baidu.naviauto': (Color(0xFF2932E1), 'map-baidu'),
   'com.baidu.BaiduMap': (Color(0xFF2932E1), 'map-baidu'),
+  'com.baidu.navi': (Color(0xFF2932E1), 'map-baidu'),
+  'com.tencent.wecarnavi': (Color(0xFF12B7F5), 'map-tencent'),
   'com.tencent.mapauto': (Color(0xFF12B7F5), 'map-tencent'),
   'com.tencent.map': (Color(0xFF12B7F5), 'map-tencent'),
   'com.huawei.petalmap': (Color(0xFFE24A3C), 'map-petal'),

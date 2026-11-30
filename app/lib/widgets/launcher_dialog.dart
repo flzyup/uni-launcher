@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'canvas_scope.dart';
+import 'choice_button.dart';
 import 'glass_surface.dart';
 import 'dock_window_scope.dart';
 
@@ -286,31 +287,20 @@ class LauncherSheet extends StatelessWidget {
   }
 }
 
-/// 设计稿 `.sheet-h .x`：36 正圆、6% 墨色底 + 9% 描边、15px 图标。
-/// 紧凑弹层用它，普通弹层仍走 [IconAction]。
+/// 设计稿 `.sheet-h .x`：36 正圆关闭键，按当前主题渲染。
 class _CompactClose extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   const _CompactClose({required this.label, required this.onTap});
   @override
   Widget build(BuildContext context) {
-    final ink = SurfaceStyle.of(context).text;
-    return Semantics(
-        button: true,
+    final s = SurfaceStyle.of(context);
+    return DesignCircleButton(
+        icon: Icons.close,
         label: label,
-        child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: Container(
-                width: Design.dz(36),
-                height: Design.dz(36),
-                decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: ink.withValues(alpha: .06),
-                    border: Border.all(color: ink.withValues(alpha: .09))),
-                child: Center(
-                    child: Icon(Icons.close,
-                        size: Design.dz(15),
-                        color: ink.withValues(alpha: .70))))));
+        onTap: onTap,
+        size: Design.dz(36),
+        iconSize: Design.dz(15),
+        iconColor: s.nocturne ? s.text.withValues(alpha: .70) : s.text);
   }
 }

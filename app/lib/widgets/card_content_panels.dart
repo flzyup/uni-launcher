@@ -91,7 +91,8 @@ class _AppsPage extends StatelessWidget {
                     // 整页压的是桌面，不是别的卡片：给实底就等于把桌面盖住。
                     sheet: s.liquidGlass,
                     page: s.nocturne,
-                    padding: EdgeInsets.zero,
+                    padding: EdgeInsets.fromLTRB(Design.px(32), Design.px(24),
+                        Design.px(32), Design.px(24)),
                     child: content)
                 : content));
   }
@@ -205,7 +206,7 @@ class _AppPanelState extends State<AppPanel> {
         if (!widget.fullPage) return panel;
         return Column(children: [
           _header(context, s),
-          SizedBox(height: Design.px(32)),
+          SizedBox(height: Design.px(20)),
           Expanded(child: panel),
         ]);
       });
@@ -217,24 +218,14 @@ class _AppPanelState extends State<AppPanel> {
   Widget _header(BuildContext context, SurfaceStyle s) => SizedBox(
       height: Design.px(64),
       child: Row(children: [
-        Semantics(
-            button: true,
+        DesignCircleButton(
+            icon: Icons.arrow_back_ios_new,
             label: '返回',
-            child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.pop(context),
-                child: Container(
-                    width: Design.px(64),
-                    height: Design.px(64),
-                    decoration: BoxDecoration(
-                        color: s.text.withValues(alpha: .05),
-                        border:
-                            Border.all(color: s.text.withValues(alpha: .09)),
-                        borderRadius: BorderRadius.circular(Design.px(19.2))),
-                    child: Center(
-                        child: Icon(Icons.arrow_back_ios_new,
-                            size: Design.px(28.8),
-                            color: s.text.withValues(alpha: .92)))))),
+            onTap: () => Navigator.pop(context),
+            size: Design.px(64),
+            iconSize: Design.px(28.8),
+            borderRadius: BorderRadius.circular(s.controlRadius),
+            iconColor: s.nocturne ? s.text.withValues(alpha: .92) : s.text),
         SizedBox(width: Design.px(19.2)),
         Text('全部应用',
             style: TextStyle(
@@ -254,9 +245,7 @@ class _AppPanelState extends State<AppPanel> {
       ]));
 }
 
-/// `.apf`：已启用 / 已禁用两颗胶囊，选中态是强调色渐变实底，后面跟计数。
-///
-/// 原来是左侧一列 300 宽的选择卡；稿子把筛选收进面板顶部一行，网格才能吃满宽度。
+/// `.apf`：已启用 / 已禁用两颗胶囊，按当前主题着色。
 class _FilterPills extends StatelessWidget {
   final bool enabled;
   final int enabledCount, disabledCount;
@@ -270,54 +259,79 @@ class _FilterPills extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return Container(
+    final outerRadius = BorderRadius.circular(s.controlRadius);
+    final row = Padding(
         padding: EdgeInsets.all(Design.px(4.8)),
-        decoration: BoxDecoration(
-            color: s.text.withValues(alpha: .05),
-            border: Border.all(color: s.text.withValues(alpha: .075)),
-            borderRadius: BorderRadius.circular(Design.px(18))),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           _pill(s, 'apps-enabled', '已启用', enabledCount, enabled, true),
           _pill(s, 'apps-disabled', '已禁用', disabledCount, !enabled, false),
         ]));
+    if (s.liquidGlass) {
+      return LiquidMaterial(radius: outerRadius, shadow: false, child: row);
+    }
+    return Container(
+        decoration: BoxDecoration(
+            color: s.nocturne ? s.text.withValues(alpha: .05) : s.soft,
+            border: Border.all(
+                color: s.nocturne ? s.text.withValues(alpha: .075) : s.edge),
+            borderRadius: outerRadius),
+        child: row);
   }
 
   Widget _pill(SurfaceStyle s, String key, String label, int count, bool on,
       bool pickEnabled) {
-    return GestureDetector(
-        key: ValueKey(key),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onPick(pickEnabled),
-        child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            height: Design.px(48),
-            padding: EdgeInsets.symmetric(horizontal: Design.px(26.4)),
-            decoration: BoxDecoration(
-                gradient: on ? s.accentFill : null,
-                borderRadius: BorderRadius.circular(Design.px(13.8)),
-                boxShadow: on
-                    ? [
-                        BoxShadow(
-                            color: s.accent.withValues(alpha: .40),
-                            offset: Offset(0, Design.px(8)),
-                            blurRadius: Design.px(20),
-                            spreadRadius: -Design.px(10))
-                      ]
-                    : null),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(label,
-                  style: TextStyle(
-                      fontSize: Design.px(18.6),
-                      fontWeight: on ? FontWeight.w600 : FontWeight.w400,
-                      color: on ? s.accentText : s.muted)),
-              SizedBox(width: Design.px(10.8)),
-              Text('$count',
-                  style: TextStyle(
-                      fontSize: Design.px(15),
-                      fontWeight: FontWeight.w500,
-                      color: (on ? s.accentText : s.text)
-                          .withValues(alpha: on ? .6 : .45))),
-            ])));
+    final innerRadius = BorderRadius.circular(
+        (s.controlRadius - Design.px(4)).clamp(0.0, s.controlRadius));
+    final fg = on
+        ? (s.liquidGlass ? s.selectedText : s.accentText)
+        : (s.nocturne ? s.muted : s.text);
+    final countColor = on
+        ? fg.withValues(alpha: .65)
+        : (s.nocturne ? s.text.withValues(alpha: .45) : s.muted);
+    final BoxDecoration deco;
+    if (!on) {
+      deco = BoxDecoration(borderRadius: innerRadius);
+    } else if (s.nocturne) {
+      deco = BoxDecoration(
+          gradient: s.accentFill,
+          borderRadius: innerRadius,
+          boxShadow: [
+            BoxShadow(
+                color: s.accent.withValues(alpha: .40),
+                offset: Offset(0, Design.px(8)),
+                blurRadius: Design.px(20),
+                spreadRadius: -Design.px(10))
+          ]);
+    } else if (s.liquidGlass) {
+      deco = BoxDecoration(
+          color: s.accent.withValues(alpha: s.selectionTintOpacity),
+          borderRadius: innerRadius);
+    } else {
+      deco = BoxDecoration(color: s.accent, borderRadius: innerRadius);
+    }
+    return LiquidPress(
+        child: GestureDetector(
+            key: ValueKey(key),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onPick(pickEnabled),
+            child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                height: Design.px(48),
+                padding: EdgeInsets.symmetric(horizontal: Design.px(26.4)),
+                decoration: deco,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(label,
+                      style: TextStyle(
+                          fontSize: Design.px(18.6),
+                          fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                          color: fg)),
+                  SizedBox(width: Design.px(10.8)),
+                  Text('$count',
+                      style: TextStyle(
+                          fontSize: Design.px(15),
+                          fontWeight: FontWeight.w500,
+                          color: countColor)),
+                ]))));
   }
 }
 
@@ -339,12 +353,12 @@ class _AppTile extends StatelessWidget {
         id = app['id']?.toString(),
         keyId = app['package']?.toString() ?? id ?? 'index-$index',
         radius = BorderRadius.circular(s.controlRadius),
-        frameShape = s.technicalFrame
-            ? s.controlShape().copyWith(side: s.controlSide(false))
-            : RoundedRectangleBorder(
-                // 稿子 `.ap-tile .fr`：10% 墨色描边，不是主题 edge 色
-                side: BorderSide(color: s.text.withValues(alpha: .10)),
-                borderRadius: radius),
+        frameShape = RoundedRectangleBorder(
+            side: s.liquidGlass
+                ? BorderSide.none
+                : BorderSide(
+                    color: s.nocturne ? s.text.withValues(alpha: .10) : s.edge),
+            borderRadius: radius),
         settingsEntry = id != null &&
             (id.endsWith('/.DesktopSettings') ||
                 id.endsWith('/xyz.i4o.uni.launcher.DesktopSettings')),
@@ -358,6 +372,28 @@ class _AppTile extends StatelessWidget {
                         controller.openSettings();
                       }
                     : () => controller.command('launch-app', value: id);
+    final frame = Material(
+        key: ValueKey('app-icon-frame-$keyId'),
+        color: s.liquidGlass
+            ? Colors.transparent
+            : (s.nocturne ? s.text.withValues(alpha: .05) : s.soft),
+        shape: frameShape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+            key: ValueKey('app-icon-ink-$keyId'),
+            borderRadius: radius,
+            onLongPress: () => showAppMenu(context, controller, app),
+            onTap: tap,
+            child: Center(
+                child: bytes is Uint8List
+                    ? Image.memory(bytes,
+                        width: Design.px(54),
+                        height: Design.px(54),
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.low,
+                        errorBuilder: (context, error, stack) =>
+                            UniIcon('apps', size: Design.px(54), color: s.accent))
+                    : UniIcon('apps', size: Design.px(54), color: s.accent))));
     return RepaintBoundary(
         child: Column(children: [
       Semantics(
@@ -366,34 +402,15 @@ class _AppTile extends StatelessWidget {
           enabled: tap != null,
           child: Tooltip(
               message: label,
-              child: SizedBox.square(
-                  // 稿子 `.ap-tile .fr` 是 96 画布（原来 104 / 1.2 ≈ 86.7，偏小）
-                  dimension: Design.px(115.2),
-                  child: Material(
-                      key: ValueKey('app-icon-frame-$keyId'),
-                      color: s.text.withValues(alpha: .05),
-                      shape: frameShape,
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                          key: ValueKey('app-icon-ink-$keyId'),
-                          borderRadius: radius,
-                          onLongPress: () =>
-                              showAppMenu(context, controller, app),
-                          onTap: tap,
-                          child: Center(
-                              child: bytes is Uint8List
-                                  ? Image.memory(bytes,
-                                      width: Design.px(54),
-                                      height: Design.px(54),
-                                      gaplessPlayback: true,
-                                      filterQuality: FilterQuality.low,
-                                      errorBuilder: (context, error, stack) =>
-                                          UniIcon('apps',
-                                              size: Design.px(54),
-                                              color: s.accent))
-                                  : UniIcon('apps',
-                                      size: Design.px(54),
-                                      color: s.accent))))))),
+              child: LiquidPress(
+                  enabled: tap != null,
+                  child: SizedBox.square(
+                      // 稿子 `.ap-tile .fr` 是 96 画布（原来 104 / 1.2 ≈ 86.7，偏小）
+                      dimension: Design.px(115.2),
+                      child: s.liquidGlass
+                          ? LiquidMaterial(
+                              radius: radius, shadow: false, child: frame)
+                          : frame)))),
       SizedBox(height: Design.px(10.8)),
       GestureDetector(
           behavior: HitTestBehavior.opaque,

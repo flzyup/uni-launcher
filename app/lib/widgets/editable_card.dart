@@ -9,6 +9,8 @@ import 'choice_button.dart';
 import 'clock_weather_card.dart';
 import 'glass_surface.dart';
 import 'launcher_dialog.dart';
+import 'liquid_material.dart';
+import 'liquid_press.dart';
 import 'media_source_badge.dart';
 import 'uni_icon.dart';
 
@@ -163,26 +165,41 @@ class _DeleteCardAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
+    final radius = BorderRadius.circular(s.controlRadius);
+    final ink = Material(
+        color: s.liquidGlass
+            ? Colors.transparent
+            : (s.nocturne ? s.text.withValues(alpha: .06) : s.soft),
+        borderRadius: radius,
+        child: InkWell(
+            key: ValueKey('delete-${card.id}'),
+            borderRadius: radius,
+            onTap: () {
+              controller.remove(card.id);
+              showLauncherToast(context, '卡片已移除');
+            },
+            child: Center(
+                child:
+                    UniIcon('trash', size: Design.px(22), color: s.text))));
     return Tooltip(
         message: '删除${card.title}',
-        child: Semantics(
-            button: true,
-            label: '删除${card.title}',
-            child: SizedBox(
-                width: Design.px(44),
-                height: Design.px(44),
-                child: Material(
-                    color: s.soft,
-                    borderRadius: BorderRadius.circular(s.controlRadius),
-                    child: InkWell(
-                        key: ValueKey('delete-${card.id}'),
-                        borderRadius: BorderRadius.circular(s.controlRadius),
-                        onTap: () {
-                          controller.remove(card.id);
-                          showLauncherToast(context, '卡片已移除');
-                        },
-                        child: Center(
-                            child: UniIcon('trash',
-                                size: Design.px(22), color: s.text)))))));
+        child: LiquidPress(
+            child: Semantics(
+                button: true,
+                label: '删除${card.title}',
+                child: SizedBox(
+                    width: Design.px(44),
+                    height: Design.px(44),
+                    child: s.liquidGlass
+                        ? LiquidMaterial(
+                            radius: radius, shadow: false, child: ink)
+                        : DecoratedBox(
+                            decoration: BoxDecoration(
+                                borderRadius: radius,
+                                border: Border.all(
+                                    color: s.nocturne
+                                        ? s.text.withValues(alpha: .10)
+                                        : s.edge)),
+                            child: ink)))));
   }
 }

@@ -70,9 +70,14 @@ class _DesktopNameEditorState extends State<_DesktopNameEditor> {
           padding: EdgeInsets.symmetric(horizontal: Design.dz(18)),
           alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
-              color: ink.withValues(alpha: .06),
-              border: Border.all(color: ink.withValues(alpha: .12)),
-              borderRadius: BorderRadius.circular(Design.dz(14))),
+              color: s.nocturne
+                  ? ink.withValues(alpha: .06)
+                  : s.liquidGlass
+                      ? ink.withValues(alpha: s.dark ? .07 : .05)
+                      : s.soft,
+              border: Border.all(
+                  color: s.nocturne ? ink.withValues(alpha: .12) : s.edge),
+              borderRadius: BorderRadius.circular(s.controlRadius)),
           child: TextField(
               key: const ValueKey('desktop-name-input'),
               controller: input,

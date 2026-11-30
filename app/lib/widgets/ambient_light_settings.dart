@@ -959,12 +959,10 @@ class _SliderRow extends StatelessWidget {
                   data: SliderTheme.of(context).copyWith(
                       trackHeight: Design.dz(6),
                       activeTrackColor: s.accent,
-                      inactiveTrackColor: s.text.withValues(alpha: .12),
-                      // 拇指自己画渐变，这里只兜底：浅色底上仍要白。
-                      thumbColor: s.dark ? s.text : Colors.white,
+                      inactiveTrackColor: designSliderInactiveTrack(s),
+                      thumbColor: Colors.white,
                       overlayShape: SliderComponentShape.noOverlay,
-                      thumbShape: _PillThumbShape(
-                          surface: s, width: 15, height: 26, radius: 8),
+                      thumbShape: DesignSliderThumb(s),
                       showValueIndicator: ShowValueIndicator.never),
                   child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: Design.dz(8)),
@@ -983,57 +981,6 @@ class _SliderRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.dz(13.5), color: s.muted))),
         ]));
-  }
-}
-
-/// `.sld b`：15×26 的竖胶囊滑块，白色→#E2EAE6 的竖向渐变 + 一圈浅光。
-class _PillThumbShape extends SliderComponentShape {
-  final SurfaceStyle surface;
-  final double width, height, radius;
-
-  const _PillThumbShape(
-      {required this.surface,
-      required this.width,
-      required this.height,
-      required this.radius});
-
-  @override
-  Size getPreferredSize(bool isEnabled, bool isDiscrete) =>
-      Size(Design.dz(width), Design.dz(height));
-
-  @override
-  void paint(PaintingContext context, Offset center,
-      {required Animation<double> activationAnimation,
-      required Animation<double> enableAnimation,
-      required bool isDiscrete,
-      required TextPainter labelPainter,
-      required RenderBox parentBox,
-      required SliderThemeData sliderTheme,
-      required TextDirection textDirection,
-      required double value,
-      required double textScaleFactor,
-      required Size sizeWithOverflow}) {
-    final rect = Rect.fromCenter(
-        center: center, width: Design.dz(width), height: Design.dz(height));
-    final rrect =
-        RRect.fromRectAndRadius(rect, Radius.circular(Design.dz(radius)));
-    // 这颗滑块的「白」不能取 surface.text：暗色皮肤下它正好是白，浅色下是深墨，
-    // 于是同一颗胶囊在浅色里变成一根深灰柱子。浅色固定用白→#E7EEEA 的竖渐变，
-    // 投影也收轻一档（白底上 40% 黑太重）。
-    final paint = Paint()
-      ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: surface.dark
-                  ? [surface.text, const Color(0xFFE2EAE6)]
-                  : [Colors.white, const Color(0xFFE7EEEA)])
-          .createShader(rect);
-    context.canvas.drawShadow(
-        Path()..addRRect(rrect),
-        surface.dark ? const Color(0x66000000) : const Color(0x33000000),
-        Design.dz(3),
-        true);
-    context.canvas.drawRRect(rrect, paint);
   }
 }
 
@@ -1208,10 +1155,9 @@ class _HueRow extends StatelessWidget {
                     trackHeight: Design.dz(6),
                     activeTrackColor:
                         HSVColor.fromAHSV(1, hue, .82, 1).toColor(),
-                    inactiveTrackColor: s.text.withValues(alpha: .12),
+                    inactiveTrackColor: designSliderInactiveTrack(s),
                     overlayShape: SliderComponentShape.noOverlay,
-                    thumbShape: _PillThumbShape(
-                        surface: s, width: 15, height: 26, radius: 8),
+                    thumbShape: DesignSliderThumb(s),
                     showValueIndicator: ShowValueIndicator.never),
                 child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: Design.dz(8)),

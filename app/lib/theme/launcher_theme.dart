@@ -81,17 +81,16 @@ abstract final class Nocturne {
   static const pageOnPhoto = Color(0xED0E1113);
   static const pageFlat = Color(0xF5151719);
 
-  /// 浅色浮层（弹窗、整页、抽屉）**统一**的一层底。
+  /// 浅色浮层（弹窗、UNI 菜单、抽屉）统一的一层半透玻璃底。
   ///
-  /// 弹窗和整页原来各调各的（72–78%），背后页面的正文会透上来，两层字叠在
-  /// 一起，既脏又读不清（2026-11-19 实车反馈「既要通透又不能太透」）。现在
-  /// 统一到 88–91%：背后的形状和色块还看得见（玻璃感就在这儿），正文字形
-  /// 已经糊不掉前景。两档只差那 12° 的渐变，不代表两种面。
-  static const veilLight = Color(0xE8FFFFFF);
-  static const veilDeep = Color(0xE0FFFFFF);
+  /// 原来 `0xE8`/`0xE0`（88–91%）再在 `GlassSurface._nocturne` 里叠加一层
+  /// `cardGlassLight`（~45%），合成后达到 95% 纯白，和背后 45% 的浅玻璃卡片
+  /// 脱节严重。现在单层落到 70–75%，既保住前景可读性，又与桌面玻璃通透度一致。
+  static const veilLight = Color(0xBFFFFFFF);
+  static const veilDeep = Color(0xB2FFFFFF);
 
-  /// 浅色整页：单色即可（面积大，渐变看不出来，还多一层绘制）。
-  static const pageLight = veilDeep;
+  /// 浅色整页（「全部应用」）：略实于小弹层，避免背后桌面字与前景混在一起。
+  static const pageLight = Color(0xC7FFFFFF);
 
   /// 卡片投影。有壁纸时收紧收淡：90% + 54 模糊落在照片上是一坨黑。
   static const shadowInk = Color(0xE6000000);
@@ -192,6 +191,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   /// 画质降级：帧预算不够时由 [AdaptiveQuality] 打开，只关掉实时模糊，
   /// 配色与尺寸一个都不动，所以画面看起来是同一套皮肤。
   final bool lowPower;
+  final bool borderBeam;
 
   /// 背后是**一张照片**（选了壁纸）而不是主题自己的渐变画布。
   ///
@@ -219,6 +219,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       this.liquidGlass = false,
       this.nocturne = false,
       this.lowPower = false,
+      this.borderBeam = false,
       this.wallpaperBacked = false,
       this.spectrumStyle = 'bars',
       required this.glass,
@@ -248,15 +249,9 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
     final dark = adaptToWallpaper && a.mode == 'smart'
         ? a.backgroundIsDark(systemDark)
         : a.isDark(systemDark);
+    // 三套主题共用完全一致的鲜艳主题配色；可读文字走 tintedText / accentText。
+    final accent = a.accent(dark);
     if (a.themeStyle == 'blueGlass') {
-      final accent = readableColor(
-          _readableAccent(
-              a.palette == 'blue'
-                  ? (dark ? const Color(0xFF83B6FF) : const Color(0xFF245BC1))
-                  : a.accent(dark),
-              dark),
-          [_liquidContrastBase(dark, a.glass)],
-          minimum: 4.7);
       return SurfaceStyle(
           lowPower: lowPower,
           dark: dark,
@@ -268,15 +263,14 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
           accentText: foregroundOn(accent),
           seed: a.seed(),
           text: dark ? const Color(0xFFF2F6FC) : const Color(0xFF08131E),
-          muted: dark ? const Color(0xFFB5C3D2) : const Color(0xFF0B1927),
+          muted: dark ? const Color(0xFFC4D0DE) : const Color(0xFF0B1927),
           disabled: dark ? const Color(0xFF8394A6) : const Color(0xFF6D7D90),
           surface: dark ? const Color(0xC51A283A) : const Color(0xD9EDF4FA),
           strong: dark ? const Color(0xF0223041) : const Color(0xF5F2F7FC),
-          soft: dark ? const Color(0x123C546A) : const Color(0x0AFFFFFF),
-          edge: dark ? const Color(0x40D6EDFF) : const Color(0x40283B49),
+          soft: dark ? const Color(0x263E5872) : const Color(0x6BFFFFFF),
+          edge: dark ? const Color(0x45D6EDFF) : const Color(0x381E3448),
           shadow: dark ? const Color(0x50000000) : const Color(0x26364D67));
     }
-    final accent = _readableAccent(a.accent(dark), dark);
     return SurfaceStyle(
         lowPower: lowPower,
         dark: dark,
@@ -298,21 +292,15 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   static SurfaceStyle of(BuildContext c) =>
       Theme.of(c).extension<SurfaceStyle>()!;
 
-  /// Nocturne keeps a fixed dark canvas: the skin is built around #050607 and
-  /// has no light variant, so `mode` is intentionally ignored here.
-  ///
-  /// The radius is taken from the settings slider verbatim — one unit on the
-  /// slider is one design unit on screen, so 0 really means square corners.
-  /// [Nocturne.defaultRadius] is only a starting value, written by the theme
-  /// picker and the preview entry point when they switch a profile to
-  /// Nocturne; mapping 0 → 25 here would make the left end of the slider a
-  /// dead zone.
+  /// Nocturne shares the exact same vibrant accent palette as Classic and
+  /// Liquid Glass; only surface materials and glow geometry are Nocturne-specific.
   factory SurfaceStyle._nocturne(Appearance a,
       [bool lowPower = false, bool wallpaperBacked = false, bool dark = true]) {
-    final accent = _readableAccent(a.accent(dark), dark);
+    final accent = a.accent(dark);
     final light = !dark;
     return SurfaceStyle(
         nocturne: true,
+        borderBeam: a.borderBeam,
         lowPower: lowPower,
         wallpaperBacked: wallpaperBacked,
         dark: dark,
@@ -330,16 +318,22 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
         // 面板全都半透明地浮在照片上（实车反馈）；没壁纸时保持原值。
         // 浅色：反过来——表面全是白 + alpha，不出现任何黑色。
         surface: light
-            ? (wallpaperBacked ? Nocturne.surfaceOnGlass : const Color(0x73FFFFFF))
+            ? (wallpaperBacked
+                ? Nocturne.surfaceOnGlass
+                : const Color(0x73FFFFFF))
             : (wallpaperBacked
                 ? Nocturne.surfaceOnPhoto
                 : const Color(0x14FFFFFF)),
         strong: light
-            ? (wallpaperBacked ? Nocturne.strongOnGlass : const Color(0xA6FFFFFF))
+            ? (wallpaperBacked
+                ? Nocturne.strongOnGlass
+                : const Color(0xA6FFFFFF))
             : (wallpaperBacked ? Nocturne.strongOnPhoto : Nocturne.strongFlat),
         soft: light
             ? (wallpaperBacked ? Nocturne.softOnGlass : const Color(0x3DFFFFFF))
-            : (wallpaperBacked ? Nocturne.softOnPhoto : const Color(0x0FFFFFFF)),
+            : (wallpaperBacked
+                ? Nocturne.softOnPhoto
+                : const Color(0x0FFFFFFF)),
         edge: light
             ? const Color(0x80FFFFFF)
             : (wallpaperBacked
@@ -400,9 +394,9 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   static double _liquidOpacity(bool dark, bool glass,
       {bool nested = false, bool sheet = false, bool content = false}) {
     // 嵌套面板仍有可辨识的玻璃层次；按钮只保留极薄填充。
-    if (nested) return sheet ? .035 : .012;
+    if (nested) return sheet ? .018 : .008;
     if (!glass) return .96;
-    return sheet ? .10 : (content ? .025 : .035);
+    return sheet ? .055 : (content ? .02 : .025);
   }
 
   LiquidBackdrop get liquidBackdrop => LiquidBackdrop.of(dark);
@@ -453,6 +447,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   Color get contrastBase => liquidGlass
       ? _liquidContrastBase(dark, glass)
       : Color.alphaBlend(strong, background);
+  double get selectionTintOpacity => liquidGlass && !dark ? .07 : .14;
   Color get selectionBase {
     var base = contrastBase;
     if (liquidGlass) {
@@ -463,15 +458,22 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       base = Color.alphaBlend(
           Colors.white.withValues(alpha: dark ? .035 : .018), base);
     }
-    return Color.alphaBlend(accent.withValues(alpha: .14), base);
+    return Color.alphaBlend(
+        accent.withValues(alpha: selectionTintOpacity), base);
   }
 
-  late final Color tintedText = readableColor(accent, [
-    selectionBase,
-    Color.alphaBlend(accent.withValues(alpha: .14), contrastBase)
-  ]);
-  static Color _readableAccent(Color color, bool dark) => readableColor(
-      color, [dark ? const Color(0xFF414D5A) : const Color(0xFFD0D8E0)]);
+  late final Color tintedText = readableColor(
+      accent,
+      [
+        contrastBase,
+        selectionBase,
+        Color.alphaBlend(
+            accent.withValues(alpha: selectionTintOpacity), contrastBase),
+        // Light glass can cover both dark and bright wallpaper. Checking only
+        // the darkest stop can select white ink that vanishes on bright areas.
+        if (liquidGlass) dark ? Colors.black : Colors.white,
+      ],
+      minimum: 4.65);
 
   /// 同一色相下的一个色调，只换饱和度和明度。
   static Color _tone(Color base, double saturation, double lightness) =>
@@ -528,7 +530,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       foreground: selected ? selectedText : text,
       fill: selected
           ? (technicalFrame || liquidGlass || nocturne
-              ? accent.withValues(alpha: .14)
+              ? accent.withValues(alpha: selectionTintOpacity)
               : accent)
           : soft,
       side: controlSide(selected),
@@ -593,6 +595,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       other.liquidGlass == liquidGlass &&
       other.nocturne == nocturne &&
       other.lowPower == lowPower &&
+      other.borderBeam == borderBeam &&
       other.wallpaperBacked == wallpaperBacked &&
       other.radius == radius &&
       other.spectrumStyle == spectrumStyle &&
@@ -608,27 +611,29 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       other.edge == edge &&
       other.shadow == shadow;
   @override
-  int get hashCode => Object.hash(
-      dark,
-      glass,
-      technicalFrame,
-      liquidGlass,
-      nocturne,
-      lowPower,
-      wallpaperBacked,
-      radius,
-      spectrumStyle,
-      accent,
-      accentText,
-      seed,
-      text,
-      muted,
-      disabled,
-      surface,
-      strong,
-      soft,
-      edge,
-      shadow);
+  int get hashCode => Object.hashAll([
+        dark,
+        glass,
+        technicalFrame,
+        liquidGlass,
+        nocturne,
+        lowPower,
+        borderBeam,
+        wallpaperBacked,
+        radius,
+        spectrumStyle,
+        accent,
+        accentText,
+        seed,
+        text,
+        muted,
+        disabled,
+        surface,
+        strong,
+        soft,
+        edge,
+        shadow
+      ]);
 }
 
 SurfaceStyle? _cachedStyle;
@@ -708,19 +713,18 @@ ThemeData _buildTheme(SurfaceStyle s) {
               .copyWith(
                   padding: const WidgetStatePropertyAll(EdgeInsets.zero))),
       switchTheme: SwitchThemeData(
-          thumbColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.disabled)
+          thumbColor: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.disabled)
                   ? s.disabled
-                  : states.contains(WidgetState.selected)
-                      ? s.accentText
-                      : (s.dark ? s.text : Colors.white)),
+                  : Colors.white),
           trackColor: WidgetStateProperty.resolveWith(
               (states) => states.contains(WidgetState.disabled)
                   ? s.soft
                   : states.contains(WidgetState.selected)
                       ? s.accent
-                      : s.muted),
-          trackOutlineColor: WidgetStatePropertyAll(s.edge)),
+                      : (s.nocturne ? s.text.withValues(alpha: .12) : s.soft)),
+          trackOutlineColor: WidgetStatePropertyAll(
+              s.nocturne ? s.text.withValues(alpha: .10) : s.edge)),
       listTileTheme: ListTileThemeData(
           textColor: s.text,
           iconColor: s.muted,
@@ -740,22 +744,22 @@ ThemeData _buildTheme(SurfaceStyle s) {
           labelStyle: TextStyle(color: s.muted),
           hintStyle: TextStyle(color: s.muted),
           filled: true,
-          fillColor: s.soft,
+          fillColor: s.nocturne
+              ? s.text.withValues(alpha: .03)
+              : s.liquidGlass
+                  ? s.text.withValues(alpha: s.dark ? .07 : .05)
+                  : s.soft,
           contentPadding: EdgeInsets.symmetric(
               horizontal: Design.px(15), vertical: Design.px(14)),
           border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(s.radius * .5),
-              borderSide: BorderSide(color: s.edge)),
+              borderSide: BorderSide(
+                  color: s.nocturne ? s.text.withValues(alpha: .12) : s.edge)),
           enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(s.radius * .5),
-              borderSide: BorderSide(color: s.edge))),
-      sliderTheme: SliderThemeData(
-          trackHeight: Design.px(6),
-          showValueIndicator: ShowValueIndicator.never,
-          thumbShape: RoundSliderThumbShape(enabledThumbRadius: Design.px(7)),
-          overlayShape: RoundSliderOverlayShape(overlayRadius: Design.px(18)),
-          tickMarkShape: SliderTickMarkShape.noTickMark),
-      tooltipTheme:
-          const TooltipThemeData(waitDuration: Duration(milliseconds: 800)),
+              borderSide: BorderSide(color: s.nocturne ? s.text.withValues(alpha: .12) : s.edge)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(s.radius * .5), borderSide: BorderSide(color: s.accent))),
+      sliderTheme: SliderThemeData(trackHeight: Design.px(6), showValueIndicator: ShowValueIndicator.never, thumbShape: RoundSliderThumbShape(enabledThumbRadius: Design.px(7)), overlayShape: RoundSliderOverlayShape(overlayRadius: Design.px(18)), tickMarkShape: SliderTickMarkShape.noTickMark),
+      tooltipTheme: const TooltipThemeData(waitDuration: Duration(milliseconds: 800)),
       extensions: [s]);
 }
