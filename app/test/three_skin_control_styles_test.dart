@@ -231,8 +231,18 @@ void main() {
 
     final blockRect = t.getRect(find.byType(SettingBlock).first);
     final navRect = t.getRect(find.byKey(const ValueKey('tab-appearance')));
-    final switchRect =
-        t.getRect(find.byKey(const ValueKey('border-beam-switch')));
+    // 右栏最后一个开关位按皮肤换能力：暗夜是「流光边缘」，其余是「实时玻璃
+    // 效果」。两者占同一个格子、同一个右边界，所以换皮时这里不该有位移。
+    // 换皮那一帧状态和已建好的树可能不同步，按「谁在树上取谁」来量。
+    Rect capSwitchRect() {
+      const nocturne = ValueKey('border-beam-switch');
+      const glass = ValueKey('glass-switch');
+      final finder = find.byKey(nocturne).evaluate().isNotEmpty
+          ? find.byKey(nocturne)
+          : find.byKey(glass);
+      return t.getRect(finder);
+    }
+    final switchRect = capSwitchRect();
 
     for (final skin in ['nocturne', 'classic', 'blueGlass', 'nocturne']) {
       await t.tap(find.byKey(ValueKey('theme-style-$skin')));
@@ -248,7 +258,7 @@ void main() {
             closeTo(navRect.left, .1),
             reason: '$skin frame $i nav left shifted');
         expect(
-            t.getRect(find.byKey(const ValueKey('border-beam-switch'))).right,
+            capSwitchRect().right,
             closeTo(switchRect.right, .1),
             reason: '$skin frame $i switch right shifted');
       }
@@ -257,7 +267,8 @@ void main() {
     expect(t.takeException(), null);
   });
 
-  testWidgets('all wallpapers are tiled flat without a view-all link and swatches follow active theme',
+  testWidgets(
+      'wallpaper rail keeps every preset and opens the library from view-all',
       (t) async {
     t.view.physicalSize = const Size(1920, 1080);
     t.view.devicePixelRatio = 1;
@@ -275,13 +286,14 @@ void main() {
       t.view.resetDevicePixelRatio();
     });
 
-    // All 8 wallpapers (7 presets + custom) are directly laid out; no 查看全部 button.
-    expect(find.text('查看全部'), findsNothing);
+    // 首屏只横向铺四张缩略图，其余靠横滑；「查看全部」进壁纸库。两处都读
+    // 同一份 wallpaperPresets，所以八张（7 预设 + 本地图片）一个都不能少。
+    expect(find.text('查看全部'), findsOneWidget);
     expect(
         find.descendant(
             of: find.byKey(const ValueKey('wallpaper-rail')),
             matching: find.byType(Scrollable)),
-        findsNothing);
+        findsWidgets);
     for (final preset in wallpaperPresets) {
       expect(find.byKey(ValueKey('wallpaper-${preset.id}')), findsOneWidget);
     }
@@ -317,6 +329,18 @@ void main() {
     }
     expect(accents.length, 1,
         reason: 'All 3 themes must resolve identical vibrant accent color');
+
+    // 入口要真的通到当前壁纸库：分类页签、本地导入、当前壁纸名都在。
+    c.setAppearance(
+        c.appearance.copyWith(themeStyle: 'blueGlass', mode: 'light'),
+        save: false);
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('查看全部'), 200,
+        scrollable: find.byType(Scrollable).first);
+    await t.tap(find.text('查看全部'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('wallpaper-tab-all')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallpaper-import')), findsOneWidget);
 
     // Nocturne light sheet popup stays translucent glass instead of ~95% solid white.
     expect(Nocturne.veilLight.a, lessThan(.80));
