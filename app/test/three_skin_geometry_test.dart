@@ -42,6 +42,14 @@ void main() {
     return '';
   }
 
+  /// 右栏最后那个开关按皮肤换能力：暗夜是「流光边缘」，其余是「实时玻璃
+  /// 效果」。两者占同一格、几何必须一致，但 key 不同，快照里归一到同一个
+  /// 名字再比位置。
+  String canonicalKey(String k) =>
+      (k == 'border-beam-switch' || k == 'glass-switch')
+          ? 'capability-switch'
+          : k;
+
   /// 带 key 的控件：尺寸 + 全局位置。这些是「按钮大小」的直接证据。
   List<String> boxPrints(WidgetTester t) {
     final out = <String>[];
@@ -49,7 +57,7 @@ void main() {
       for (final e in find.byType(type).evaluate()) {
         final r = e.renderObject;
         if (r is! RenderBox || !r.hasSize) continue;
-        final k = keyOf(e);
+        final k = canonicalKey(keyOf(e));
         if (k.isEmpty) continue;
         final o = r.localToGlobal(Offset.zero);
         out.add('$kind:$k@${o.dx.toStringAsFixed(1)},'
@@ -73,9 +81,25 @@ void main() {
   /// 只比 **纵向位置 + 宽高，不比横向位置**：选中项旁边那枚勾会让按钮内的
   /// 文字整体挪 10~12 px（同一页三皮肤各自选中不同的主题样式按钮），那是
   /// 选中态差异，不是布局差异；横向均分由上一条的 ChoiceButton 矩形负责。
+  /// 右栏那个能力开关的标题/副标题随皮肤换词（暗夜「流光边缘」、其余
+  /// 「实时玻璃效果」），文字宽度天生不同；横向由 switch 矩形负责，纵向由
+  /// 这一行的固定高度保证，所以这里跳过，免得把「文案不同」当成「布局不同」。
+  bool insideCapabilityRow(Element e) {
+    var hit = false;
+    e.visitAncestorElements((a) {
+      if (a.widget.key == const ValueKey('capability-switch-row')) {
+        hit = true;
+        return false;
+      }
+      return true;
+    });
+    return hit;
+  }
+
   List<String> textPrints(WidgetTester t) {
     final out = <String>[];
     for (final e in find.byType(RichText).evaluate()) {
+      if (insideCapabilityRow(e)) continue;
       final r = e.renderObject;
       if (r is! RenderBox || !r.hasSize) continue;
       final o = r.localToGlobal(Offset.zero);

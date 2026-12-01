@@ -34,6 +34,7 @@ import '../widgets/home_double_tap_sheet.dart';
 import '../widgets/storage_cleaner_panel.dart';
 import '../widgets/color_picker.dart';
 import '../widgets/native_slice_builder.dart';
+import '../widgets/wallpaper_library_sheet.dart';
 import '../platform/ambient_light.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -828,18 +829,9 @@ class _ThemeStyleBlock extends StatelessWidget {
             SizedBox(width: Design.dz(9)),
             const SizedBox(width: 86, child: _MoreStylesCard())
           ]),
-          SettingRow(
-              label: '流光边缘',
-              note: '暗夜深色卡片流光；关闭后保留静态光晕',
-              height: 48,
-              divider: false,
-              trailing: DesignSwitch(
-                  key: const ValueKey('border-beam-switch'),
-                  value: a.borderBeam,
-                  onChanged: s.nocturne
-                      ? (value) =>
-                          c.setAppearance(a.copyWith(borderBeam: value))
-                      : null)),
+          // 「流光边缘」不在这一栏了：它和「实时玻璃效果」争同一个开关位，
+          // 现在统一由右栏按当前皮肤决定显示哪一个（暗夜 → 流光边缘，
+          // 液态玻璃/经典 → 实时玻璃效果）。
         ]));
   }
 }
@@ -1148,7 +1140,8 @@ class _PaletteDot extends StatelessWidget {
   }
 }
 
-/// 桌面壁纸：全部壁纸按四列直接平铺展示，无需额外「查看全部」二级弹层。
+/// 桌面壁纸：`.wallrail` 横排 160×90 缩略图，标题行右侧是「查看全部」和
+/// 叠加开关（设计稿只有链接，开关是本项目已有能力，保留）。
 class WallpaperSetting extends StatelessWidget {
   final LauncherController controller;
   const WallpaperSetting({super.key, required this.controller});
@@ -1177,14 +1170,19 @@ class WallpaperSetting extends StatelessWidget {
                   ? null
                   : (value) =>
                       c.setAppearance(a.copyWith(wallpaperOverlay: value))),
+          SizedBox(width: Design.dz(10)),
+          DesignTextAction('查看全部',
+              onPressed: () => showWallpaperLibrary(context, c)),
         ]),
         child: LayoutBuilder(builder: (context, box) {
-          const columns = 4;
+          // 设计稿 `.wpt` 是 160×90 的固定缩略图，横排可滑。但 160×4 + 9×3 =
+          // 667 比这块内容区（约 631）宽出一截，第四张就会被切掉一角。这里按
+          // 「一行正好四张」反算宽度：(可用宽 - 3 道间距) / 4，封顶仍是 160；
+          // 高度按 16:9 跟着走，缩略图不会被拉扁。窗口更宽时四张仍是完整的
+          // 第一屏，多出来的滑出去，剩下的在「查看全部」里看。
           const gap = 9.0;
-          final tileWidth = ((box.maxWidth - gap * (columns - 1)) / columns)
-              .clamp(96.0, 160.0)
-              .floorToDouble();
-          final tileHeight = tileWidth * 9 / 16;
+          final tileWidth =
+              ((box.maxWidth - gap * 3) / 4).clamp(96.0, 160.0).floorToDouble();
           Widget tileAt(int index) {
             if (index == wallpaperPresets.length) {
               return _WallpaperRailTile(
@@ -1224,25 +1222,23 @@ class WallpaperSetting extends StatelessWidget {
                     a.copyWith(wallpaper: preset.id, mode: 'smart')));
           }
 
-          final rows = <Widget>[];
-          for (var start = 0; start < items; start += columns) {
-            final end = math.min(start + columns, items);
-            if (rows.isNotEmpty) rows.add(const SizedBox(height: gap));
-            rows.add(SizedBox(
-                height: tileHeight,
-                child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = start; i < end; i++) ...[
-                        if (i > start) const SizedBox(width: gap),
-                        tileAt(i),
-                      ]
-                    ])));
-          }
-          return Column(
-              key: const ValueKey('wallpaper-rail'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: rows);
+          // 只有九张图，虚拟化没有意义：用 SingleChildScrollView + Row，
+          // 既保留横滑，也让这一排的高度由外面那层 SizedBox 定死，不必再
+          // 由 viewport 自己推。
+          return SizedBox(
+              height: tileWidth * 9 / 16,
+              child: SingleChildScrollView(
+                  key: const ValueKey('wallpaper-rail'),
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.zero,
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < items; i++) ...[
+                          if (i > 0) const SizedBox(width: gap),
+                          tileAt(i),
+                        ]
+                      ])));
         }));
   }
 }
@@ -1538,30 +1534,49 @@ class DesktopPreview extends StatelessWidget {
                       fontSize: Design.dz(15), height: 1.5, color: s.muted)))
         ]),
         SizedBox(height: Design.dz(10)),
+        // 这个开关位按当前皮肤只放一项能力：暗夜给「流光边缘」（只对暗夜深色
+        // 卡片生效），其余皮肤给「实时玻璃效果」。两项不同时出现，避免同一
+        // 屏里出现一个点了没反应的开关。
         Container(
+            key: const ValueKey('capability-switch-row'),
             height: Design.dz(58),
             decoration: BoxDecoration(
                 border: Border(
                     bottom: BorderSide(color: s.text.withValues(alpha: .055)))),
             child: Row(children: [
-              Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('实时玻璃效果',
-                        style: TextStyle(
-                            fontSize: Design.dz(15),
-                            color: s.text.withValues(alpha: .82))),
-                    SizedBox(height: Design.dz(3)),
-                    Text('背景模糊与半透明材质',
-                        style:
-                            TextStyle(fontSize: Design.dz(12), color: s.muted))
-                  ]),
-              const Spacer(),
-              DesignSwitch(
-                  key: const ValueKey('glass-switch'),
-                  value: a.glass,
-                  onChanged: (v) => c.setAppearance(a.copyWith(glass: v)))
+              Expanded(
+                  child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.nocturne ? '流光边缘' : '实时玻璃效果',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: Design.dz(15),
+                                color: s.text.withValues(alpha: .82))),
+                        SizedBox(height: Design.dz(3)),
+                        Text(
+                            s.nocturne
+                                ? '暗夜深色卡片流光；关闭后保留静态光晕'
+                                : '背景模糊与半透明材质',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: Design.dz(12), color: s.muted))
+                      ])),
+              SizedBox(width: Design.dz(12)),
+              if (s.nocturne)
+                DesignSwitch(
+                    key: const ValueKey('border-beam-switch'),
+                    value: a.borderBeam,
+                    onChanged: (v) =>
+                        c.setAppearance(a.copyWith(borderBeam: v)))
+              else
+                DesignSwitch(
+                    key: const ValueKey('glass-switch'),
+                    value: a.glass,
+                    onChanged: (v) => c.setAppearance(a.copyWith(glass: v)))
             ])),
       ];
 }
