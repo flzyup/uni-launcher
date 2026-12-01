@@ -94,8 +94,19 @@ public final class OfficialCarReader implements VehicleAdapter {
     /** 每项最多尝试次数，以及整段重试窗口。 */
     private static final int MEMORY_MAX_ATTEMPTS = 6;
     private static final long MEMORY_WINDOW_MS = 5 * 60 * 1000L;
+    /** 两次读数之间「车机睡过多久」才算一次新的点火循环。 */
+    private static final long MEMORY_SLEEP_GAP_MS = 5 * 60 * 1000L;
+    /** 原车一项都读不到多久之后恢复，才算一次新的点火循环。 */
+    private static final long MEMORY_SILENT_GAP_MS = 2 * 60 * 1000L;
     private long lastMemoryAtMs; // worker only
-    private long startedAtElapsed;
+    /** 本轮记忆窗口的起点（每次新点火循环重算，不再是进程启动时刻）。 */
+    private long memoryArmedAtMs; // worker only
+    /** 上一轮所属的车辆连接代次；变了就说明原车服务断开重连过。 */
+    private int memoryEpoch = -1; // worker only
+    /** 原车从什么时候开始一项都读不到（0 表示正在正常读数）。 */
+    private long memorySilentSinceMs; // worker only
+    /** 上一次成功读数的时间戳，用「elapsed 与 uptime 的差值」判休眠。 */
+    private long lastReadElapsedMs, lastReadUptimeMs; // worker only
 
     public OfficialCarReader(Context context) { this(context, null); }
 
@@ -109,7 +120,6 @@ public final class OfficialCarReader implements VehicleAdapter {
         if (started || closed) return;
         started = true;
         UniLog.i(LogTags.VEHICLE, "车辆读取器启动", "source", "official");
-        startedAtElapsed = SystemClock.elapsedRealtime();
         main.post(new Runnable() { public void run() { initializeOnMain(); } });
         // A fixed 1s period walks the OEM bus even while another app is on screen.
         // Reschedule instead so the cadence can follow our visibility.
@@ -298,17 +308,49 @@ public final class OfficialCarReader implements VehicleAdapter {
     }
 
     /**
-     * 决定「记忆配置」这一进程要不要落到车上：按节流多次尝试，直到两项都有结论。
+     * 决定「记忆配置」这一轮要不要落到车上：按节流多次尝试，直到两项都有结论。
      * 开机前几十秒原车往往还没上报 PA 值、SDK 支持表也是空的，所以第一次失败
      * 不等于不支持；只要原因还是「没读到 / 还没上报」就隔 20 秒再试，最多 6 次。
      * 真正不支持、已确认、已是记忆值这三种情况立刻收手。
+     *
+     * <p>「一轮」原来锚在读取器启动时刻（等于进程启动），窗口只有 5 分钟，而且
+     * 每项一旦有了 confirmed/unchanged 就永不再试 —— 桌面是常驻进程，熄火再启动
+     * 只要没真的重启进程，记忆就再也不会应用（2026-11-29 实车反馈）。现在改按
+     * 点火循环起窗：车辆服务断开重连（连接代次变了）、车机真睡过一觉
+     * （elapsedRealtime 走了、uptimeMillis 没走）、或者原车整段读数失效又恢复
+     * （熄火后主机还醒着、总线先断），任一成立都算新的一轮，把上一轮的终态清掉
+     * 重来一次。当前值本来就等于记忆值时只会读一次、不写，误判也不会有副作用。
      */
-    private void queueMemory() {
+    private void queueMemory(int validCount) {
         if (closed) return;
         if (!writeSignaturesAvailable || !permitted()) return;
         long now = SystemClock.elapsedRealtime();
-        if (now - startedAtElapsed < 3000) return;
-        if (now - startedAtElapsed > MEMORY_WINDOW_MS) return;
+        long uptime = SystemClock.uptimeMillis();
+        // 深睡时 elapsed 继续走、uptime 停住，两者差值就是「没被调度」的时长。
+        boolean slept = lastReadElapsedMs > 0
+                && (now - lastReadElapsedMs) - (uptime - lastReadUptimeMs) > MEMORY_SLEEP_GAP_MS;
+        // 一项都读不到：先记下从什么时候开始哑的，别拿这段时间当「正常读数」。
+        if (validCount <= 0) {
+            if (memorySilentSinceMs == 0) memorySilentSinceMs = now;
+            lastReadElapsedMs = now;
+            lastReadUptimeMs = uptime;
+            return;
+        }
+        boolean resumed = memorySilentSinceMs > 0
+                && now - memorySilentSinceMs >= MEMORY_SILENT_GAP_MS;
+        memorySilentSinceMs = 0;
+        int epoch = connectionEpoch.get();
+        lastReadElapsedMs = now;
+        lastReadUptimeMs = uptime;
+        if (memoryArmedAtMs == 0 || epoch != memoryEpoch || slept || resumed) {
+            memoryEpoch = epoch;
+            memoryArmedAtMs = now;
+            resetMemoryOutcomes();
+            UniLog.i(LogTags.VEHICLE, "记忆配置重新起窗", "epoch", epoch,
+                    "slept", slept, "resumed", resumed);
+        }
+        if (now - memoryArmedAtMs < 3000) return;
+        if (now - memoryArmedAtMs > MEMORY_WINDOW_MS) return;
         if (now - lastMemoryAtMs < MEMORY_RETRY_MS) return;
         android.content.SharedPreferences preferences =
                 context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
@@ -389,6 +431,26 @@ public final class OfficialCarReader implements VehicleAdapter {
             if (item == null) { item = new JSONObject(); memoryState.put(key, item); }
             item.put("state", state).put("reason", reason).put("updatedAtMs", System.currentTimeMillis());
             if (attempts >= 0) item.put("attempts", attempts);
+        } catch (Exception ignored) {}
+    }
+
+    /** 新一轮点火循环：清掉上一轮的结论（含尝试次数），让两项重新判一次。
+     * 正在管线里的 queued/sent 不动，由命令回调自己收尾。 */
+    private void resetMemoryOutcomes() {
+        try {
+            java.util.ArrayList<String> keys = new java.util.ArrayList<>();
+            for (java.util.Iterator<String> it = memoryState.keys(); it.hasNext(); ) keys.add(it.next());
+            for (String key : keys) {
+                JSONObject item = memoryState.optJSONObject(key);
+                if (item == null) continue;
+                // 还在管线里的（排队/已发送）留着：命令回调会把结论写回来，
+                // 这时清掉 state 只会在同一轮里重复下发一次写命令。
+                String state = item.optString("state", "");
+                if ("queued".equals(state) || "sent".equals(state)) continue;
+                item.remove("state");
+                item.remove("reason");
+                item.put("attempts", 0);
+            }
         } catch (Exception ignored) {}
     }
 
@@ -731,7 +793,7 @@ public final class OfficialCarReader implements VehicleAdapter {
             publish(state);
             // 读到了就把「读不到」的原因清掉，下次再坏会重新记一条。
             lastUnavailableReason = "";
-            queueMemory();
+            queueMemory(validCount);
             pumpMemory();
             UniLog.done(LogTags.VEHICLE, "vehicle/read", "validFields", validCount,
                     "invalidFields", invalidCount, "writable", anyWritable, "errors", errors.length());
