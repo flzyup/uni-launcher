@@ -103,20 +103,25 @@ public final class AppRepository {
     /** 主线程一次性替换 allowed 映射。 */
     public void applyAllowed(Map<String, ComponentName> next){allowed=next;}
 
-    /** Icons dominate start-up: each app costs an inflate, a 72x72 draw and an
+    /** 图标边长（物理像素）。「全部应用」网格里最大显示到 96 画布 = 115 物理像素，
+     * 取 128 留一点余量；原来 72 的画布放大 1.6 倍会发虚。 */
+    private static final int ICON_PX=128;
+
+    /** Icons dominate start-up: each app costs an inflate, an ICON_PX draw and an
      * encode. Encode once per installed build and keep the bytes on disk, so a
-     * later start only reads a few KB instead of touching package resources. */
+     * later start only reads a few KB instead of touching package resources.
+     * 缓存名带上边长：换尺寸后老文件不会被命中，否则启动就是旧尺寸的糊图。 */
     private String iconBase64(ResolveInfo app,ApplicationInfo info,String pkg,PackageManager pm)throws Exception{
         long stamp=info==null||info.sourceDir==null?0:new java.io.File(info.sourceDir).lastModified();
-        String name=pkg.replaceAll("[^A-Za-z0-9._]","_")+"-"+stamp+".img";
+        String name=pkg.replaceAll("[^A-Za-z0-9._]","_")+"-"+stamp+"-"+ICON_PX+".img";
         java.io.File cached=new java.io.File(iconCacheDir(),name);
         byte[] bytes=null;
         try{if(cached.isFile()&&cached.length()>0)bytes=java.nio.file.Files.readAllBytes(cached.toPath());}catch(Exception ignored){}
         if(bytes==null||bytes.length==0){
             Drawable drawable=app.loadIcon(pm);
-            Bitmap bitmap=Bitmap.createBitmap(72,72,Bitmap.Config.ARGB_8888);
+            Bitmap bitmap=Bitmap.createBitmap(ICON_PX,ICON_PX,Bitmap.Config.ARGB_8888);
             Canvas canvas=new Canvas(bitmap);
-            drawable.setBounds(0,0,72,72);drawable.draw(canvas);
+            drawable.setBounds(0,0,ICON_PX,ICON_PX);drawable.draw(canvas);
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             // WebP keeps alpha and is roughly a third of the PNG size at this size.
             bitmap.compress(Bitmap.CompressFormat.WEBP,80,out);
