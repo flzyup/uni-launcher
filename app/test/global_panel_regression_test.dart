@@ -18,6 +18,7 @@ import 'package:uni_launcher/widgets/media_artwork.dart';
 import 'package:uni_launcher/widgets/integration_settings.dart';
 import 'package:uni_launcher/model/card_layout.dart';
 import 'package:uni_launcher/widgets/lyrics_view.dart';
+import 'package:uni_launcher/widgets/liquid_material.dart';
 import 'fake_gateway.dart';
 import 'package:uni_launcher/widgets/recent_tasks_panel.dart';
 import 'package:uni_launcher/widgets/desktop.dart';
@@ -227,7 +228,7 @@ void main() {
     expect(t.takeException(), isNull);
     c.dispose();
   });
-  testWidgets('all-app pressed material exactly matches the icon frame',
+  testWidgets('all-app tile is a bare icon: hit area matches the icon, no plate',
       (t) async {
     final (c, _) = await setup(t);
     c.beginEdit();
@@ -241,14 +242,22 @@ void main() {
     final ink = find.byKey(const ValueKey('app-icon-ink-test.player'));
     expect(frame, findsOneWidget);
     expect(ink, findsOneWidget);
-    expect(t.widget<Material>(frame).shape, isA<RoundedRectangleBorder>());
+    // 图标本体就是命中区：外面不再有底板，所以底板必须是全透明的 Material。
+    final plate = t.widget<Material>(frame);
+    expect(plate.shape, isA<RoundedRectangleBorder>());
+    expect(plate.color, Colors.transparent);
     expect(t.getSize(frame).width, t.getSize(frame).height);
-    expect(t.getSize(frame).width, greaterThan(80));
+    expect(t.getSize(frame).width, greaterThan(90));
     expect(t.getSize(ink), t.getSize(frame));
     expect(t.getTopLeft(ink), t.getTopLeft(frame));
     expect(t.getBottomRight(ink), t.getBottomRight(frame));
     expect(t.getTopLeft(find.text('测试播放器')).dy,
         greaterThan(t.getBottomRight(ink).dy));
+    // 液态玻璃皮肤下也只剩图标：这层磨砂壳就是被去掉的那个「框」。
+    expect(
+        find.descendant(
+            of: frame, matching: find.byType(LiquidMaterial)),
+        findsNothing);
     expect(t.takeException(), isNull);
   });
   testWidgets('all-app grid ignores unrelated telemetry updates', (t) async {
