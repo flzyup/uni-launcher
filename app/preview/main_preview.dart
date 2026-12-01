@@ -40,6 +40,7 @@ import 'package:uni_launcher/widgets/file_transfer_popup.dart';
 import 'package:uni_launcher/screens/settings_screen.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/cluster_lyrics_settings.dart';
+import 'package:uni_launcher/widgets/card_content.dart';
 import 'package:uni_launcher/widgets/scene_background.dart';
 
 import '../test/fake_gateway.dart';
@@ -300,6 +301,59 @@ Future<void> main() async {
       },
     };
   }
+  // UNI_PREVIEW_APPS_DEMO=1（默认开，=0 关掉）：预览没有安卓的 PackageManager，
+  // `apps` 默认是空的，「全部应用」网格只剩一行空态 —— 改图标版式时看不出效果。
+  // 这里造一份车机上常见的清单，图标是现场画出来的 PNG（渐变圆角方块 + 字），
+  // 走的是和真图标完全相同的 `iconBytes` 渲染路径，不是另一套占位组件。
+  // 只影响预览进程，`test/fake_gateway.dart` 一行不动。
+  if (env['UNI_PREVIEW_APPS_DEMO'] != '0') {
+    // [包名, 名称, 图标字, 标记]；标记 music / system 决定它们进不进音源列表、
+    // 以及「显示系统应用」开关是否能过滤掉。
+    const demo = <List<String>>[
+      ['com.apple.android.music', 'Apple Music', 'A', 'music'],
+      ['com.carmax.store', 'CarMax 车品商城', 'C'],
+      ['com.apple.carplay', 'CarPlay', 'P'],
+      ['com.lynkco.launcher', '领克启动器', '领'],
+      ['com.tencent.qqmusic', 'QQ 音乐', 'Q', 'music'],
+      ['com.geely.launcher', '吉利启动器', '吉'],
+      ['com.tinnove.smartcontrol', '小白智控大师', '智'],
+      ['com.tinnove.desktop', '小白桌面', '小'],
+      ['com.ss.android.ugc.aweme', '抖音短视频', '抖'],
+      ['com.soda.music', '汽水音乐', '汽', 'music'],
+      ['com.baidu.naviauto', '百度地图', '百'],
+      ['com.tinnove.trafficlight', '红绿灯识况', '灯'],
+      ['com.netease.cloudmusic', '网易云音乐', '网', 'music'],
+      ['com.cheji.music', '车载音乐', '乐', 'music'],
+      ['com.kuwo.player', '酷我音乐', '酷', 'music'],
+      ['com.kugou.android.auto', '酷狗音乐', '狗', 'music'],
+      ['com.autonavi.amapauto', '高德地图车机版', '高'],
+      ['com.tencent.qqlive', '腾讯视频', '腾'],
+      ['tv.danmaku.bilibili', '哔哩哔哩', 'B'],
+      ['com.ximalaya.ting.android', '喜马拉雅', '喜'],
+      ['com.android.dialer', '电话', '电', 'system'],
+      ['com.android.settings', '设置', '设', 'system'],
+    ];
+    final apps = <Map<String, dynamic>>[];
+    for (var i = 0; i < demo.length; i++) {
+      final a = demo[i];
+      final flag = a.length > 3 ? a[3] : '';
+      apps.add({
+        'id': '${a[0]}/.Main',
+        'package': a[0],
+        'label': a[1],
+        'enabled': i < demo.length - 2,
+        'isSystem': flag == 'system',
+        'isMusic': flag == 'music',
+        'launchable': true,
+        'canUninstall': flag != 'system',
+        'canChangeEnabled': flag != 'system',
+        // 原生给的是 base64 的 `icon` 字符串，`LauncherController` 会把它解成
+        // `iconBytes`（并顺手删掉原字段）——直接塞 `iconBytes` 会被当无效数据
+        // 剔掉，网格就退回占位图标。这里照原生的形状喂。
+        'icon': base64Encode(await _previewAppIcon(a[2], i)),      });
+    }
+    gateway.state = {...gateway.state, 'apps': apps};
+  }
   // UNI_PREVIEW_TRAFFIC=<绿灯秒数>：桌面预览没有高德的信号广播，往假网关塞
   // 一份红绿灯快照，用来看卡片版式。UNI_PREVIEW_TRAFFIC_AGE=<ms> 让它「已经
   // 走过这么久」——归零那一段（绿灯读数 → 黄灯 + 无倒计时）就靠它复现。
@@ -472,7 +526,7 @@ Future<void> main() async {
     }
     if (cards.isNotEmpty) controller.cards = cards;
   }
-  // UNI_PREVIEW_PANEL=navigation|music-picker：弹层的触发按钮挂在全局面板里，
+  // UNI_PREVIEW_PANEL=navigation|music|apps：弹层的触发按钮挂在全局面板里，
   // 桌面上没有入口，靠 tap-key 点不到，只能直接开面板。
   runApp(_PreviewHost(
       controller: controller,
@@ -517,6 +571,8 @@ class _PreviewHostState extends State<_PreviewHost> {
           unawaited(showNavigationPicker(ctx, widget.controller));
         } else if (panel == 'music') {
           unawaited(showMusicPicker(ctx, widget.controller));
+        } else if (panel == 'apps') {
+          unawaited(showAppsPanel(ctx, widget.controller));
         }
         await Future<void>.delayed(const Duration(milliseconds: 900));
       }
@@ -952,4 +1008,46 @@ class _PreviewCluster extends ClusterLyrics {
     );
     return _status;
   }
+}
+
+/// 预览用的假应用图标：渐变圆角方块 + 居中白字，直接输出 PNG 字节。
+///
+/// 尺寸按 128 画，和原生 `AppRepository.ICON_PX` 一致：网格里缩到 96 画布
+/// （115 物理像素），预览看到的清晰度和真机是同一档，别用大图骗自己。
+Future<Uint8List> _previewAppIcon(String glyph, int seed) async {
+  const size = 128.0;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  const rect = Rect.fromLTWH(0, 0, size, size);
+  final hue = (seed * 137.0) % 360;
+  final top = HSLColor.fromAHSL(1, hue, .58, .62).toColor();
+  final bottom = HSLColor.fromAHSL(1, (hue + 34) % 360, .66, .40).toColor();
+  final shape = RRect.fromRectAndRadius(rect, const Radius.circular(size * .22));
+  canvas.drawRRect(
+      shape,
+      Paint()
+        ..shader = ui.Gradient.linear(
+            rect.topCenter, rect.bottomCenter, [top, bottom]));
+  // 顶部一层白高光：纯色块看着像占位符，加一道渐变才有「图标」的厚度。
+  canvas.drawRRect(
+      shape,
+      Paint()
+        ..shader = ui.Gradient.linear(rect.topCenter, rect.center,
+            [Colors.white.withValues(alpha: .26), Colors.transparent]));
+  final text = TextPainter(
+      text: TextSpan(
+          text: glyph,
+          style: TextStyle(
+              color: Colors.white,
+              fontSize: size * .40,
+              fontWeight: FontWeight.w600,
+              height: 1)),
+      textDirection: TextDirection.ltr)
+    ..layout();
+  text.paint(canvas, Offset((size - text.width) / 2, (size - text.height) / 2));
+  final image =
+      await recorder.endRecording().toImage(size.toInt(), size.toInt());
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return data!.buffer.asUint8List();
 }
