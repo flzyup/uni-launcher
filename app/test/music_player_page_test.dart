@@ -85,7 +85,7 @@ void main() {
     await g.dispose();
   });
 
-  testWidgets('铺满档：歌名右侧有收藏 / 播放模式按钮（按音源能力画）', (t) async {
+  testWidgets('铺满档：收藏 / 播放模式在控制键行两端（按音源能力画）', (t) async {
     final g = FakeGateway();
     g.state['media'] = {
       ...(g.state['media'] as Map<String, dynamic>),
@@ -95,9 +95,26 @@ void main() {
     };
     final c = await ready(t, g);
     expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
-    expect(find.byKey(const ValueKey('music-player-title-row')), findsOneWidget);
+    // 标题行不再挂按钮（2026-12-03 挪到下面控制键那一行）。
+    expect(find.byKey(const ValueKey('music-player-title-row')), findsNothing);
     expect(find.byKey(const ValueKey('music-favorite-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('music-play-mode-button')), findsOneWidget);
+    // 五颗键同一行：纵向中心齐平；收藏在最左、播放模式在最右。
+    Offset at(String key) => t.getCenter(find.byKey(ValueKey(key)));
+    final fav = at('music-favorite-button');
+    final prev = at('music-player-previous');
+    final next = at('music-player-next');
+    final mode = at('music-play-mode-button');
+    expect((fav.dy - prev.dy).abs(), lessThan(1));
+    expect((mode.dy - next.dy).abs(), lessThan(1));
+    expect(fav.dx, lessThan(prev.dx));
+    expect(mode.dx, greaterThan(next.dx));
+    // 两侧比中间松：收藏 / 播放模式跟传输键明显拉开，不挤在一起。
+    // （右列 724 宽装不下「两侧宽于中间」的极端比例，这里取中间间距的 0.8 倍作下限。）
+    expect(prev.dx - fav.dx, greaterThan((next.dx - prev.dx) * .8),
+        reason: 'fav=$fav prev=$prev next=$next mode=$mode');
+    // 左右对称：收藏到上一首 ≈ 下一首到播放模式。
+    expect(((prev.dx - fav.dx) - (mode.dx - next.dx)).abs(), lessThan(1));
     // 三态：已收藏 → 实心心形；单曲循环 → repeat_one。
     expect(
         find.descendant(
@@ -329,6 +346,10 @@ void main() {
     expect(view.fontSize, Design.px(21));
     expect(view.activeFontSize, Design.px(34));
     expect(view.activeFontSize! / view.fontSize!, inInclusiveRange(1.45, 1.75));
+    // 歌词居中（用户 2026-12-03）：这一列 724 宽、歌句只占三分之一，
+    // 左对齐时右边整片空着，看着像「歌词挤在左边」。
+    expect(view.textAlign, TextAlign.center,
+        reason: '铺满页歌词改为居中，不再贴左');
     // 高亮行的行高要容得下它自己的字号（Text 高度约 1.16 倍），否则会被裁。
     expect(view.activeLineHeight!, greaterThan(view.activeFontSize! * 1.16));
     // 真渲染出来的行数就是 5（文档有 9 句，窗口只开 5 格）。

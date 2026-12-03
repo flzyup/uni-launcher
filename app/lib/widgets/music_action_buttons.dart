@@ -89,6 +89,24 @@ class MusicActionButtons extends StatelessWidget {
     return null;
   }
 
+  /// 一颗键：裸图标（无圆底），尺寸沿用原来的 1.5 倍放大。
+  Widget _button(
+      {required Key key,
+      required IconData icon,
+      required String label,
+      required Color color,
+      required VoidCallback onTap}) {
+    return IconAction(
+        key: key,
+        icon: icon,
+        label: label,
+        size: Design.px(38) * scale * sizeFactor,
+        iconSize: Design.px(iconSize) * scale * sizeFactor,
+        framed: false,
+        foregroundColor: color,
+        onTap: onTap);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
@@ -102,19 +120,16 @@ class MusicActionButtons extends StatelessWidget {
           : known
               ? s.muted
               : s.disabled;
-      widgets.add(IconAction(
+      widgets.add(_button(
           key: const ValueKey('music-favorite-button'),
           icon: filled ? Icons.favorite : Icons.favorite_border,
           label: filled ? '取消收藏' : '收藏',
-          size: Design.px(38) * scale * sizeFactor,
-          iconSize: Design.px(iconSize) * scale * sizeFactor,
-          framed: false,
-          foregroundColor: color,
+          color: color,
           onTap: () => controller.command('favorite-toggle')));
     }
     if (_supportsPlayMode && !favoriteOnly) {
       final mode = _playMode;
-      widgets.add(IconAction(
+      widgets.add(_button(
           key: const ValueKey('music-play-mode-button'),
           icon: switch (mode) {
             'REPEAT_ONE' => Icons.repeat_one,
@@ -129,11 +144,8 @@ class MusicActionButtons extends StatelessWidget {
             'REPEAT_ALL' => '播放模式：顺序',
             _ => '播放模式：顺序',
           },
-          size: Design.px(38) * scale * sizeFactor,
-          iconSize: Design.px(iconSize) * scale * sizeFactor,
-          framed: false,
           // 模式未知时用更弱的色：此时显示的是「点完会切到的模式」，不是当前模式。
-          foregroundColor: mode == null ? s.disabled : s.muted,
+          color: mode == null ? s.disabled : s.muted,
           onTap: () => controller.command('play-mode-toggle')));
     }
     if (widgets.isEmpty) return const SizedBox.shrink();
