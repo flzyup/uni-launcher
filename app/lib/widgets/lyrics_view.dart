@@ -286,20 +286,27 @@ class _LyricsViewState extends State<LyricsView> {
           style: activeStyle,
           sungColor: s.accent,
           unsungColor: s.text.withValues(alpha: .42),
-          textAlign: TextAlign.start,
+          textAlign: widget.textAlign,
         );
       } else {
         lineWidget = Text(lyrics.lines[i].text,
             key: lineKey,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.start,
+            textAlign: widget.textAlign,
             style: activeStyle);
       }
+      // 对齐跟随 [LyricsView.textAlign]：稿子卡是左对齐（贴着左侧竖线），
+      // 铺满页改成居中——那一列有 724 宽，歌句普遍只占三分之一，左对齐会让
+      // 右边空一大块（用户 2026-12-03）。
       rows.add(SizedBox(
           height: row,
           width: double.infinity,
-          child: Align(alignment: Alignment.centerLeft, child: lineWidget)));
+          child: Align(
+              alignment: widget.textAlign == TextAlign.start
+                  ? Alignment.centerLeft
+                  : Alignment.center,
+              child: lineWidget)));
     }
     return Semantics(
         label: '歌词',

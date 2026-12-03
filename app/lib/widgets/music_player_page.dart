@@ -203,31 +203,31 @@ class _MusicCardFull extends StatelessWidget {
         !available || (gate != null && !can(gate))
             ? null
             : () => controller.command(action);
+    // 收藏 / 播放模式是「音源自报能力」的：原生 actionCaps 里没有就不画。
+    // 这里先判一次是为了让两侧的间距跟着一起消失，不留半截空档；
+    // `MusicActionButtons` 内部还会再判一次，两处口径保持一致。
+    final caps = media['actionCaps'] is Map
+        ? Map<String, dynamic>.from(media['actionCaps'] as Map)
+        : const <String, dynamic>{};
+    final hasFavorite = caps['favorite'] == true;
+    final hasPlayMode = caps['playMode'] == true;
     return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 歌名右侧挂「收藏 / 播放模式」两个按钮 —— 与卡片同一套实现，
-          // 原生侧按当前音源的**实际能力**报 actionCaps，不支持的按钮根本不画。
-          Row(
-              key: const ValueKey('music-player-title-row'),
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                    child: Text(title,
-                        key: const ValueKey('music-player-title'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: Design.px(42),
-                            height: 1.1,
-                            letterSpacing: Design.px(.5),
-                            fontWeight: FontWeight.w300,
-                            color: s.text.withValues(alpha: .96)))),
-                // 这一版的控制键是 54 的圆、24 的图标，按钮跟着这个量级走。
-                MusicActionButtons(
-                    media: media, controller: controller, iconSize: 24),
-              ]),
+          // 歌名独占整行：收藏 / 播放模式已挪到下面控制键那一行的两端
+          // （用户 2026-12-03 给了参考图：心形在左、循环在右，与传输键同排）。
+          // 这样长歌名也能多吃掉两颗键让出来的宽度。
+          Text(title,
+              key: const ValueKey('music-player-title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: Design.px(42),
+                  height: 1.1,
+                  letterSpacing: Design.px(.5),
+                  fontWeight: FontWeight.w300,
+                  color: s.text.withValues(alpha: .96))),
           SizedBox(height: Design.px(11)),
           Text(subtitle,
               key: const ValueKey('music-player-subtitle'),
@@ -270,23 +270,45 @@ class _MusicCardFull extends StatelessWidget {
                   onSeek: (value) =>
                       controller.command('seek', value: '$value'))),
           SizedBox(height: Design.px(30)),
-          // 控制键在右列里居中，而不是贴着左边；键距 44（稿子 20 在实车太挤）。
+          // 控制键一行五颗：收藏 → 上一首 → 播放 → 下一首 → 播放模式。
+          //
+          // 收藏与播放模式是**裸图标**（无圆底，用户 2026-12-03 定），跟三颗
+          // 传输键并排时靠放大尺寸找平衡：30 × 1.5 = 45 画布，比原来的 36 大一圈。
+          // 两侧松、中间紧：与传输键之间 130，三颗传输键内部 48（原来 44 太挤）。
+          // 左侧给 136 是因为 `MusicActionButtons` 单键自带 6 的前置间距、且它在
+          // 间距**左边**；右侧那颗在间距右边，所以右侧保持 130 才左右对称。
           Center(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (hasFavorite) ...[
+              MusicActionButtons(
+                  media: media,
+                  controller: controller,
+                  iconSize: 30,
+                  favoriteOnly: true),
+              SizedBox(width: Design.px(136)),
+            ],
             _RoundButton(
                 key: const ValueKey('music-player-previous'),
                 icon: Icons.skip_previous_rounded,
                 label: '上一首',
                 onTap: send('previous', 'canPrevious')),
-            SizedBox(width: Design.px(44)),
+            SizedBox(width: Design.px(48)),
             _PlayButton(
                 playing: playing, onTap: send('toggle-play', 'canToggle')),
-            SizedBox(width: Design.px(44)),
+            SizedBox(width: Design.px(48)),
             _RoundButton(
                 key: const ValueKey('music-player-next'),
                 icon: Icons.skip_next_rounded,
                 label: '下一首',
                 onTap: send('next', 'canNext')),
+            if (hasPlayMode) ...[
+              SizedBox(width: Design.px(130)),
+              MusicActionButtons(
+                  media: media,
+                  controller: controller,
+                  iconSize: 30,
+                  playModeOnly: true),
+            ],
           ])),
         ]);
   }
@@ -369,7 +391,9 @@ class _RoundButton extends StatelessWidget {
         label: label,
         onTap: onTap,
         size: Design.px(54),
-        iconSize: Design.px(24),
+        // 24 → 34：跟下面那排收藏/播放模式的裸图标（45）保持同一档视觉大小，
+        // 原来 24 在 54 圆里只剩一小点（用户 2026-12-03 截图指出偏小）。
+        iconSize: Design.px(34),
         iconColor: s.nocturne ? s.text.withValues(alpha: .82) : s.text);
   }
 }
@@ -415,8 +439,10 @@ class _PlayButton extends StatelessWidget {
         width: Design.px(72),
         height: Design.px(72),
         decoration: deco,
+        // 28 → 40：跟两侧的 34 一起放大，72 圆里不再是个小三角
+        // （用户 2026-12-03 截图指出偏小）。
         child: Icon(playing ? Icons.pause : Icons.play_arrow,
-            size: Design.px(28),
+            size: Design.px(40),
             color: enabled ? s.accentText : s.disabled));
     return LiquidPress(
         enabled: enabled,
@@ -469,8 +495,10 @@ class _LyricsWindow extends StatelessWidget {
                             .7,
                             1
                           ])))),
+          // 左右各留 24：原来只留左边，歌词改成居中对齐后（2026-12-03）
+          // 单边留白会让整块往右偏 12 画布，左右对称才是真的居中。
           Padding(
-              padding: EdgeInsets.only(left: Design.px(24)),
+              padding: EdgeInsets.symmetric(horizontal: Design.px(24)),
               child: ShaderMask(
                   key: const ValueKey('music-player-lyrics-fade'),
                   blendMode: BlendMode.dstIn,
@@ -503,7 +531,11 @@ class _LyricsWindow extends StatelessWidget {
                           fontSize: Design.px(21),
                           activeLineHeight: Design.px(56),
                           activeFontSize: Design.px(34),
-                          textAlign: TextAlign.start)))),
+                          // 居中对齐（用户 2026-12-03）：这一列 724 宽，歌句
+                          // 通常只占三分之一，左对齐时右边整片空着，看着像
+                          // 「歌词挤在左边」。改成每句在窗口内居中，短句长句
+                          // 都从中间展开，左右留白自然对称。
+                          textAlign: TextAlign.center)))),
         ]));
   }
 }
