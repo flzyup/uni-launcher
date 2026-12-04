@@ -114,10 +114,8 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
     final interaction = LiquidInteraction.of(context);
     final reveal = LiquidReveal.of(context);
     final amount = interaction.amount.clamp(0.0, 1.0);
-    final blur = s.glass && !nested;
-    final sigma = s.lowPower
-        ? (widget.sheet ? 8.0 : 4.0)
-        : (widget.content ? 10.0 : (widget.sheet ? 14.0 : 10.0));
+    final blur = s.glass && !nested && !s.lowPower;
+    final sigma = widget.content ? 10.0 : (widget.sheet ? 14.0 : 10.0);
     ui.ImageFilter filter = ui.ImageFilter.blur(
         sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.clamp);
     final shader = _shader;

@@ -236,7 +236,7 @@ class _DockMusicProgressBackgroundState
         t.start();
       }
       _glow.stop();
-    } else if (_active) {
+    } else if (_active && !(_style?.lowPower ?? false)) {
       if (t.isActive) t.stop();
       if (!_glow.isAnimating) _glow.repeat();
     } else {
@@ -250,7 +250,7 @@ class _DockMusicProgressBackgroundState
 
   void _onTick(Duration elapsed) {
     if (_liquid) {
-      final interval = _style!.lowPower ? 33333 : 16666;
+      final interval = _style!.lowPower ? 100000 : 16666;
       if ((elapsed - _last).inMicroseconds < interval) return;
       final dt = _last == Duration.zero
           ? interval / 1e6

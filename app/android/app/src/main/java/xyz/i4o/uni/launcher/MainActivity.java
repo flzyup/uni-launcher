@@ -849,8 +849,11 @@ public final class MainActivity extends FlutterActivity {
             rt.removeListener(this);
         }
         if(mapHost!=null)mapHost.setVisible(false);
-        if(getFlutterEngine()!=null)
+        if(getFlutterEngine()!=null){
             getFlutterEngine().getRenderer().removeIsDisplayingFlutterUiListener(resumeUiShown);
+            // 切去高德等第三方应用时主动通知渲染层整理非必要纹理缓存，把 4G 内存让给前台导航。
+            getFlutterEngine().getRenderer().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+        }
         super.onStop();
         UniLog.enter(LogTags.APP,"launcher/onStop");
     }
