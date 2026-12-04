@@ -416,7 +416,6 @@ class BottomDock extends StatelessWidget {
                                         '主驾温度',
                                         () => showClimatePanel(context, c),
                                         temperatureText('left')),
-                                    fanSlot,
                                     Builder(builder: (context) {
                                       final field = VehicleField.fromNative(
                                           native, 'blowing');
@@ -451,6 +450,7 @@ class BottomDock extends StatelessWidget {
                                                   ? s.disabled
                                                   : s.accent));
                                     }),
+                                    fanSlot,
                                     capsuleItem(
                                         'dock-circulation-indicator',
                                         recirc == null

@@ -111,9 +111,9 @@ void main() {
             }
           }
         };
-    // 风扇单元：上面四瓣花、下面七根柱，整块只占一个 72 方格（AUTO 另起一格）。
+    // 手动风量单元：上面四瓣花、下面七根柱，整块只占一个 72 方格。
     await t.pumpWidget(
-        host(DockFanCluster(controller: c, native: n(auto: true, fan: 4))));
+        host(DockFanCluster(controller: c, native: n(auto: false, fan: 4))));
     expect(find.byKey(const ValueKey('dock-fan-flower')), findsOneWidget);
     expect(find.text('AUTO'), findsNothing);
     // 风量柱：七档与原生 fan 一一对应，不再折成三档。
@@ -139,15 +139,16 @@ void main() {
     await t.pumpWidget(host(DockFanCluster(
         controller: c, native: {'demo': false, 'climate': const {}})));
     expect(segColor(1), segColor(7));
-    // 自动空调时 dock 这一格**仍是花 + 柱**，不再被 AUTO 顶替：
-    // AUTO 胶囊原来独占第七格，把六项间距全挤乱了（2026-11-15 方案 C）。
-    // AUTO 状态只体现在触摸提示里，开关挪回空调面板。
+    // 自动空调时 dock 这一格显示「上四瓣花 + 下纯字 AUTO」（样式 2），
+    // 定宽定高不挤占左右胶囊间距。
     g.state['climate'] = {...g.state['climate'] as Map, 'auto': true};
     g.stream.add(Map.of(g.state));
     await t.pumpWidget(GlobalDockApp(controller: c));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock-auto-pill')), findsNothing);
     expect(find.byKey(const ValueKey('dock-fan-flower')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-auto-label')), findsOneWidget);
+    expect(find.text('AUTO'), findsOneWidget);
     expect(find.byTooltip('空调与座椅，自动风量'), findsOneWidget);
   });
 

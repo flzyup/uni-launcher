@@ -116,7 +116,9 @@ class DockFanCluster extends StatelessWidget {
     final fanField = VehicleField.fromNative(native, 'fan');
     final automatic = demo
         ? climate['auto'] == true
-        : autoField.valid && autoField.value == true;
+        : (autoField.valid && autoField.value == true) ||
+            (fanField.valid && '${fanField.value}'.toLowerCase() == 'auto') ||
+            climate['auto'] == true;
     final fanKnown = demo || fanField.valid;
     final fanLevel = fanKnown
         ? int.tryParse('${demo ? climate['fan'] : fanField.value}') ?? 0
@@ -156,14 +158,33 @@ class DockFanCluster extends StatelessWidget {
                                   child: OemClimateIcon('climate_fan',
                                       key: const ValueKey('dock-fan-flower'),
                                       size: Design.px(25.2 * scale),
-                                      color: fanKnown ? s.accent : s.muted)),
+                                      color: (automatic || fanKnown)
+                                          ? s.accent
+                                          : s.muted)),
                               SizedBox(height: Design.px(3.6)),
                               FittedBox(
                                   fit: BoxFit.scaleDown,
-                                  child: FanBars(
-                                      controller: controller,
-                                      native: native,
-                                      scale: scale)),
+                                  child: automatic
+                                      ? SizedBox(
+                                          key: const ValueKey(
+                                              'dock-fan-auto-label'),
+                                          height: Design.px(14 * scale),
+                                          child: Center(
+                                              child: Text('AUTO',
+                                                  maxLines: 1,
+                                                  softWrap: false,
+                                                  style: TextStyle(
+                                                      fontSize:
+                                                          Design.px(11 * scale),
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      letterSpacing: 1.0,
+                                                      height: 1.0,
+                                                      color: s.accent))))
+                                      : FanBars(
+                                          controller: controller,
+                                          native: native,
+                                          scale: scale)),
                             ])))))));
   }
 }
