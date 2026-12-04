@@ -185,6 +185,11 @@ class BottomDock extends StatelessWidget {
             // 外套一层 scaleDown 上限：字体异常宽（或换成更宽的字形）时缩字，
             // 绝不把胶囊撑破——胶囊是定宽的。
             // 触摸提示里仍带「主驾温度 / 副驾温度」，无障碍读屏不受影响。
+            final ac = climateFlag('ac'),
+                recirc = climateFlag('recirc'),
+                powerFlag = climateFlag('power');
+            final powerOff = powerFlag == false ||
+                (powerFlag == null && climate['power'] == false);
             Widget temperatureText(String id) => ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: Design.px(84)),
                 child: FittedBox(
@@ -205,11 +210,13 @@ class BottomDock extends StatelessWidget {
                                 Design.px(_DockMetrics.climateText * dockScale),
                             fontWeight: FontWeight.w400,
                             height: 1.05,
-                            color: demo ||
-                                    VehicleField.fromNative(native, id).valid
-                                ? s.text.withValues(alpha: .8)
-                                : s.disabled))));
-            final ac = climateFlag('ac'), recirc = climateFlag('recirc');
+                            color: powerOff
+                                ? s.muted
+                                : demo ||
+                                        VehicleField.fromNative(native, id)
+                                            .valid
+                                    ? s.text.withValues(alpha: .8)
+                                    : s.disabled))));
             // 胶囊里的一格：**宽度由内容撑开**，高度撑满胶囊。
             // 七个操作位等宽，所有内容在各自格子中居中；
             // 命中区取整格高度（72 = 画布 60），宽度跟内容走。
@@ -408,7 +415,8 @@ class BottomDock extends StatelessWidget {
                                                         color: !climateWritable(
                                                                 native, 'ac')
                                                             ? s.disabled
-                                                            : ac == true
+                                                            : (!powerOff &&
+                                                                    ac == true)
                                                                 ? s.accent
                                                                 : s.muted))))),
                                     capsuleItem(
@@ -448,7 +456,9 @@ class BottomDock extends StatelessWidget {
                                               size: Design.px(38 * dockScale),
                                               color: mode == null
                                                   ? s.disabled
-                                                  : s.accent));
+                                                  : powerOff
+                                                      ? s.muted
+                                                      : s.accent));
                                     }),
                                     fanSlot,
                                     capsuleItem(
@@ -465,7 +475,7 @@ class BottomDock extends StatelessWidget {
                                             color: !climateWritable(
                                                     native, 'recirc')
                                                 ? s.disabled
-                                                : recirc == null
+                                                : (powerOff || recirc == null)
                                                     ? s.muted
                                                     : s.accent,
                                             // 稿面 37.3×23.3（1.6 : 1），
@@ -488,9 +498,12 @@ class BottomDock extends StatelessWidget {
                                             color: !climateWritable(
                                                     native, 'power')
                                                 ? s.disabled
-                                                : climate['power'] == true
+                                                : (!powerOff &&
+                                                        (powerFlag == true ||
+                                                            climate['power'] ==
+                                                                true))
                                                     ? s.accent
-                                                    : s.text))
+                                                    : s.muted))
                                   ]
                                       .map((item) => Expanded(child: item))
                                       .toList()))),

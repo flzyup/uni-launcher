@@ -199,6 +199,29 @@ void main() {
     expect(find.byKey(const ValueKey('dock-fan-auto-label')), findsOneWidget);
     expect(find.byKey(const ValueKey('dock-fan-bars')), findsNothing);
 
+    // 关闭空调电源：风量格切换为暗花 + 下方 OFF（样式 B），其余空调项变暗
+    g.state['vehicle'] = {
+      'connected': true,
+      'fields': {
+        'fan': {'valid': true, 'value': 'auto', 'updatedAtMs': now},
+        'auto': {'valid': true, 'value': true, 'updatedAtMs': now},
+        'power': {'valid': true, 'value': false, 'updatedAtMs': now},
+        'ac': {'valid': true, 'value': true, 'updatedAtMs': now},
+        'recirc': {'valid': true, 'value': true, 'updatedAtMs': now},
+      }
+    };
+    g.state['climate'] = {
+      ...g.state['climate'] as Map,
+      'power': false,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dock-fan-flower')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-off-label')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-auto-label')), findsNothing);
+    expect(find.byKey(const ValueKey('dock-fan-bars')), findsNothing);
+    expect(find.byTooltip('空调与座椅，已关闭'), findsOneWidget);
+
     await t.pumpWidget(const SizedBox.shrink());
     c.dispose();
     await g.dispose();
