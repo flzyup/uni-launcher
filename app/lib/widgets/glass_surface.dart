@@ -181,7 +181,7 @@ class GlassSurface extends StatelessWidget {
     ]);
     final clipped = effectiveRadius > 0
         ? ClipRRect(borderRadius: shape, child: stack)
-        : stack;
+        : (s.liveBlur ? ClipRect(child: stack) : stack);
     return DecoratedBox(
         decoration: BoxDecoration(
             borderRadius: shape,
