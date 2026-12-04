@@ -39,7 +39,8 @@ double _dockContentScale(String size) => switch (size) {
 /// 底栏统一的触控尺寸、图标基准和相邻控件间距，均以 1920 设计尺寸表示。
 abstract final class _DockMetrics {
   static const double action = 56;
-  static const double icon = 28;
+  static const double icon = 31;
+  static const double navIcon = 36;
   static const double spacing = 4;
   static const double groupSpacing = 10;
   static const double climateWidth = 700;
@@ -117,7 +118,7 @@ class BottomDock extends StatelessWidget {
                     icon: Icons.circle,
                     label: label,
                     size: Design.px(_DockMetrics.action),
-                    iconSize: Design.px(_DockMetrics.icon * dockScale),
+                    iconSize: Design.px(_DockMetrics.navIcon * dockScale),
                     framed: false,
                     active: active,
                     onTap: tap,
@@ -325,7 +326,7 @@ class BottomDock extends StatelessWidget {
                                 'system-back',
                                 NavChevronIcon(
                                     size: Design.px(
-                                        _DockMetrics.icon * dockScale),
+                                        _DockMetrics.navIcon * dockScale),
                                     color: navFg),
                                 '返回',
                                 () => c.command('system-back')),
@@ -343,7 +344,7 @@ class BottomDock extends StatelessWidget {
                                   'home',
                                   NavHomeIcon(
                                       size: Design.px(
-                                          _DockMetrics.icon * dockScale),
+                                          _DockMetrics.navIcon * dockScale),
                                       color: homeActive ? s.accent : navFg),
                                   '首页，长按进入桌面设置',
                                   c.home,
@@ -355,7 +356,7 @@ class BottomDock extends StatelessWidget {
                                 'all-apps',
                                 NavAppsDotsIcon(
                                     size: Design.px(
-                                        _DockMetrics.icon * dockScale),
+                                        _DockMetrics.navIcon * dockScale),
                                     color: navFg),
                                 '全部应用',
                                 () => showAppsPanel(context, c)),
@@ -364,7 +365,7 @@ class BottomDock extends StatelessWidget {
                                 'recents',
                                 NavRecentsIcon(
                                     size: Design.px(
-                                        _DockMetrics.icon * dockScale),
+                                        _DockMetrics.navIcon * dockScale),
                                     color: navFg),
                                 '最近任务',
                                 () => c.command('show-recents')),
@@ -373,7 +374,7 @@ class BottomDock extends StatelessWidget {
                                 'camera',
                                 NavCamera360Icon(
                                     size: Design.px(
-                                        _DockMetrics.icon * dockScale),
+                                        _DockMetrics.navIcon * dockScale),
                                     color: navFg),
                                 '360 影像',
                                 () =>
