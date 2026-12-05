@@ -108,14 +108,16 @@ class _BorderBeamState extends State<BorderBeam> with WidgetsBindingObserver {
         TickerMode.valuesOf(context).enabled &&
         !DesktopMotionScope.movingOf(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final animate = visible && widget.animate && !reduced;
+    final animate = visible && widget.animate && !reduced && !widget.lowPower;
     final mode = !visible
         ? 'hidden'
         : animate
-            ? (widget.lowPower ? 'economical-15fps' : 'animated-30fps')
-            : reduced
-                ? 'reduced-motion'
-                : 'static';
+            ? 'animated-30fps'
+            : widget.lowPower
+                ? 'low-power-static'
+                : reduced
+                    ? 'reduced-motion'
+                    : 'static';
     if (_mode != mode) {
       _mode = mode;
       debugPrint('UniBeam mode=$mode');

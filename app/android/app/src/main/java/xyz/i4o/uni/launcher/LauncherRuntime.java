@@ -157,7 +157,7 @@ public final class LauncherRuntime {
         MainActivity.syncOemRecentsSuppression(context);
         OemKeyRuntime.ensureDynamicRegistered(context);
         long afterRepos=android.os.SystemClock.uptimeMillis();
-        vehicle=new VehicleTelemetry(context,this::publish);navigation=new NavigationApps(context,prefs);
+        vehicle=new VehicleTelemetry(context,this::publishImmediate);navigation=new NavigationApps(context,prefs);
         long afterTelemetry=android.os.SystemClock.uptimeMillis();
         trafficLights=new AmapTrafficLightAdapter(context,navigation::selected,this::publish);
         navigation.onChanged=()->main.post(()->{trafficLights.navigationChanged();publish();});
@@ -1124,6 +1124,17 @@ public final class LauncherRuntime {
         });
     }
 
+    /** 车辆/空调状态变化走直推通道，跳过 80ms 合并节流，让 Dock 栏即时刷新。 */
+    public void publishImmediate(){
+        onMain(()->{
+            activeTurn=null;
+            main.removeCallbacks(deliver);
+            publishScheduled=true;
+            main.post(deliver);
+            return null;
+        });
+    }
+
     /** Climate, media and status sources each publish on their own callback. A burst
      * of them must reach the window as one packet: coalesce per looper turn and cap
      * the rate so a chatty source cannot force a rebuild on every single event. */
@@ -1360,7 +1371,13 @@ public final class LauncherRuntime {
         appsRevision++;
     }
 
-    private void toast(String text){Toast.makeText(context,text,Toast.LENGTH_SHORT).show();}
+    private void toast(String text){
+        Toast t=Toast.makeText(context,text,Toast.LENGTH_SHORT);
+        int gap=Math.round(24f*context.getResources().getDisplayMetrics().density);
+        int yOffset=Math.max(t.getYOffset(),xyz.i4o.uni.launcher.overlay.WorkspacePolicy.dockHeight(context,prefs)+gap);
+        t.setGravity(android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL,0,yOffset);
+        t.show();
+    }
 
     private JSONObject storedAppNames(){
         try{

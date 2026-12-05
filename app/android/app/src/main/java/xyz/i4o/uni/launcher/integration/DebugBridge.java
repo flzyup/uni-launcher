@@ -1,6 +1,8 @@
 package xyz.i4o.uni.launcher.integration;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.provider.Settings;
 import org.json.JSONObject;
@@ -73,6 +75,30 @@ public final class DebugBridge {
             UniLog.fail(LogTags.DEBUG,"debug/write","target","usb","enabled",enabled,"error",detail);
         }
     }
+    private static final String BRIDGE_PACKAGE="xyz.i4o.uni.adbbridge";
+    private static final String BRIDGE_RECEIVER="xyz.i4o.uni.adbbridge.SetReceiver";
+    private static final String BRIDGE_ACTION="xyz.i4o.uni.adb.SET";
+    private boolean bridgeInstalled(){
+        return xyz.i4o.uni.launcher.WirelessAdb.ensureBridgeInstalled(context);
+    }
+    private boolean delegateToBridge(boolean enabled)throws Exception{
+        if(!bridgeInstalled())return false;
+        Intent intent=new Intent(BRIDGE_ACTION)
+            .setComponent(new ComponentName(BRIDGE_PACKAGE,BRIDGE_RECEIVER))
+            .putExtra("enabled",enabled)
+            .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+        context.sendBroadcast(intent);
+        for(int i=0;i<24;i++){
+            if(listening()==enabled){
+                detail="";
+                UniLog.done(LogTags.DEBUG,"debug/write","target","network","enabled",enabled,"port",enabled?"5555":"-1","route","bridge");
+                return true;
+            }
+            Thread.sleep(350);
+        }
+        String bridgeDetail=Settings.Global.getString(context.getContentResolver(),"uni_adb_detail");
+        throw new IllegalStateException(bridgeDetail!=null&&!bridgeDetail.isEmpty()?bridgeDetail:"桥组件未能在预期时间内切换 5555 端口");
+    }
     private void writeNetwork(boolean enabled){
         String changedKey=null,oldValue=null;
         UniLog.enter(LogTags.DEBUG,"debug/write","target","network","enabled",enabled);
@@ -81,9 +107,17 @@ public final class DebugBridge {
             String target=enabled?"5555":"-1";
             try{set("service.adb.tcp.port",target);changedKey="service.adb.tcp.port";oldValue=service;}
             catch(Exception denied){
-                if(!service.isEmpty())throw denied;
-                set("persist.adb.tcp.port",target);
-                changedKey="persist.adb.tcp.port";oldValue=persist;
+                if(!service.isEmpty()){
+                    if(delegateToBridge(enabled))return;
+                    throw new IllegalStateException("需安装无线 ADB 桥（UNI-AdbBridge-1.0-IP753.apk）");
+                }
+                try{
+                    set("persist.adb.tcp.port",target);
+                    changedKey="persist.adb.tcp.port";oldValue=persist;
+                }catch(Exception deniedPersist){
+                    if(delegateToBridge(enabled))return;
+                    throw new IllegalStateException("需安装无线 ADB 桥（UNI-AdbBridge-1.0-IP753.apk）");
+                }
             }
             String effective=prop("service.adb.tcp.port");
             if(effective.isEmpty())effective=prop("persist.adb.tcp.port");

@@ -143,8 +143,8 @@ void main() {
         final controls = [
           'dock-ac-indicator',
           'dock-temperature-left',
-          'climate',
           'dock-airflow',
+          'climate',
           'dock-circulation-indicator',
           'dock-temperature-right',
           'climate-power'

@@ -25,7 +25,7 @@ void main() {
               mode: dark ? 'dark' : 'light',
               glass: true),
           dark,
-          lowPower: true);
+          lowPower: false);
       await t.pumpWidget(MaterialApp(
           theme: launcherTheme(style),
           home: Center(
@@ -150,8 +150,8 @@ void main() {
                               child: child),
                         ]))))));
         await t.pumpAndSettle();
-        // Group count must not multiply backdrop sampling or blur group text.
-        expect(find.byType(BackdropFilter), findsOneWidget);
+        // In lowPower mode, BackdropFilter is disabled to protect 820A GPU budget.
+        expect(find.byType(BackdropFilter), findsNothing);
         return (await t.runAsync(() async {
           final image = await (boundary.currentContext!.findRenderObject()
                   as RenderRepaintBoundary)

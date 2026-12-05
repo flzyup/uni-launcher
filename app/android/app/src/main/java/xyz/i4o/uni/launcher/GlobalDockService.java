@@ -122,7 +122,7 @@ public final class GlobalDockService extends Service {
             }
         }
     };
-    private static final long PANEL_IDLE_MS=5000;
+    private static final long PANEL_IDLE_MS=30000;
     private static final JSONArray NO_RECENTS=new JSONArray();
     private static final java.util.regex.Pattern SIGNATURE_TIMESTAMPS=
         java.util.regex.Pattern.compile("\"([A-Za-z]*AtMs|[A-Za-z]*AtElapsedMs|sourceTimestampNanos|ageMs)\":-?\\d+");
@@ -530,27 +530,9 @@ public final class GlobalDockService extends Service {
      * cannot blur another process's Surface; the platform build can capture it.
      * No image is written to storage or included in the periodic state stream. */
     private byte[] captureBackdrop(){
-        android.graphics.Bitmap bitmap=null,crop=null;
-        try{
-            String rawDesign=runtime.prefs().getString("savedDesign","");
-            if(rawDesign.isEmpty())return null;
-            JSONObject design=new JSONObject(rawDesign);
-            JSONObject appearance=design.optJSONObject("preferences");
-            // blueGlass 现为液态玻璃，也需要同场景的背景图才能在独立 Flutter
-            // 窗口内滤镜采样。旧技术框时代的跳过条件会让它只剩透明填充。
-            if(appearance==null||!appearance.optBoolean("glass",false))return null;
-            DisplayMetrics real=new DisplayMetrics();windows.getDefaultDisplay().getRealMetrics(real);
-            int width=Math.min(960,real.widthPixels),height=Math.max(1,real.heightPixels*width/real.widthPixels);
-            bitmap=(android.graphics.Bitmap)Class.forName("android.view.SurfaceControl")
-                .getDeclaredMethod("screenshot",android.graphics.Rect.class,int.class,int.class,int.class)
-                .invoke(null,new android.graphics.Rect(),width,height,windows.getDefaultDisplay().getRotation());
-            if(bitmap==null)return null;
-            int h=bitmap.getHeight()-Math.round(bitmap.getWidth()*96f/1920f);
-            crop=android.graphics.Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),Math.min(h,bitmap.getHeight()));
-            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-            crop.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,out);return out.toByteArray();
-        }catch(Exception e){UniLog.w(LogTags.DOCK,"Glass backdrop unavailable",e,"tag","UniDock");return null;}
-        finally{if(crop!=null&&crop!=bitmap)crop.recycle();if(bitmap!=null)bitmap.recycle();}
+        // 820A/Android 9 上主线程同步 SurfaceControl.screenshot() + JPEG 压缩会阻塞
+        // 150~300ms 导致点击菜单/空调面板明显卡顿；改由弹窗侧直接用轻量暗色遮罩，零阻塞秒开。
+        return null;
     }
     private void dismissPanel(){
         if(panel.isEmpty())return;

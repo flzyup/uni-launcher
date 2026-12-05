@@ -94,22 +94,18 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  testWidgets('quality downgrade keeps all beams moving at half cadence',
+  testWidgets('quality downgrade pauses beams to static and resumes on recovery',
       (t) async {
     await t.pumpWidget(fixture());
     await t.pump();
     await t.pump(const Duration(milliseconds: 68));
     await t.pumpWidget(fixture(lowPower: true));
-    final before = phases(t).first;
-    await t.pump(const Duration(milliseconds: 34));
-    expect(phases(t).every((p) => p == before), isTrue);
-    await t.pump(const Duration(milliseconds: 34));
-    expect(phases(t).every((p) => p >= 0 && p != before), isTrue);
-    expect(t.binding.transientCallbackCount, 1);
-    final economical = phases(t).first;
+    expect(phases(t).every((p) => p == -2), isTrue);
+    expect(t.binding.transientCallbackCount, 0);
     await t.pumpWidget(fixture());
-    await t.pump(const Duration(milliseconds: 34));
-    expect(phases(t).every((p) => p != economical), isTrue);
+    await t.pump(const Duration(milliseconds: 68));
+    expect(phases(t).every((p) => p >= 0), isTrue);
+    expect(t.binding.transientCallbackCount, 1);
     await t.pumpWidget(const SizedBox());
     expect(t.binding.transientCallbackCount, 0);
   });

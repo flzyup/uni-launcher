@@ -35,13 +35,13 @@ class AdaptiveQuality extends ChangeNotifier {
   static const int _window = 40;
 
   /// 窗口里至少要有这么多帧才开始下结论。
-  static const int _minimumFrames = 24;
+  static const int _minimumFrames = 16;
 
   /// 启动后的宽限期：这段时间内的帧不参与判断。
-  static const Duration _warmup = Duration(seconds: 4);
+  static const Duration _warmup = Duration(seconds: 2);
 
-  /// 降级后要持续平滑这么久才恢复（抖动一次不要来回翻）。
-  static const Duration _recoverHold = Duration(seconds: 3);
+  /// 降级后要持续平滑这么久才恢复（避免 820A 反复进出降级来回卡顿）。
+  static const Duration _recoverHold = Duration(seconds: 12);
 
   final Stopwatch _clock = Stopwatch();
   final List<double> _frames = <double>[];

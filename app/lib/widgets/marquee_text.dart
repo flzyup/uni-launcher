@@ -87,7 +87,8 @@ class _MarqueeTextState extends State<MarqueeText>
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
+    return RepaintBoundary(
+        child: LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
       if (!width.isFinite || width <= 0) {
         return Text(widget.data,
@@ -166,7 +167,7 @@ class _MarqueeTextState extends State<MarqueeText>
           ),
         ),
       );
-    });
+    }));
   }
 }
 

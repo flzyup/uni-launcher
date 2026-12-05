@@ -39,7 +39,8 @@ double _dockContentScale(String size) => switch (size) {
 /// 底栏统一的触控尺寸、图标基准和相邻控件间距，均以 1920 设计尺寸表示。
 abstract final class _DockMetrics {
   static const double action = 56;
-  static const double icon = 28;
+  static const double icon = 31;
+  static const double navIcon = 36;
   static const double spacing = 4;
   static const double groupSpacing = 10;
   static const double climateWidth = 700;
@@ -117,7 +118,7 @@ class BottomDock extends StatelessWidget {
                     icon: Icons.circle,
                     label: label,
                     size: Design.px(_DockMetrics.action),
-                    iconSize: Design.px(_DockMetrics.icon * dockScale),
+                    iconSize: Design.px(_DockMetrics.navIcon * dockScale),
                     framed: false,
                     active: active,
                     onTap: tap,
@@ -185,6 +186,11 @@ class BottomDock extends StatelessWidget {
             // 外套一层 scaleDown 上限：字体异常宽（或换成更宽的字形）时缩字，
             // 绝不把胶囊撑破——胶囊是定宽的。
             // 触摸提示里仍带「主驾温度 / 副驾温度」，无障碍读屏不受影响。
+            final ac = climateFlag('ac'),
+                recirc = climateFlag('recirc'),
+                powerFlag = climateFlag('power');
+            final powerOff = powerFlag == false ||
+                (powerFlag == null && climate['power'] == false);
             Widget temperatureText(String id) => ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: Design.px(84)),
                 child: FittedBox(
@@ -205,11 +211,13 @@ class BottomDock extends StatelessWidget {
                                 Design.px(_DockMetrics.climateText * dockScale),
                             fontWeight: FontWeight.w400,
                             height: 1.05,
-                            color: demo ||
-                                    VehicleField.fromNative(native, id).valid
-                                ? s.text.withValues(alpha: .8)
-                                : s.disabled))));
-            final ac = climateFlag('ac'), recirc = climateFlag('recirc');
+                            color: powerOff
+                                ? s.muted
+                                : demo ||
+                                        VehicleField.fromNative(native, id)
+                                            .valid
+                                    ? s.text.withValues(alpha: .8)
+                                    : s.disabled))));
             // 胶囊里的一格：**宽度由内容撑开**，高度撑满胶囊。
             // 七个操作位等宽，所有内容在各自格子中居中；
             // 命中区取整格高度（72 = 画布 60），宽度跟内容走。
@@ -318,7 +326,7 @@ class BottomDock extends StatelessWidget {
                                 'system-back',
                                 NavChevronIcon(
                                     size: Design.px(
-                                        _DockMetrics.icon * dockScale),
+                                        _DockMetrics.navIcon * dockScale),
                                     color: navFg),
                                 '返回',
                                 () => c.command('system-back')),
@@ -336,7 +344,7 @@ class BottomDock extends StatelessWidget {
                                   'home',
                                   NavHomeIcon(
                                       size: Design.px(
-                                          _DockMetrics.icon * dockScale),
+                                          _DockMetrics.navIcon * dockScale),
                                       color: homeActive ? s.accent : navFg),
                                   '首页，长按进入桌面设置',
                                   c.home,
@@ -348,7 +356,7 @@ class BottomDock extends StatelessWidget {
                                 'all-apps',
                                 NavAppsDotsIcon(
                                     size: Design.px(
-                                        _DockMetrics.icon * dockScale),
+                                        _DockMetrics.navIcon * dockScale),
                                     color: navFg),
                                 '全部应用',
                                 () => showAppsPanel(context, c)),
@@ -357,7 +365,7 @@ class BottomDock extends StatelessWidget {
                                 'recents',
                                 NavRecentsIcon(
                                     size: Design.px(
-                                        _DockMetrics.icon * dockScale),
+                                        _DockMetrics.navIcon * dockScale),
                                     color: navFg),
                                 '最近任务',
                                 () => c.command('show-recents')),
@@ -366,7 +374,7 @@ class BottomDock extends StatelessWidget {
                                 'camera',
                                 NavCamera360Icon(
                                     size: Design.px(
-                                        _DockMetrics.icon * dockScale),
+                                        _DockMetrics.navIcon * dockScale),
                                     color: navFg),
                                 '360 影像',
                                 () =>
@@ -408,7 +416,8 @@ class BottomDock extends StatelessWidget {
                                                         color: !climateWritable(
                                                                 native, 'ac')
                                                             ? s.disabled
-                                                            : ac == true
+                                                            : (!powerOff &&
+                                                                    ac == true)
                                                                 ? s.accent
                                                                 : s.muted))))),
                                     capsuleItem(
@@ -416,7 +425,6 @@ class BottomDock extends StatelessWidget {
                                         '主驾温度',
                                         () => showClimatePanel(context, c),
                                         temperatureText('left')),
-                                    fanSlot,
                                     Builder(builder: (context) {
                                       final field = VehicleField.fromNative(
                                           native, 'blowing');
@@ -449,8 +457,11 @@ class BottomDock extends StatelessWidget {
                                               size: Design.px(38 * dockScale),
                                               color: mode == null
                                                   ? s.disabled
-                                                  : s.accent));
+                                                  : powerOff
+                                                      ? s.muted
+                                                      : s.accent));
                                     }),
+                                    fanSlot,
                                     capsuleItem(
                                         'dock-circulation-indicator',
                                         recirc == null
@@ -465,7 +476,7 @@ class BottomDock extends StatelessWidget {
                                             color: !climateWritable(
                                                     native, 'recirc')
                                                 ? s.disabled
-                                                : recirc == null
+                                                : (powerOff || recirc == null)
                                                     ? s.muted
                                                     : s.accent,
                                             // 稿面 37.3×23.3（1.6 : 1），
@@ -488,9 +499,12 @@ class BottomDock extends StatelessWidget {
                                             color: !climateWritable(
                                                     native, 'power')
                                                 ? s.disabled
-                                                : climate['power'] == true
+                                                : (!powerOff &&
+                                                        (powerFlag == true ||
+                                                            climate['power'] ==
+                                                                true))
                                                     ? s.accent
-                                                    : s.text))
+                                                    : s.muted))
                                   ]
                                       .map((item) => Expanded(child: item))
                                       .toList()))),

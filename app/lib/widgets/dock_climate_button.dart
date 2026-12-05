@@ -114,15 +114,25 @@ class DockFanCluster extends StatelessWidget {
         native['climate'] is Map ? native['climate'] as Map : const {};
     final autoField = VehicleField.fromNative(native, 'auto');
     final fanField = VehicleField.fromNative(native, 'fan');
+    final powerField = VehicleField.fromNative(native, 'power');
+    final powerFlag = demo
+        ? (climate['power'] is bool ? climate['power'] as bool : null)
+        : (powerField.valid && powerField.value is bool
+            ? powerField.value as bool
+            : null);
+    final powerOff =
+        powerFlag == false || (powerFlag == null && climate['power'] == false);
     final automatic = demo
         ? climate['auto'] == true
-        : autoField.valid && autoField.value == true;
+        : (autoField.valid && autoField.value == true) ||
+            (fanField.valid && '${fanField.value}'.toLowerCase() == 'auto') ||
+            climate['auto'] == true;
     final fanKnown = demo || fanField.valid;
     final fanLevel = fanKnown
         ? int.tryParse('${demo ? climate['fan'] : fanField.value}') ?? 0
         : 0;
     final label =
-        '空调与座椅，${automatic ? "自动风量" : "风量 ${fanKnown ? "$fanLevel" : "未知"} 档"}';
+        '空调与座椅，${powerOff ? "已关闭" : automatic ? "自动风量" : "风量 ${fanKnown ? "$fanLevel" : "未知"} 档"}';
     return Tooltip(
         message: label,
         child: Semantics(
@@ -156,14 +166,50 @@ class DockFanCluster extends StatelessWidget {
                                   child: OemClimateIcon('climate_fan',
                                       key: const ValueKey('dock-fan-flower'),
                                       size: Design.px(25.2 * scale),
-                                      color: fanKnown ? s.accent : s.muted)),
+                                      color: !powerOff && (automatic || fanKnown)
+                                          ? s.accent
+                                          : s.muted)),
                               SizedBox(height: Design.px(3.6)),
                               FittedBox(
                                   fit: BoxFit.scaleDown,
-                                  child: FanBars(
-                                      controller: controller,
-                                      native: native,
-                                      scale: scale)),
+                                  child: powerOff
+                                      ? SizedBox(
+                                          key: const ValueKey(
+                                              'dock-fan-off-label'),
+                                          height: Design.px(14 * scale),
+                                          child: Center(
+                                              child: Text('OFF',
+                                                  maxLines: 1,
+                                                  softWrap: false,
+                                                  style: TextStyle(
+                                                      fontSize:
+                                                          Design.px(11 * scale),
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      letterSpacing: 1.0,
+                                                      height: 1.0,
+                                                      color: s.muted))))
+                                      : automatic
+                                          ? SizedBox(
+                                              key: const ValueKey(
+                                                  'dock-fan-auto-label'),
+                                              height: Design.px(14 * scale),
+                                              child: Center(
+                                                  child: Text('AUTO',
+                                                      maxLines: 1,
+                                                      softWrap: false,
+                                                      style: TextStyle(
+                                                          fontSize: Design.px(
+                                                              11 * scale),
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          letterSpacing: 1.0,
+                                                          height: 1.0,
+                                                          color: s.accent))))
+                                          : FanBars(
+                                              controller: controller,
+                                              native: native,
+                                              scale: scale)),
                             ])))))));
   }
 }

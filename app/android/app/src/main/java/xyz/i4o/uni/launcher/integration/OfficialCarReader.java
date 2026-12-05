@@ -58,8 +58,13 @@ public final class OfficialCarReader implements VehicleAdapter {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final AtomicBoolean queued = new AtomicBoolean();
+    private final AtomicBoolean climateQueued = new AtomicBoolean();
+    private final AtomicBoolean climateDirty = new AtomicBoolean();
     private final AtomicBoolean commandBusy = new AtomicBoolean();
     private final AtomicInteger connectionEpoch = new AtomicInteger();
+    private JSONObject lastFullState; // worker only
+    private double cachedTempMin = Double.NaN, cachedTempMax = Double.NaN, cachedTempStep = Double.NaN;
+    private int cachedTempEpoch = -1;
     private final List<Registration> registrations = new ArrayList<>(); // worker only
     private volatile boolean started, closed, sdkReady;
     private volatile Object sdkCar, functions, signals, androidCar, propertyManager;
@@ -75,6 +80,7 @@ public final class OfficialCarReader implements VehicleAdapter {
     private volatile int cameraCapability = -1;
     /** 上一次落盘的「读不到」原因；用来避免每秒重复写同一句话。 */
     private volatile String lastUnavailableReason = "";
+    private String lastInvalidDetail = "";
     // Diagnostic only: IP753 door zone/value semantics require an open/close
     // comparison before any readings may be published as vehicle state.
     private long bodyProbeAt;
@@ -547,6 +553,83 @@ public final class OfficialCarReader implements VehicleAdapter {
         } catch (RejectedExecutionException e) { queued.set(false); }
     }
 
+    /** 空调极速刷新通道：只重读空调核心字段并用 dirty 标记确保连续调节不丢最后一次变化。 */
+    private void refreshClimateSoon() {
+        if (!started || closed) return;
+        climateDirty.set(true);
+        if (!climateQueued.compareAndSet(false, true)) return;
+        try {
+            worker.execute(new Runnable() { public void run() {
+                try {
+                    while (!closed && climateDirty.getAndSet(false)) {
+                        collectClimateFast();
+                    }
+                } finally {
+                    climateQueued.set(false);
+                    if (!closed && climateDirty.get()) refreshClimateSoon();
+                }
+            } });
+        } catch (RejectedExecutionException e) { climateQueued.set(false); }
+    }
+
+    private synchronized void collectClimateFast() {
+        if (closed) return;
+        if (pending != null && SystemClock.elapsedRealtime() > pending.deadline)
+            finishCommand("timeout", "未在5秒内获得目标状态读回");
+        if (!permitted() || !sdkReady || propertyManager == null || lastFullState == null) {
+            collectSafely();
+            return;
+        }
+        try {
+            JSONObject state = new JSONObject(lastFullState.toString());
+            state.put("updatedAtMs", System.currentTimeMillis());
+            JSONObject fields = state.getJSONObject("fields");
+            JSONObject climate = state.getJSONObject("climate");
+            add(fields, readField("left", OfficialCarContract.PA_LEFT_TEMP, OfficialCarContract.TEMP, 1, "temp"), "left");
+            add(fields, readField("right", OfficialCarContract.PA_RIGHT_TEMP, OfficialCarContract.TEMP, 4, "temp"), "right");
+            add(fields, readField("fan", OfficialCarContract.PA_FAN, OfficialCarContract.FAN, 0, "fan"), "fan");
+            add(fields, readField("auto", OfficialCarContract.PA_AUTO, OfficialCarContract.AUTO, 0, "switch"), "auto");
+            add(fields, readField("ac", OfficialCarContract.PA_AC, OfficialCarContract.AC, 0, "switch"), "ac");
+            add(fields, readField("power", OfficialCarContract.PA_POWER, OfficialCarContract.POWER, 0, "switch"), "power");
+            add(fields, readField("sync", OfficialCarContract.PA_SYNC, OfficialCarContract.SYNC, 0, "switch"), "sync");
+            add(fields, readField("recirc", OfficialCarContract.PA_RECIRC, OfficialCarContract.CIRCULATION, 0, "switch"), "recirc");
+            add(fields, readField("frontDefrostMax", OfficialCarContract.PA_FRONT_MAX, OfficialCarContract.FRONT_MAX, 0, "switch"), "frontDefrostMax");
+            add(fields, readField("rearDefrost", OfficialCarContract.PA_REAR_DEFROST, OfficialCarContract.REAR_DEFROST, 0, "switch"), "rearDefrost");
+            add(fields, readField("blowing", OfficialCarContract.PA_BLOWING, OfficialCarContract.BLOWING, 0, "blowing"), "blowing");
+            if (fields.getJSONObject("power").optBoolean("valid"))
+                lastPowerField = fields.getJSONObject("power");
+            for (String key : new String[]{"left", "right", "fan", "auto", "ac", "power", "sync", "recirc", "frontDefrostMax", "rearDefrost", "blowing"}) {
+                JSONObject field = fields.getJSONObject(key);
+                if (field.optBoolean("valid")) {
+                    climate.put(key, field.get("value"));
+                    if (!"frontDefrostMax".equals(key) && !"rearDefrost".equals(key) && !"blowing".equals(key))
+                        retainedClimate.put(key, field.opt("value"));
+                } else if (retainedClimate.has(key)) {
+                    climate.put(key, retainedClimate.opt(key));
+                }
+            }
+            JSONObject capabilities = new JSONObject();
+            boolean anyWritable = false;
+            for (String key : new String[]{"left", "right", "fan", "power", "auto", "ac", "recirc", "sync", "blowing"}) {
+                JSONObject field = fields.getJSONObject(key);
+                boolean writable = freshWritable(field);
+                if ("power".equals(key) && !writable && lastPowerField != null
+                        && Boolean.FALSE.equals(retainedClimate.opt("power"))) {
+                    field = powerFallback(field); writable = freshWritable(field);
+                }
+                anyWritable |= writable;
+                capabilities.put(key, new JSONObject().put("supported", field.optBoolean("supported"))
+                        .put("readable", field.optBoolean("valid") || writable).put("writable", writable));
+            }
+            checkPending(fields);
+            state.put("writable", anyWritable).put("readOnly", false).put("climateCapabilities", capabilities);
+            lastFullState = state;
+            publish(state);
+        } catch (Exception | LinkageError e) {
+            collectSafely();
+        }
+    }
+
     /**
      * 记录「读不到」的原因，但只在**变化时**落盘。
      *
@@ -687,9 +770,16 @@ public final class OfficialCarReader implements VehicleAdapter {
                     }
                 }
             }
-            if (invalidCount > 0)
-                UniLog.w(LogTags.VEHICLE, "部分字段未取得有效读数", "invalidCount", invalidCount,
-                        "validCount", validCount, "details", invalidDetail.toString());
+            if (invalidCount > 0) {
+                String detailStr = invalidDetail.toString();
+                if (!detailStr.equals(lastInvalidDetail)) {
+                    lastInvalidDetail = detailStr;
+                    UniLog.w(LogTags.VEHICLE, "部分字段未取得有效读数", "invalidCount", invalidCount,
+                            "validCount", validCount, "details", detailStr);
+                }
+            } else {
+                lastInvalidDetail = "";
+            }
             if (unsupported.length() > 0)
                 UniLog.i(LogTags.VEHICLE, "功能不受支持", "features", unsupported.toString());
             // A Fahrenheit car would silently lose the temperature write contract.
@@ -728,6 +818,7 @@ public final class OfficialCarReader implements VehicleAdapter {
             state.put("memory", new JSONObject(memoryState.toString()));
             state.put("connected", true).put("validFieldCount", validCount)
                     .put("reason", validCount > 0 ? "已读取官方车辆状态；按各项能力接受用户操作" : "服务已连接，字段尚无有效读数");
+            lastFullState = state;
             publish(state);
             // 读到了就把「读不到」的原因清掉，下次再坏会重新记一条。
             lastUnavailableReason = "";
@@ -955,9 +1046,13 @@ public final class OfficialCarReader implements VehicleAdapter {
                 throw new IllegalStateException("DRIVER_ZONE_CHANGED");
             double min = 16, max = 31, step = 0.5;
             if ("temp-up".equals(action) || "temp-down".equals(action)) {
-                min = ((Number) call(functions, "getCustomizeFunctionValue", new Class<?>[]{int.class}, OfficialCarContract.TEMP_MIN)).doubleValue();
-                max = ((Number) call(functions, "getCustomizeFunctionValue", new Class<?>[]{int.class}, OfficialCarContract.TEMP_MAX)).doubleValue();
-                step = ((Number) call(functions, "getCustomizeFunctionValue", new Class<?>[]{int.class}, OfficialCarContract.TEMP_STEP)).doubleValue();
+                if (cachedTempEpoch != epoch || Double.isNaN(cachedTempMin) || Double.isNaN(cachedTempMax) || Double.isNaN(cachedTempStep)) {
+                    cachedTempMin = ((Number) call(functions, "getCustomizeFunctionValue", new Class<?>[]{int.class}, OfficialCarContract.TEMP_MIN)).doubleValue();
+                    cachedTempMax = ((Number) call(functions, "getCustomizeFunctionValue", new Class<?>[]{int.class}, OfficialCarContract.TEMP_MAX)).doubleValue();
+                    cachedTempStep = ((Number) call(functions, "getCustomizeFunctionValue", new Class<?>[]{int.class}, OfficialCarContract.TEMP_STEP)).doubleValue();
+                    cachedTempEpoch = epoch;
+                }
+                min = cachedTempMin; max = cachedTempMax; step = cachedTempStep;
             }
             OfficialCarCommand plan = OfficialCarCommand.plan(action, zone, mode, fresh.opt("value"), driver, min, max, step);
             if (plan == null) throw new IllegalArgumentException("COMMAND_VALUE_OR_RANGE");
@@ -976,6 +1071,21 @@ public final class OfficialCarReader implements VehicleAdapter {
                 accepted = call(functions, "setFunctionValue", new Class<?>[]{int.class, int.class}, plan.function, plan.intValue);
             }
             if (!Boolean.TRUE.equals(accepted)) throw new IllegalStateException("SDK_REJECTED");
+            if ("power".equals(key) && Boolean.TRUE.equals(plan.expected)) {
+                // 领克 05 空调关闭状态下单独发 POWER=1 可能不会唤醒 ECU；
+                // 按关机前记住的 retainedClimate 自动补发 AUTO=1 或上次手动风量档位唤醒。
+                try {
+                    if (retainedClimate.optBoolean("auto", true)) {
+                        call(functions, "setFunctionValue", new Class<?>[]{int.class, int.class},
+                                OfficialCarContract.AUTO, 1);
+                    } else {
+                        int savedFan = retainedClimate.optInt("fan", 2);
+                        if (savedFan < 1 || savedFan > 7) savedFan = 2;
+                        call(functions, "setFunctionValue", new Class<?>[]{int.class, int.class},
+                                OfficialCarContract.FAN, OfficialCarContract.FAN + savedFan);
+                    }
+                } catch (Throwable ignored) {}
+            }
             pending = new PendingCommand(id, key, plan.expected, fresh.optLong("sourceTimestampNanos"), epoch);
             commandStatus(id, key, "sent", "已发送，等待状态读回");
             UniLog.i(LogTags.VEHICLE, "写入已发送，等待状态读回", "id", id, "key", key,
@@ -983,7 +1093,7 @@ public final class OfficialCarReader implements VehicleAdapter {
                     "temperature", plan.temperature);
             UniLog.done(LogTags.VEHICLE, "vehicle/command", "id", id, "key", key,
                     "function", plan.function, "zone", plan.zone);
-            refreshSoon();
+            refreshClimateSoon();
         } catch (Exception | LinkageError e) {
             pending = null; commandStatus(id, key, "failed", failure(e)); commandBusy.set(false);
             UniLog.fail(LogTags.VEHICLE, "vehicle/command", "id", id, "key", key, "error", failure(e));
@@ -1212,7 +1322,7 @@ public final class OfficialCarReader implements VehicleAdapter {
         subscribed = true;
         try {
             Class<?> type = Class.forName(OfficialCarContract.FUNCTION_WATCHER);
-            Object listener = proxy(type, new Callback() { public void event(String name, Object[] args) { refreshSoon(); } });
+            Object listener = proxy(type, new Callback() { public void event(String name, Object[] args) { refreshClimateSoon(); } });
             Object registered = call(functions, "registerFunctionValueWatcher", new Class<?>[]{int[].class, type}, OfficialCarContract.WATCHED_FUNCTIONS.clone(), listener);
             if (!Boolean.TRUE.equals(registered)) throw new IllegalStateException("WATCHER_REJECTED");
             registrations.add(new Registration(functions, type, listener, "unregisterFunctionValueWatcher"));
