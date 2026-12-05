@@ -78,7 +78,9 @@ public final class SteeringKeyPolicy {
             case MEDIA_PAUSE: return "pause";
             case R_MEDIA_NEXT: case R_SEEK_NEXT: case MEDIA_NEXT: return "next";
             case R_MEDIA_PREVIOUS: case MEDIA_PREVIOUS: return "previous";
-            case PANEL_HOME: case KEY_HOME: return "home";
+            // 实车确认 300001（PANEL_HOME）为驾驶模式按键私有码，误映射到 home 会导致快速切换
+            // 驾驶模式被判为双击 HOME 弹最近任务；真正的实体 HOME 圆键固定走标准 KEY_HOME(3)。
+            case KEY_HOME: return "home";
             default: return "";
         }
     }

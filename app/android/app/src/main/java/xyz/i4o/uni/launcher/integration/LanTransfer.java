@@ -11,6 +11,7 @@ import android.provider.Settings;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Inet4Address;
@@ -21,6 +22,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.URLDecoder;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
@@ -244,6 +246,23 @@ public final class LanTransfer {
                     byte[] body = notesJson().toString().getBytes("UTF-8");
                     writeHead(out, "200 OK", "application/json; charset=utf-8", body.length);
                     out.write(body);
+                } else if ("/car-files".equals(path)) {
+                    String root = queryParam(query, "root");
+                    String sub = queryParam(query, "sub");
+                    byte[] body = listCarFilesJson(root, sub).toString().getBytes("UTF-8");
+                    writeHead(out, "200 OK", "application/json; charset=utf-8", body.length);
+                    out.write(body);
+                } else if ("/car-download".equals(path)) {
+                    String root = queryParam(query, "root");
+                    String sub = queryParam(query, "sub");
+                    File target = resolveCarPath(root, sub);
+                    if (target == null || !target.isFile() || !target.canRead()) {
+                        writeHead(out, "404 Not Found", "text/plain; charset=utf-8", 0);
+                    } else {
+                        streamFileDownload(out, target);
+                    }
+                } else if ("/car-diagnostics-latest".equals(path)) {
+                    streamLatestDiagnostics(out);
                 } else {
                     writeHead(out, "404 Not Found", "text/plain; charset=utf-8", 0);
                 }
@@ -976,32 +995,185 @@ public final class LanTransfer {
         return ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("172.");
     }
 
+    private File resolveCarRoot(String root) {
+        String key = root == null ? "" : root.trim().toLowerCase(Locale.ROOT);
+        if ("transfers".equals(key)) return dir;
+        if ("sdcard".equals(key)) return android.os.Environment.getExternalStorageDirectory();
+        File dl = android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS);
+        if ("download".equals(key)) return dl;
+        // 默认 logs：优先 Download/UNI，不存在时退回 Download 根目录
+        File uni = new File(dl, "UNI");
+        return uni.isDirectory() ? uni : dl;
+    }
+
+    private File resolveCarPath(String root, String sub) {
+        try {
+            File base = resolveCarRoot(root);
+            if (base == null) return null;
+            File baseCanon = base.getCanonicalFile();
+            String rel = sub == null ? "" : sub.trim();
+            while (rel.startsWith("/")) rel = rel.substring(1);
+            if (rel.isEmpty()) return baseCanon;
+            File target = new File(baseCanon, rel).getCanonicalFile();
+            String basePath = baseCanon.getPath();
+            String targetPath = target.getPath();
+            if (!targetPath.equals(basePath) && !targetPath.startsWith(basePath + File.separator)) {
+                return null;
+            }
+            return target;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private JSONObject listCarFilesJson(String root, String sub) {
+        JSONObject res = new JSONObject();
+        JSONArray items = new JSONArray();
+        String key = (root == null || root.trim().isEmpty()) ? "logs" : root.trim().toLowerCase(Locale.ROOT);
+        String rel = sub == null ? "" : sub.trim();
+        while (rel.startsWith("/")) rel = rel.substring(1);
+        try {
+            File target = resolveCarPath(key, rel);
+            res.put("root", key).put("sub", rel).put("path", target == null ? "" : target.getAbsolutePath());
+            if (target != null && target.isDirectory()) {
+                File[] listed = target.listFiles();
+                if (listed != null) {
+                    List<File> dirs = new ArrayList<>();
+                    List<File> files = new ArrayList<>();
+                    for (File f : listed) {
+                        if (f == null) continue;
+                        if (f.isDirectory()) dirs.add(f);
+                        else if (f.isFile()) files.add(f);
+                    }
+                    Collections.sort(dirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                    Collections.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                    int count = 0;
+                    for (File d : dirs) {
+                        if (count++ >= 300) break;
+                        items.put(new JSONObject().put("name", d.getName()).put("isDir", true)
+                                .put("size", 0L).put("time", d.lastModified()));
+                    }
+                    for (File f : files) {
+                        if (count++ >= 300) break;
+                        items.put(new JSONObject().put("name", f.getName()).put("isDir", false)
+                                .put("size", f.length()).put("time", f.lastModified()));
+                    }
+                }
+            }
+            res.put("items", items);
+        } catch (Throwable e) {
+            try { res.put("error", e.getMessage()); res.put("items", items); } catch (Exception ignored) {}
+        }
+        return res;
+    }
+
+    private void streamFileDownload(OutputStream out, File target) throws Exception {
+        String name = target.getName();
+        String encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+        String asciiFallback = name.replaceAll("[^\\x20-\\x7E]", "_").replace("\"", "_");
+        long len = target.length();
+        String head = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: application/octet-stream\r\n"
+                + "Content-Length: " + len + "\r\n"
+                + "Content-Disposition: attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + encoded + "\r\n"
+                + "Connection: close\r\n\r\n";
+        out.write(head.getBytes("UTF-8"));
+        byte[] buf = new byte[65536];
+        try (FileInputStream fis = new FileInputStream(target)) {
+            int n;
+            while ((n = fis.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+        }
+    }
+
+    private void streamLatestDiagnostics(OutputStream out) throws Exception {
+        xyz.i4o.uni.launcher.log.Diagnostics.Result result = xyz.i4o.uni.launcher.log.Diagnostics.export(context);
+        if (result == null || !result.ok()) {
+            byte[] err = ("导出失败：" + (result == null ? "未知错误" : result.reason)).getBytes("UTF-8");
+            writeHead(out, "500 Internal Server Error", "text/plain; charset=utf-8", err.length);
+            out.write(err);
+            return;
+        }
+        if (result.uri != null) {
+            String name = result.displayPath.contains("/")
+                    ? result.displayPath.substring(result.displayPath.lastIndexOf('/') + 1)
+                    : "uni-logs.zip";
+            String encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+            String head = "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: application/zip\r\n"
+                    + "Content-Length: " + result.bytes + "\r\n"
+                    + "Content-Disposition: attachment; filename=\"" + name + "\"; filename*=UTF-8''" + encoded + "\r\n"
+                    + "Connection: close\r\n\r\n";
+            out.write(head.getBytes("UTF-8"));
+            byte[] buf = new byte[65536];
+            try (InputStream is = context.getContentResolver().openInputStream(result.uri)) {
+                if (is != null) {
+                    int n;
+                    while ((n = is.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
+            return;
+        }
+        File file = new File(android.os.Environment.getExternalStorageDirectory(), result.displayPath);
+        if (file.isFile() && file.canRead()) {
+            streamFileDownload(out, file);
+        } else {
+            byte[] err = ("已导出到 " + result.displayPath + "，但无法直接读取").getBytes("UTF-8");
+            writeHead(out, "404 Not Found", "text/plain; charset=utf-8", err.length);
+            out.write(err);
+        }
+    }
+
     private static String page() {
         return "<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\">"
-            + "<title>向车机传文件</title><style>"
+            + "<title>车机文件互传</title><style>"
             + "*{box-sizing:border-box}body{margin:0;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;"
             + "background:#0d1117;color:#e6edf3;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}"
-            + ".card{width:100%;max-width:420px;background:#161b22;border:1px solid #30363d;border-radius:16px;padding:28px 22px;text-align:center}"
-            + "h1{font-size:20px;margin:0 0 6px}p{color:#8b949e;font-size:13px;margin:0 0 22px}"
+            + ".card{width:100%;max-width:460px;background:#161b22;border:1px solid #30363d;border-radius:16px;padding:26px 20px;text-align:center}"
+            + "h1{font-size:20px;margin:0 0 6px}p{color:#8b949e;font-size:13px;margin:0 0 18px}"
             + "label{display:block;padding:14px;border:1px dashed #30363d;border-radius:12px;font-size:14px;color:#79c0ff;"
             + "word-break:break-all;margin-bottom:16px;cursor:pointer}"
-            + "button{width:100%;padding:14px;border:0;border-radius:12px;background:#238636;color:#fff;font-size:16px;cursor:pointer}"
-            + "button:active{opacity:.85}#s{margin-top:16px;font-size:13px;color:#8b949e;min-height:18px}"
+            + "button{width:100%;padding:13px;border:0;border-radius:12px;background:#238636;color:#fff;font-size:15px;cursor:pointer}"
+            + "button:active{opacity:.85}#s{margin-top:14px;font-size:13px;color:#8b949e;min-height:18px}"
             + "#f{display:none}"
-            + ".sep{height:1px;background:#30363d;margin:26px 0 22px}"
+            + ".sep{height:1px;background:#30363d;margin:24px 0 20px}"
             + "h2{font-size:16px;margin:0 0 6px}"
             + "#u{width:100%;padding:13px 14px;border-radius:12px;border:1px solid #30363d;background:#0d1117;color:#e6edf3;"
             + "font-size:14px;margin-bottom:14px}#u::placeholder{color:#6e7681}"
             + "#dl{background:#1f6feb}#s2{margin-top:14px;font-size:13px;color:#8b949e;min-height:18px}"
-            + "#t{width:100%;min-height:96px;padding:12px 14px;border-radius:12px;border:1px solid #30363d;"
+            + "#t{width:100%;min-height:88px;padding:12px 14px;border-radius:12px;border:1px solid #30363d;"
             + "background:#0d1117;color:#e6edf3;font-size:14px;font-family:inherit;resize:vertical;margin-bottom:14px}"
             + "#t::placeholder{color:#6e7681}#tx{background:#6e40c9}#s3{margin-top:14px;font-size:13px;color:#8b949e;min-height:18px}"
+            + ".tabs{display:flex;gap:6px;margin:12px 0 10px}.tab{flex:1;padding:8px 4px;font-size:12px;border-radius:8px;background:#21262d;color:#c9d1d9;border:1px solid #30363d}"
+            + ".tab.on{background:#14cba8;color:#0d1117;font-weight:600;border-color:#14cba8}"
+            + "#logbtn{background:#0e7490;margin-bottom:10px}"
+            + ".crumb{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#8b949e;margin-bottom:8px;text-align:left;gap:8px}"
+            + ".upbtn{width:auto;padding:4px 10px;font-size:12px;background:#21262d;color:#79c0ff;border-radius:6px}"
+            + ".flist{max-height:260px;overflow-y:auto;text-align:left;border:1px solid #30363d;border-radius:10px;background:#0d1117}"
+            + ".frow{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #21262d;gap:8px;font-size:13px}"
+            + ".frow:last-child{border-bottom:0}.fname{flex:1;word-break:break-all;color:#e6edf3}"
+            + ".fmeta{font-size:11px;color:#8b949e;display:block;margin-top:2px}"
+            + ".fbtn{width:auto;padding:5px 10px;font-size:12px;border-radius:6px;background:#1f6feb;color:#fff;text-decoration:none;white-space:nowrap}"
+            + ".dirlink{color:#79c0ff;cursor:pointer;text-decoration:none}"
             + "</style></head><body><div class=\"card\">"
             + "<h1>向车机传文件</h1><p>选择 APK，点击上传，车机端可选择安装</p>"
             + "<label for=\"f\" id=\"pick\">点击选择 APK 文件（QQ 下载的 .apk.1 也可以）</label>"
             + "<input type=\"file\" id=\"f\" accept=\".apk,.apk.1,application/vnd.android.package-archive,application/octet-stream\">"
             + "<button id=\"go\" disabled>上传</button><div id=\"s\"></div>"
+            + "<div class=\"sep\"></div>"
+            + "<h2>从车机拉取文件 / 日志</h2><p>浏览车机存储并直接下载到手机或电脑</p>"
+            + "<button id=\"logbtn\" onclick=\"location.href='/car-diagnostics-latest'\">一键导出并下载最新诊断日志</button>"
+            + "<div class=\"tabs\">"
+            + "<button class=\"tab on\" data-r=\"logs\">日志</button>"
+            + "<button class=\"tab\" data-r=\"download\">Download</button>"
+            + "<button class=\"tab\" data-r=\"sdcard\">车机存储</button>"
+            + "<button class=\"tab\" data-r=\"transfers\">已传文件</button>"
+            + "</div>"
+            + "<div class=\"crumb\"><span id=\"cpath\">加载中…</span><button id=\"upbtn\" class=\"upbtn\" style=\"display:none\">上级目录</button></div>"
+            + "<div id=\"flist\" class=\"flist\"></div>"
             + "<div class=\"sep\"></div>"
             + "<h2>发一段文本到车机</h2><p>地址、口令、笔记都行；车机上点一下就能复制</p>"
             + "<textarea id=\"t\" placeholder=\"在这里粘贴文本…\"></textarea>"
@@ -1020,6 +1192,25 @@ public final class LanTransfer {
             + "s.textContent=/\\.apk\\.\\d{1,2}$/i.test(file.name)?'完成 ✓ 已按 .apk 保存，可在车机安装':'完成 ✓ 可在车机选择安装';}"
             + "else{s.textContent='失败 ('+x.status+')';go.disabled=false;}};"
             + "x.onerror=function(){s.textContent='网络错误，请重试';go.disabled=false;};x.send(file);};"
+            + "var curRoot='logs',curSub='',flist=document.getElementById('flist'),cpath=document.getElementById('cpath'),upbtn=document.getElementById('upbtn');"
+            + "function fmtSz(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(1)+' MB';}"
+            + "function esc(str){return str.replace(/[&<>\"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[m];});}"
+            + "function loadCar(r,sub){curRoot=r;curSub=sub||'';flist.innerHTML='<div class=\"frow\">加载中…</div>';"
+            + "document.querySelectorAll('.tab').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-r')===r);});"
+            + "upbtn.style.display=curSub?'inline-block':'none';"
+            + "var x=new XMLHttpRequest();x.open('GET','/car-files?root='+encodeURIComponent(r)+'&sub='+encodeURIComponent(curSub));"
+            + "x.onload=function(){try{var d=JSON.parse(x.responseText);cpath.textContent=d.path||r;"
+            + "var arr=d.items||[];if(!arr.length){flist.innerHTML='<div class=\"frow\" style=\"color:#8b949e\">目录为空</div>';return;}"
+            + "flist.innerHTML=arr.map(function(it){var next=curSub?(curSub+'/'+it.name):it.name;"
+            + "if(it.isDir){return '<div class=\"frow\"><a class=\"fname dirlink\" href=\"#\" data-n=\"'+esc(next)+'\">📁 '+esc(it.name)+'</a></div>';}"
+            + "return '<div class=\"frow\"><div class=\"fname\">📄 '+esc(it.name)+'<span class=\"fmeta\">'+fmtSz(it.size)+'</span></div>'"
+            + "+'<a class=\"fbtn\" href=\"/car-download?root='+encodeURIComponent(curRoot)+'&sub='+encodeURIComponent(next)+'\">下载</a></div>';}).join('');"
+            + "flist.querySelectorAll('.dirlink').forEach(function(a){a.onclick=function(e){e.preventDefault();loadCar(curRoot,a.getAttribute('data-n'));};});"
+            + "}catch(e){flist.innerHTML='<div class=\"frow\" style=\"color:#f85149\">读取失败</div>';}};"
+            + "x.onerror=function(){flist.innerHTML='<div class=\"frow\" style=\"color:#f85149\">网络错误</div>';};x.send();}"
+            + "document.querySelectorAll('.tab').forEach(function(b){b.onclick=function(){loadCar(b.getAttribute('data-r'),'');};});"
+            + "upbtn.onclick=function(){var i=curSub.lastIndexOf('/');loadCar(curRoot,i>=0?curSub.slice(0,i):'');};"
+            + "loadCar('logs','');"
             + "var t=document.getElementById('t'),tx=document.getElementById('tx'),s3=document.getElementById('s3');"
             + "tx.onclick=function(){var v=t.value;"
             + "if(!v.trim()){s3.textContent='先粘贴一段文本';return;}"
