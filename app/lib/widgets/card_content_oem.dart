@@ -28,6 +28,21 @@ class _BodyCard extends StatelessWidget {
   }
 }
 
+String _gib(num bytes) => (bytes / (1024 * 1024 * 1024)).toStringAsFixed(1);
+
+/// 清理卡的大数字：已用运行内存。原生没给读数时保持「—」，不编数字。
+String _memoryUsed(Map<String, dynamic> memory) {
+  final used = memory['usedBytes'] as num?;
+  return used == null ? '—' : _gib(used);
+}
+
+/// 大数字下面那行：有总容量就写「已用 / 共 N GB」，否则退回原来的文案。
+String _memoryDetail(Map<String, dynamic> memory) {
+  final total = memory['totalBytes'] as num?;
+  if (memory['usedBytes'] == null || total == null) return '释放运行内存';
+  return '已用 / 共 ${_gib(total)} GB';
+}
+
 String _calendarDetail(Map<String, dynamic> calendar) {
   if (calendar['authorized'] != true) return '轻触授权读取系统日历';
   if (calendar['eventAvailable'] != true) return '系统日历';
@@ -53,6 +68,11 @@ class _OemCard extends StatelessWidget {
     final account =
         mapOf(mapOf(controller.native.value['systemStatus'])['account']);
     final calendar = mapOf(controller.native.value['calendar']);
+    // 内存读数：原生 `SystemStatusAdapter` 每 2 秒采一次（桌面切后台降到 30 秒），
+    // 最近任务面板底部用的是同一份数据。清理卡以前把大数字写死成「—」，占一整
+    // 格却什么都不说（用户 2026-12-05）。
+    final memory =
+        mapOf(mapOf(controller.native.value['systemStatus'])['memory']);
     return LayoutBuilder(builder: (context, box) {
       // 账号卡按 4×6 排（头像 + 4 行键值 + 主按钮），压到 4×3 时整块等比缩小
       // 会糊成一团，所以它的紧凑档门槛按 4×6 的高度来定：4×3 直接走紧凑版式
@@ -108,13 +128,31 @@ class _OemCard extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                      Text('—',
-                          style: TextStyle(
-                              fontSize: Design.px(editing ? 46 : 68),
-                              height: 1,
-                              fontWeight: FontWeight.w300)),
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text(_memoryUsed(memory),
+                                    key: const ValueKey('cleanup-memory-used'),
+                                    style: TextStyle(
+                                        fontSize: Design.px(editing ? 46 : 68),
+                                        height: 1,
+                                        fontWeight: FontWeight.w300)),
+                                if (memory['usedBytes'] != null) ...[
+                                  SizedBox(width: Design.px(8)),
+                                  Text('GB',
+                                      style: TextStyle(
+                                          fontSize:
+                                              Design.px(editing ? 16 : 20),
+                                          color: s.muted)),
+                                ],
+                              ])),
                       SizedBox(height: Design.px(14)),
-                      Text('释放运行内存',
+                      Text(_memoryDetail(memory),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

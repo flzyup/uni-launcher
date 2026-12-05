@@ -178,6 +178,19 @@ Future<void> main() async {
   final gateway = _PreviewGateway();
   // 必须在 initialize() 之前塞进去，bootstrap() 返回的是 state 的副本。
   gateway.state = {...gateway.state, 'vehicle': _demoVehicle()};
+  // 系统状态：清理卡要读 `systemStatus.memory`（原生每 2 秒采一次），假网关
+  // 没有这份数据，卡上只能看到「—」。给一份固定读数，版式和数字都能看。
+  gateway.state = {
+    ...gateway.state,
+    'systemStatus': {
+      ...Map<String, dynamic>.from(
+          (gateway.state['systemStatus'] as Map?) ?? const {}),
+      'memory': {
+        'totalBytes': 8 * 1024 * 1024 * 1024,
+        'usedBytes': (5.2 * 1024 * 1024 * 1024).round(),
+      },
+    },
+  };
   // UNI_PREVIEW_MEDIA=<起始秒数>：假数据本来没有播放时间轴，进度恒为 0，
   // 底栏流体进度就永远贴在左边缘。默认给 45 秒起点，让进度条一直在走；
   // 想从特定位置看形态再覆盖这个值。

@@ -279,6 +279,32 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('two-row ring cards keep a readout beside the ring', (t) async {
+    final native = vehicleGalleryFixture();
+    // 2 行高（compact）：右列以前整块不画，只剩左边一个环。
+    await t.pumpWidget(surface(
+        BatteryCard(native: native, nowMs: () => vehicleGalleryNow),
+        size: const Size(480, 220)));
+    await t.pumpAndSettle();
+    expect(find.text('综合续航'), findsOneWidget);
+    expect(find.text('426'), findsOneWidget);
+    expect(find.text('总里程'), findsOneWidget);
+    // 明细行仍然只在 3 行档出现，别把 2 行卡塞满。
+    expect(find.text('驾驶模式'), findsNothing);
+
+    await t.pumpWidget(surface(
+        AirQualityCard(native: native, nowMs: () => vehicleGalleryNow),
+        size: const Size(480, 220)));
+    await t.pumpAndSettle();
+    expect(
+        t.widget<Text>(find.byKey(const ValueKey('vehicle-value-pm25'))).data,
+        '12');
+    expect(find.text('净化'), findsOneWidget);
+    expect(find.text('温度'), findsNothing);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
       'all cards fit minimum and edit space across scale theme glass and corners',
       (t) async {
