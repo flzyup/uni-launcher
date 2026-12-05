@@ -18,6 +18,7 @@ import 'package:uni_launcher/widgets/media_artwork.dart';
 import 'package:uni_launcher/widgets/integration_settings.dart';
 import 'package:uni_launcher/model/card_layout.dart';
 import 'package:uni_launcher/widgets/lyrics_view.dart';
+import 'package:uni_launcher/widgets/liquid_material.dart';
 import 'fake_gateway.dart';
 import 'package:uni_launcher/widgets/recent_tasks_panel.dart';
 import 'package:uni_launcher/widgets/desktop.dart';
@@ -227,7 +228,7 @@ void main() {
     expect(t.takeException(), isNull);
     c.dispose();
   });
-  testWidgets('all-app pressed material exactly matches the icon frame',
+  testWidgets('all-app tile is a bare icon: hit area matches the icon, no plate',
       (t) async {
     final (c, _) = await setup(t);
     c.beginEdit();
@@ -241,14 +242,22 @@ void main() {
     final ink = find.byKey(const ValueKey('app-icon-ink-test.player'));
     expect(frame, findsOneWidget);
     expect(ink, findsOneWidget);
-    expect(t.widget<Material>(frame).shape, isA<RoundedRectangleBorder>());
+    // 图标本体就是命中区：外面不再有底板，所以底板必须是全透明的 Material。
+    final plate = t.widget<Material>(frame);
+    expect(plate.shape, isA<RoundedRectangleBorder>());
+    expect(plate.color, Colors.transparent);
     expect(t.getSize(frame).width, t.getSize(frame).height);
-    expect(t.getSize(frame).width, greaterThan(80));
+    expect(t.getSize(frame).width, greaterThan(90));
     expect(t.getSize(ink), t.getSize(frame));
     expect(t.getTopLeft(ink), t.getTopLeft(frame));
     expect(t.getBottomRight(ink), t.getBottomRight(frame));
     expect(t.getTopLeft(find.text('测试播放器')).dy,
         greaterThan(t.getBottomRight(ink).dy));
+    // 液态玻璃皮肤下也只剩图标：这层磨砂壳就是被去掉的那个「框」。
+    expect(
+        find.descendant(
+            of: frame, matching: find.byType(LiquidMaterial)),
+        findsNothing);
     expect(t.takeException(), isNull);
   });
   testWidgets('all-app grid ignores unrelated telemetry updates', (t) async {
@@ -565,6 +574,19 @@ void main() {
                   height: size.$4,
                   child: CardContent(card: card, controller: c)))));
       await t.pumpAndSettle();
+      // 大卡档（w ≥ 8 且 h ≥ 5）：整块换播放页版式，卡头、歌词窗与频谱的 key
+      // 都换成 `music-player-*` 那一套（见 _MusicCardFull 的 stageOnly）。
+      if (size.$1 >= 8 && size.$2 >= 5) {
+        expect(find.text('正在播放'), findsNothing);
+        expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
+        expect(find.byKey(const ValueKey('music-player-lyrics')), findsOneWidget);
+        expect(find.byType(AudioSpectrum), findsOneWidget);
+        expect(find.byType(MediaArtwork), findsWidgets);
+        // 播放页那套圆键（54 / 72）而不是卡片的三颗小键。
+        expect(find.byKey(const ValueKey('music-player-toggle')), findsOneWidget);
+        expect(t.takeException(), isNull);
+        continue;
+      }
       final draft = size.$1 == 4 && size.$2 >= 4;
       // 「正在播放」是卡片头上来源标识的副标题；稿子尺寸没有卡片头。
       expect(find.text('正在播放'), draft ? findsNothing : findsOneWidget);
@@ -786,6 +808,15 @@ void main() {
                           'music', 'music', '音乐', 0, 0, size.$1, size.$2, 0),
                       controller: c)))));
       await t.pump(const Duration(milliseconds: 200));
+      // 大卡档走播放页版式：标题是 `music-player-title`（单行 ellipsis），
+      // 没有跑马灯那套 `music-card-*` key。
+      if (size.$1 >= 8 && size.$2 >= 5) {
+        final title = t.widget<Text>(find.byKey(const ValueKey('music-player-title')));
+        expect(title.maxLines, 1);
+        expect(title.overflow, TextOverflow.ellipsis);
+        expect(t.takeException(), isNull);
+        continue;
+      }
       // 稿子的 4×4+ 把专辑并进副标题那行，没有独立的 music-card-album。
       final draft = size.$1 == 4 && size.$2 >= 4;
       for (final key in [

@@ -187,12 +187,14 @@ void main() {
   });
 
   testWidgets('两个按钮按 1.5 倍基准尺寸绘制', (tester) async {
-    // 4×3 走「普通」版式：scale 固定 1，按钮尺寸就是基准 × 放大倍数。
+    // 4×2 走两行档：scale 固定 1，按钮尺寸就是基准 × 放大倍数。
+    // （4×3 的三行档从 2026-11-27 起不挂这两颗键：右侧那列扣掉封面只剩
+    // 一百出头，两颗键会把「午夜立交」挤成「立交」。）
     await pumpMusicCard(tester, {
       'actionCaps': {'favorite': true, 'playMode': true},
       'favorited': true,
       'playMode': 'REPEAT_ONE',
-    }, w: 4, h: 3);
+    }, w: 4, h: 2);
     // 这里量到的是**画布单位**（桌面画布 1600 宽），不是 1920 视口的物理像素：
     // 47.5 = Design.px(38) × 1.5。放到 1920 的真机上再乘 1.2 倍。
     final expected = Design.px(38) * MusicActionButtons.sizeFactor;
@@ -210,7 +212,16 @@ void main() {
   testWidgets('放大后各版式都不溢出', (tester) async {
     // RenderFlex 溢出在 flutter_test 里会直接判失败，这里逐个版式过一遍：
     // 4×1（一格档，自己画歌名没有按钮）/ 4×2 两行档 / 4×3 / 4×4 稿子 f1 / 8×6 大卡。
-    for (final size in const [(4, 1), (4, 2), (4, 3), (4, 4), (8, 6)]) {
+    for (final size in const [
+      (4, 1),
+      (4, 2),
+      (4, 3),
+      (5, 3),
+      (4, 4),
+      (5, 4),
+      (5, 5),
+      (8, 6),
+    ]) {
       await pumpMusicCard(tester, {
         'actionCaps': {'favorite': true, 'playMode': true},
         'favorited': true,
@@ -304,5 +315,50 @@ void main() {
     expect(find.byKey(const ValueKey('music-favorite-button')), findsNothing);
     // 键不画，播放键还在
     expect(find.byKey(const ValueKey('music-card-compact-play')), findsOneWidget);
+  });
+
+  testWidgets('两列档：收藏贴左、播放模式贴右、播放键居中', (tester) async {
+    // 用户 2026-11-27 定的版式：两颗动作键从歌名旁边拆开，分列传输键两侧，
+    // 传输键靠两个等宽空槽居中。5×5 起改走大卡档（铺满页版式）后，两列档
+    // 只剩 9 格宽以上的 4 行矮卡，高度只够中间那颗播放键。
+    await pumpMusicCard(tester, {
+      'actionCaps': {'favorite': true, 'playMode': true},
+      'favorited': true,
+      'playMode': 'REPEAT_ONE',
+    }, w: 9, h: 4);
+    final heart =
+        tester.getCenter(find.byKey(const ValueKey('music-favorite-button')));
+    final mode = tester
+        .getCenter(find.byKey(const ValueKey('music-play-mode-button')));
+    final play =
+        tester.getCenter(find.byKey(const ValueKey('music-card-transport-play')));
+
+    // 一行的顺序：收藏 → 播放 → 播放模式
+    expect(heart.dx, lessThan(play.dx));
+    expect(play.dx, lessThan(mode.dx));
+
+    // 同一水平线
+    expect(heart.dy, closeTo(play.dy, 1));
+    expect(mode.dy, closeTo(play.dy, 1));
+
+    // 播放键居中：正好在整行的水平中点，两侧留白相等
+    final row =
+        tester.getRect(find.byKey(const ValueKey('music-card-controls')));
+    expect(play.dx, closeTo(row.center.dx, 1));
+    expect(heart.dx - row.left, closeTo(row.right - mode.dx, 1.5));
+  });
+
+  testWidgets('稿子档三颗传输键的间距与铺满页同比例', (tester) async {
+    // 用户 2026-11-28：「这三个图标的间距也跟铺满页的图标间距统一一下」。
+    // 铺满页是侧键 54 / 键距 44（比值 .815）；卡片原来写死 dz(10)，挤成一坨。
+    await pumpMusicCard(tester, const {}, w: 3, h: 6);
+    final prev = tester
+        .getRect(find.byKey(const ValueKey('music-card-transport-previous')));
+    final play =
+        tester.getRect(find.byKey(const ValueKey('music-card-transport-play')));
+    final next =
+        tester.getRect(find.byKey(const ValueKey('music-card-transport-next')));
+    expect((play.left - prev.right) / prev.width, closeTo(44 / 54, .02));
+    expect(next.left - play.right, closeTo(play.left - prev.right, .5));
   });
 }

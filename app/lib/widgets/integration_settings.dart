@@ -168,7 +168,7 @@ class IntegrationSettings extends StatelessWidget {
                         key: const ValueKey('word-lyric-fill'),
                         label: '词级歌词 · 逐字填充',
                         note: wordTimed
-                            ? '当前音源带逐字时间轴 · 底栏、音乐卡与仪表投屏共用'
+                            ? '当前音源带逐字时间轴 · 音乐卡与仪表投屏共用'
                             : '当前音源只有整句时间戳，逐字填充退回按句高亮',
                         onTap: () => showLauncherToast(
                             context,

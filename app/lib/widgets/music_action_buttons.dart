@@ -42,6 +42,12 @@ class MusicActionButtons extends StatelessWidget {
   /// 但收藏是「一眼看/一下点」的操作，留它、把播放模式交给大一点的版式。
   final bool favoriteOnly;
 
+  /// 只画播放模式，不画收藏。
+  ///
+  /// 两列档把这两颗键拆到传输键的两侧（收藏在左、播放模式在右），
+  /// 由两张单键实例分别摆位，不再是并排的一组。
+  final bool playModeOnly;
+
   /// 相对设计稿基准尺寸的**放大倍数**。
   ///
   /// 车机是 1920×1080 实屏、观看距离又远，19~22 画布的心形/播放模式图标
@@ -55,7 +61,8 @@ class MusicActionButtons extends StatelessWidget {
       required this.controller,
       this.iconSize = 22,
       this.scale = 1,
-      this.favoriteOnly = false});
+      this.favoriteOnly = false,
+      this.playModeOnly = false});
 
   /// 当前音源支不支持收藏。
   bool get _supportsFavorite => _caps['favorite'] == true;
@@ -82,11 +89,29 @@ class MusicActionButtons extends StatelessWidget {
     return null;
   }
 
+  /// 一颗键：裸图标（无圆底），尺寸沿用原来的 1.5 倍放大。
+  Widget _button(
+      {required Key key,
+      required IconData icon,
+      required String label,
+      required Color color,
+      required VoidCallback onTap}) {
+    return IconAction(
+        key: key,
+        icon: icon,
+        label: label,
+        size: Design.px(38) * scale * sizeFactor,
+        iconSize: Design.px(iconSize) * scale * sizeFactor,
+        framed: false,
+        foregroundColor: color,
+        onTap: onTap);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final widgets = <Widget>[];
-    if (_supportsFavorite) {
+    if (_supportsFavorite && !playModeOnly) {
       final known = _favorited != null;
       final filled = _favorited == true;
       // 已收藏 → 强调色实心；未收藏 → 常规弱色空心；不知道 → 更弱的空心。
@@ -95,19 +120,16 @@ class MusicActionButtons extends StatelessWidget {
           : known
               ? s.muted
               : s.disabled;
-      widgets.add(IconAction(
+      widgets.add(_button(
           key: const ValueKey('music-favorite-button'),
           icon: filled ? Icons.favorite : Icons.favorite_border,
           label: filled ? '取消收藏' : '收藏',
-          size: Design.px(38) * scale * sizeFactor,
-          iconSize: Design.px(iconSize) * scale * sizeFactor,
-          framed: false,
-          foregroundColor: color,
+          color: color,
           onTap: () => controller.command('favorite-toggle')));
     }
     if (_supportsPlayMode && !favoriteOnly) {
       final mode = _playMode;
-      widgets.add(IconAction(
+      widgets.add(_button(
           key: const ValueKey('music-play-mode-button'),
           icon: switch (mode) {
             'REPEAT_ONE' => Icons.repeat_one,
@@ -122,11 +144,8 @@ class MusicActionButtons extends StatelessWidget {
             'REPEAT_ALL' => '播放模式：顺序',
             _ => '播放模式：顺序',
           },
-          size: Design.px(38) * scale * sizeFactor,
-          iconSize: Design.px(iconSize) * scale * sizeFactor,
-          framed: false,
           // 模式未知时用更弱的色：此时显示的是「点完会切到的模式」，不是当前模式。
-          foregroundColor: mode == null ? s.disabled : s.muted,
+          color: mode == null ? s.disabled : s.muted,
           onTap: () => controller.command('play-mode-toggle')));
     }
     if (widgets.isEmpty) return const SizedBox.shrink();

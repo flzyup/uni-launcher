@@ -113,6 +113,12 @@ class Appearance {
   final bool dockMusicVisual;
   final bool borderBeam;
 
+  /// 铺满档 / 播放器的背景用当前曲目封面模糊图，而不是玻璃底。
+  ///
+  /// 只影响铺满的那张音乐卡（点卡片进去的整页），桌面上的小卡不受影响：
+  /// 小卡用封面当底会脏，也和其它卡的玻璃观感不统一。
+  final bool artworkBackdrop;
+
   /// 开机落在第几页：`-1` 表示「上次停留的那一页」，其余是 0 起的页索引。
   ///
   /// 这条设置同时决定了一件事：导航卡在别的页上时，桌面一打开就不会去
@@ -133,6 +139,7 @@ class Appearance {
       this.dockMusicFluid = true,
       this.dockMusicVisual = true,
       this.borderBeam = false,
+      this.artworkBackdrop = true,
       this.bootPage = -1,
       this.pageTransition = 'slide',
       this.spectrumStyle = 'segments',
@@ -178,6 +185,9 @@ class Appearance {
             ? json['dockMusicVisual'] as bool
             : true,
         borderBeam: json['borderBeam'] == true,
+        artworkBackdrop: json['artworkBackdrop'] is bool
+            ? json['artworkBackdrop'] as bool
+            : true,
         // 非法值一律回落到「上次停留」，而不是第 1 页：宁可保持默认语义，
         // 也不要把一个读不懂的数字当成用户的明确选择。
         bootPage: json['bootPage'] is num
@@ -240,6 +250,7 @@ class Appearance {
           bool? dockMusicFluid,
           bool? dockMusicVisual,
           bool? borderBeam,
+          bool? artworkBackdrop,
           String? pageTransition,
           String? spectrumStyle,
           String? wallpaper,
@@ -269,6 +280,7 @@ class Appearance {
           dockMusicFluid: dockMusicFluid ?? this.dockMusicFluid,
           dockMusicVisual: dockMusicVisual ?? this.dockMusicVisual,
           borderBeam: borderBeam ?? this.borderBeam,
+          artworkBackdrop: artworkBackdrop ?? this.artworkBackdrop,
           bootPage: (bootPage ?? this.bootPage).clamp(-1, 19),
           pageTransition: pageTransition ?? this.pageTransition,
           spectrumStyle: spectrumStyles.contains(spectrumStyle)
@@ -303,6 +315,7 @@ class Appearance {
         'dockMusicFluid': dockMusicFluid,
         'dockMusicVisual': dockMusicVisual,
         'borderBeam': borderBeam,
+        'artworkBackdrop': artworkBackdrop,
         'bootPage': bootPage,
         'pageTransition': pageTransition,
         'spectrumStyle': spectrumStyle,

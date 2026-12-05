@@ -40,6 +40,7 @@ import 'package:uni_launcher/widgets/file_transfer_popup.dart';
 import 'package:uni_launcher/screens/settings_screen.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/cluster_lyrics_settings.dart';
+import 'package:uni_launcher/widgets/card_content.dart';
 import 'package:uni_launcher/widgets/scene_background.dart';
 
 import '../test/fake_gateway.dart';
@@ -177,6 +178,19 @@ Future<void> main() async {
   final gateway = _PreviewGateway();
   // 必须在 initialize() 之前塞进去，bootstrap() 返回的是 state 的副本。
   gateway.state = {...gateway.state, 'vehicle': _demoVehicle()};
+  // 系统状态：清理卡要读 `systemStatus.memory`（原生每 2 秒采一次），假网关
+  // 没有这份数据，卡上只能看到「—」。给一份固定读数，版式和数字都能看。
+  gateway.state = {
+    ...gateway.state,
+    'systemStatus': {
+      ...Map<String, dynamic>.from(
+          (gateway.state['systemStatus'] as Map?) ?? const {}),
+      'memory': {
+        'totalBytes': 8 * 1024 * 1024 * 1024,
+        'usedBytes': (5.2 * 1024 * 1024 * 1024).round(),
+      },
+    },
+  };
   // UNI_PREVIEW_MEDIA=<起始秒数>：假数据本来没有播放时间轴，进度恒为 0，
   // 底栏流体进度就永远贴在左边缘。默认给 45 秒起点，让进度条一直在走；
   // 想从特定位置看形态再覆盖这个值。
@@ -198,6 +212,25 @@ Future<void> main() async {
       },
     };
   }
+  // UNI_PREVIEW_ARTWORK=<本地图片路径>：假网关的 media 只有标题/艺人，没有
+  // 封面，所有音乐视觉（卡片封面、铺满档背景）都只能看到兜底同心圆。指一张
+  // 本地图，转成 base64 塞进 media.artwork，同时关掉演示模式，走真实渲染路径。
+  final artworkPath = env['UNI_PREVIEW_ARTWORK'];
+  if (artworkPath != null && artworkPath.isNotEmpty) {
+    try {
+      final encoded = base64Encode(File(artworkPath).readAsBytesSync());
+      gateway.state = {
+        ...gateway.state,
+        'mediaDemo': false,
+        'media': {
+          ...Map<String, dynamic>.from(gateway.state['media'] as Map),
+          'artwork': encoded,
+        },
+      };
+    } catch (error) {
+      debugPrint('UNI-Preview artwork: $error');
+    }
+  }
   // UNI_PREVIEW_MEDIA_ACTIONS=favorite|playMode|both：音乐卡上「收藏 / 播放
   // 模式」两个按钮的显示条件只有一条 —— 原生上报的 `actionCaps` 里对应位为
   // true。而假网关的 media 只有标题/艺人/播放态，没有这个字段，所以预览里
@@ -218,6 +251,12 @@ Future<void> main() async {
         'actionCaps': {'favorite': favorite, 'playMode': playMode},
         'favorited': env['UNI_PREVIEW_MEDIA_FAVORITED'] == '1',
         'playMode': env['UNI_PREVIEW_MEDIA_PLAY_MODE'] ?? 'REPEAT_ALL',
+        // 传输键（上一首 / 播放 / 下一首）走 `canPrevious/canToggle/canNext`，
+        // 假网关默认一个都不报，卡片上的键会全画成灰的、看不出层级。
+        'available': true,
+        'canPrevious': true,
+        'canToggle': true,
+        'canNext': true,
       },
     };
   }
@@ -299,6 +338,59 @@ Future<void> main() async {
         ],
       },
     };
+  }
+  // UNI_PREVIEW_APPS_DEMO=1（默认开，=0 关掉）：预览没有安卓的 PackageManager，
+  // `apps` 默认是空的，「全部应用」网格只剩一行空态 —— 改图标版式时看不出效果。
+  // 这里造一份车机上常见的清单，图标是现场画出来的 PNG（渐变圆角方块 + 字），
+  // 走的是和真图标完全相同的 `iconBytes` 渲染路径，不是另一套占位组件。
+  // 只影响预览进程，`test/fake_gateway.dart` 一行不动。
+  if (env['UNI_PREVIEW_APPS_DEMO'] != '0') {
+    // [包名, 名称, 图标字, 标记]；标记 music / system 决定它们进不进音源列表、
+    // 以及「显示系统应用」开关是否能过滤掉。
+    const demo = <List<String>>[
+      ['com.apple.android.music', 'Apple Music', 'A', 'music'],
+      ['com.carmax.store', 'CarMax 车品商城', 'C'],
+      ['com.apple.carplay', 'CarPlay', 'P'],
+      ['com.lynkco.launcher', '领克启动器', '领'],
+      ['com.tencent.qqmusic', 'QQ 音乐', 'Q', 'music'],
+      ['com.geely.launcher', '吉利启动器', '吉'],
+      ['com.tinnove.smartcontrol', '小白智控大师', '智'],
+      ['com.tinnove.desktop', '小白桌面', '小'],
+      ['com.ss.android.ugc.aweme', '抖音短视频', '抖'],
+      ['com.soda.music', '汽水音乐', '汽', 'music'],
+      ['com.baidu.naviauto', '百度地图', '百'],
+      ['com.tinnove.trafficlight', '红绿灯识况', '灯'],
+      ['com.netease.cloudmusic', '网易云音乐', '网', 'music'],
+      ['com.cheji.music', '车载音乐', '乐', 'music'],
+      ['com.kuwo.player', '酷我音乐', '酷', 'music'],
+      ['com.kugou.android.auto', '酷狗音乐', '狗', 'music'],
+      ['com.autonavi.amapauto', '高德地图车机版', '高'],
+      ['com.tencent.qqlive', '腾讯视频', '腾'],
+      ['tv.danmaku.bilibili', '哔哩哔哩', 'B'],
+      ['com.ximalaya.ting.android', '喜马拉雅', '喜'],
+      ['com.android.dialer', '电话', '电', 'system'],
+      ['com.android.settings', '设置', '设', 'system'],
+    ];
+    final apps = <Map<String, dynamic>>[];
+    for (var i = 0; i < demo.length; i++) {
+      final a = demo[i];
+      final flag = a.length > 3 ? a[3] : '';
+      apps.add({
+        'id': '${a[0]}/.Main',
+        'package': a[0],
+        'label': a[1],
+        'enabled': i < demo.length - 2,
+        'isSystem': flag == 'system',
+        'isMusic': flag == 'music',
+        'launchable': true,
+        'canUninstall': flag != 'system',
+        'canChangeEnabled': flag != 'system',
+        // 原生给的是 base64 的 `icon` 字符串，`LauncherController` 会把它解成
+        // `iconBytes`（并顺手删掉原字段）——直接塞 `iconBytes` 会被当无效数据
+        // 剔掉，网格就退回占位图标。这里照原生的形状喂。
+        'icon': base64Encode(await _previewAppIcon(a[2], i)),      });
+    }
+    gateway.state = {...gateway.state, 'apps': apps};
   }
   // UNI_PREVIEW_TRAFFIC=<绿灯秒数>：桌面预览没有高德的信号广播，往假网关塞
   // 一份红绿灯快照，用来看卡片版式。UNI_PREVIEW_TRAFFIC_AGE=<ms> 让它「已经
@@ -472,7 +564,7 @@ Future<void> main() async {
     }
     if (cards.isNotEmpty) controller.cards = cards;
   }
-  // UNI_PREVIEW_PANEL=navigation|music-picker：弹层的触发按钮挂在全局面板里，
+  // UNI_PREVIEW_PANEL=navigation|music|apps：弹层的触发按钮挂在全局面板里，
   // 桌面上没有入口，靠 tap-key 点不到，只能直接开面板。
   runApp(_PreviewHost(
       controller: controller,
@@ -517,6 +609,8 @@ class _PreviewHostState extends State<_PreviewHost> {
           unawaited(showNavigationPicker(ctx, widget.controller));
         } else if (panel == 'music') {
           unawaited(showMusicPicker(ctx, widget.controller));
+        } else if (panel == 'apps') {
+          unawaited(showAppsPanel(ctx, widget.controller));
         }
         await Future<void>.delayed(const Duration(milliseconds: 900));
       }
@@ -543,6 +637,13 @@ class _PreviewHostState extends State<_PreviewHost> {
         debugPrint('UNI-Preview tap-key $name @ $hit');
         await _tapAtGlobal(hit);
         await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+      // UNI_PREVIEW_EDIT=1：先长按进编辑态再拍。编辑态在卡顶压了一条
+      // 64 画布的拖动条，内容区比网格算出来的矮一截——音乐卡在这里溢出过
+      // （2026-11-27），出图对照要能把这一态单独拍下来。
+      if (Platform.environment['UNI_PREVIEW_EDIT'] == '1') {
+        widget.controller.beginEdit();
+        await Future<void>.delayed(const Duration(milliseconds: 800));
       }
       await capture(_canvasKey, shot);
       exit(0);
@@ -952,4 +1053,46 @@ class _PreviewCluster extends ClusterLyrics {
     );
     return _status;
   }
+}
+
+/// 预览用的假应用图标：渐变圆角方块 + 居中白字，直接输出 PNG 字节。
+///
+/// 尺寸按 128 画，和原生 `AppRepository.ICON_PX` 一致：网格里缩到 96 画布
+/// （115 物理像素），预览看到的清晰度和真机是同一档，别用大图骗自己。
+Future<Uint8List> _previewAppIcon(String glyph, int seed) async {
+  const size = 128.0;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  const rect = Rect.fromLTWH(0, 0, size, size);
+  final hue = (seed * 137.0) % 360;
+  final top = HSLColor.fromAHSL(1, hue, .58, .62).toColor();
+  final bottom = HSLColor.fromAHSL(1, (hue + 34) % 360, .66, .40).toColor();
+  final shape = RRect.fromRectAndRadius(rect, const Radius.circular(size * .22));
+  canvas.drawRRect(
+      shape,
+      Paint()
+        ..shader = ui.Gradient.linear(
+            rect.topCenter, rect.bottomCenter, [top, bottom]));
+  // 顶部一层白高光：纯色块看着像占位符，加一道渐变才有「图标」的厚度。
+  canvas.drawRRect(
+      shape,
+      Paint()
+        ..shader = ui.Gradient.linear(rect.topCenter, rect.center,
+            [Colors.white.withValues(alpha: .26), Colors.transparent]));
+  final text = TextPainter(
+      text: TextSpan(
+          text: glyph,
+          style: TextStyle(
+              color: Colors.white,
+              fontSize: size * .40,
+              fontWeight: FontWeight.w600,
+              height: 1)),
+      textDirection: TextDirection.ltr)
+    ..layout();
+  text.paint(canvas, Offset((size - text.width) / 2, (size - text.height) / 2));
+  final image =
+      await recorder.endRecording().toImage(size.toInt(), size.toInt());
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return data!.buffer.asUint8List();
 }
