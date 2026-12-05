@@ -44,7 +44,7 @@ void main() {
       final home =
           tester.widget<IconAction>(find.byKey(const ValueKey('home')));
       expect(home.size, Design.px(56));
-      expect(home.iconSize, moreOrLessEquals(Design.px(28 * scale)));
+      expect(home.iconSize, moreOrLessEquals(Design.px(36 * scale)));
 
       final title = tester.widget<Text>(find
           .descendant(

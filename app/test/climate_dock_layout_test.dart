@@ -42,8 +42,8 @@ void main() {
     final items = [
       ac,
       left,
-      fan,
       find.byKey(const ValueKey('dock-airflow')),
+      fan,
       circulation,
       right,
       find.byKey(const ValueKey('climate-power'))
@@ -91,9 +91,13 @@ void main() {
     };
     expect(pressColors, hasLength(1));
     expect(t.getCenter(ac).dx, lessThan(t.getCenter(left).dx));
-    expect(t.getCenter(left).dx, lessThan(t.getCenter(fan).dx));
-    expect(t.getCenter(right).dx, greaterThan(t.getCenter(circulation).dx));
-    expect(t.getCenter(circulation).dx, greaterThan(t.getCenter(fan).dx));
+    expect(t.getCenter(left).dx,
+        lessThan(t.getCenter(find.byKey(const ValueKey('dock-airflow'))).dx));
+    expect(t.getCenter(find.byKey(const ValueKey('dock-airflow'))).dx,
+        lessThan(t.getCenter(fan).dx));
+    expect(t.getCenter(fan).dx, lessThan(t.getCenter(circulation).dx));
+    expect(t.getCenter(circulation).dx, lessThan(t.getCenter(right).dx));
+    expect(find.byKey(const ValueKey('dock-fan-auto-label')), findsOneWidget);
     expect(find.byTooltip('降低主驾温度'), findsNothing);
     expect(find.byTooltip('升高副驾温度'), findsNothing);
     expect(
@@ -147,5 +151,79 @@ void main() {
     await g.dispose();
     t.view.resetPhysicalSize();
     t.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('dock fan cluster switches between plain AUTO text and fan bars',
+      (t) async {
+    final g = FakeGateway();
+    g.state['climate'] = {
+      ...g.state['climate'] as Map,
+      'auto': true,
+    };
+    final c = LauncherController(g);
+    await c.initialize();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dock-fan-flower')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-auto-label')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-bars')), findsNothing);
+
+    // 切回手动 3 档：显示 7 根风量斜柱
+    g.state['climate'] = {
+      ...g.state['climate'] as Map,
+      'auto': false,
+      'fan': 3,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dock-fan-auto-label')), findsNothing);
+    expect(find.byKey(const ValueKey('dock-fan-bars')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-segment-3')), findsOneWidget);
+
+    // 实车 CAN 上报 fan == 'auto'：切换为花 + 纯字 AUTO
+    final now = DateTime.now().millisecondsSinceEpoch;
+    g.state['demo'] = false;
+    g.state['vehicle'] = {
+      'connected': true,
+      'fields': {
+        'fan': {'valid': true, 'value': 'auto', 'updatedAtMs': now},
+        'auto': {'valid': true, 'value': true, 'updatedAtMs': now},
+      }
+    };
+    g.state['climate'] = {
+      ...g.state['climate'] as Map,
+      'auto': false,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dock-fan-auto-label')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-bars')), findsNothing);
+
+    // 关闭空调电源：风量格切换为暗花 + 下方 OFF（样式 B），其余空调项变暗
+    g.state['vehicle'] = {
+      'connected': true,
+      'fields': {
+        'fan': {'valid': true, 'value': 'auto', 'updatedAtMs': now},
+        'auto': {'valid': true, 'value': true, 'updatedAtMs': now},
+        'power': {'valid': true, 'value': false, 'updatedAtMs': now},
+        'ac': {'valid': true, 'value': true, 'updatedAtMs': now},
+        'recirc': {'valid': true, 'value': true, 'updatedAtMs': now},
+      }
+    };
+    g.state['climate'] = {
+      ...g.state['climate'] as Map,
+      'power': false,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dock-fan-flower')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-off-label')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-fan-auto-label')), findsNothing);
+    expect(find.byKey(const ValueKey('dock-fan-bars')), findsNothing);
+    expect(find.byTooltip('空调与座椅，已关闭'), findsOneWidget);
+
+    await t.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await g.dispose();
   });
 }
