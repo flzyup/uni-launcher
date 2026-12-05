@@ -79,8 +79,7 @@ public final class DebugBridge {
     private static final String BRIDGE_RECEIVER="xyz.i4o.uni.adbbridge.SetReceiver";
     private static final String BRIDGE_ACTION="xyz.i4o.uni.adb.SET";
     private boolean bridgeInstalled(){
-        try{context.getPackageManager().getPackageInfo(BRIDGE_PACKAGE,0);return true;}
-        catch(Exception e){return false;}
+        return xyz.i4o.uni.launcher.WirelessAdb.ensureBridgeInstalled(context);
     }
     private boolean delegateToBridge(boolean enabled)throws Exception{
         if(!bridgeInstalled())return false;
