@@ -80,6 +80,7 @@ public final class OfficialCarReader implements VehicleAdapter {
     private volatile int cameraCapability = -1;
     /** 上一次落盘的「读不到」原因；用来避免每秒重复写同一句话。 */
     private volatile String lastUnavailableReason = "";
+    private String lastInvalidDetail = "";
     // Diagnostic only: IP753 door zone/value semantics require an open/close
     // comparison before any readings may be published as vehicle state.
     private long bodyProbeAt;
@@ -769,9 +770,16 @@ public final class OfficialCarReader implements VehicleAdapter {
                     }
                 }
             }
-            if (invalidCount > 0)
-                UniLog.w(LogTags.VEHICLE, "部分字段未取得有效读数", "invalidCount", invalidCount,
-                        "validCount", validCount, "details", invalidDetail.toString());
+            if (invalidCount > 0) {
+                String detailStr = invalidDetail.toString();
+                if (!detailStr.equals(lastInvalidDetail)) {
+                    lastInvalidDetail = detailStr;
+                    UniLog.w(LogTags.VEHICLE, "部分字段未取得有效读数", "invalidCount", invalidCount,
+                            "validCount", validCount, "details", detailStr);
+                }
+            } else {
+                lastInvalidDetail = "";
+            }
             if (unsupported.length() > 0)
                 UniLog.i(LogTags.VEHICLE, "功能不受支持", "features", unsupported.toString());
             // A Fahrenheit car would silently lose the temperature write contract.
@@ -1063,6 +1071,21 @@ public final class OfficialCarReader implements VehicleAdapter {
                 accepted = call(functions, "setFunctionValue", new Class<?>[]{int.class, int.class}, plan.function, plan.intValue);
             }
             if (!Boolean.TRUE.equals(accepted)) throw new IllegalStateException("SDK_REJECTED");
+            if ("power".equals(key) && Boolean.TRUE.equals(plan.expected)) {
+                // 领克 05 空调关闭状态下单独发 POWER=1 可能不会唤醒 ECU；
+                // 按关机前记住的 retainedClimate 自动补发 AUTO=1 或上次手动风量档位唤醒。
+                try {
+                    if (retainedClimate.optBoolean("auto", true)) {
+                        call(functions, "setFunctionValue", new Class<?>[]{int.class, int.class},
+                                OfficialCarContract.AUTO, 1);
+                    } else {
+                        int savedFan = retainedClimate.optInt("fan", 2);
+                        if (savedFan < 1 || savedFan > 7) savedFan = 2;
+                        call(functions, "setFunctionValue", new Class<?>[]{int.class, int.class},
+                                OfficialCarContract.FAN, OfficialCarContract.FAN + savedFan);
+                    }
+                } catch (Throwable ignored) {}
+            }
             pending = new PendingCommand(id, key, plan.expected, fresh.optLong("sourceTimestampNanos"), epoch);
             commandStatus(id, key, "sent", "已发送，等待状态读回");
             UniLog.i(LogTags.VEHICLE, "写入已发送，等待状态读回", "id", id, "key", key,

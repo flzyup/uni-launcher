@@ -1049,6 +1049,7 @@ public final class MainActivity extends FlutterActivity {
         if(isFinishing()||hasWindowFocus())return;
         try{
             Intent intent=new Intent(this,MainActivity.class)
+                .putExtra("uniBringToFront",true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     |Intent.FLAG_ACTIVITY_CLEAR_TOP
                     |Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -1278,6 +1279,11 @@ public final class MainActivity extends FlutterActivity {
             if(channel!=null)channel.invokeMethod("open-settings",
                 tab==null||tab.isEmpty()?null:java.util.Collections.singletonMap("tab",tab));
         }else{
+            if(intent!=null&&intent.getBooleanExtra("uniBringToFront",false)){
+                // 由 requestHomeFirst 内部拉起桌面，已走过一次 dispatchHomeFirst，不再重复计入双击。
+                intent.removeExtra("uniBringToFront");
+                return;
+            }
             android.content.SharedPreferences prefs=getSharedPreferences("launcher",0);
             String target=prefs.getString("homeKeyTarget",getPackageName());
             boolean isUni="uni".equals(target)||getPackageName().equals(target);
