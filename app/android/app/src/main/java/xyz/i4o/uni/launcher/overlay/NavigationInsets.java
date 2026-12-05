@@ -15,6 +15,7 @@ import xyz.i4o.uni.launcher.log.UniLog;
  * No framework file is replaced; disabling the dock restores the overlay state. */
 public final class NavigationInsets {
     public static final String PACKAGE="xyz.i4o.uni.launcher.insets";
+    private static final int EXPECTED_VERSION=2;
     private static final String SAVED="uniNativeInsetsOriginal",APPLIED="uniNativeInsetsApplied";
     private NavigationInsets(){}
     public static boolean applied(Context c){return c.getSharedPreferences("launcher",0).getBoolean(APPLIED,false);}
@@ -81,7 +82,13 @@ public final class NavigationInsets {
     }
     public static void prepare(Context c,Runnable done){
         UniLog.enter(LogTags.SYS,"sys/insets","action","prepare");
-        try{c.getPackageManager().getPackageInfo(PACKAGE,0);UniLog.skip(LogTags.SYS,"sys/insets","action","prepare","reason","already-installed");done.run();return;}catch(PackageManager.NameNotFoundException ignored){}
+        try{
+            android.content.pm.PackageInfo pi=c.getPackageManager().getPackageInfo(PACKAGE,0);
+            if(pi.versionCode>=EXPECTED_VERSION){
+                UniLog.skip(LogTags.SYS,"sys/insets","action","prepare","reason","already-installed","version",pi.versionCode);
+                done.run();return;
+            }
+        }catch(PackageManager.NameNotFoundException ignored){}
         if(c.checkSelfPermission("android.permission.INSTALL_PACKAGES")!=PackageManager.PERMISSION_GRANTED){UniLog.skip(LogTags.SYS,"sys/insets","action","prepare","reason","no-install-permission");done.run();return;}
         InputStream asset;
         try{asset=c.getAssets().open("uni-nav-insets.apk");}catch(IOException e){UniLog.skip(LogTags.SYS,"sys/insets","action","prepare","reason","asset-missing");done.run();return;}
