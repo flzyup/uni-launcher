@@ -82,7 +82,7 @@ void main() {
     expect(t.hasRunningAnimations, isFalse);
   });
   testWidgets(
-      'quality fallback keeps one live blur without edge passes and disposes safely',
+      'quality fallback disables live blur and edge passes and disposes safely',
       (t) async {
     final style = SurfaceStyle.from(
         const Appearance(themeStyle: 'blueGlass', glass: true), true,
@@ -95,7 +95,7 @@ void main() {
                     selected: false,
                     onPressed: () {},
                     child: const Text('选择'))))));
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
     expect(
         find.byWidgetPredicate(
             (w) => w is BackdropFilter && w.filterConfig is LiquidLensFilter),

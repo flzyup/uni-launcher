@@ -74,11 +74,77 @@ public final class WirelessAdb {
 
     /** 桥装没装（同签名的小 APK，uid 1000）。 */
     public boolean bridgeInstalled() {
+        return isBridgeInstalled(context);
+    }
+
+    public static boolean isBridgeInstalled(Context context) {
         try {
             context.getPackageManager().getPackageInfo(BRIDGE_PACKAGE, 0);
             return true;
         } catch (Exception | LinkageError e) {
             return false;
+        }
+    }
+
+    private static final Object BRIDGE_INSTALL_LOCK = new Object();
+
+    /**
+     * 若车机尚未安装无线 ADB 桥，从内置 assets/uni-adb-bridge.apk 静默安装（需平台签名 INSTALL_PACKAGES）。
+     * 必须在后台线程调用；返回最终是否已安装成功。
+     */
+    public static boolean ensureBridgeInstalled(Context context) {
+        if (isBridgeInstalled(context)) return true;
+        synchronized (BRIDGE_INSTALL_LOCK) {
+            if (isBridgeInstalled(context)) return true;
+            if (context.checkSelfPermission("android.permission.INSTALL_PACKAGES")
+                    != PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+            java.io.InputStream asset;
+            try {
+                asset = context.getAssets().open("uni-adb-bridge.apk");
+            } catch (Exception e) {
+                return false;
+            }
+            final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            String action = context.getPackageName() + ".ADB_BRIDGE_INSTALLED";
+            android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    try { c.unregisterReceiver(this); } catch (RuntimeException ignored) {}
+                    latch.countDown();
+                }
+            };
+            context.registerReceiver(receiver, new android.content.IntentFilter(action));
+            int sessionId = -1;
+            android.content.pm.PackageInstaller installer = context.getPackageManager().getPackageInstaller();
+            try (java.io.InputStream in = asset) {
+                android.content.pm.PackageInstaller.SessionParams params =
+                        new android.content.pm.PackageInstaller.SessionParams(
+                                android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(BRIDGE_PACKAGE);
+                sessionId = installer.createSession(params);
+                try (android.content.pm.PackageInstaller.Session session = installer.openSession(sessionId)) {
+                    try (java.io.OutputStream out = session.openWrite("base.apk", 0, -1)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+                        session.fsync(out);
+                    }
+                    android.app.PendingIntent result = android.app.PendingIntent.getBroadcast(
+                            context, 754,
+                            new Intent(action).setPackage(context.getPackageName()),
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+                    session.commit(result.getIntentSender());
+                }
+                latch.await(15, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Exception e) {
+                if (sessionId >= 0) {
+                    try { installer.abandonSession(sessionId); } catch (RuntimeException ignored) {}
+                }
+            } finally {
+                try { context.unregisterReceiver(receiver); } catch (RuntimeException ignored) {}
+            }
+            return isBridgeInstalled(context);
         }
     }
 
@@ -139,9 +205,9 @@ public final class WirelessAdb {
         int attempt = state.optInt("attempt", 0) + 1;
         long started = System.currentTimeMillis();
 
-        if (!bridgeInstalled()) {
+        if (!ensureBridgeInstalled(context)) {
             return fill(out, "missing",
-                    "还没有安装无线 adb 桥（dist/UNI-AdbBridge-1.0-IP753.apk），装好后这里会自动生效",
+                    "还没有安装无线 adb 桥（UNI-AdbBridge-1.0-IP753.apk），装好后这里会自动生效",
                     attempt, false, false);
         }
 

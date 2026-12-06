@@ -33,6 +33,7 @@ public final class OfficialVehicleSensors {
     public static final int FUEL_LEVEL = 1050112;
     public static final int FLT_INFO_FUEL_CAPACITY = 2097408; // 0x200100
     public static final int INT_INFO_VEHICLE_TYPES = 1049088; // 0x100200
+    private static volatile String lastInvalidDetails = "";
 
     private final Object sdkCar, signals;
     private final Units units;
@@ -82,9 +83,16 @@ public final class OfficialVehicleSensors {
                             .append(",unit=").append(sample.unit).append(')');
                 }
             }
-            if (invalid > 0)
-                UniLog.w(LogTags.SIGNAL, "部分传感器未取得有效读数", "invalidCount", invalid,
-                        "validCount", count, "details", details.toString());
+            if (invalid > 0) {
+                String detailStr = details.toString();
+                if (!detailStr.equals(lastInvalidDetails)) {
+                    lastInvalidDetails = detailStr;
+                    UniLog.w(LogTags.SIGNAL, "部分传感器未取得有效读数", "invalidCount", invalid,
+                            "validCount", count, "details", detailStr);
+                }
+            } else {
+                lastInvalidDetails = "";
+            }
 
             float fuelCapacity = queryFuelCapacity(sdkCar);
             String powertrainType = queryVehicleType(sdkCar);

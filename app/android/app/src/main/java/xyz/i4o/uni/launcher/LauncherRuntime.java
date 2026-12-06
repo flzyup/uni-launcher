@@ -1371,7 +1371,13 @@ public final class LauncherRuntime {
         appsRevision++;
     }
 
-    private void toast(String text){Toast.makeText(context,text,Toast.LENGTH_SHORT).show();}
+    private void toast(String text){
+        Toast t=Toast.makeText(context,text,Toast.LENGTH_SHORT);
+        int gap=Math.round(24f*context.getResources().getDisplayMetrics().density);
+        int yOffset=Math.max(t.getYOffset(),xyz.i4o.uni.launcher.overlay.WorkspacePolicy.dockHeight(context,prefs)+gap);
+        t.setGravity(android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL,0,yOffset);
+        t.show();
+    }
 
     private JSONObject storedAppNames(){
         try{

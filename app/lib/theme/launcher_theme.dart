@@ -405,7 +405,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   Color get liquidTint => _liquidTint(dark);
   double liquidOpacity(
           {bool nested = false, bool sheet = false, bool content = false}) =>
-      _liquidOpacity(dark, glass,
+      _liquidOpacity(dark, glass && !lowPower,
           nested: nested, sheet: sheet, content: content);
   static List<Color> _liquidFill(bool dark, Color base) => [
         Color.alphaBlend(
@@ -445,7 +445,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   }
 
   Color get contrastBase => liquidGlass
-      ? _liquidContrastBase(dark, glass)
+      ? _liquidContrastBase(dark, glass && !lowPower)
       : Color.alphaBlend(strong, background);
   double get selectionTintOpacity => liquidGlass && !dark ? .07 : .14;
   Color get selectionBase {

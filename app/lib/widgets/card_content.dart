@@ -94,6 +94,12 @@ String cardSymbol(String type) =>
     }[type] ??
     type;
 
+final _navCardKeys = Expando<Map<String, GlobalKey>>('embeddedNavCardKeys');
+
+GlobalKey _navCardKey(LauncherController controller, String cardId) =>
+    (_navCardKeys[controller] ??= <String, GlobalKey>{})
+        .putIfAbsent(cardId, () => GlobalKey(debugLabel: 'nav-$cardId'));
+
 class CardContent extends StatelessWidget {
   final LauncherCard card;
   final LauncherController controller;
@@ -148,6 +154,9 @@ class CardContent extends StatelessWidget {
                   : null),
           'nav' => native['navigation'] is Map
               ? EmbeddedNavigationCard(
+                  key: EmbeddedContentPolicy.allowed(context)
+                      ? _navCardKey(controller, card.id)
+                      : null,
                   controller: controller,
                   navigation: mapOf(native['navigation']))
               : native['demo'] == true

@@ -212,6 +212,13 @@ with tempfile.TemporaryDirectory(prefix='uni-car-sign-') as temp:
         shutil.copyfile(source,signing_source)
         with zipfile.ZipFile(signing_source,'a',zipfile.ZIP_DEFLATED) as apk:
             apk.write(signed_resource,'assets/uni-nav-insets.apk')
+            bridge_apk = REPO / 'dist' / 'UNI-AdbBridge-1.0-IP753.apk'
+            if bridge_apk.is_file():
+                signed_bridge = temp / 'adb-bridge.apk'
+                subprocess.run([*signer,'sign',*sign_key,
+                    '--v1-signing-enabled','true','--v2-signing-enabled','true',
+                    '--v4-signing-enabled','false','--out',str(signed_bridge),str(bridge_apk)],check=True)
+                apk.write(signed_bridge,'assets/uni-adb-bridge.apk')
     subprocess.run([*signer, 'sign', *sign_key,
                 '--v1-signing-enabled', 'true', '--v2-signing-enabled', 'true',
                 # v3 一并写入：与 Gradle 出的 release 包保持同一套方案。Android 9 车机认 v3，

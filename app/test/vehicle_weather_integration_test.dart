@@ -350,6 +350,12 @@ void main() {
     await t.pumpAndSettle();
     expect(visibility.last, false,
         reason: 'Settings must not forward input to the live map');
+    // 在设置页切换三套皮肤（classic / blueGlass / nocturne）再回桌面，
+    // 绝不能销毁并重启高德地图虚拟屏（保留正在进行的导航）。
+    for (final style in ['classic', 'blueGlass', 'nocturne', 'classic']) {
+      c.setAppearance(c.appearance.copyWith(themeStyle: style), save: false);
+      await t.pumpAndSettle();
+    }
     expect(
         find
             .byType(EmbeddedNavigationCard, skipOffstage: false)
