@@ -79,46 +79,44 @@ class BatteryCard extends StatelessWidget {
                                   color: s.muted)),
                         ])),
                     if (!compact) SizedBox(width: Design.px(22)),
-                    if (!compact)
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: SizedBox(
-                            width: Design.px(compact ? 170 : 236),
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text('综合续航',
-                                      style: TextStyle(
-                                          fontSize: Design.px(13.8),
-                                          letterSpacing: Design.px(1.9),
-                                          color: s.muted)),
-                                  SizedBox(height: Design.px(2)),
-                                  _BigNumber(
-                                      text: range.value == null
-                                          ? '—'
-                                          : range.display,
-                                      unit: 'km',
-                                      size: compact ? 34 : 56,
-                                      unitSize: compact ? 14 : 16),
-                                  SizedBox(height: Design.px(14)),
-                                  Container(
-                                      height: 1,
-                                      color: s.accent.withValues(alpha: .18)),
-                                  SizedBox(height: Design.px(12)),
-                                  if (!compact) EnergyFlowStrip(label: energy),
-                                  if (!compact) SizedBox(height: Design.px(12)),
-                                  if (!compact) _CardRow('驾驶模式', mode),
-                                  if (!compact)
-                                    _CardRow(
-                                        '总里程',
-                                        odo.value == null
-                                            ? '—'
-                                            : '${odo.display} km'),
-                                ]),
-                          ),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: Design.px(236),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('综合续航',
+                                    style: TextStyle(
+                                        fontSize: Design.px(13.8),
+                                        letterSpacing: Design.px(1.9),
+                                        color: s.muted)),
+                                SizedBox(height: Design.px(2)),
+                                _BigNumber(
+                                    text: range.value == null
+                                        ? '—'
+                                        : range.display,
+                                    unit: 'km',
+                                    size: compact ? 34 : 56,
+                                    unitSize: compact ? 14 : 16),
+                                SizedBox(height: Design.px(14)),
+                                Container(
+                                    height: 1,
+                                    color: s.accent.withValues(alpha: .18)),
+                                SizedBox(height: Design.px(12)),
+                                if (!compact) EnergyFlowStrip(label: energy),
+                                if (!compact) SizedBox(height: Design.px(12)),
+                                if (!compact) _CardRow('驾驶模式', mode),
+                                _CardRow(
+                                    '总里程',
+                                    odo.value == null
+                                        ? '—'
+                                        : '${odo.display} km'),
+                              ]),
+                        ),
                         ),
                       ),
                   ]);
@@ -185,51 +183,48 @@ class FuelCard extends StatelessWidget {
                                 fontSize: Design.px(15), color: s.muted)),
                       ])),
                   if (!compact) SizedBox(width: Design.px(22)),
-                  if (!compact)
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: SizedBox(
-                          width: Design.px(compact ? 170 : 236),
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('燃油续航',
-                                    style: TextStyle(
-                                        fontSize: Design.px(13.8),
-                                        letterSpacing: Design.px(1.9),
-                                        color: s.muted)),
-                                SizedBox(height: Design.px(2)),
-                                _BigNumber(
-                                    text: range.value == null
-                                        ? '—'
-                                        : range.display,
-                                    unit: 'km',
-                                    size: compact ? 34 : 56,
-                                    unitSize: compact ? 14 : 16),
-                                SizedBox(height: Design.px(14)),
-                                Container(
-                                    height: 1,
-                                    color: s.accent.withValues(alpha: .18)),
-                                SizedBox(height: Design.px(8)),
-                                // 剩余油量是这张卡的第二主信息，紧凑档也留着
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(
+                        width: Design.px(236),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('燃油续航',
+                                  style: TextStyle(
+                                      fontSize: Design.px(13.8),
+                                      letterSpacing: Design.px(1.9),
+                                      color: s.muted)),
+                              SizedBox(height: Design.px(2)),
+                              _BigNumber(
+                                  text: range.value == null ? '—' : range.display,
+                                  unit: 'km',
+                                  size: compact ? 34 : 56,
+                                  unitSize: compact ? 14 : 16),
+                              SizedBox(height: Design.px(14)),
+                              Container(
+                                  height: 1,
+                                  color: s.accent.withValues(alpha: .18)),
+                              SizedBox(height: Design.px(8)),
+                              // 剩余油量是这张卡的第二主信息，紧凑档也留着
+                              _CardRow(
+                                  '剩余油量',
+                                  liters.value == null
+                                      ? '待同步'
+                                      : liters.display,
+                                  unit: 'L'),
+                              if (!compact) _CardRow('油箱容积', capacityText),
+                              if (!compact)
                                 _CardRow(
-                                    '剩余油量',
-                                    liters.value == null
+                                    '总里程',
+                                    odo.value == null
                                         ? '待同步'
-                                        : liters.display,
-                                    unit: 'L'),
-                                if (!compact) _CardRow('油箱容积', capacityText),
-                                if (!compact)
-                                  _CardRow(
-                                      '总里程',
-                                      odo.value == null
-                                          ? '待同步'
-                                          : '${odo.display} km'),
-                              ]),
-                        ),
+                                        : '${odo.display} km'),
+                            ]),
+                      ),
                       ),
                     ),
                 ]);
@@ -297,33 +292,31 @@ class AirQualityCard extends StatelessWidget {
                                 color: s.muted)),
                       ])),
                   if (!compact) SizedBox(width: Design.px(20)),
-                  if (!compact)
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: SizedBox(
-                          width: Design.px(compact ? 150 : 200),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _CardRow('PM2.5', pm.display,
-                                  unit: 'µg/m³',
-                                  valueKey:
-                                      const ValueKey('vehicle-value-pm25')),
-                              if (!compact) ...[
-                                _CardRow('温度', temp.valid ? temp.display() : '—',
-                                    unit: temp.valid ? '°C' : '',
-                                    valueKey:
-                                        const ValueKey('vehicle-value-cabin-temp')),
-                                _CardRow('净化', isPurifying ? '已开启' : '未开启',
-                                    valueKey:
-                                        const ValueKey('vehicle-value-air-purifier')),
-                              ],
-                            ],
-                          ),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(
+                        width: Design.px(200),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _CardRow('PM2.5', pm.display,
+                                unit: 'µg/m³',
+                                valueKey:
+                                    const ValueKey('vehicle-value-pm25')),
+                            if (!compact)
+                              _CardRow('温度', temp.valid ? temp.display() : '—',
+                                  unit: temp.valid ? '°C' : '',
+                                  valueKey: const ValueKey(
+                                      'vehicle-value-cabin-temp')),
+                            _CardRow('净化', isPurifying ? '已开启' : '未开启',
+                                valueKey:
+                                    const ValueKey('vehicle-value-air-purifier')),
+                          ],
                         ),
+                      ),
                       ),
                     ),
                 ]);

@@ -173,7 +173,7 @@ class _AppPanelState extends State<AppPanel> {
                                       crossAxisCount: 7,
                                       mainAxisSpacing: Design.px(24),
                                       crossAxisSpacing: Design.px(9.6),
-                                      mainAxisExtent: Design.px(148)),
+                                      mainAxisExtent: Design.px(152)),
                               itemBuilder: (_, i) => _AppTile(
                                   app: mapOf(apps[i]),
                                   controller: widget.controller,
@@ -338,6 +338,9 @@ class _FilterPills extends StatelessWidget {
 /// Keeps the pressed material, clipping path and visible icon frame on the
 /// same bounds. Previously the InkWell filled the complete grid cell while
 /// the frame was only 104px, which made the highlight visibly jump in size.
+/// 图标半径：96 画布的 23%，和安卓自适应图标同一档。
+final BorderRadius _appIconRadius = BorderRadius.circular(Design.px(22));
+
 class _AppTile extends StatelessWidget {
   final Map<String, dynamic> app;
   final LauncherController controller;
@@ -352,13 +355,6 @@ class _AppTile extends StatelessWidget {
         label = controller.appName(app),
         id = app['id']?.toString(),
         keyId = app['package']?.toString() ?? id ?? 'index-$index',
-        radius = BorderRadius.circular(s.controlRadius),
-        frameShape = RoundedRectangleBorder(
-            side: s.liquidGlass
-                ? BorderSide.none
-                : BorderSide(
-                    color: s.nocturne ? s.text.withValues(alpha: .10) : s.edge),
-            borderRadius: radius),
         settingsEntry = id != null &&
             (id.endsWith('/.DesktopSettings') ||
                 id.endsWith('/xyz.i4o.uni.launcher.DesktopSettings')),
@@ -372,28 +368,37 @@ class _AppTile extends StatelessWidget {
                         controller.openSettings();
                       }
                     : () => controller.command('launch-app', value: id);
+    // 2026-11-29 实车反馈：原来是一圈 115 的底板里放 54 的图标，像「按钮里贴了
+    // 张图」。启动器网格的惯例是图标本体即命中区、名称挂在下面，这里去掉底板
+    // （连同液态玻璃那层 LiquidMaterial 磨砂），96 画布的图标直接当格子。
+    final icon = bytes is Uint8List
+        ? Image.memory(bytes,
+            width: Design.px(115.2),
+            height: Design.px(115.2),
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.low,
+            errorBuilder: (context, error, stack) =>
+                UniIcon('apps', size: Design.px(64), color: s.accent))
+        : UniIcon('apps', size: Design.px(64), color: s.accent);
     final frame = Material(
         key: ValueKey('app-icon-frame-$keyId'),
-        color: s.liquidGlass
-            ? Colors.transparent
-            : (s.nocturne ? s.text.withValues(alpha: .05) : s.soft),
-        shape: frameShape,
+        color: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: _appIconRadius),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
             key: ValueKey('app-icon-ink-$keyId'),
-            borderRadius: radius,
+            borderRadius: _appIconRadius,
             onLongPress: () => showAppMenu(context, controller, app),
             onTap: tap,
-            child: Center(
-                child: bytes is Uint8List
-                    ? Image.memory(bytes,
-                        width: Design.px(54),
-                        height: Design.px(54),
-                        gaplessPlayback: true,
-                        filterQuality: FilterQuality.low,
-                        errorBuilder: (context, error, stack) =>
-                            UniIcon('apps', size: Design.px(54), color: s.accent))
-                    : UniIcon('apps', size: Design.px(54), color: s.accent))));
+            child: SizedBox.square(
+                dimension: Design.px(115.2),
+                // 禁用 / 不可启动的项压暗一点，否则没有底板就分不出能不能点。
+                child: Opacity(
+                    opacity: tap == null ? .45 : 1,
+                    child: ClipRRect(
+                        borderRadius: _appIconRadius,
+                        child: Center(child: icon))))));
     return RepaintBoundary(
         child: Column(children: [
       Semantics(
@@ -402,25 +407,24 @@ class _AppTile extends StatelessWidget {
           enabled: tap != null,
           child: Tooltip(
               message: label,
-              child: LiquidPress(
-                  enabled: tap != null,
-                  child: SizedBox.square(
-                      // 稿子 `.ap-tile .fr` 是 96 画布（原来 104 / 1.2 ≈ 86.7，偏小）
-                      dimension: Design.px(115.2),
-                      child: s.liquidGlass
-                          ? LiquidMaterial(
-                              radius: radius, shadow: false, child: frame)
-                          : frame)))),
+              child: LiquidPress(enabled: tap != null, child: frame))),
       SizedBox(height: Design.px(10.8)),
-      GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: tap,
-          onLongPress: () => showAppMenu(context, controller, app),
-          child: Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: Design.px(18), height: 1.2, color: s.muted))),
+      // 名称行给死高度：中英混排的字体度量会差出 1px，交给 Column 自适应就会
+      // 顶破 gridDelegate 的 mainAxisExtent（0.667 的溢出条，实测见过）。
+      SizedBox(
+          height: Design.px(24),
+          child: Center(
+              child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: tap,
+                  onLongPress: () => showAppMenu(context, controller, app),
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: Design.px(18),
+                          height: 1.2,
+                          color: s.muted))))),
     ]));
   }
 }

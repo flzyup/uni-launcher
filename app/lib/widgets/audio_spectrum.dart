@@ -14,12 +14,19 @@ class AudioSpectrum extends StatefulWidget {
   /// 指定画法（bars / segments / mirror / outline）；null 跟随设置里的频谱样式。
   /// 卡片、底栏与铺满档都不传：用户在设置里换哪一款，三处一起换。
   final String? style;
+
+  /// 柱数是否跟着实际宽度走。
+  ///
+  /// 桌面卡片从 3 格宽到 11 格宽差三倍多，写死 24 根时窄卡挤成一排细线、
+  /// 宽卡稀得像刻度。底栏与铺满档宽度固定，不传，仍是 24 段一一对应。
+  final bool autoBars;
   const AudioSpectrum(
       {super.key,
       required this.playing,
       this.height = 42,
       this.service,
-      this.style});
+      this.style,
+      this.autoBars = false});
   @override
   State<AudioSpectrum> createState() => _AudioSpectrumState();
 }
@@ -116,7 +123,11 @@ class _AudioSpectrumState extends State<AudioSpectrum>
               CustomPaint(
                   key: const ValueKey('audio-spectrum-paint'),
                   painter: AudioSpectrumPainter(
-                      service, s.accent, track, widget.style ?? s.spectrumStyle)),
+                      service,
+                      s.accent,
+                      track,
+                      widget.style ?? s.spectrumStyle,
+                      autoBars: widget.autoBars)),
               if (!service.granted && presentation == 'permission-required')
                 Center(
                     child: TextButton.icon(
@@ -138,18 +149,22 @@ class AudioSpectrumPainter extends CustomPainter {
   final AudioSpectrumService service;
   final Color accent, edge;
   final String style;
-  AudioSpectrumPainter(this.service, this.accent, this.edge, this.style)
+  final bool autoBars;
+  AudioSpectrumPainter(this.service, this.accent, this.edge, this.style,
+      {this.autoBars = false})
       : super(repaint: service);
   @override
   void paint(Canvas canvas, Size size) => paintSpectrum(canvas, size,
       levels: service.available ? service.levels : const [],
       accent: accent,
       edge: edge,
-      style: style);
+      style: style,
+      count: autoBars ? spectrumBarCountFor(size.width) : spectrumBandCount);
   @override
   bool shouldRepaint(AudioSpectrumPainter old) =>
       old.service != service ||
       old.accent != accent ||
       old.edge != edge ||
-      old.style != style;
+      old.style != style ||
+      old.autoBars != autoBars;
 }

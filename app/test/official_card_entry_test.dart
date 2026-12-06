@@ -165,6 +165,49 @@ void main() {
     t.view.resetPhysicalSize();
     t.view.resetDevicePixelRatio();
   });
+  testWidgets('cleanup card reads live memory instead of a hardcoded dash',
+      (t) async {
+    const gib = 1024 * 1024 * 1024;
+    final g = FakeGateway()
+      ..state['demo'] = false
+      ..state['systemStatus'] = {
+        'memory': {'totalBytes': 8 * gib, 'usedBytes': (5.2 * gib).round()}
+      };
+    final c = LauncherController(g);
+    await c.initialize();
+    final style = SurfaceStyle.from(const Appearance(mode: 'dark'), true);
+    const card = LauncherCard('cleanup-live', 'cleanup', '系统清理', 0, 0, 4, 3, 0);
+    Future<void> pump() => t.pumpWidget(MaterialApp(
+        theme: launcherTheme(style),
+        home: Scaffold(
+            body: Center(
+                child: SizedBox(
+                    width: 360,
+                    height: 230,
+                    child: GlassSurface(
+                        padding: EdgeInsets.zero,
+                        child: CardContent(card: card, controller: c)))))));
+    await pump();
+    await t.pumpAndSettle();
+    // 原生 `systemStatus.memory` 的 usedBytes / totalBytes → 「5.2」+「已用 / 共 8.0 GB」。
+    expect(find.byKey(const ValueKey('cleanup-memory-used')), findsOneWidget);
+    expect(find.text('5.2'), findsOneWidget);
+    expect(find.text('已用 / 共 8.0 GB'), findsOneWidget);
+    expect(find.text('释放运行内存'), findsNothing);
+
+    // 原生还没采样到内存（启动瞬间就是这种状态）：保持「—」和原文案，不编数字。
+    g.state = {...g.state, 'systemStatus': <String, dynamic>{}};
+    c.native.value = {...c.native.value, 'systemStatus': <String, dynamic>{}};
+    c.notifyListeners();
+    await pump();
+    await t.pumpAndSettle();
+    expect(find.text('—'), findsOneWidget);
+    expect(find.text('释放运行内存'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await g.dispose();
+  });
   testWidgets('calendar renders system date and upcoming agenda', (t) async {
     final g = FakeGateway()
       ..state['demo'] = false

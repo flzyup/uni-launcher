@@ -85,12 +85,37 @@ void main() {
         findsOneWidget);
     await t.drag(pager, const Offset(500, 0));
     await t.pumpAndSettle();
-    // 底栏元数据槽也显示当前一句歌词，歌词页内的断言收窄到该子树。
+    // 歌词只出现在右侧那一页（dock-lyrics）里；元数据槽固定显示歌手。
     expect(
         find.descendant(
             of: find.byKey(const ValueKey('dock-lyrics')),
             matching: find.text('新歌词')),
         findsOneWidget);
+  });
+
+  testWidgets('dock subtitle always shows the artist, never the lyric line',
+      (t) async {
+    final (c, g) = await setup(t);
+    await t.pumpWidget(GlobalDockApp(controller: c));
+    await t.pumpAndSettle();
+    final subtitle = find.byKey(const ValueKey('dock-artist-marquee'));
+    expect(subtitle, findsOneWidget);
+    final artist = '${(g.state['media'] as Map)['artist']}';
+    expect(find.descendant(of: subtitle, matching: find.text(artist)),
+        findsOneWidget);
+    g.state['media'] = {
+      ...g.state['media'] as Map,
+      'lyricLine': '一句歌词',
+      'lyricTimeline': [
+        {'t': 0, 'text': '一句歌词'}
+      ],
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.descendant(of: subtitle, matching: find.text(artist)),
+        findsOneWidget);
+    expect(find.descendant(of: subtitle, matching: find.text('一句歌词')),
+        findsNothing);
   });
 
   testWidgets(
