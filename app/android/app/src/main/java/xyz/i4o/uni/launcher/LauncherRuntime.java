@@ -157,7 +157,7 @@ public final class LauncherRuntime {
         MainActivity.syncOemRecentsSuppression(context);
         OemKeyRuntime.ensureDynamicRegistered(context);
         long afterRepos=android.os.SystemClock.uptimeMillis();
-        vehicle=new VehicleTelemetry(context,this::publish);navigation=new NavigationApps(context,prefs);
+        vehicle=new VehicleTelemetry(context,this::publishImmediate);navigation=new NavigationApps(context,prefs);
         long afterTelemetry=android.os.SystemClock.uptimeMillis();
         trafficLights=new AmapTrafficLightAdapter(context,navigation::selected,this::publish);
         navigation.onChanged=()->main.post(()->{trafficLights.navigationChanged();publish();});
@@ -1120,6 +1120,17 @@ public final class LauncherRuntime {
     public void removeListener(Object owner){
         onMain(()->{
             if(listeners.remove(owner)!=null&&listeners.isEmpty()){media.stop();vehicle.stop();weather.stop();systemStatus.stop();calendar.stop();trafficLights.stop();dayNight.stop();}
+            return null;
+        });
+    }
+
+    /** 车辆/空调状态变化走直推通道，跳过 80ms 合并节流，让 Dock 栏即时刷新。 */
+    public void publishImmediate(){
+        onMain(()->{
+            activeTurn=null;
+            main.removeCallbacks(deliver);
+            publishScheduled=true;
+            main.post(deliver);
             return null;
         });
     }

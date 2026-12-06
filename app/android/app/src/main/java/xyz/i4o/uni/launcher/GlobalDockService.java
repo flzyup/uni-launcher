@@ -545,7 +545,7 @@ public final class GlobalDockService extends Service {
                 .getDeclaredMethod("screenshot",android.graphics.Rect.class,int.class,int.class,int.class)
                 .invoke(null,new android.graphics.Rect(),width,height,windows.getDefaultDisplay().getRotation());
             if(bitmap==null)return null;
-            int h=bitmap.getHeight()-Math.round(bitmap.getWidth()*96f/1920f);
+            int h=Math.max(1,Math.round(bitmap.getHeight()*(physicalDockTop()/(float)Math.max(1,real.heightPixels))));
             crop=android.graphics.Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),Math.min(h,bitmap.getHeight()));
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
             crop.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,out);return out.toByteArray();
