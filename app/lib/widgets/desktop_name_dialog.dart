@@ -5,6 +5,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
 import 'choice_button.dart';
+import 'tap_feedback.dart';
 
 /// 设计稿 `#f20`（`theme-styles/eclipse/simulator.html`）：
 /// `.nm-dlg` 566.7 宽、内边距 34·38、整体居中；标题 21/500；输入框 56 高、
@@ -106,11 +107,14 @@ class _DesktopNameEditorState extends State<_DesktopNameEditor> {
         GestureDetector(
             key: const ValueKey('desktop-name-reset'),
             behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() {
-                  input.text = Appearance.defaultDesktopName;
-                  input.selection = TextSelection.collapsed(
-                      offset: input.text.length);
-                }),
+            onTap: () {
+              tapFeedback();
+              setState(() {
+                input.text = Appearance.defaultDesktopName;
+                input.selection =
+                    TextSelection.collapsed(offset: input.text.length);
+              });
+            },
             child: Padding(
                 padding: EdgeInsets.symmetric(vertical: Design.dz(2)),
                 child: Text('恢复默认',

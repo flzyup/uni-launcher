@@ -5,6 +5,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'climate_panel.dart';
 import 'oem_climate_icon.dart';
+import 'tap_feedback.dart';
 
 /// 底栏风量柱：七根斜柱，柱顶偏右、柱底偏左（`/` 方向倾斜 24°）。
 ///
@@ -75,7 +76,12 @@ class FanBars extends StatelessWidget {
             enabled: writable,
             child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: writable ? () => controller.command('fan-down') : null,
+                onTap: writable
+                    ? () {
+                        tapFeedback();
+                        controller.command('fan-down');
+                      }
+                    : null,
                 child: SizedBox(
                     key: const ValueKey('dock-fan-bars'),
                     height: Design.px(14 * scale),

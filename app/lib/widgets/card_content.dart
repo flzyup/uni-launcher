@@ -41,6 +41,7 @@ import '../model/vehicle_data.dart';
 import '../model/traffic_light.dart';
 import '../model/simulation_mode.dart';
 import 'traffic_light_card.dart';
+import 'tap_feedback.dart';
 
 export 'vehicle_visuals.dart' show CardRing, TireDiagram, VehicleDoorSnapshot;
 

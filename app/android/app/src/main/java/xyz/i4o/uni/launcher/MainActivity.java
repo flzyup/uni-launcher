@@ -95,6 +95,22 @@ public final class MainActivity extends FlutterActivity {
         MainActivity a=active.get();
         if(a!=null)a.runOnUiThread(()->{if(a.mapHost!=null)a.mapHost.setVisible(false);});
     }
+    /** 按键点击音总开关。
+     *
+     * <p>没有全局的 Dart 开关：{@code InkWell} 走 {@code Feedback.forTap}、
+     * 自绘按钮走 {@code tapFeedback}，最后都是 {@code SystemSound.play}。
+     * 落到原生就是当前窗口的 {@code View.playSoundEffect}，而它的第一道检查是
+     * View 自己的 {@code isSoundEffectsEnabled()}，所以设这一处 flag 就能把这个
+     * 窗口下所有点击音一起关掉，不必逐个控件改 {@code enableFeedback}。
+     *
+     * <p>decorView 在配置变化时会重建，所以不能只在 onCreate 设一次 —— onResume
+     * 每次都要重新应用。 */
+    static void applyUiSound(boolean enabled){
+        MainActivity a=active.get();
+        if(a==null||a.isFinishing())return;
+        try{a.getWindow().getDecorView().setSoundEffectsEnabled(enabled);}
+        catch(RuntimeException ignored){}
+    }
     public static void refreshNavigationChrome(boolean systemNavHidden){
         MainActivity a=active.get();
         if(a!=null)a.runOnUiThread(()->{
@@ -836,6 +852,8 @@ public final class MainActivity extends FlutterActivity {
         // 从别的应用回桌面时窗口/权限/坞状态可能已经变了，投影缓存先作废。
         invalidateWindowCaches();
         super.onResume();if(chrome!=null)chrome.apply();
+        // decorView 可能刚被重建，按键音开关每次回到前台都重新落一次。
+        if(rt!=null)applyUiSound(rt.prefs().getBoolean("uiSoundEnabled",true));
         OtaBootReceiver.scheduleLauncherBroadcasts(this);
         GlobalDockService.ensureStarted(this);publish();
         UniLog.done(LogTags.APP,"launcher/onResume","at",System.currentTimeMillis());

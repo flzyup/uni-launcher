@@ -304,6 +304,8 @@ class DockSettings extends StatelessWidget {
         SizedBox(height: Design.dz(11.67)),
         _musicToolbarBlock(context, c),
         SizedBox(height: Design.dz(11.67)),
+        _uiSoundBlock(context, c),
+        SizedBox(height: Design.dz(11.67)),
         Expanded(child: SystemDefaultHomeBlock(controller: c)),
       ],
     );
@@ -330,6 +332,35 @@ class DockSettings extends StatelessWidget {
             Expanded(flex: 27, child: rightColumn),
           ]),
         ));
+  }
+
+  /// 交互反馈：目前只有按键点击音一颗，默认开。
+  ///
+  /// 这颗开关管的是全应用的点击音（Dart 侧统一落到 `SystemSound.play`）。
+  /// 原生把它翻成窗口的 `setSoundEffectsEnabled`，主窗口、底栏、面板各设一次，
+  /// 41 处 `InkWell` 和 16 处 `tapFeedback` 都不用改。
+  Widget _uiSoundBlock(BuildContext context, LauncherController c) {
+    return ValueListenableBuilder<Map<String, dynamic>>(
+        valueListenable: c.native,
+        builder: (context, native, _) {
+          final raw = native['integrationPreferences'];
+          final prefs = raw is Map
+              ? Map<String, dynamic>.from(raw)
+              : const <String, dynamic>{};
+          return SettingBlock(
+              title: '交互反馈',
+              dense: true,
+              child: SettingRow(
+                  label: '按键点击音',
+                  note: '底栏、面板、设置页同时生效',
+                  height: 48,
+                  divider: false,
+                  trailing: DesignSwitch(
+                      key: const ValueKey('ui-sound'),
+                      value: prefs['uiSoundEnabled'] != false,
+                      onChanged: (value) =>
+                          c.command('ui-sound', enabled: value))));
+        });
   }
 
   /// 底部音乐工具条：字幕/频谱区域 + 进度条那层流体效果。

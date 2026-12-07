@@ -315,7 +315,12 @@ class _TransportRow extends StatelessWidget {
           label: label,
           child: GestureDetector(
               key: ValueKey(key),
-              onTap: onTap,
+              onTap: onTap == null
+                  ? null
+                  : () {
+                      tapFeedback();
+                      onTap();
+                    },
               child: Container(
                   width: side,
                   height: side,
@@ -340,7 +345,12 @@ class _TransportRow extends StatelessWidget {
           label: playing ? '暂停' : '播放',
           child: GestureDetector(
               key: const ValueKey('music-card-transport-play'),
-              onTap: onTap,
+              onTap: onTap == null
+                  ? null
+                  : () {
+                      tapFeedback();
+                      onTap();
+                    },
               child: Container(
                   width: main,
                   height: main,
@@ -1051,7 +1061,11 @@ class _MusicCard extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: controller.editing
                 ? null
-                : () => showMusicPlayer(context, controller, cardId: card.id),
+                : () {
+                    // 整卡进铺满页不播音（用户 2026-12-07）：这是页面跳转，
+                    // 不是按键，响了反而像误触。
+                    showMusicPlayer(context, controller, cardId: card.id);
+                  },
             child: spec.bare
                 ? Padding(
                     // 一格高的卡只有 ~100 px：28 的上下留白会吃掉一半，

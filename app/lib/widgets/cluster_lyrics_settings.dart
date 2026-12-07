@@ -11,6 +11,7 @@ import 'choice_button.dart';
 import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'setting_block.dart';
+import 'tap_feedback.dart';
 
 /// Settings for the lyric cast: which display the words land on, where exactly they sit on
 /// that display, how big they are and what they look like.
@@ -755,7 +756,10 @@ class _AccentSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: () {
+        tapFeedback();
+        onTap();
+      },
       child: Container(
         width: Design.px(40),
         height: Design.px(40),

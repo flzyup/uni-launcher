@@ -32,6 +32,17 @@ public final class GlobalDockService extends Service {
     private static final String STOP="xyz.i4o.uni.launcher.STOP_DOCK", RESTORE="xyz.i4o.uni.launcher.RESTORE_NAV";
     private static GlobalDockService active;
     public static GlobalDockService getActive(){return active;}
+    /** 按键点击音总开关，与主窗口同一份 pref。
+     *
+     * <p>底栏与面板是两个独立窗口，各有自己的 {@code FlutterView}，得各设一次；
+     * {@code View.setSoundEffectsEnabled} 会经 ViewGroup 递归下发，窗口内的控件
+     * 全部跟着走。 */
+    static void applyUiSound(boolean enabled){
+        GlobalDockService s=active;
+        if(s==null)return;
+        if(s.dockWindow!=null)s.dockWindow.view.setSoundEffectsEnabled(enabled);
+        if(s.panelWindow!=null)s.panelWindow.view.setSoundEffectsEnabled(enabled);
+    }
     private LauncherRuntime runtime;
     private WindowManager windows;
     private WorkspacePolicy workspace;
@@ -406,7 +417,6 @@ public final class GlobalDockService extends Service {
                 public void onListen(Object args,EventChannel.EventSink s){sink=s;sentSignature=null;publish();}
                 public void onCancel(Object args){sink=null;sentSignature=null;}
             });
-            installPlatformChannel(engine,isPanel);
             FlutterTextureView texture=new FlutterTextureView(GlobalDockService.this);texture.setOpaque(false);
             view=new FlutterView(GlobalDockService.this,texture){
                 @Override public boolean dispatchTouchEvent(MotionEvent event){
@@ -421,10 +431,14 @@ public final class GlobalDockService extends Service {
                 }
             };
             view.setFocusableInTouchMode(isPanel);
+            // 按键音开关：新窗口按当前 pref 落一次，之后由 applyUiSound 跟着切。
+            view.setSoundEffectsEnabled(runtime.prefs().getBoolean("uiSoundEnabled",true));
             view.setVisibility(View.INVISIBLE);view.setBackgroundColor(android.graphics.Color.TRANSPARENT);
             // OEM stable insets include both its hidden 136px bar and overscan.
             // Neither belongs inside these physically positioned windows.
             view.setOnApplyWindowInsetsListener((v,insets)->insets.consumeSystemWindowInsets().consumeStableInsets());
+            // 平台通道要拿到 view 才能播点击音，所以挪到 view 建好之后再挂。
+            installPlatformChannel(engine,isPanel,view);
             bounds.type=nativeInsets?2024:Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
             bounds.format=PixelFormat.TRANSLUCENT;bounds.gravity=Gravity.TOP|Gravity.LEFT;
             bounds.setTitle(isPanel?"UNI Global Panel":"UNI Global Dock");
@@ -751,7 +765,7 @@ public final class GlobalDockService extends Service {
             .setContentText("跨应用使用首页、空调与音乐控制").setOngoing(true).setContentIntent(home)
             .addAction(0,"关闭全局底栏",stop).addAction(0,"显示系统导航栏",restore).build();
     }
-    private void installPlatformChannel(FlutterEngine engine,boolean isPanel){
+    private void installPlatformChannel(FlutterEngine engine,boolean isPanel,FlutterView view){
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"flutter/platform",JSONMethodCodec.INSTANCE).setMethodCallHandler((call,result)->{
             try{
                 ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -759,6 +773,13 @@ public final class GlobalDockService extends Service {
                 else if("Clipboard.getData".equals(call.method)){JSONObject j=new JSONObject();if(clipboard.hasPrimaryClip())j.put("text",clipboard.getPrimaryClip().getItemAt(0).coerceToText(this));result.success(j);}
                 else if("Clipboard.hasStrings".equals(call.method)){result.success(new JSONObject().put("value",clipboard.hasPrimaryClip()));}
                 else if("SystemNavigator.pop".equals(call.method)){dismissPanel();result.success(null);}
+                // 与桌面 / 设置页走同一条路：Flutter 内置 PlatformPlugin 也是
+                // decorView.playSoundEffect(CLICK)。FLAG_NOT_FOCUSABLE 不影响它
+                // ——playSoundEffect 只查 View 自己的音效开关与可见性，与焦点无关。
+                else if("SystemSound.play".equals(call.method)){
+                    view.playSoundEffect(SoundEffectConstants.CLICK);
+                    result.success(null);
+                }
                 else result.success(null);
             }catch(Exception e){result.error("unavailable","操作暂不可用",null);}
         });

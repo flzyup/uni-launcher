@@ -4,6 +4,7 @@ import '../model/vehicle_data.dart';
 import '../model/vehicle_card_data.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import 'tap_feedback.dart';
 
 /// 设计稿 `#f29`（`theme-styles/eclipse/simulator.html`）：1466×760 的只读
 /// 数据页。左栏是车模 + 四轮胎压角标 + 最高/最低两行；右栏是 2×2 的字段组
@@ -226,7 +227,10 @@ class VehicleReadout extends StatelessWidget {
                     label: '关闭车辆信息',
                     child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () => Navigator.pop(context),
+                        onTap: () {
+                          tapFeedback();
+                          Navigator.pop(context);
+                        },
                         child: Container(
                             width: Design.dz(44),
                             height: Design.dz(44),

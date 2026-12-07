@@ -313,7 +313,10 @@ class _FilterPills extends StatelessWidget {
         child: GestureDetector(
             key: ValueKey(key),
             behavior: HitTestBehavior.opaque,
-            onTap: () => onPick(pickEnabled),
+            onTap: () {
+              tapFeedback();
+              onPick(pickEnabled);
+            },
             child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 height: Design.px(48),
@@ -416,7 +419,12 @@ class _AppTile extends StatelessWidget {
           child: Center(
               child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: tap,
+                  onTap: tap == null
+                      ? null
+                      : () {
+                          tapFeedback();
+                          tap();
+                        },
                   onLongPress: () => showAppMenu(context, controller, app),
                   child: Text(label,
                       maxLines: 1,

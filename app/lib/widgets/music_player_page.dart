@@ -452,7 +452,12 @@ class _PlayButton extends StatelessWidget {
             label: playing ? '暂停' : '播放',
             child: GestureDetector(
                 key: const ValueKey('music-player-toggle'),
-                onTap: onTap,
+                onTap: onTap == null
+                    ? null
+                    : () {
+                        tapFeedback();
+                        onTap!();
+                      },
                 child: s.liquidGlass
                     ? LiquidMaterial(
                         radius: radius, shadow: false, child: inner)
