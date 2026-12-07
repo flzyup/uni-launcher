@@ -38,8 +38,11 @@ abstract final class _DockMetrics {
   static const double icon = 31;
   static const double navIcon = 36;
   static const double spacing = 4;
+  /// 导航五键之间的间距。比播放键的 `spacing` 宽：空调栏收窄腾出的宽度全给这里，
+  /// 否则会被 `Expanded` 的音乐区吃掉，前面五个图标仍然挤在一起。
+  static const double navSpacing = 18;
   static const double groupSpacing = 10;
-  static const double climateWidth = 700;
+  static const double climateWidth = 644;
   static const double groupPadding = 12;
   static const double climateText = 22;
 }
@@ -302,7 +305,7 @@ class BottomDock extends StatelessWidget {
                                     color: navFg),
                                 '返回',
                                 () => c.command('system-back')),
-                            SizedBox(width: Design.px(_DockMetrics.spacing)),
+                            SizedBox(width: Design.px(_DockMetrics.navSpacing)),
                             Builder(builder: (context) {
                               final homeActive = c.isGlobalDock
                                   ? native['desktopSelected'] == true &&
@@ -323,7 +326,7 @@ class BottomDock extends StatelessWidget {
                                   active: homeActive,
                                   longPress: c.openSettings);
                             }),
-                            SizedBox(width: Design.px(_DockMetrics.spacing)),
+                            SizedBox(width: Design.px(_DockMetrics.navSpacing)),
                             navBtn(
                                 'all-apps',
                                 NavAppsDotsIcon(
@@ -332,7 +335,7 @@ class BottomDock extends StatelessWidget {
                                     color: navFg),
                                 '全部应用',
                                 () => showAppsPanel(context, c)),
-                            SizedBox(width: Design.px(_DockMetrics.spacing)),
+                            SizedBox(width: Design.px(_DockMetrics.navSpacing)),
                             navBtn(
                                 'recents',
                                 NavRecentsIcon(
@@ -341,7 +344,7 @@ class BottomDock extends StatelessWidget {
                                     color: navFg),
                                 '最近任务',
                                 () => c.command('show-recents')),
-                            SizedBox(width: Design.px(_DockMetrics.spacing)),
+                            SizedBox(width: Design.px(_DockMetrics.navSpacing)),
                             navBtn(
                                 'camera',
                                 NavCamera360Icon(

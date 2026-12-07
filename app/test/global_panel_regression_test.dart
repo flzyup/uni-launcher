@@ -151,7 +151,10 @@ void main() {
           'climate-power'
         ].map((key) => t.getRect(find.byKey(ValueKey(key)))).toList();
         for (final control in controls) {
-          expect(control.width, greaterThan(90));
+          // 85 而不是 90：空调栏从 700 收到 644（用户 2026-12-07「整条短一点、
+          // 间距小一点」），七等分后每格 88.6。温度块 maxWidth 84、其余文字都走
+          // FittedBox.scaleDown，88.6 仍然够，不会裁字。
+          expect(control.width, greaterThan(85));
           expect(control.width, closeTo(controls.first.width, .1));
           expect(control.center.dy, closeTo(controls.first.center.dy, .1));
         }
