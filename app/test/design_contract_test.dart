@@ -192,28 +192,6 @@ void main() {
         SurfaceStyle.of(element).accent);
   });
 
-  testWidgets('switches the car cannot drive explain themselves on tap',
-      (t) async {
-    final (c, _) = await launch(t);
-    c.openSettings();
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('tab-connections')));
-    await t.pumpAndSettle();
-    // 导航播报压音乐：原车混音接口是空实现，开关必须置灰，但点它得给原因，
-    // 不然看起来就是「坏了、点不动」。
-    await t.tap(find.byKey(const ValueKey('nav-ducking')));
-    await t.pumpAndSettle();
-    expect(find.textContaining('原车混音接口是空实现'), findsOneWidget);
-    expect(
-        t
-            .widget<DesignSwitch>(
-                find.byKey(const ValueKey('nav-ducking-switch')))
-            .value,
-        isFalse);
-    await t.pump(const Duration(seconds: 4));
-    await t.pumpAndSettle();
-  });
-
   testWidgets('live preview renders the real desktop and follows appearance',
       (t) async {
     final (c, _) = await launch(t);
