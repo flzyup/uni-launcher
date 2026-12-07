@@ -313,6 +313,8 @@ void main() {
       'dock button order, recents command and centered current lyric with two-line limit',
       (t) async {
     final (c, g) = await setup(t);
+    // 字幕 / 频谱区域 2026-12-07 起默认关闭，这条测的是它开着时底栏的排布。
+    c.appearance = c.appearance.copyWith(dockMusicVisual: true);
     await t.pumpWidget(MaterialApp(
         theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
         home: Scaffold(

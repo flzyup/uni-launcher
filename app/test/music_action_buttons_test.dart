@@ -199,14 +199,11 @@ void main() {
     // 47.5 = Design.px(38) × 1.5。放到 1920 的真机上再乘 1.2 倍。
     final expected = Design.px(38) * MusicActionButtons.sizeFactor;
     expect(expected, 47.5, reason: '基准 38 画布单位放大 1.5 倍');
-    for (final key in const [
-      ValueKey('music-favorite-button'),
-      ValueKey('music-play-mode-button')
-    ]) {
-      final size = tester.getSize(find.byKey(key));
-      expect(size.width, closeTo(expected, .5), reason: '$key 宽度');
-      expect(size.height, closeTo(expected, .5), reason: '$key 高度');
-    }
+    // 2026-12-07 起 4×2 只画收藏，播放模式那颗不再出现（用户要求）。
+    final size = tester.getSize(find.byKey(const ValueKey('music-favorite-button')));
+    expect(size.width, closeTo(expected, .5), reason: '收藏键宽度');
+    expect(size.height, closeTo(expected, .5), reason: '收藏键高度');
+    expect(find.byKey(const ValueKey('music-play-mode-button')), findsNothing);
   });
 
   testWidgets('放大后各版式都不溢出', (tester) async {
@@ -233,20 +230,19 @@ void main() {
 
   // 小卡（4×1 / 4×2）的收藏键落在播放键左边那块留白里：曲目信息那一列本来就
   // 窄，键挂在歌名后面会把歌手挤成省略号；靠右反而正好填掉一颗圆键的空白。
-  testWidgets('4×1 两颗键都给，贴在播放键左侧', (tester) async {
+  testWidgets('4×1 只画收藏，贴在播放键左侧', (tester) async {
     await pumpMusicCard(tester, {
       'actionCaps': {'favorite': true, 'playMode': true},
       'favorited': true,
       'playMode': 'REPEAT_ONE',
     }, w: 4, h: 1);
     final heart = find.byKey(const ValueKey('music-favorite-button'));
-    final mode = find.byKey(const ValueKey('music-play-mode-button'));
     final play = find.byKey(const ValueKey('music-card-compact-play'));
-    // 跟 4×2 保持同一套键：两档只差「有没有卡片头」。
+    // 2026-12-07 用户要求：一行 / 两行高的矮卡只留收藏，播放模式不画
+    // （纵向本来就紧，两颗并排会把曲目列吃掉一截）。
     expect(heart, findsOneWidget);
-    expect(mode, findsOneWidget);
+    expect(find.byKey(const ValueKey('music-play-mode-button')), findsNothing);
     expect(tester.getCenter(heart).dx, lessThan(tester.getCenter(play).dx));
-    expect(tester.getCenter(mode).dx, lessThan(tester.getCenter(play).dx));
     // 落在播放键的中线上，看着是一组传输键
     expect((tester.getCenter(heart).dy - tester.getCenter(play).dy).abs(),
         lessThan(2.0));
@@ -255,25 +251,24 @@ void main() {
     expect(find.byKey(const ValueKey('music-card-artist')), findsOneWidget);
   });
 
-  testWidgets('4×2 两颗键都在播放键左侧，歌名行不再重复', (tester) async {
+  testWidgets('4×2 只画收藏，歌名行不再重复', (tester) async {
     await pumpMusicCard(tester, {
       'actionCaps': {'favorite': true, 'playMode': true},
       'favorited': true,
       'playMode': 'REPEAT_ONE',
     }, w: 4, h: 2);
     final heart = find.byKey(const ValueKey('music-favorite-button'));
-    final mode = find.byKey(const ValueKey('music-play-mode-button'));
     final play = find.byKey(const ValueKey('music-card-compact-play'));
     // 各一颗，不能歌名行一颗、播放键边又一颗
     expect(heart, findsOneWidget);
-    expect(mode, findsOneWidget);
+    // 2026-12-07 起 4×2 也只画收藏，播放模式不出现。
+    expect(find.byKey(const ValueKey('music-play-mode-button')), findsNothing);
     expect(
         find.descendant(
             of: find.byKey(const ValueKey('music-card-title-row')),
             matching: heart),
         findsNothing);
     expect(tester.getCenter(heart).dx, lessThan(tester.getCenter(play).dx));
-    expect(tester.getCenter(mode).dx, lessThan(tester.getCenter(play).dx));
     expect((tester.getCenter(heart).dy - tester.getCenter(play).dy).abs(),
         lessThan(2.0));
   });

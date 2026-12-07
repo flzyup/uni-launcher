@@ -18,11 +18,11 @@ void main() {
       (3, 4, MusicCardLayout.draft, 320.0, false, false, 34.0),
       (4, 4, MusicCardLayout.draft, 320.0, false, false, 34.0),
       (5, 4, MusicCardLayout.draft, 320.0, false, false, 34.0),
-      (4, 6, MusicCardLayout.draft, 320.0, false, false, 34.0),
+      (4, 6, MusicCardLayout.draft, 320.0, false, false, 64.0),
       // 5 格宽仍是稿子档（用户 2026-11-28：「5×5 和 5×6 也沿用 4×5 / 4×6 的
       // 界面」）——大卡档门槛从 5 格宽回调到 6 格宽。
       (5, 5, MusicCardLayout.draft, 320.0, false, false, 34.0),
-      (5, 6, MusicCardLayout.draft, 320.0, false, false, 34.0),
+      (5, 6, MusicCardLayout.draft, 320.0, false, false, 64.0),
       // 6 格宽起走大卡档。
       (6, 5, MusicCardLayout.stage, 320.0, false, false, 0.0),
       (7, 5, MusicCardLayout.stage, 320.0, false, false, 0.0),

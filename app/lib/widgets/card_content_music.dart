@@ -606,9 +606,16 @@ class _MusicCard extends StatelessWidget {
       // 2026-11-28：「5×4 和 6×4 的歌词太大了」。字号系数单独压在 1.05，
       // 3 格宽（k = .62）不受影响，4~6 格宽统一收到 21 / 29.4。
       final fontK = math.min(k, 1.05);
-      final normalSize = Design.dz(20) * fontK,
+      // 2026-12-07 用户要求 4 格宽这一族（4×4 / 4×5 / 4×6）的**普通行**字号
+      // 对齐铺满页（px(21) = 17.5），当前行维持 dz(28)×1.05×1.15 = 33.8 不动。
+      // 实现上只把普通行的两个基础值压下去，后续 fontK / fontBoost / 行数
+      // 计算全部沿用，不用另开一条分支：
+      //   字号 14.5 × 1.05 × 1.15 = 17.51；行高 21 × 1.05 × 1.25 = 27.56
+      // 3 格宽的窄卡不在此列（它的普通行本来就是 17.4，接近目标值）。
+      final wide4 = spec.gridWidth == 4;
+      final normalSize = Design.dz(wide4 ? 14.5 : 20) * fontK,
           activeSize = Design.dz(28) * fontK;
-      final normalRow = Design.dz(29) * fontK,
+      final normalRow = Design.dz(wide4 ? 21 : 29) * fontK,
           activeRow = Design.dz(41) * fontK;
       // 行数按收窄后的行高算（跟显示用的一致），否则会按大行高算少一行、
       // 歌词块缩在中间显得空。
@@ -869,9 +876,10 @@ class _MusicCard extends StatelessWidget {
             .toDouble();
         final canToggle = media['canToggle'] == true;
         // 一格档跟 4×2 用同一套「收藏 + 播放模式」，两档的区别只留有没有卡片头。
-        // 例外是 3 格宽（`CardSpec.minW` 的最小档）：曲目列被封面和播放键吃到只剩
-        // 几十画布，再挂一颗播放模式就只剩横滚的一条缝，这一档只留收藏。
-        final onlyFavorite = canFavorite && card.w <= 3;
+        // 2026-12-07 用户要求矮卡（4×1 / 4×2）只显示收藏、不显示播放模式：
+        // 一行 / 两行高的卡纵向本来就紧，两颗图标并排后曲目列被吃掉一截。
+        // 一格档全部只留收藏（3 格宽原本就是这样）。
+        final onlyFavorite = canFavorite;
         final actions =
             (canFavorite ? 1 : 0) + (canPlayMode && !onlyFavorite ? 1 : 0);
         // 键的宽度（可点区 38 + 前留白 4，一起乘 sizeFactor 1.5）先从文字宽度里
@@ -951,10 +959,15 @@ class _MusicCard extends StatelessWidget {
           Expanded(child: metadata),
           // 「收藏 / 播放模式」紧挨播放键：曲目那列本来就窄，键挂回歌名后面
           // 只能把歌手挤成省略号，放这边正好填掉播放键左侧的空白。
-          if (canFavorite || canPlayMode) ...[
+          // 2026-12-07 用户要求 4×2 也只显示收藏（`favoriteOnly`），
+          // 播放模式那颗在矮卡上不画——所以这里也只看 `canFavorite`。
+          if (canFavorite) ...[
             SizedBox(width: Design.px(6)),
             MusicActionButtons(
-                media: media, controller: controller, iconSize: 19),
+                media: media,
+                controller: controller,
+                iconSize: 19,
+                favoriteOnly: true),
             SizedBox(width: Design.px(2)),
           ],
           _CompactPlayButton(
