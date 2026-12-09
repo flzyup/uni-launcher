@@ -73,6 +73,7 @@ class BottomDock extends StatelessWidget {
                 mediaDemo = mediaIsDemo(native),
                 climate = mapOf(native['climate']),
                 media = mapOf(native['media']),
+                title = '${media['title'] ?? ''}'.trim(),
                 artist = '${media['artist'] ?? ''}'.trim(),
                 panelExpanded = mapOf(native['globalDock'])['expanded'] == true,
                 canPlay = mediaDemo || media['available'] == true,
@@ -239,7 +240,7 @@ class BottomDock extends StatelessWidget {
                 children: [
                   MarqueeText(
                       key: const ValueKey('dock-track-marquee'),
-                      data: '${media['title'] ?? '暂无播放'}',
+                      data: title.isEmpty ? '暂无播放' : title,
                       style: TextStyle(
                           fontSize: Design.px(23 * dockScale),
                           fontWeight: FontWeight.w500)),
