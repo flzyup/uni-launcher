@@ -341,11 +341,11 @@ void main() {
     final view =
         t.widget<LyricsView>(find.byKey(const ValueKey('music-player-lyrics')));
     expect(view.visibleLines, 5, reason: '用户 2026-11-15 要求从 7 行收到 5 行');
-    // 两档一起抬：高亮 34 / 普通 21，比例压在 1.6 倍上下。只放高亮会变成 2 倍，
-    // 看着像标题不像歌词；普通行不跟着大，五行又显得单薄。
+    // 2026-12-07：普通行维持 21，当前行按用户要求对齐卡片 4×4 档（33.8）。
+    // 两者不是同一套缩放，比例自然比原来的 1.6 更高（33.8 / 17.5 ≈ 1.93）。
     expect(view.fontSize, Design.px(21));
-    expect(view.activeFontSize, Design.px(34));
-    expect(view.activeFontSize! / view.fontSize!, inInclusiveRange(1.45, 1.75));
+    expect(view.activeFontSize, 33.8);
+    expect(view.activeFontSize! / view.fontSize!, inInclusiveRange(1.85, 2.0));
     // 歌词居中（用户 2026-12-03）：这一列 724 宽、歌句只占三分之一，
     // 左对齐时右边整片空着，看着像「歌词挤在左边」。
     expect(view.textAlign, TextAlign.center,

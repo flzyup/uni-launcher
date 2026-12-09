@@ -8,6 +8,7 @@ import '../theme/launcher_theme.dart';
 import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'uni_icon.dart';
+import 'tap_feedback.dart';
 
 /// 选择器弹层（导航 / 音乐）里的一行。
 ///
@@ -85,7 +86,10 @@ class PickerRow extends StatelessWidget {
             label: name,
             child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: onTap,
+                onTap: () {
+                  tapFeedback();
+                  onTap();
+                },
                 child: surface)));
   }
 }
@@ -175,7 +179,10 @@ class PickerGoRow extends StatelessWidget {
     final ink = s.text;
     return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+        onTap: () {
+          tapFeedback();
+          onTap();
+        },
         child: Container(
             height: Design.dz(56),
             margin: EdgeInsets.only(top: Design.dz(14)),

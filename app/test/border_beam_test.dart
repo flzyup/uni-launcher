@@ -94,16 +94,20 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  testWidgets('quality downgrade pauses beams to static and resumes on recovery',
+  testWidgets('quality downgrade slows beams to 15fps and resumes on recovery',
       (t) async {
     await t.pumpWidget(fixture());
     await t.pump();
     await t.pump(const Duration(milliseconds: 68));
+    expect(t.binding.transientCallbackCount, 1);
     await t.pumpWidget(fixture(lowPower: true));
-    expect(phases(t).every((p) => p == -2), isTrue);
-    expect(t.binding.transientCallbackCount, 0);
+    // 降档不熄灯：时钟还在，只是步长由 33ms 拉到 66ms。
+    expect(t.binding.transientCallbackCount, 1);
+    final slow = phases(t).first;
+    await t.pump(const Duration(milliseconds: 70));
+    expect(phases(t).first, isNot(slow));
     await t.pumpWidget(fixture());
-    await t.pump(const Duration(milliseconds: 68));
+    await t.pump(const Duration(milliseconds: 40));
     expect(phases(t).every((p) => p >= 0), isTrue);
     expect(t.binding.transientCallbackCount, 1);
     await t.pumpWidget(const SizedBox());

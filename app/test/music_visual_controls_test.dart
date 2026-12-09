@@ -64,6 +64,8 @@ void main() {
       'lyrics default first; horizontal dock swipe preserves spectrum selection across media updates',
       (t) async {
     final (c, g) = await setup(t);
+    // 字幕 / 频谱区域 2026-12-07 起默认关闭，这条测的是它开着时的行为。
+    c.appearance = c.appearance.copyWith(dockMusicVisual: true);
     await t.pumpWidget(GlobalDockApp(controller: c));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock-lyrics')).hitTestable(),
@@ -212,6 +214,8 @@ void main() {
   testWidgets('enabled dock visual shares space equally with track metadata',
       (t) async {
     final (c, _) = await setup(t);
+    // 默认关闭（2026-12-07），这条测的是开启后两者等分。
+    c.appearance = c.appearance.copyWith(dockMusicVisual: true);
     await t.pumpWidget(GlobalDockApp(controller: c));
     await t.pumpAndSettle();
     final frame = t.getRect(find.byKey(const ValueKey('dock-music-frame')));
@@ -390,6 +394,11 @@ void main() {
         builder: (context, _) =>
             host(DockSettings(controller: c), a: c.appearance)));
     expect(find.text('底部音乐工具条'), findsOneWidget);
+    // 2026-12-07 默认改为关闭：先确认默认值，点一次开、再点一次关。
+    expect(c.appearance.dockMusicVisual, isFalse);
+    await t.tap(find.byKey(const ValueKey('dock-music-visual-switch')));
+    await t.pumpAndSettle();
+    expect(c.appearance.dockMusicVisual, isTrue);
     await t.tap(find.byKey(const ValueKey('dock-music-visual-switch')));
     await t.pumpAndSettle();
     expect(c.appearance.dockMusicVisual, isFalse);

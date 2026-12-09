@@ -221,7 +221,10 @@ MusicCardSpec solveMusicCard({required int w, required int h}) {
       layout == MusicCardLayout.twoColumn;
   final spectrumHeight = switch (layout) {
     MusicCardLayout.compact => 0.0,
-    MusicCardLayout.draft => 34.0,
+    // 6 行档的卡高接近满屏，34 只占卡高 4%，底下那排音柱细得像刻度线
+    // （用户 2026-12-07 截图反馈「占比太小」）。6 行档单独放大到 64（≈卡高
+    // 8%）；5 行档纵向本来就紧（歌词窗 + 三颗键 + 进度条），维持 34 不动。
+    MusicCardLayout.draft => h >= 6 ? 64.0 : 34.0,
     MusicCardLayout.standard => h == 3 ? 40.0 : 34.0,
     MusicCardLayout.twoColumn => 58.0,
     MusicCardLayout.stage => 0.0,

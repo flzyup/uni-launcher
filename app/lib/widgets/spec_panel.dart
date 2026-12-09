@@ -4,6 +4,7 @@ import '../theme/launcher_theme.dart';
 import '../theme/design_tokens.dart';
 import 'liquid_press.dart';
 import 'liquid_material.dart';
+import 'tap_feedback.dart';
 
 /// 设计稿里 `.vh-g` / 温度卡 / 座椅卡共用的「平面描边块」：
 /// 3.5% 墨色底 + 7% 描边 + 16 圆角，不带玻璃高光、不带投影。
@@ -70,7 +71,14 @@ class SpecStepButton extends StatelessWidget {
         enabled: enabled,
         label: label,
         child: GestureDetector(
-            behavior: HitTestBehavior.opaque, onTap: onTap, child: surface));
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap == null
+                ? null
+                : () {
+                    tapFeedback();
+                    onTap!();
+                  },
+            child: surface));
     return LiquidPress(enabled: enabled, child: button);
   }
 }

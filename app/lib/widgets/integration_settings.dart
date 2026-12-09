@@ -151,19 +151,10 @@ class IntegrationSettings extends StatelessWidget {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SettingRow(
-                        key: const ValueKey('nav-ducking'),
-                        label: '导航播报时压低音乐',
-                        note: '原车混音接口为空实现（setNaviVoiceMixMode 无效果），'
-                            '暂不支持压低或暂停，等原车补语义再接',
-                        noteLines: 2,
-                        // 这一项不是「用户没点动」，是原车给不了：开关保持
-                        // 置灰，点整行给一句原因，别让人以为是坏了。
-                        onTap: () => showLauncherToast(
-                            context, '原车混音接口是空实现，暂时压不低音乐；等原车补上混音语义就能开'),
-                        trailing: const DesignSwitch(
-                            key: ValueKey('nav-ducking-switch'), value: false),
-                        divider: false),
+                    // 「导航播报时压低音乐」整行先不显示（用户 2026-12-07）：
+                    // 原车 setNaviVoiceMixMode 是空实现、也没有压低语义，开关只能
+                    // 常年置灰。原生 NavigationAudioAdapter 与
+                    // navigation-audio-mode 命令保留，等原车补上语义再把这一行加回来。
                     SettingRow(
                         key: const ValueKey('word-lyric-fill'),
                         label: '词级歌词 · 逐字填充',

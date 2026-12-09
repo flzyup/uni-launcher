@@ -471,6 +471,7 @@ public final class LauncherRuntime {
                 .put("navigationCardTitleHidden",prefs.getBoolean("navigationCardTitleHidden",true))
                 .put("autoPlayMusic",prefs.getBoolean("autoPlayMusic",false))
                 .put("steeringKeysEnabled",prefs.getBoolean("steeringKeysEnabled",true))
+                .put("uiSoundEnabled",prefs.getBoolean("uiSoundEnabled",true))
                 .put("instrumentSyncEnabled",prefs.getBoolean("instrumentSyncEnabled",true))
                 .put("dimClusterEnabled",prefs.getBoolean("dimClusterEnabled",false))
                 .put("bootAutostart",prefs.getBoolean("bootAutostart",true))
@@ -765,6 +766,15 @@ public final class LauncherRuntime {
         if("embed-navigation".equals(action)){prefs.edit().putBoolean("embedNavigation",request.optBoolean("enabled",true)).apply();publish();return true;}
         if("map-texture-scale".equals(action)){prefs.edit().putBoolean("mapTextureScale",request.optBoolean("enabled",false)).apply();publish();return true;}
         if("navigation-card-title-hidden".equals(action)){prefs.edit().putBoolean("navigationCardTitleHidden",request.optBoolean("enabled",true)).apply();publish();return true;}
+        // 按键点击音：默认开。原生把它翻成窗口的 setSoundEffectsEnabled ——
+        // 主窗口（桌面 / 设置页）与底栏、面板各设一次，Dart 侧不用判断。
+        if("ui-sound".equals(action)){
+            boolean on=request.optBoolean("enabled",true);
+            prefs.edit().putBoolean("uiSoundEnabled",on).apply();
+            MainActivity.applyUiSound(on);
+            GlobalDockService.applyUiSound(on);
+            publish();return true;
+        }
         // 方向盘控制：默认开。关掉立刻反注册原车输入通道，方向盘键原样留给原车。
         if("steering-keys".equals(action)){
             boolean on=request.optBoolean("enabled",true);

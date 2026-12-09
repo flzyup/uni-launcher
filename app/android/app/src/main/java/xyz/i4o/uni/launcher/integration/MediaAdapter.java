@@ -435,6 +435,20 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         }
     }
     private static String nullToEmpty(String value){return value==null?"":value;}
+    /** AVRCP 拿不到标签时蓝牙栈会把这些字面量填进 title / artist / album，
+     *  它们不是曲目信息，是协议占位。当成空串交给 Dart 回落到「暂无播放 /
+     *  等待媒体会话」，否则桌面会原样显示一串英文。 */
+    private static final String[] METADATA_PLACEHOLDERS={
+        "not provided","unavailable","unknown","unknown artist","unknown album","n/a"};
+    private static String cleanMetadata(String value){
+        if(value==null)return "";
+        String text=value.trim();
+        if(text.isEmpty())return "";
+        String lower=text.toLowerCase(java.util.Locale.ROOT);
+        for(String placeholder:METADATA_PLACEHOLDERS)
+            if(placeholder.equals(lower))return "";
+        return text;
+    }
     /** 外部按键/回调要求的播放方向：状态已经对了就不发命令，免得把「播放」执行成「暂停」。 */
     private boolean setPlaying(boolean play){
         PlaybackState state=controller==null?null:controller.getPlaybackState();
@@ -682,13 +696,13 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
                 .put("reason",!authorized?"请授权媒体访问":controller==null?"所选播放器尚未建立媒体会话":"");
             if(controller!=null){
                 MediaMetadata m=controller.getMetadata();PlaybackState p=controller.getPlaybackState();
-                String title=m==null?"":m.getString(MediaMetadata.METADATA_KEY_TITLE);
-                String artist=m==null?"":m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+                String title=cleanMetadata(m==null?null:m.getString(MediaMetadata.METADATA_KEY_TITLE));
+                String artist=cleanMetadata(m==null?null:m.getString(MediaMetadata.METADATA_KEY_ARTIST));
                 long duration=m==null?0:Math.max(0,m.getLong(MediaMetadata.METADATA_KEY_DURATION));
                 boolean missingTitle=title==null||title.trim().isEmpty();
                 MediaTextRetention.Track track=retainedTrack.update(controller.getSessionToken(),
                     p!=null&&p.getState()==PlaybackState.STATE_PAUSED,
-                    new MediaTextRetention.Track(title,artist,m==null?"":m.getString(MediaMetadata.METADATA_KEY_ALBUM),duration));
+                    new MediaTextRetention.Track(title,artist,cleanMetadata(m==null?null:m.getString(MediaMetadata.METADATA_KEY_ALBUM)),duration));
                 boolean restored=false;
                 if(!track.known()&&missingTitle&&p!=null&&p.getState()==PlaybackState.STATE_PAUSED
                         &&controller.getPackageName().equals(lastTrackPrefs.getString("source", ""))){

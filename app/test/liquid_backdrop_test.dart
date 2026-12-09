@@ -150,8 +150,8 @@ void main() {
                               child: child),
                         ]))))));
         await t.pumpAndSettle();
-        // In lowPower mode, BackdropFilter is disabled to protect 820A GPU budget.
-        expect(find.byType(BackdropFilter), findsNothing);
+        // 降档仍然保留实时采样，只把模糊半径压到 4/8（820A budget）。
+        expect(find.byType(BackdropFilter), findsWidgets);
         return (await t.runAsync(() async {
           final image = await (boundary.currentContext!.findRenderObject()
                   as RenderRepaintBoundary)

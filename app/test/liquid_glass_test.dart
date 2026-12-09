@@ -82,7 +82,7 @@ void main() {
     expect(t.hasRunningAnimations, isFalse);
   });
   testWidgets(
-      'quality fallback disables live blur and edge passes and disposes safely',
+      'quality fallback keeps a cheaper blur and drops the optical edge passes',
       (t) async {
     final style = SurfaceStyle.from(
         const Appearance(themeStyle: 'blueGlass', glass: true), true,
@@ -95,7 +95,9 @@ void main() {
                     selected: false,
                     onPressed: () {},
                     child: const Text('选择'))))));
-    expect(find.byType(BackdropFilter), findsNothing);
+    // 降档保留实时采样（sigma 压到 4），否则玻璃会退化成不透明色块。
+    expect(find.byType(BackdropFilter), findsWidgets);
+    // 光学边缘（着色器 / 放大镜环）仍然不做，那两趟才是贵的。
     expect(
         find.byWidgetPredicate(
             (w) => w is BackdropFilter && w.filterConfig is LiquidLensFilter),

@@ -137,7 +137,9 @@ class Appearance {
       this.wallpaperOverlay = false,
       this.dockMusicProgressBackground = true,
       this.dockMusicFluid = true,
-      this.dockMusicVisual = true,
+      // 底栏音乐条的「字幕 / 频谱区域」默认关闭（用户 2026-12-07）：
+      // 默认只留播放控制、封面、歌曲与歌手。
+      this.dockMusicVisual = false,
       this.borderBeam = false,
       this.artworkBackdrop = true,
       this.bootPage = -1,
@@ -183,7 +185,7 @@ class Appearance {
             : true,
         dockMusicVisual: json['dockMusicVisual'] is bool
             ? json['dockMusicVisual'] as bool
-            : true,
+            : false,
         borderBeam: json['borderBeam'] == true,
         artworkBackdrop: json['artworkBackdrop'] is bool
             ? json['artworkBackdrop'] as bool

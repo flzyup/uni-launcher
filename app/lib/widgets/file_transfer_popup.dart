@@ -12,6 +12,7 @@ import 'choice_button.dart';
 import 'glass_surface.dart';
 import 'quark_panel.dart';
 import 'dock_window_scope.dart';
+import 'tap_feedback.dart';
 
 /// 设计稿 `#f30`（`theme-styles/eclipse/simulator.html`）里的轻浮层：
 /// 贴在底栏右上方的 533.33×716.67 面板（源 640×860 ×5/6），圆角 22.5，
@@ -264,7 +265,10 @@ class _TransferPanelState extends State<_TransferPanel> {
         padding: EdgeInsets.only(top: Design.dz(2), bottom: Design.dz(4)),
         child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => _copyText(id, text),
+            onTap: () {
+              tapFeedback();
+              _copyText(id, text);
+            },
             child: Container(
                 padding: EdgeInsets.fromLTRB(
                     Design.dz(9), Design.dz(6), Design.dz(9), Design.dz(7)),
@@ -357,8 +361,10 @@ class _TransferPanelState extends State<_TransferPanel> {
   Widget _switchRow(SurfaceStyle s, bool running) => GestureDetector(
       key: const ValueKey('transfer-switch'),
       behavior: HitTestBehavior.opaque,
-      onTap: () =>
-          controller.command(running ? 'transfer-stop' : 'transfer-start'),
+      onTap: () {
+        tapFeedback();
+        controller.command(running ? 'transfer-stop' : 'transfer-start');
+      },
       child: Container(
           height: Design.dz(50),
           decoration: BoxDecoration(
@@ -518,8 +524,10 @@ class _TransferPanelState extends State<_TransferPanel> {
                       if (texts.isNotEmpty)
                         GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: () =>
-                                controller.command('transfer-text-clear'),
+                            onTap: () {
+                              tapFeedback();
+                              controller.command('transfer-text-clear');
+                            },
                             child: Text('清空文本',
                                 style: TextStyle(
                                     fontSize: Design.dz(11.5), color: s.muted)))

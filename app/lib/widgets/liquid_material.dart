@@ -114,8 +114,12 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
     final interaction = LiquidInteraction.of(context);
     final reveal = LiquidReveal.of(context);
     final amount = interaction.amount.clamp(0.0, 1.0);
-    final blur = s.glass && !nested && !s.lowPower;
-    final sigma = widget.content ? 10.0 : (widget.sheet ? 14.0 : 10.0);
+    final blur = s.glass && !nested;
+    // 降级只压模糊半径（820A budget），不是把实时采样整层拿掉——拿掉之后
+    // 玻璃就退化成不透明色块，卡片和面板全看着是死的。
+    final sigma = s.lowPower
+        ? (widget.sheet ? 8.0 : 4.0)
+        : (widget.content ? 10.0 : (widget.sheet ? 14.0 : 10.0));
     ui.ImageFilter filter = ui.ImageFilter.blur(
         sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.clamp);
     final shader = _shader;

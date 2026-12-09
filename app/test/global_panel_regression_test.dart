@@ -151,7 +151,10 @@ void main() {
           'climate-power'
         ].map((key) => t.getRect(find.byKey(ValueKey(key)))).toList();
         for (final control in controls) {
-          expect(control.width, greaterThan(90));
+          // 85 而不是 90：空调栏从 700 收到 644（用户 2026-12-07「整条短一点、
+          // 间距小一点」），七等分后每格 88.6。温度块 maxWidth 84、其余文字都走
+          // FittedBox.scaleDown，88.6 仍然够，不会裁字。
+          expect(control.width, greaterThan(85));
           expect(control.width, closeTo(controls.first.width, .1));
           expect(control.center.dy, closeTo(controls.first.center.dy, .1));
         }
@@ -310,6 +313,8 @@ void main() {
       'dock button order, recents command and centered current lyric with two-line limit',
       (t) async {
     final (c, g) = await setup(t);
+    // 字幕 / 频谱区域 2026-12-07 起默认关闭，这条测的是它开着时底栏的排布。
+    c.appearance = c.appearance.copyWith(dockMusicVisual: true);
     await t.pumpWidget(MaterialApp(
         theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
         home: Scaffold(

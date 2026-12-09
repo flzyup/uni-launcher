@@ -20,6 +20,7 @@ import 'card_content.dart';
 import 'uni_icon.dart';
 import 'native_slice_builder.dart';
 import 'scene_background.dart';
+import 'tap_feedback.dart';
 
 part 'desktop_drag.dart';
 
@@ -746,7 +747,10 @@ class _DesktopPageIndicator extends StatelessWidget {
                               child: GestureDetector(
                                   key: ValueKey('page-$i'),
                                   behavior: HitTestBehavior.opaque,
-                                  onTap: () => c.switchPage(i))))
+                                  onTap: () {
+                                    tapFeedback();
+                                    c.switchPage(i);
+                                  })))
                   ])),
               if (c.editing)
                 IconAction(
