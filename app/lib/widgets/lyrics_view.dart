@@ -252,6 +252,44 @@ class _LyricsViewState extends State<LyricsView> {
             final activeCenter = (trackHeight - windowHeight) / 2 +
                 normalHeight * bias +
                 activeHeight / 2;
+            final availableWidth = constraints.hasBoundedWidth
+                ? constraints.maxWidth
+                : double.maxFinite;
+            final expandedMetrics = <int, Size>{};
+            Size expandedMetricsFor(int index) {
+              if (index < 0 || index >= total) {
+                return Size(availableWidth, activeHeight);
+              }
+              return expandedMetrics.putIfAbsent(index, () {
+                final painter = TextPainter(
+                  text: TextSpan(
+                    text: lyrics.lines[index].text,
+                    style: TextStyle(fontSize: activeSize, height: 1.16),
+                  ),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 2,
+                )..layout(maxWidth: double.infinity);
+                final fullWidth = painter.width;
+                final minimumBalancedWidth = activeSize * 4 < availableWidth
+                    ? activeSize * 4
+                    : availableWidth;
+                final balancedWidth = fullWidth > availableWidth
+                    ? (fullWidth / 2 + activeSize * .6)
+                        .clamp(minimumBalancedWidth, availableWidth)
+                        .toDouble()
+                    : availableWidth;
+                painter.layout(maxWidth: balancedWidth);
+                final visualLines = painter.computeLineMetrics().length;
+                painter.dispose();
+                final requiredHeight = activeSize * 1.16 * visualLines;
+                return Size(
+                  balancedWidth,
+                  requiredHeight > activeHeight ? requiredHeight : activeHeight,
+                );
+              });
+            }
+
             return ClipRect(
               child: TweenAnimationBuilder<double>(
                 key: ValueKey('mini-lyric-track-$payload'),
@@ -267,6 +305,12 @@ class _LyricsViewState extends State<LyricsView> {
                   final last = (animatedActive.ceil() - bias + count + 1)
                       .clamp(0, total)
                       .toInt();
+                  final lower = animatedActive.floor();
+                  final upper = animatedActive.ceil();
+                  final blend = animatedActive - lower;
+                  final focusHeight =
+                      expandedMetricsFor(lower).height * (1 - blend) +
+                          expandedMetricsFor(upper).height * blend;
                   final lines = <Widget>[];
 
                   for (var i = first; i < last; i++) {
@@ -275,9 +319,15 @@ class _LyricsViewState extends State<LyricsView> {
                     final emphasis = active < 0
                         ? 0.0
                         : (1 - absoluteDistance).clamp(0.0, 1.0);
-                    final lineHeight =
-                        normalHeight + (activeHeight - normalHeight) * emphasis;
-                    final spacing = (activeHeight + normalHeight) / 2;
+                    final metrics = emphasis > .001
+                        ? expandedMetricsFor(i)
+                        : Size(availableWidth, activeHeight);
+                    final expandedHeight = metrics.height;
+                    final lineHeight = normalHeight +
+                        (expandedHeight - normalHeight) * emphasis;
+                    final lineWidth = availableWidth +
+                        (metrics.width - availableWidth) * emphasis;
+                    final spacing = (focusHeight + normalHeight) / 2;
                     final center = absoluteDistance <= 1
                         ? activeCenter + distance * spacing
                         : activeCenter +
@@ -342,13 +392,18 @@ class _LyricsViewState extends State<LyricsView> {
                           emphasis,
                         )!,
                         textAlign: widget.textAlign,
+                        maxLines: 2,
                       );
                     } else {
+                      final expanding = emphasis > .001;
                       lineWidget = Text(
                         lyrics.lines[i].text,
                         key: lineKey,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: expanding ? 2 : 1,
+                        softWrap: expanding,
+                        overflow: expanding
+                            ? TextOverflow.clip
+                            : TextOverflow.ellipsis,
                         textAlign: widget.textAlign,
                         style: style,
                       );
@@ -362,7 +417,7 @@ class _LyricsViewState extends State<LyricsView> {
                         alignment: widget.textAlign == TextAlign.start
                             ? Alignment.centerLeft
                             : Alignment.center,
-                        child: lineWidget,
+                        child: SizedBox(width: lineWidth, child: lineWidget),
                       ),
                     ));
                   }

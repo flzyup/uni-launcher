@@ -135,4 +135,53 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('过长的当前歌词自动换成两行且不显示省略号', (t) async {
+    const longLine = '岁月留给我太多悲伤遗憾和那些始终没有说出口的话';
+    final longTimeline = jsonEncode({
+      'v': 1,
+      'lines': [
+        {'t': 0, 'd': 3000, 'x': '上一句'},
+        {'t': 3000, 'd': 3000, 'x': longLine},
+        {'t': 6000, 'd': 3000, 'x': '下一句'},
+      ]
+    });
+
+    await t.pumpWidget(MaterialApp(
+      theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+      home: Scaffold(
+        body: SizedBox(
+          width: 320,
+          height: 180,
+          child: LyricsView(
+            media: {
+              'title': '长歌词换行',
+              'artist': '测试',
+              'lyricTimeline': longTimeline,
+              'positionMs': 3000,
+              'durationMs': 9000,
+              'positionKnown': true,
+              'playing': false,
+            },
+            mini: true,
+            visibleLines: 3,
+            lineHeight: 29,
+            activeLineHeight: 41,
+            fontSize: 17.5,
+            activeFontSize: 25,
+            textAlign: TextAlign.start,
+          ),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    final activeText = t.widget<Text>(find.text(longLine));
+    expect(activeText.maxLines, 2);
+    expect(activeText.softWrap, isTrue);
+    expect(activeText.overflow, TextOverflow.clip);
+    expect(t.getSize(find.text(longLine)).height, greaterThan(25 * 1.5));
+    expect(t.getSize(find.text(longLine)).width, lessThan(320));
+    expect(t.takeException(), isNull);
+  });
 }
