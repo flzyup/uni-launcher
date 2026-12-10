@@ -15,6 +15,9 @@ class MediaProgress extends StatefulWidget {
   /// 覆盖轨道厚度 / 拇指半径 / 时间字号；null 走 [dense] 那一档的默认值。
   /// 播放器整屏（稿子 f5 `.pl-pr`）是 4px 轨 + 10px 拇指 + 12.5 字号。
   final double? trackHeight, thumbRadius, labelSize;
+
+  /// 是否在进度条下方显示已播 / 剩余时间标签。4×2 / 4×3 仅展示进度条本身。
+  final bool showLabels;
   const MediaProgress(
       {super.key,
       required this.media,
@@ -22,7 +25,8 @@ class MediaProgress extends StatefulWidget {
       this.dense = false,
       this.trackHeight,
       this.thumbRadius,
-      this.labelSize});
+      this.labelSize,
+      this.showLabels = true});
   @override
   State<MediaProgress> createState() => _MediaProgressState();
 }
@@ -80,7 +84,7 @@ class _MediaProgressState extends State<MediaProgress> {
     final remaining = t.durationMs > 0
         ? (t.durationMs - shown).clamp(0, t.durationMs)
         : -1;
-    return Column(children: [
+    return Column(mainAxisSize: MainAxisSize.min, children: [
       SizedBox(
         height: widget.dense ? Design.dz(18) : Design.px(28),
         child: SliderTheme(
@@ -91,7 +95,9 @@ class _MediaProgressState extends State<MediaProgress> {
                 enabledThumbRadius:
                     widget.thumbRadius ?? (widget.dense ? 3.5 : 5)),
             overlayShape: RoundSliderOverlayShape(
-                overlayRadius: widget.dense ? 10 : 14),
+                overlayRadius: widget.showLabels
+                    ? (widget.dense ? 10 : 14)
+                    : 6),
             activeTrackColor: s.accent,
             inactiveTrackColor: s.edge,
             thumbColor: s.accent,
@@ -101,6 +107,7 @@ class _MediaProgressState extends State<MediaProgress> {
           ),
           child: Slider(
             key: const ValueKey('media-seek'),
+            padding: widget.showLabels ? null : EdgeInsets.zero,
             min: 0,
             max: t.durationMs > 0 ? t.durationMs.toDouble() : 1,
             value: t.known && t.durationMs > 0
@@ -117,25 +124,27 @@ class _MediaProgressState extends State<MediaProgress> {
           ),
         ),
       ),
-      SizedBox(height: widget.dense ? Design.dz(6) : Design.px(11)),
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        for (final label in [
-          t.known ? time(shown) : '--:--',
-          remaining >= 0
-              ? '-${time(remaining)}'
-              : t.durationMs > 0
-                  ? time(t.durationMs)
-                  : '--:--'
+      if (widget.showLabels) ...[
+        SizedBox(height: widget.dense ? Design.dz(6) : Design.px(11)),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          for (final label in [
+            t.known ? time(shown) : '--:--',
+            remaining >= 0
+                ? '-${time(remaining)}'
+                : t.durationMs > 0
+                    ? time(t.durationMs)
+                    : '--:--'
+          ])
+            Text(label,
+                style: TextStyle(
+                    fontSize: widget.labelSize ??
+                        (widget.dense ? Design.dz(11) : Design.px(17)),
+                    height: 1.2,
+                    letterSpacing: widget.dense ? Design.dz(.2) : null,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: s.muted))
         ])
-          Text(label,
-              style: TextStyle(
-                  fontSize: widget.labelSize ??
-                      (widget.dense ? Design.dz(11) : Design.px(17)),
-                  height: 1.2,
-                  letterSpacing: widget.dense ? Design.dz(.2) : null,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: s.muted))
-      ])
+      ]
     ]);
   }
 }

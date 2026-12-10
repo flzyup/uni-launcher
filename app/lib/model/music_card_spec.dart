@@ -112,29 +112,23 @@ class MusicCardSpec {
   /// 一格档吃满可用高度；稿子档按可用宽度等比缩；两列档按自身列宽算。
   double cover(Size box) => switch (layout) {
         MusicCardLayout.bare => math.min(box.height, Design.px(120)),
-        MusicCardLayout.compact => Design.px(86),
-        // 标准档（h = 3）的 body 只有两百来高：封面跟卡高走，别再写死
-        // 110——那是 4×3 上下各留 50 的根源。宽度上限 .58 是为了留住右侧
-        // 那列曲目信息（3 格宽时这一列本来就窄）。
+        // 取消卡片头后，两行档纵向充裕，封面跟卡高走、撑满垂直内容区，保证与大卡一致的上下边距。
+        MusicCardLayout.compact => math.min(
+            box.height, math.min(box.width * .40, Design.px(220))),
+        // 标准档（h = 3）取消卡头并把进度条移入右列后，封面撑满上行高度，
+        // 底部仅留频谱，给右侧操作键与进度条留宽。
         MusicCardLayout.standard => math.min(
-            math.min(box.height * .82, box.width * .58), Design.px(230)),
+            box.height, math.min(box.width * .45, Design.px(260))),
         // 左列是 4/9 宽，封面吃满 .42；再按可用高度封顶 .62——下面还要放
         // 歌名 / 歌手 / 三颗标签。原来写死 px(300)=250，8×6 的左列有 437 宽、
         // 12×5 有 677 宽，封面都被卡在 250 上，左列下半截空一大块
         // （用户 2026-11-27 要求「8×6 以上一起调大」）。
         MusicCardLayout.twoColumn =>
           math.min(math.min(box.width * .42, box.height * .62), Design.px(480)),
-        // 稿子 f1 的 150。别再乘 132：draft 的 k 在 3~5 格宽的卡上全被
-        // clamp 到下限 .62~.7，132 × .62 = 82，比原来的 105 小一圈，
-        // 卡一高就显得空（实测 2026-11-27）。
-        // 稿子 150 乘缩放，再按可用高度封顶 .45：编辑态内容区被拖动条压掉
-        // 五十多画布后，封面还按宽度算就会把歌词窗挤到三十来画布——
-        // 卡越宽（k 越大）越严重，5×4 实测歌词直接压到进度条上。
-        //
-        // 不要改成按卡宽取比例（2026-11-28 试过 .5）：3 格宽的卡上封面能到
-        // 156，右侧那列只剩 145，三颗音质标签直接顶出卡外。
-        MusicCardLayout.draft =>
-          math.min(Design.dz(150) * scale(box), box.height * .45),
+        // 4×4 起也在底部放上一首/播放/下一首控制键，封面高度上限收至 .36 避免编辑态压掉歌词。
+        MusicCardLayout.draft => math.min(
+            Design.dz(150) * scale(box),
+            box.height * (gridHeight <= 4 ? .36 : .45)),
         // 大卡档不复用这些常数：整块由铺满页版式按 `FittedBox` 缩放。
         MusicCardLayout.stage => box.height,
       };
@@ -158,9 +152,12 @@ class MusicCardSpec {
 
   /// 底部那一排是「上一首 / 播放 / 下一首」三颗，还是只画播放键。
   ///
-  /// 高度富余的卡（h ≥ 5）三颗都给；h = 3 / 4 时底部那行只有一条缝，
-  /// 三颗键会把频谱挤成一小截，只留最常用的播放键。
-  bool get fullTransport => transport && gridHeight >= 5;
+  /// 稿子档 4 行起（含 4×4）都给三颗传输键；两列档（9×4 等）只画播放键。
+  bool get fullTransport =>
+      transport && (draft ? gridHeight >= 4 : gridHeight >= 5);
+
+  /// 是否显示播放顺序按钮。4×4 与 4×5 一样在控制栏右侧显示播放顺序按钮。
+  bool get showPlayMode => gridHeight >= 4;
 
   /// 这么高的歌词窗能放几行（含当前行），夹在 1 与 [maxLyricLines] 之间。
   ///
@@ -245,26 +242,19 @@ MusicCardSpec solveMusicCard({required int w, required int h}) {
       MusicCardLayout.stage =>
         320,
     },
-    // 稿子 f1 这张卡没有卡片头：来源应用在播放器弹层里看。
-    heading: layout != MusicCardLayout.bare &&
-        layout != MusicCardLayout.draft &&
-        layout != MusicCardLayout.stage,
-    // 稿子档自己画封面下方那条 3px 细进度，外层不要再画一条。
-    outerProgress: layout != MusicCardLayout.bare &&
-        layout != MusicCardLayout.compact &&
-        layout != MusicCardLayout.draft &&
-        layout != MusicCardLayout.stage,
+    // 所有音乐卡片都不显示卡片头，包括两行档 / 标准档 / 两列档。
+    heading: false,
+    // 4×2 / 4×3 进度条已内置到封面右侧区域，不再由外层画带时间的底部进度条。
+    outerProgress: layout == MusicCardLayout.twoColumn,
     lyrics: lyrics,
     // 5 行是上限（原 7 行在实车上一屏信息过密，且 5 行排满才有余量给传输键）。
     lyricLines: MusicCardSpec.maxLyricLines,
     lyricFontSize: 26,
     spectrumHeight: spectrumHeight,
-    // 标准档 / 两列档的键要和频谱并排，4 格宽塞三颗会把频谱挤成一条，门槛
-    // 定 5 格；稿子档（h ≥ 5）的键独占歌词下方一行，3 格宽就够
-    // （三颗键合计 136 画布，3 格卡内宽还有 400 出头）——用户 2026-11-28
-    // 要求 3×5 / 3×6 / 4×6 也把传输键加上。
+    // 稿子档（h ≥ 4）的键独占歌词下方一行，3 格宽起都给上一首/播放/下一首；
+    // 标准档 5 格宽 / 两列档 5 格宽起。
     transport: layout == MusicCardLayout.draft
-        ? w >= 3 && h >= 5
+        ? w >= 3 && h >= 4
         : w >= 5 && layout != MusicCardLayout.stage,
     gridHeight: h,
     gridWidth: w,

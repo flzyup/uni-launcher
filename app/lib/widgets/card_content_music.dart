@@ -266,6 +266,98 @@ class _CompactPlayButton extends StatelessWidget {
   }
 }
 
+/// 两行档（`h == 2`）右侧底部的控制行：收藏（若有）+ 上一首 + 播放/暂停 + 下一首。
+///
+/// 按钮之间留宽一点的水平间距，窄卡（如 3×2 或编辑态）下整体等比缩进右列。
+class _CompactControlsRow extends StatelessWidget {
+  final Map<String, dynamic> media;
+  final LauncherController controller;
+  final bool demo;
+  final bool canFavorite;
+
+  const _CompactControlsRow(
+      {required this.media,
+      required this.controller,
+      required this.demo,
+      required this.canFavorite});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final available = demo || media['available'] == true;
+    bool can(String key) => demo || media[key] == true;
+    VoidCallback? send(String action, String? gate) =>
+        !available || (gate != null && !can(gate))
+            ? null
+            : () => controller.command(action);
+    final side = Design.dz(38), playSize = Design.dz(52);
+    Widget round(
+        {required String key,
+        required IconData icon,
+        required String label,
+        required VoidCallback? onTap}) {
+      final enabled = onTap != null;
+      return Semantics(
+          button: true,
+          enabled: enabled,
+          label: label,
+          child: GestureDetector(
+              key: ValueKey(key),
+              onTap: onTap == null
+                  ? null
+                  : () {
+                      tapFeedback();
+                      onTap();
+                    },
+              child: Container(
+                  width: side,
+                  height: side,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: s.text.withValues(alpha: .055),
+                      border:
+                          Border.all(color: s.text.withValues(alpha: .09))),
+                  child: Icon(icon,
+                      size: side * .5,
+                      color: enabled
+                          ? s.text.withValues(alpha: .82)
+                          : s.disabled))));
+    }
+
+    return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: canFavorite ? Alignment.centerLeft : Alignment.center,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (canFavorite) ...[
+            MusicActionButtons(
+                media: media,
+                controller: controller,
+                iconSize: 19,
+                favoriteOnly: true),
+            SizedBox(width: Design.dz(26)),
+          ],
+          round(
+              key: 'music-card-transport-previous',
+              icon: Icons.skip_previous_rounded,
+              label: '上一首',
+              onTap: send('previous', 'canPrevious')),
+          SizedBox(width: Design.dz(22)),
+          _CompactPlayButton(
+              key: const ValueKey('music-card-compact-play'),
+              size: playSize,
+              playing: !demo && media['playing'] == true,
+              enabled: available && can('canToggle'),
+              onTap: () => controller.command('toggle-play')),
+          SizedBox(width: Design.dz(22)),
+          round(
+              key: 'music-card-transport-next',
+              icon: Icons.skip_next_rounded,
+              label: '下一首',
+              onTap: send('next', 'canNext')),
+        ]));
+  }
+}
+
 /// 「上一首 / 播放 / 下一首」三键。
 ///
 /// 稿子只给了单颗播放键，h ≥ 3 的卡想换曲只能点开弹层。宽度够（w ≥ 5）时
@@ -482,6 +574,94 @@ class _TwoColumnControls extends StatelessWidget {
   }
 }
 
+/// 稿子档底部那一排。
+///
+/// h ≥ 5：收藏在左、播放模式在右、上一首 / 播放 / 下一首居中，和铺满页同一套
+/// 顺序。h = 4 没有传输键，两颗动作键仍然分列两端，贴在频谱上方，不再挂歌名。
+/// 窄卡放不下时整排等比缩小。
+class _DraftControls extends StatelessWidget {
+  final Map<String, dynamic> media;
+  final LauncherController controller;
+  final bool demo;
+  final double cardScale;
+  final bool withTransport;
+  final bool showPlayMode;
+
+  const _DraftControls(
+      {required this.media,
+      required this.controller,
+      required this.demo,
+      required this.cardScale,
+      required this.withTransport,
+      this.showPlayMode = true});
+
+  @override
+  Widget build(BuildContext context) {
+    final caps = mapOf(media['actionCaps']);
+    final hasFavorite = caps['favorite'] == true;
+    final hasMode = showPlayMode && caps['playMode'] == true;
+    return LayoutBuilder(builder: (context, box) {
+      final transportScale = 1.15 * math.min(cardScale, 1.0);
+      final side = Design.dz(36) * transportScale;
+      final main = Design.dz(44) * transportScale;
+      final gap = side * (44 / 54);
+      final transportWidth = side * 2 + main + gap * 2;
+      final actionWidth = (Design.px(38) + Design.px(4)) *
+          MusicActionButtons.sizeFactor *
+          cardScale;
+      final actions = (hasFavorite ? 1 : 0) + (hasMode ? 1 : 0);
+      final need = (withTransport ? transportWidth : 0) + actionWidth * actions;
+      final fit = need <= 0 || box.maxWidth <= 0
+          ? 1.0
+          : (box.maxWidth * .96 / need).clamp(.7, 1.0).toDouble();
+      final buttonScale = cardScale * fit;
+      Widget? sideButton({required bool favorite}) {
+        final show = favorite ? hasFavorite : hasMode;
+        if (!show) return null;
+        return MusicActionButtons(
+            media: media,
+            controller: controller,
+            iconSize: 20,
+            scale: buttonScale,
+            favoriteOnly: favorite,
+            playModeOnly: !favorite);
+      }
+
+      final heart = sideButton(favorite: true);
+      final mode = sideButton(favorite: false);
+      if (!withTransport) {
+        return Row(key: const ValueKey('music-card-controls'), children: [
+          heart ?? const SizedBox.shrink(),
+          const Spacer(),
+          mode ?? const SizedBox.shrink(),
+        ]);
+      }
+      // 两侧等宽，传输键因此恒在正中，跟左边有没有收藏无关。
+      // MusicActionButtons 自带左侧 4×1.5 的留白，右边补同样一截才对称。
+      final inset = Design.px(4) * MusicActionButtons.sizeFactor * buttonScale;
+      return Row(key: const ValueKey('music-card-controls'), children: [
+        Expanded(
+            child: Align(
+                alignment: Alignment.centerLeft,
+                child: heart ?? const SizedBox.shrink())),
+        _TransportRow(
+            media: media,
+            controller: controller,
+            demo: demo,
+            scale: transportScale * fit),
+        Expanded(
+            child: Align(
+                alignment: Alignment.centerRight,
+                child: mode == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: EdgeInsets.only(right: inset),
+                        child: mode))),
+      ]);
+    });
+  }
+}
+
 class _MusicCard extends StatelessWidget {
   final LauncherCard card;
   final LauncherController controller;
@@ -535,28 +715,8 @@ class _MusicCard extends StatelessWidget {
             autoBars: true,
             height: spec.spectrumHeight,
           );
-    // 稿子 f1 这张卡没有卡片头：来源应用在播放器弹层里看，换应用也挪到弹层右上角
-    // 那颗 `.mu-act` 去了（卡片上留那两颗键等于同一件事做两遍）。
-    // 大卡档同样不画：它整块是播放页的版式，头顶再挂一条来源标识等于把
-    // 播放页截图贴进卡片，还白白吃掉七十来画布的高度（用户 2026-11-28）。
-    Widget heading() => AnimatedBuilder(
-        animation: controller,
-        builder: (context, _) => controller.editing ||
-                spec.draft ||
-                spec.bare ||
-                spec.stage
-            ? const SizedBox.shrink()
-            : Column(children: [
-                Row(children: [
-                  Expanded(
-                      child: MediaSourceBadge(
-                          controller: controller,
-                          titleBar: true,
-                          compact: true)),
-                ]),
-                SizedBox(height: Design.px(spec.compact ? 10 : 16)),
-              ]));
-
+    // 所有音乐卡片都不显示卡片头（包括两行档 / 标准档 / 两列档）。
+    // 来源应用在播放器全屏页或底栏查看。
     const lyricRowHeight = 44.0;
 
     Widget lyricsView(int lines, double fontSize) => Center(
@@ -722,101 +882,117 @@ class _MusicCard extends StatelessWidget {
       final album = _mediaValue(state, 'collection', '环线', '');
       final subtitle =
           [artist, album].where((value) => value.isNotEmpty).join(' · ');
+      final coverSide = spec.cover(size);
+      // 4×4 新增上一首/播放/下一首底部控制行后，正常态与编辑态适当收紧垂直间距以给歌词留足空间。
+      final compactH = spec.gridHeight <= 4;
+      final squeezedEdit = compactH && size.height < Design.dz(390);
+      final sectionGap =
+          Design.dz(compactH ? (squeezedEdit ? 8 : 12) : 18) * k;
+      final progressGap = math.max(0.0, sectionGap - Design.dz(6) * k);
+      final infoActions = !spec.fullTransport && (canFavorite || canPlayMode);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _MediaCover(
               demo: demo,
-              size: spec.cover(size),
+              size: coverSide,
               media: media,
               radius: spec.radius(s.radius, size)),
           SizedBox(width: Design.dz(16) * k),
           Expanded(
-              child: Padding(
-                  padding: EdgeInsets.only(top: Design.dz(8) * k),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 歌名右侧挂「收藏 / 播放模式」两个按钮（移植自 CarDesk 音乐卡）。
-                        // 原生侧按当前音源的**实际能力**决定亮不亮：不支持的按钮根本不画。
-                        //
-                        // 这一版式（稿子 f1 的 4×4）自己画歌名，不走 _MusicMetadata，
-                        // 所以按钮要在这里再挂一次 —— 导航页的音乐卡走的就是它。
-                        Row(
-                            key: const ValueKey('music-card-title-row'),
-                            crossAxisAlignment: CrossAxisAlignment.center,
+              child: SizedBox(
+                  height: coverSide,
+                  child: Stack(children: [
+                    Padding(
+                        padding: EdgeInsets.only(top: Design.dz(8) * k),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                  child: MarqueeText(
-                                      key: const ValueKey('music-card-title'),
-                                      data: _mediaValue(
-                                          state, 'title', '午夜立交', '暂无播放'),
-                                      style: TextStyle(
-                                          fontSize: Design.dz(24) * k,
-                                          height: 1.2,
-                                          fontWeight: FontWeight.w500))),
-                              MusicActionButtons(
-                                  media: media,
-                                  controller: controller,
-                                  iconSize: 19,
-                                  scale: k),
-                            ]),
-                        SizedBox(height: Design.dz(7) * k),
-                        MarqueeText(
-                            key: const ValueKey('music-card-artist'),
-                            data: subtitle,
-                            style: TextStyle(
-                                fontSize: Design.dz(14.5) * k, color: s.muted)),
-                        SizedBox(height: Design.dz(12) * k),
-                        // 静态装饰标签，见 _MediaTags 注释。
-                        _MediaTags(scale: k),
-                      ]))),
+                              Row(
+                                  key: const ValueKey('music-card-title-row'),
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                        child: MarqueeText(
+                                            key: const ValueKey(
+                                                'music-card-title'),
+                                            data: _mediaValue(state, 'title',
+                                                '午夜立交', '暂无播放'),
+                                            style: TextStyle(
+                                                fontSize: Design.dz(24) * k,
+                                                height: 1.2,
+                                                fontWeight: FontWeight.w500))),
+                                  ]),
+                              SizedBox(height: Design.dz(7) * k),
+                              MarqueeText(
+                                  key: const ValueKey('music-card-artist'),
+                                  data: subtitle,
+                                  style: TextStyle(
+                                      fontSize: Design.dz(14.5) * k,
+                                      color: s.muted)),
+                              SizedBox(height: Design.dz(12) * k),
+                              _MediaTags(scale: k),
+                            ])),
+                    if (infoActions)
+                      Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: Row(
+                              key: const ValueKey('music-card-info-actions'),
+                              children: [
+                                if (canFavorite)
+                                  MusicActionButtons(
+                                      media: media,
+                                      controller: controller,
+                                      iconSize: 19,
+                                      scale: k,
+                                      favoriteOnly: true),
+                                const Spacer(),
+                                if (canPlayMode)
+                                  MusicActionButtons(
+                                      media: media,
+                                      controller: controller,
+                                      iconSize: 19,
+                                      scale: k,
+                                      playModeOnly: true),
+                              ])),
+                  ]))),
         ]),
-        SizedBox(height: Design.dz(18) * k),
-        // 歌词窗：窗高由内容决定（见 miniLyrics），在剩余空间里垂直居中，
-        // 这样竖线只圈住歌词、上下留白均分。
+        SizedBox(height: sectionGap),
+        // 歌词窗撑满中间全部剩余高度，同时保持自然行距。
         Expanded(
             child: LayoutBuilder(
                 builder: (context, inner) =>
-                    Center(child: miniLyrics(context, inner, k, size)))),
-        // 传输键贴进度条上方独立一排（用户 2026-11-28：3×6 上跟着歌词居中
-        // 会吊在半空，看着「太靠上」，要和进度条一起构成底部控制区）。
-        //
-        // 键按稿面固定尺寸排，不跟 k 缩到底：k 在 3~4 格宽的卡上被夹到
-        // .62，键只剩三十来画布，用户反馈「图标太小」。1.15 档 = 主键 60 /
-        // 侧键 48（1920 口径），是车机正常触控尺寸；3 格宽放不下整排时由
-        // FittedBox 等比缩，不会顶破卡片。
-        if (spec.fullTransport) ...[
-          SizedBox(height: Design.dz(12)),
-          SizedBox(
-              width: double.infinity,
-              child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.center,
-                  child: _TransportRow(
-                      media: media,
-                      controller: controller,
-                      demo: demo,
-                      scale: 1.15))),
-        ],
-        SizedBox(height: Design.dz(12) * k),
+                    miniLyrics(context, inner, k, size))),
+        SizedBox(height: sectionGap),
+        // 频谱下方先放进度条与时间，再放控制按钮（与 4×4 / 4×5 / 4×6 统一）。
+        // AudioSpectrum 的 height 走 1920 稿面单位（内部再乘 1600/1920），
+        // 这里要的是卡片按 k 缩放后的逻辑像素，所以再乘回去。
+        AudioSpectrum(
+            key: const ValueKey('music-card-spectrum'),
+            playing: !demo && media['playing'] == true,
+            autoBars: true,
+            height: spec.spectrumHeight *
+                (squeezedEdit ? math.min(k, 1.05) : k) *
+                Design.artworkWidth /
+                Design.canvasWidth),
+        SizedBox(height: progressGap),
         RepaintBoundary(
             child: MediaProgress(
                 dense: true,
                 media: media,
                 onSeek: (v) => controller.command('seek', value: '$v'))),
-        SizedBox(height: Design.dz(8) * k),
-        // 底行只剩频谱：h = 4 的稿子档高度刚够几行歌词，底行再加一颗 44
-        // 的键会顶破 Column（实测 5×4 出黄黑溢出条）；h ≥ 5 的键已经提到
-        // 歌词下面单独一行了。
-        // AudioSpectrum 的 height 走 1920 稿面单位（内部再乘 1600/1920），
-        // 这里要的是卡片按 k 缩放后的逻辑像素，所以再乘回去。
-        AudioSpectrum(
-            playing: !demo && media['playing'] == true,
-            autoBars: true,
-            height: spec.spectrumHeight *
-                k *
-                Design.artworkWidth /
-                Design.canvasWidth),
+        if (spec.fullTransport) ...[
+          SizedBox(
+              height: Design.dz(compactH ? (squeezedEdit ? 6 : 10) : 14) * k),
+          _DraftControls(
+              media: media,
+              controller: controller,
+              demo: demo,
+              cardScale: squeezedEdit ? math.min(k, .95) : k,
+              withTransport: true,
+              showPlayMode: spec.showPlayMode),
+        ],
       ]);
     }
 
@@ -873,7 +1049,8 @@ class _MusicCard extends StatelessWidget {
             (canFavorite ? 1 : 0) + (canPlayMode && !onlyFavorite ? 1 : 0);
         // 键的宽度（可点区 38 + 前留白 4，一起乘 sizeFactor 1.5）先从文字宽度里
         // 扣掉，否则 FittedBox 会拿「整卡宽 - 播放键」去排字，字被缩成一团。
-        final actionWidth = Design.px(63) * actions;
+        final actionWidth =
+            actions > 0 ? Design.px(63) * actions + Design.px(14) : 0.0;
         final textWidth = math.max(
             Design.px(40),
             box.maxWidth -
@@ -925,7 +1102,7 @@ class _MusicCard extends StatelessWidget {
                     controller: controller,
                     iconSize: 19,
                     favoriteOnly: onlyFavorite)),
-            SizedBox(width: Design.px(2)),
+            SizedBox(width: Design.px(14)),
           ],
           // 播放键用 FittedBox 兜一层：卡再被压矮时跟着缩，不会顶出边界。
           FittedBox(
@@ -938,62 +1115,75 @@ class _MusicCard extends StatelessWidget {
                   onTap: () => controller.command('toggle-play'))),
         ]);
       }
-      if (spec.compact) {
-        // 两行档补一颗播放/暂停键：不然想暂停只能点进播放器弹层。
-        // 可用性判定跟 MediaPanel 的 toggle-play 保持同一套（demo 视为可用）。
-        final canToggle = media['canToggle'] == true;
-        return Row(children: [
-          _MediaCover(demo: demo, size: spec.cover(avail), media: media),
-          SizedBox(width: Design.px(16)),
-          Expanded(child: metadata),
-          // 「收藏 / 播放模式」紧挨播放键：曲目那列本来就窄，键挂回歌名后面
-          // 只能把歌手挤成省略号，放这边正好填掉播放键左侧的空白。
-          // 2026-12-07 用户要求 4×2 也只显示收藏（`favoriteOnly`），
-          // 播放模式那颗在矮卡上不画——所以这里也只看 `canFavorite`。
-          if (canFavorite) ...[
-            SizedBox(width: Design.px(6)),
-            MusicActionButtons(
-                media: media,
-                controller: controller,
-                iconSize: 19,
-                favoriteOnly: true),
-            SizedBox(width: Design.px(2)),
-          ],
-          _CompactPlayButton(
-              key: const ValueKey('music-card-compact-play'),
-              playing: !demo && media['playing'] == true,
-              enabled: demo || (media['available'] == true && canToggle),
-              onTap: () => controller.command('toggle-play')),
+      Widget coverRightRow(Size rowAvail) {
+        final coverSide = spec.cover(rowAvail);
+        final minColHeight = Design.px(81) +
+            Design.px(8) +
+            Design.dz(18) +
+            Design.px(8) +
+            Design.dz(52);
+        final colHeight = math.max(coverSide, minColHeight);
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _MediaCover(demo: demo, size: coverSide, media: media),
+          SizedBox(width: Design.px(20)),
+          Expanded(
+              child: LayoutBuilder(
+                  builder: (context, colBox) => SizedBox(
+                      height: coverSide,
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: SizedBox(
+                              width: colBox.maxWidth,
+                              height: colHeight,
+                              child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Padding(
+                                        padding: EdgeInsets.only(
+                                            top: Design.px(4)),
+                                        child: metadata),
+                                    RepaintBoundary(
+                                        child: MediaProgress(
+                                            dense: true,
+                                            showLabels: false,
+                                            media: media,
+                                            onSeek: (v) => controller.command(
+                                                'seek',
+                                                value: '$v'))),
+                                    _CompactControlsRow(
+                                        media: media,
+                                        controller: controller,
+                                        demo: demo,
+                                        canFavorite: canFavorite),
+                                  ])))))),
         ]);
+      }
+
+      if (spec.compact) {
+        // 取消卡片头后，两行档（4×2）封面撑满垂直可用区，顶部边距与 4×5/4×6 对齐。
+        return Align(
+            alignment: Alignment.topCenter, child: coverRightRow(avail));
       }
       if (spec.draft) return draftBody(context, box, media, demo);
       if (spec.layout == MusicCardLayout.standard) {
-        return Row(children: [
-          _MediaCover(demo: demo, size: spec.cover(avail), media: media),
-          SizedBox(width: Design.px(22)),
-          Expanded(
-              child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                metadata,
-                SizedBox(height: Design.px(12)),
-                // 3 行卡没有歌词，右侧列下半块本来就空着：宽度够时把播放键
-                // 并到频谱右边，不额外占纵向（实测 4×3 的上下各留 50 才空）。
-                if (spec.transport)
-                  Row(children: [
-                    Expanded(child: spectrum),
-                    SizedBox(width: Design.px(14)),
-                    _TransportRow(
-                        media: media,
-                        controller: controller,
-                        demo: demo,
-                        playOnly: true),
-                  ])
-                else
-                  spectrum
-              ]))
-        ]);
+        // 4×3 等标准档与 4×2 一致：封面顶对齐保证垂直边距统一，封面右侧放曲目与操作按钮，
+        // 底部留出统一间距接全宽频谱和外层进度条。
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                  child: LayoutBuilder(
+                      builder: (context, rowBox) => coverRightRow(
+                          Size(rowBox.maxWidth, rowBox.maxHeight)))),
+              if (spec.spectrumHeight > 0) ...[
+                SizedBox(height: Design.px(18)),
+                spectrum,
+              ],
+            ]);
       }
       return Row(children: [
         Expanded(
@@ -1025,23 +1215,23 @@ class _MusicCard extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 行数按右列实际高度算，夹 1~5；底部那块（12 间隔 +
-                      // 频谱 + 14 间隔 + 一排键）先扣掉，否则会算多一行、
+                      // 行数按右列实际高度算，夹 1~5；底部那块（18 间隔 +
+                      // 频谱 + 18 间隔 + 一排键）先扣掉，否则会算多一行、
                       // 最后一行被 Expansion 之外的空间裁掉。
                       Expanded(
                           child: lyricsView(
                               spec.fullLyricLinesFor(inner.maxHeight -
-                                  Design.px(12) -
+                                  Design.px(18) -
                                   Design.px(spec.spectrumHeight) -
-                                  Design.px(14) -
+                                  Design.px(18) -
                                   _TwoColumnControls.rowHeight),
                               spec.lyricFontSize)),
-                      SizedBox(height: Design.px(12)),
+                      SizedBox(height: Design.px(18)),
                       spectrum,
                       // 底部一排：收藏 / 播放模式 + 上一首 / 播放 / 下一首，
                       // 两组键在右列宽度内均分（见 _TwoColumnControls）。
                       // 原来三颗键靠左竖排、动作键挂在歌名旁边，右列右半边整片空。
-                      SizedBox(height: Design.px(14)),
+                      SizedBox(height: Design.px(18)),
                       _TwoColumnControls(
                           media: media,
                           controller: controller,
@@ -1058,6 +1248,8 @@ class _MusicCard extends StatelessWidget {
         minWidth: spec.minWidth,
         minHeight: spec.minHeight,
         padded: !spec.bare,
+        // 编辑态外层 EditableCard 已经在卡顶让出了 64px 拖动条，内容区不再重复加 28px 顶边距。
+        topPadding: controller.editing ? 0.0 : null,
         child: GestureDetector(
             key: const ValueKey('music-card-open-panel'),
             behavior: HitTestBehavior.opaque,
@@ -1078,12 +1270,11 @@ class _MusicCard extends StatelessWidget {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                        heading(),
                         Expanded(
                             child: LayoutBuilder(
                                 builder: (context, box) => body(box))),
                         if (spec.outerProgress) ...[
-                          SizedBox(height: Design.px(10)),
+                          SizedBox(height: Design.px(6)),
                           RepaintBoundary(
                               child: MediaProgress(
                                   media: media,

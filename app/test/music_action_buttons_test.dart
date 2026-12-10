@@ -4,6 +4,8 @@ import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/model/card_layout.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
+import 'package:uni_launcher/widgets/lyrics_view.dart';
+import 'package:uni_launcher/widgets/media_artwork.dart';
 import 'package:uni_launcher/widgets/music_action_buttons.dart';
 
 import 'fake_gateway.dart';
@@ -126,7 +128,7 @@ void main() {
     await pumpMusicCard(tester, {
       'actionCaps': {'favorite': false, 'playMode': true},
       'playMode': 'SHUFFLE',
-    });
+    }, w: 4, h: 5);
     final button = find.byKey(const ValueKey('music-play-mode-button'));
     expect(button, findsOneWidget);
     expect(find.descendant(of: button, matching: find.byIcon(Icons.shuffle)),
@@ -140,7 +142,7 @@ void main() {
     await pumpMusicCard(tester, {
       'actionCaps': {'favorite': false, 'playMode': true},
       'playMode': null,
-    });
+    }, w: 4, h: 5);
     final button = find.byKey(const ValueKey('music-play-mode-button'));
     expect(find.descendant(of: button, matching: find.byIcon(Icons.repeat)),
         findsOneWidget);
@@ -160,7 +162,7 @@ void main() {
     };
     final c = LauncherController(g);
     await c.initialize();
-    c.cards = [const LauncherCard('music-1', 'music', '正在播放', 0, 0, 4, 4, 0)];
+    c.cards = [const LauncherCard('music-1', 'music', '正在播放', 0, 0, 4, 5, 0)];
     await tester.pumpWidget(LauncherApp(controller: c));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('music-play-mode-button')));
@@ -168,22 +170,109 @@ void main() {
     expect(g.commands.any((c) => c['action'] == 'play-mode-toggle'), isTrue);
   });
 
-  testWidgets('both buttons render next to the song title', (tester) async {
+  testWidgets('4×4 在底部控制栏显示收藏、上一首/播放/下一首与播放顺序', (tester) async {
     await pumpMusicCard(tester, {
       'actionCaps': {'favorite': true, 'playMode': true},
       'favorited': true,
       'playMode': 'REPEAT_ONE',
     });
     expect(find.byKey(const ValueKey('music-card-title')), findsOneWidget);
-    expect(find.byKey(const ValueKey('music-card-title-row')), findsOneWidget);
     expect(find.byKey(const ValueKey('music-favorite-button')), findsOneWidget);
-    expect(find.byKey(const ValueKey('music-play-mode-button')), findsOneWidget);
-    // 单曲循环 → repeat_one 图标
     expect(
-        find.descendant(
-            of: find.byKey(const ValueKey('music-play-mode-button')),
-            matching: find.byIcon(Icons.repeat_one)),
+        find.byKey(const ValueKey('music-play-mode-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('music-card-info-actions')), findsNothing);
+    expect(find.byKey(const ValueKey('music-card-transport-previous')),
         findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('music-card-transport-play')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('music-card-transport-next')), findsOneWidget);
+
+    final heart =
+        tester.getCenter(find.byKey(const ValueKey('music-favorite-button')));
+    final prev = tester
+        .getCenter(find.byKey(const ValueKey('music-card-transport-previous')));
+    final play = tester
+        .getCenter(find.byKey(const ValueKey('music-card-transport-play')));
+    final next = tester
+        .getCenter(find.byKey(const ValueKey('music-card-transport-next')));
+    final mode =
+        tester.getCenter(find.byKey(const ValueKey('music-play-mode-button')));
+    final lyrics =
+        tester.getRect(find.byKey(const ValueKey('music-card-lyrics')));
+    final spectrum =
+        tester.getRect(find.byKey(const ValueKey('audio-spectrum-paint')));
+    final seek = tester.getRect(find.byKey(const ValueKey('media-seek')));
+    final row =
+        tester.getRect(find.byKey(const ValueKey('music-card-controls')));
+    expect(heart.dx, lessThan(prev.dx));
+    expect(prev.dx, lessThan(play.dx));
+    expect(play.dx, lessThan(next.dx));
+    expect(next.dx, lessThan(mode.dx));
+    expect(heart.dy, closeTo(play.dy, 2));
+    expect(prev.dy, closeTo(play.dy, 2));
+    expect(next.dy, closeTo(play.dy, 2));
+    expect(mode.dy, closeTo(play.dy, 2));
+    expect(play.dx, closeTo(row.center.dx, 2));
+    expect(spectrum.bottom, lessThan(seek.top));
+    expect(seek.bottom, lessThan(play.dy));
+    expect(play.dy, greaterThan(lyrics.bottom));
+  });
+
+  testWidgets('4×6 收藏和播放模式分列传输键两侧', (tester) async {
+    await pumpMusicCard(tester, {
+      'actionCaps': {'favorite': true, 'playMode': true},
+      'favorited': true,
+      'playMode': 'SHUFFLE',
+    }, w: 4, h: 6);
+    final heart =
+        tester.getCenter(find.byKey(const ValueKey('music-favorite-button')));
+    final mode = tester
+        .getCenter(find.byKey(const ValueKey('music-play-mode-button')));
+    final play = tester
+        .getCenter(find.byKey(const ValueKey('music-card-transport-play')));
+    expect(heart.dx, lessThan(play.dx));
+    expect(play.dx, lessThan(mode.dx));
+    expect(heart.dy, closeTo(play.dy, 2));
+    expect(mode.dy, closeTo(play.dy, 2));
+    final row =
+        tester.getRect(find.byKey(const ValueKey('music-card-controls')));
+    expect(play.dx, closeTo(row.center.dx, 2));
+  });
+
+  testWidgets('3 行卡的频谱在底部且进度条在歌曲信息与控制按钮之间不显示时间', (tester) async {
+    await pumpMusicCard(tester, const {}, w: 4, h: 3);
+    final spectrum =
+        tester.getRect(find.byKey(const ValueKey('audio-spectrum-paint')));
+    final metadata =
+        tester.getRect(find.byKey(const ValueKey('music-card-metadata')));
+    final seek = tester.getRect(find.byKey(const ValueKey('media-seek')));
+    final play =
+        tester.getRect(find.byKey(const ValueKey('music-card-compact-play')));
+    expect(metadata.bottom, lessThanOrEqualTo(seek.top + 1));
+    expect(seek.bottom, lessThanOrEqualTo(play.top + 1));
+    expect(play.bottom, lessThan(spectrum.top));
+    expect(find.text('--:--'), findsNothing);
+  });
+
+  testWidgets('4×6 频谱上方歌词撑满，进度与时间在频谱与控制按钮之间', (tester) async {
+    await pumpMusicCard(tester, {
+      'actionCaps': {'favorite': true, 'playMode': true},
+    }, w: 4, h: 6);
+    final spectrum =
+        tester.getRect(find.byKey(const ValueKey('audio-spectrum-paint')));
+    final seek = tester.getRect(find.byKey(const ValueKey('media-seek')));
+    final lyrics =
+        tester.getRect(find.byKey(const ValueKey('music-card-lyrics')));
+    final play = tester
+        .getRect(find.byKey(const ValueKey('music-card-transport-play')));
+    expect(spectrum.bottom, lessThan(seek.top));
+    expect(seek.bottom, lessThan(play.top));
+    expect(seek.top - spectrum.bottom, inInclusiveRange(4, 28));
+    // 歌词按可用高度自适应增加行数并撑满中间空域，底部贴近统一边距到达频谱上方。
+    expect(spectrum.top - lyrics.bottom, inInclusiveRange(12, 32));
+    final lyricView = tester.widget<LyricsView>(find.byType(LyricsView));
+    expect(lyricView.visibleLines, greaterThan(5));
   });
 
   testWidgets('两个按钮按 1.5 倍基准尺寸绘制', (tester) async {
@@ -251,16 +340,26 @@ void main() {
     expect(find.byKey(const ValueKey('music-card-artist')), findsOneWidget);
   });
 
-  testWidgets('4×2 只画收藏，歌名行不再重复', (tester) async {
+  testWidgets('4×2 含收藏与上一首/播放/下一首且进度条在歌曲信息与控制按钮之间不显示时间',
+      (tester) async {
     await pumpMusicCard(tester, {
       'actionCaps': {'favorite': true, 'playMode': true},
       'favorited': true,
       'playMode': 'REPEAT_ONE',
     }, w: 4, h: 2);
     final heart = find.byKey(const ValueKey('music-favorite-button'));
+    final prev = find.byKey(const ValueKey('music-card-transport-previous'));
     final play = find.byKey(const ValueKey('music-card-compact-play'));
-    // 各一颗，不能歌名行一颗、播放键边又一颗
+    final next = find.byKey(const ValueKey('music-card-transport-next'));
+    final metadata = find.byKey(const ValueKey('music-card-metadata'));
+    final seek = find.byKey(const ValueKey('media-seek'));
+    // 各一颗，不能歌名行一颗、控制行又一颗
     expect(heart, findsOneWidget);
+    expect(prev, findsOneWidget);
+    expect(play, findsOneWidget);
+    expect(next, findsOneWidget);
+    expect(seek, findsOneWidget);
+    expect(find.text('--:--'), findsNothing);
     // 2026-12-07 起 4×2 也只画收藏，播放模式不出现。
     expect(find.byKey(const ValueKey('music-play-mode-button')), findsNothing);
     expect(
@@ -268,9 +367,43 @@ void main() {
             of: find.byKey(const ValueKey('music-card-title-row')),
             matching: heart),
         findsNothing);
-    expect(tester.getCenter(heart).dx, lessThan(tester.getCenter(play).dx));
-    expect((tester.getCenter(heart).dy - tester.getCenter(play).dy).abs(),
-        lessThan(2.0));
+    final metadataRect = tester.getRect(metadata);
+    final seekRect = tester.getRect(seek);
+    final heartRect = tester.getRect(heart);
+    final prevRect = tester.getRect(prev);
+    final playRect = tester.getRect(play);
+    final nextRect = tester.getRect(next);
+    expect(metadataRect.bottom, lessThanOrEqualTo(seekRect.top + 1));
+    expect(seekRect.bottom, lessThanOrEqualTo(playRect.top + 1));
+    expect(heartRect.center.dx, lessThan(prevRect.center.dx));
+    expect(prevRect.center.dx, lessThan(playRect.center.dx));
+    expect(playRect.center.dx, lessThan(nextRect.center.dx));
+    expect((heartRect.center.dy - playRect.center.dy).abs(), lessThan(2.0));
+    expect((prevRect.center.dy - playRect.center.dy).abs(), lessThan(2.0));
+    expect((nextRect.center.dy - playRect.center.dy).abs(), lessThan(2.0));
+    expect(prevRect.left - heartRect.right, greaterThanOrEqualTo(18.0));
+    expect(playRect.left - prevRect.right, greaterThanOrEqualTo(16.0));
+    expect(nextRect.left - playRect.right, greaterThanOrEqualTo(16.0));
+  });
+
+  testWidgets('4×3 也在封面右侧展示收藏与上一首/播放/下一首按钮', (tester) async {
+    await pumpMusicCard(tester, {
+      'actionCaps': {'favorite': true, 'playMode': true},
+      'favorited': true,
+    }, w: 4, h: 3);
+    final cover = tester.getRect(find.byType(MediaArtwork).first);
+    final heart = tester.getRect(find.byKey(const ValueKey('music-favorite-button')));
+    final prev =
+        tester.getRect(find.byKey(const ValueKey('music-card-transport-previous')));
+    final play =
+        tester.getRect(find.byKey(const ValueKey('music-card-compact-play')));
+    final next =
+        tester.getRect(find.byKey(const ValueKey('music-card-transport-next')));
+    expect(heart.left, greaterThan(cover.right));
+    expect(heart.center.dx, lessThan(prev.center.dx));
+    expect(prev.center.dx, lessThan(play.center.dx));
+    expect(play.center.dx, lessThan(next.center.dx));
+    expect(play.bottom, lessThanOrEqualTo(cover.bottom + 4));
   });
 
   testWidgets('3 格宽的一格档只画收藏，不画播放模式', (tester) async {

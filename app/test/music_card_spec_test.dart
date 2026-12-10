@@ -8,12 +8,12 @@ void main() {
     // (w, h, 期望档位, minH, 是否卡头, 是否外层进度, 频谱高)
     const cases = [
       (4, 1, MusicCardLayout.bare, 0.0, false, false, 0.0),
-      (4, 2, MusicCardLayout.compact, 190.0, true, false, 0.0),
-      (3, 3, MusicCardLayout.standard, 290.0, true, true, 40.0),
+      (4, 2, MusicCardLayout.compact, 190.0, false, false, 0.0),
+      (3, 3, MusicCardLayout.standard, 290.0, false, false, 40.0),
       // 4×3 是「宽而矮」：塞歌词窗只剩 1.2 行、文字互相压（实测 2026-11-27），
       // 所以 h = 3 一律留在标准档，这条是回归保护。
-      (4, 3, MusicCardLayout.standard, 290.0, true, true, 40.0),
-      (5, 3, MusicCardLayout.standard, 290.0, true, true, 40.0),
+      (4, 3, MusicCardLayout.standard, 290.0, false, false, 40.0),
+      (5, 3, MusicCardLayout.standard, 290.0, false, false, 40.0),
       // 放宽：3 列起、4 行起就上稿子档（原来只认 w == 4）。
       (3, 4, MusicCardLayout.draft, 320.0, false, false, 34.0),
       (4, 4, MusicCardLayout.draft, 320.0, false, false, 34.0),
@@ -28,7 +28,7 @@ void main() {
       (7, 5, MusicCardLayout.stage, 320.0, false, false, 0.0),
       (7, 6, MusicCardLayout.stage, 320.0, false, false, 0.0),
       // 很宽的矮卡（9 格宽、4 行）仍然走两列档：舞台版式会缩成中间一小条。
-      (9, 4, MusicCardLayout.twoColumn, 320.0, true, true, 58.0),
+      (9, 4, MusicCardLayout.twoColumn, 320.0, false, true, 58.0),
       // 大卡档：整块换成铺满页那套版式（卡头/外层进度/频谱都不由卡片画）。
       (8, 5, MusicCardLayout.stage, 320.0, false, false, 0.0),
       (8, 6, MusicCardLayout.stage, 320.0, false, false, 0.0),
@@ -54,14 +54,13 @@ void main() {
     expect(solveMusicCard(w: 4, h: 1).cover(const Size(400, 80)), 80);
     expect(solveMusicCard(w: 4, h: 1).cover(const Size(400, 300)),
         closeTo(100, .001));
-    // 两行档仍是稿面常数 px(86)。
-    expect(solveMusicCard(w: 4, h: 2).cover(box), closeTo(71.667, .01));
-    // 标准档：min(卡高 × .82, 卡宽 × .58, px(230)=191.67)。
-    // 442×482 → min(395.2, 256.4, 191.67) = 191.67（原来写死 110，4×3 上下各空 50）。
-    expect(solveMusicCard(w: 5, h: 3).cover(box), closeTo(191.667, .01));
-    // 4×3 的实际内容框：卡宽主导 → 283 × .58 = 164.1（原来是写死的 110）。
+    // 两行档取消卡头后封面吃满可用高度（宽 × .40 / px(220) 封顶）。
+    expect(solveMusicCard(w: 4, h: 2).cover(box), closeTo(176.8, .01));
+    // 标准档：min(卡高, 卡宽 × .45, px(260)=216.67) —— 与两行档统一顶部边距并给右侧操作键与进度条留宽。
+    expect(solveMusicCard(w: 5, h: 3).cover(box), closeTo(198.9, .01));
+    // 4×3 窄框 283×204 → 283 × .45 = 127.35。
     expect(solveMusicCard(w: 4, h: 3).cover(const Size(283, 204)),
-        closeTo(164.14, .01));
+        closeTo(127.35, .01));
     // 两列档：min(宽 × .42, 高 × .62, px(480)=400) —— 左列吃满、又给歌名
     // 和标签留出下方三成高度。9×4 是现在唯一还走两列档的形态。
     expect(solveMusicCard(w: 9, h: 4).cover(const Size(605, 617)),
@@ -132,18 +131,17 @@ void main() {
     });
   });
 
-  group('传输键：宽度 5 格起（稿子档 3 格起），高度 5 行起给三颗', () {
+  group('传输键：宽度 5 格起（稿子档 3 格起），高度 4 行起给三颗', () {
     test('标准 / 两列档 4 格宽没有，稿子档 3 格宽就有', () {
       // 标准档（h = 3）：键要和频谱并排，4 格宽会挤掉频谱。
       expect(solveMusicCard(w: 4, h: 3).transport, isFalse);
       expect(solveMusicCard(w: 5, h: 3).transport, isTrue);
-      // 稿子档 h ≥ 5：键独占歌词下方一行，3 格宽起就有（用户 2026-11-28）。
+      // 稿子档 h ≥ 4：键独占歌词下方一行，3 格宽起就有。
       expect(solveMusicCard(w: 3, h: 5).transport, isTrue);
       expect(solveMusicCard(w: 3, h: 6).transport, isTrue);
       expect(solveMusicCard(w: 4, h: 6).transport, isTrue);
-      // 稿子档 h = 4 没纵向富余，仍然不给。
-      expect(solveMusicCard(w: 4, h: 4).transport, isFalse);
-      expect(solveMusicCard(w: 5, h: 4).transport, isFalse);
+      expect(solveMusicCard(w: 4, h: 4).transport, isTrue);
+      expect(solveMusicCard(w: 5, h: 4).transport, isTrue);
       // 6 格宽起是 stage：键由舞台那套版式画，卡片这一层的 transport 不参与。
       // 5 格宽是稿子档，键照常给（跟 4×5 / 4×6 一致）。
       expect(solveMusicCard(w: 5, h: 5).transport, isTrue);
@@ -155,14 +153,22 @@ void main() {
       expect(solveMusicCard(w: 9, h: 4).transport, isTrue);
     });
 
-    test('高度够才三颗，h = 3 / 4 只给单颗播放键', () {
+    test('稿子档 4 行起给三颗，标准 / 两列档只给单颗播放键', () {
       expect(solveMusicCard(w: 5, h: 3).fullTransport, isFalse);
-      expect(solveMusicCard(w: 5, h: 4).fullTransport, isFalse);
       expect(solveMusicCard(w: 9, h: 4).fullTransport, isFalse);
+      expect(solveMusicCard(w: 4, h: 4).fullTransport, isTrue);
+      expect(solveMusicCard(w: 5, h: 4).fullTransport, isTrue);
       expect(solveMusicCard(w: 3, h: 5).fullTransport, isTrue);
       expect(solveMusicCard(w: 4, h: 6).fullTransport, isTrue);
       expect(solveMusicCard(w: 5, h: 5).fullTransport, isTrue);
       expect(solveMusicCard(w: 4, h: 5).fullTransport, isTrue);
+    });
+
+    test('播放顺序按钮在 4 行及以上显示', () {
+      expect(solveMusicCard(w: 4, h: 4).showPlayMode, isTrue);
+      expect(solveMusicCard(w: 5, h: 4).showPlayMode, isTrue);
+      expect(solveMusicCard(w: 4, h: 5).showPlayMode, isTrue);
+      expect(solveMusicCard(w: 4, h: 6).showPlayMode, isTrue);
     });
   });
 

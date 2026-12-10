@@ -593,17 +593,14 @@ void main() {
         continue;
       }
       final draft = size.$1 == 4 && size.$2 >= 4;
-      // 「正在播放」是卡片头上来源标识的副标题；稿子尺寸没有卡片头。
-      expect(find.text('正在播放'), draft ? findsNothing : findsOneWidget);
+      // 所有的音乐卡片都不出现卡片标题（来源标识与「正在播放」副标题）。
+      expect(find.text('正在播放'), findsNothing);
+      expect(find.text('测试播放器'), findsNothing);
+      expect(find.byKey(const ValueKey('media-source-entry')), findsNothing);
       if (size.$2 <= 3) {
-        // 矮卡只放封面 + 曲名，没有歌词位；来源标识仍在卡片头上。
+        // 矮卡只放封面 + 曲名，没有歌词位。
         expect(find.byType(LyricsView), findsNothing);
         if (size.$2 == 2) expect(find.byType(AudioSpectrum), findsNothing);
-        expect(find.text('测试播放器'), findsOneWidget);
-        await t.tap(find.byKey(const ValueKey('media-source-entry')));
-        expect(c.gateway, isA<FakeGateway>());
-        expect((c.gateway as FakeGateway).commands.last['action'],
-            'launch-player');
       } else {
         expect(find.byKey(const ValueKey('music-card-lyrics')), findsOneWidget);
         expect(find.byKey(const ValueKey('music-card-lyrics-fade')),
@@ -772,10 +769,14 @@ void main() {
     expect(button.top, greaterThanOrEqualTo(0));
     expect(button.bottom, lessThanOrEqualTo(100));
 
-    // 4×2 起卡头回来（回归：不能因为一格档把来源行全局删了）。
+    // 4×2 同样不显示卡片头，并补齐上一首/下一首控制键。
     await pumpCard(2, 240);
     await t.pump(const Duration(milliseconds: 100));
-    expect(find.text('测试播放器'), findsOneWidget);
+    expect(find.text('测试播放器'), findsNothing);
+    expect(find.byKey(const ValueKey('music-card-transport-previous')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('music-card-transport-next')),
+        findsOneWidget);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
@@ -874,7 +875,7 @@ void main() {
     }
   });
 
-  testWidgets('music edit strip retains source and playing title', (t) async {
+  testWidgets('music edit strip hides card title and source badge', (t) async {
     final (c, _) = await setup(t);
     c.beginEdit();
     await t.pumpWidget(MaterialApp(
@@ -890,10 +891,10 @@ void main() {
                     unitX: 150,
                     unitY: 100)))));
     await t.pumpAndSettle();
-    expect(find.text('测试播放器'), findsOneWidget);
-    expect(find.text('正在播放'), findsOneWidget);
-    final title = t.getRect(find.byKey(const ValueKey('media-source-entry')));
-    expect(title.top, lessThan(70));
+    expect(find.text('测试播放器'), findsNothing);
+    expect(find.text('正在播放'), findsNothing);
+    expect(find.byKey(const ValueKey('media-source-entry')), findsNothing);
+    expect(find.text('4 × 3'), findsOneWidget);
     expect(find.byKey(const ValueKey('music-app-picker')).hitTestable(),
         findsNothing);
     expect(t.takeException(), isNull);
@@ -1069,16 +1070,14 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('music title opens player and bottom dock selects global panel',
+  testWidgets('music card hides title and bottom dock selects global panel',
       (t) async {
     final (c, g) = await setup(t, global: true);
-    // 4×3 才有卡片头上的来源标识（4×4 起按稿子走无头版式）。
+    // 所有的音乐卡片都不显示卡片头。
     c.cards = [const LauncherCard('music-1', 'music', '音乐', 0, 0, 4, 3, 0)];
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('media-source-entry')).first);
-    await t.pumpAndSettle();
-    expect(g.commands.last['action'], 'launch-player');
+    expect(find.byKey(const ValueKey('media-source-entry')), findsNothing);
     expect(find.byType(LauncherSheet), findsNothing);
     // 底栏引擎（hostMode=global-dock）：点音乐块不再弹旧的媒体面板，而是请桌面
     // 把音乐卡铺满（2026-11-13 实车反馈：那个面板是另一套窗口，关掉还会卡桌面）。

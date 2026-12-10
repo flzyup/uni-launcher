@@ -229,19 +229,24 @@ class _CardCanvas extends StatelessWidget {
   final Widget child;
   final double minWidth, minHeight;
   final bool padded;
+  final double? topPadding;
   const _CardCanvas(
       {required this.child,
       this.minWidth = 340,
       this.minHeight = 240,
-      this.padded = true});
+      this.padded = true,
+      this.topPadding});
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final width = math.max(box.maxWidth, Design.px(minWidth));
         final height = math.max(box.maxHeight, Design.px(minHeight));
         final content = padded
             ? Padding(
-                padding: EdgeInsets.symmetric(
-                    horizontal: Design.px(30), vertical: Design.px(28)),
+                padding: EdgeInsets.fromLTRB(
+                    Design.px(30),
+                    topPadding ?? Design.px(28),
+                    Design.px(30),
+                    Design.px(28)),
                 child: child)
             : child;
         if (width == box.maxWidth && height == box.maxHeight) return content;

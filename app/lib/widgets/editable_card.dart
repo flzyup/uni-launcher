@@ -11,7 +11,6 @@ import 'glass_surface.dart';
 import 'launcher_dialog.dart';
 import 'liquid_material.dart';
 import 'liquid_press.dart';
-import 'media_source_badge.dart';
 import 'uni_icon.dart';
 
 part 'card_editor_sheet.dart';
@@ -91,11 +90,8 @@ class _EditableCardState extends State<EditableCard> {
                                 SizedBox(width: Design.px(9)),
                                 Expanded(
                                     child: card.type == 'music'
-                                        ? MediaSourceBadge(
-                                            controller: c,
-                                            titleBar: true,
-                                            compact: true,
-                                            enabled: false)
+                                        // 音乐卡不显示卡片标题，包括编辑态。
+                                        ? const SizedBox.shrink()
                                         : Text(card.title,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
@@ -107,6 +103,7 @@ class _EditableCardState extends State<EditableCard> {
                                         color: s.muted,
                                         fontSize: Design.px(15)))
                               ]))),
+                      SizedBox(width: Design.px(8)),
                       IconAction(
                           icon: Icons.edit_outlined,
                           label: '编辑${card.title}',
