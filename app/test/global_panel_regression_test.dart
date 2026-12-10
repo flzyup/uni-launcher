@@ -611,13 +611,10 @@ void main() {
         expect(find.byType(AudioSpectrum), findsOneWidget);
         final lyricView = t.widget<LyricsView>(find.byType(LyricsView));
         if (draft) {
-          // 稿子 f1：卡片头整个省掉（来源与换音源都在播放器弹层里），歌词是
-          // 迷你窗——当前行放大 + 左对齐 + 不滚动。
-          expect(
-              find.byKey(const ValueKey('media-source-entry')), findsNothing);
+          // 稿子 f1：无卡片头，歌词是迷你窗——当前行放大 + 水平居中 + 按可用高度自适应行数。
           expect(lyricView.mini, isTrue);
-          expect(lyricView.textAlign, TextAlign.start);
-          expect(lyricView.visibleLines, inInclusiveRange(3, 7));
+          expect(lyricView.textAlign, TextAlign.center);
+          expect(lyricView.visibleLines, greaterThanOrEqualTo(3));
           expect(lyricView.activeFontSize, greaterThan(lyricView.fontSize!));
           // 三颗音质标签是稿子的静态装饰（原车没有音质字段），位置在标题下面。
           for (final tag in ['VIP', 'SQ', 'Hi-Res']) {

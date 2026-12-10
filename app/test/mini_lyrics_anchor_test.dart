@@ -184,4 +184,100 @@ void main() {
     expect(t.getSize(find.text(longLine)).width, lessThan(320));
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('邻近当前行的字号和行距呈波浪式柔和递减', (t) async {
+    await t.pumpWidget(MaterialApp(
+      theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+      home: Scaffold(
+        body: SizedBox(
+          width: 420,
+          height: 360,
+          child: LyricsView(
+            media: {
+              'title': '波浪歌词',
+              'artist': '测试',
+              'lyrics': texts.join('\n'),
+              'lyricTimeline': timeline,
+              'positionMs': 12000,
+              'durationMs': 24000,
+              'positionKnown': true,
+              'playing': false,
+            },
+            mini: true,
+            visibleLines: 7,
+            lineHeight: 30,
+            activeLineHeight: 52,
+            fontSize: 15,
+            activeFontSize: 29,
+          ),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    final cur = t.widget<Text>(find.text('第四句')).style!.fontSize!;
+    final nearNext = t.widget<Text>(find.text('第五句')).style!.fontSize!;
+    final midNext = t.widget<Text>(find.text('第六句')).style!.fontSize!;
+    final farNext = t.widget<Text>(find.text('第七句')).style!.fontSize!;
+    expect(cur, greaterThan(nearNext));
+    expect(nearNext, greaterThan(midNext));
+    expect(midNext, greaterThan(farNext));
+
+    final curDy = t.getCenter(find.text('第四句')).dy;
+    final nearDy = t.getCenter(find.text('第五句')).dy;
+    final midDy = t.getCenter(find.text('第六句')).dy;
+    final farDy = t.getCenter(find.text('第七句')).dy;
+    expect(nearDy - curDy, greaterThan(midDy - nearDy));
+    expect(midDy - nearDy, greaterThan(farDy - midDy));
+  });
+
+  testWidgets('中英文混排换行当前歌词不被下一句或容器底部裁切', (t) async {
+    const wrappedLine = '如愿以偿 - 陈淑桦 (Chan Sarah)';
+    const nextLine = '人世间怎么看怎么沧桑';
+    final mixedTimeline = jsonEncode({
+      'v': 1,
+      'lines': [
+        {'t': 0, 'd': 5000, 'x': wrappedLine},
+        {'t': 5000, 'd': 5000, 'x': nextLine},
+      ]
+    });
+
+    await t.pumpWidget(MaterialApp(
+      theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+      home: Scaffold(
+        body: SizedBox(
+          width: 340,
+          height: 130,
+          child: LyricsView(
+            media: {
+              'title': '如愿以偿',
+              'artist': '陈淑桦',
+              'lyricTimeline': mixedTimeline,
+              'positionMs': 1000,
+              'durationMs': 10000,
+              'positionKnown': true,
+              'playing': false,
+            },
+            mini: true,
+            visibleLines: 3,
+            lineHeight: 27,
+            activeLineHeight: 48,
+            fontSize: 15.2,
+            activeFontSize: 29.4,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    final activeRect = t.getRect(find.text(wrappedLine));
+    final nextRect = t.getRect(find.text(nextLine));
+    final viewRect = t.getRect(find.byType(LyricsView));
+    expect(activeRect.height, greaterThan(29.4 * 1.8), reason: '应完整折成两行');
+    expect(nextRect.top, greaterThanOrEqualTo(activeRect.bottom - 1),
+        reason: '下一句不能压在换行后的第二行上');
+    expect(activeRect.bottom, lessThanOrEqualTo(viewRect.bottom),
+        reason: '换行后的第二行不能超出歌词窗底部');
+  });
 }

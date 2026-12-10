@@ -613,48 +613,31 @@ class _MusicCard extends StatelessWidget {
       //   字号 14.5 × 1.05 × 1.15 = 17.51；行高 21 × 1.05 × 1.25 = 27.56
       // 3 格宽的窄卡不在此列（它的普通行本来就是 17.4，接近目标值）。
       final wide4 = spec.gridWidth == 4;
+      final compactH = spec.gridHeight <= 4;
       final normalSize = Design.dz(wide4 ? 14.5 : 20) * fontK,
           activeSize = Design.dz(28) * fontK;
-      final normalRow = Design.dz(wide4 ? 21 : 29) * fontK,
-          activeRow = Design.dz(41) * fontK;
-      // 行数按收窄后的行高算（跟显示用的一致），否则会按大行高算少一行、
-      // 歌词块缩在中间显得空。
-      //
-      // 4 格宽的 4×4 / 4×5 只放 3 行（用户 2026-12-04）：这两档的歌词区
-      // 只有 171 / 234 画布，5 行算出来 160.6，塞进 4×4 还要被 FittedBox
-      // 压到 .77 倍，字挤成一团。3 行留白多一些，但每行读得清。
-      final maxLines = spec.gridWidth == 4 && spec.gridHeight <= 5
-          ? 3
-          : MusicCardSpec.maxLyricLines;
+      final normalRow =
+              Design.dz(wide4 ? (compactH ? 27 : 30) : (compactH ? 31 : 34)) *
+                  fontK,
+          activeRow = Design.dz(compactH ? 48 : 52) * fontK;
+      // 行数完全按可用高度算，不再写死 3 行 / 5 行上限：
+      // 4×5 / 4×6 锁死行数后歌词块下面会空出一大截（用户 2026-12-10）。
       final lines = maxHeight < activeRow
           ? 1
           : (((maxHeight - activeRow) / normalRow).floor() + 1)
-              .clamp(1, maxLines);
-      // 高卡（3×5 / 3×6 / 4×6）上 5 行只占一半高，空白全落在歌词上下：整块
-      // 按可用高度等比放大，歌词撑满区域、字号也追到歌名的九成。
-      // 行数先用未放大的行高算，否则放大后行数变少、反而更空。
-      //
-      // 放大上限按卡宽分档：4 格宽的卡 k 本身就有 .84，再放到 1.4 字就过头
-      // （用户 2026-11-28：「4×5 和 4×6 歌词太大」）；只有 3 格宽（k 被夹在
-      // .62）才需要 1.4 补足。
-      //
-      // 2026-12-04 再调：行距与字号**分开**放大。4×6 的歌词区有 360 画布，
-      // 5 行（160.6）只占一半，上下各空 90（用户：「挤在中间，上面和下面
-      // 空的有点多」）。行距按可用高度撑开（上限 1.4），字号只跟到 1.15，
-      // 避免又回到「歌词太大」。
+              .clamp(1, 15);
+      // 行距只用来吸收「不足一行」的零头（最多 1.28 倍），不再往 2 倍拉大，
+      // 保证句子之间紧凑自然，同时整个歌词窗刚好撑满可用高度。
       final base = activeRow + normalRow * (lines - 1);
-      final rowCap = spec.gridHeight >= 6
-          ? 1.4
-          : (spec.gridWidth == 4 ? 1.25 : (k >= .75 ? 1.1 : 1.4));
+      final rowCap = lines >= 3 ? 1.28 : 1.15;
       final rowBoost = base <= 0
           ? 1.0
-          : (maxHeight * .92 / base).clamp(1.0, rowCap);
+          : (maxHeight / base).clamp(1.0, rowCap);
       final fontBoost =
           spec.gridWidth >= 4 ? math.min(rowBoost, 1.15) : rowBoost;
-      // 窗高按「当前行 + 其余普通行」定死，不再撑满 Expanded 的剩余高度：
-      // 左侧那条渐变竖线原来跟着窗拉到进度条，中间只三行字，看着空一大截。
-      // 现在竖线只圈住歌词本身，空出来的地方留给下面的传输键。
-      final height = math.min(base * rowBoost, maxHeight);
+      final height =
+          maxHeight > 0 ? maxHeight : math.min(base * rowBoost, maxHeight);
+      final textWidth = math.max(1.0, inner.maxWidth);
       return SizedBox(
           height: height,
           child: RepaintBoundary(
@@ -684,40 +667,46 @@ class _MusicCard extends StatelessWidget {
                           .78,
                           1
                         ])))),
-        Padding(
-            padding: EdgeInsets.only(left: Design.dz(19) * k),
-            child: ShaderMask(
-                key: const ValueKey('music-card-lyrics-fade'),
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) => const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        Colors.white,
-                        Colors.white,
-                        Colors.transparent
-                      ],
-                      stops: [0, .11, .84, 1],
-                    ).createShader(bounds),
-                // 窗口本身是「行高 × 行数」的定高块，碰上编辑态那种被压到
-                // 三十来画布的窄条时仍会顶出去（歌词压到进度条上）。scaleDown
-                // 只会缩不会放：高度够时原样 1:1，不够时整块等比缩进去。
-                child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                        width: inner.maxWidth,
-                        child: LyricsView(
-                            key: const ValueKey('music-card-lyrics'),
-                            media: media,
-                            mini: true,
-                            visibleLines: lines.clamp(1, 7),
-                            lineHeight: normalRow * rowBoost,
-                            fontSize: normalSize * fontBoost,
-                            activeFontSize: activeSize * fontBoost,
-                            activeLineHeight: activeRow * rowBoost,
-                            textAlign: TextAlign.start))))),
+        ShaderMask(
+            key: const ValueKey('music-card-lyrics-fade'),
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) {
+              // 按比例淡出会在撑高的歌词窗上吃掉一整行。固定大约一行的边缘。
+              final edge = bounds.height > 0
+                  ? (Design.dz(18) / bounds.height).clamp(0.0, .16)
+                  : 0.0;
+              return LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: const [
+                  Colors.transparent,
+                  Colors.white,
+                  Colors.white,
+                  Colors.transparent
+                ],
+                stops: [0, edge, 1 - edge, 1],
+              ).createShader(bounds);
+            },
+            // 窗口本身是「行高 × 行数」的定高块，碰上编辑态那种被压到
+            // 三十来画布的窄条时仍会顶出去（歌词压到进度条上）。scaleDown
+            // 只会缩不会放：高度够时原样 1:1，不够时整块等比缩进去。
+            // 顶对齐且水平居中：缩不满时空白留在歌词下面，不拆成上下两截。
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                    width: textWidth,
+                    height: math.max(height, base * rowBoost),
+                    child: LyricsView(
+                        key: const ValueKey('music-card-lyrics'),
+                        media: media,
+                        mini: true,
+                        visibleLines: lines,
+                        lineHeight: normalRow * rowBoost,
+                        fontSize: normalSize * fontBoost,
+                        activeFontSize: activeSize * fontBoost,
+                        activeLineHeight: activeRow * rowBoost,
+                        textAlign: TextAlign.center)))),
       ])));
     }
 

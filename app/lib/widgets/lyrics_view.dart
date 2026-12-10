@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../model/lyric_timeline.dart';
 import '../model/lyrics.dart';
@@ -255,6 +256,13 @@ class _LyricsViewState extends State<LyricsView> {
             final availableWidth = constraints.hasBoundedWidth
                 ? constraints.maxWidth
                 : double.maxFinite;
+            final baseMeasureStyle = DefaultTextStyle.of(context).style.merge(
+                  TextStyle(
+                    fontSize: activeSize,
+                    height: 1.16,
+                    fontWeight: FontWeight.w500,
+                  ),
+                );
             final expandedMetrics = <int, Size>{};
             Size expandedMetricsFor(int index) {
               if (index < 0 || index >= total) {
@@ -264,7 +272,7 @@ class _LyricsViewState extends State<LyricsView> {
                 final painter = TextPainter(
                   text: TextSpan(
                     text: lyrics.lines[index].text,
-                    style: TextStyle(fontSize: activeSize, height: 1.16),
+                    style: baseMeasureStyle,
                   ),
                   textDirection: Directionality.of(context),
                   textScaler: MediaQuery.textScalerOf(context),
@@ -275,14 +283,17 @@ class _LyricsViewState extends State<LyricsView> {
                     ? activeSize * 4
                     : availableWidth;
                 final balancedWidth = fullWidth > availableWidth
-                    ? (fullWidth / 2 + activeSize * .6)
+                    ? (fullWidth / 2 + activeSize * .6 + 2.0)
                         .clamp(minimumBalancedWidth, availableWidth)
                         .toDouble()
                     : availableWidth;
                 painter.layout(maxWidth: balancedWidth);
                 final visualLines = painter.computeLineMetrics().length;
+                final measuredHeight = painter.height;
                 painter.dispose();
-                final requiredHeight = activeSize * 1.16 * visualLines;
+                final requiredHeight =
+                    math.max(measuredHeight, activeSize * 1.16 * visualLines) +
+                        2.0;
                 return Size(
                   balancedWidth,
                   requiredHeight > activeHeight ? requiredHeight : activeHeight,
@@ -299,10 +310,10 @@ class _LyricsViewState extends State<LyricsView> {
                     : const Duration(milliseconds: 360),
                 curve: Curves.easeInOutCubic,
                 builder: (context, animatedActive, _) {
-                  final first = (animatedActive.floor() - bias - 1)
+                  final first = (animatedActive.floor() - bias - 2)
                       .clamp(0, total)
                       .toInt();
-                  final last = (animatedActive.ceil() - bias + count + 1)
+                  final last = (animatedActive.ceil() - bias + count + 2)
                       .clamp(0, total)
                       .toInt();
                   final lower = animatedActive.floor();
@@ -313,12 +324,33 @@ class _LyricsViewState extends State<LyricsView> {
                           expandedMetricsFor(upper).height * blend;
                   final lines = <Widget>[];
 
+                  // 轻微波浪：离当前行越近字号和行距越宽松，再往外逐步收拢，过渡更顺滑。
+                  double waveFactor(double d) {
+                    if (d <= 1.0) return 1.0 - 0.78 * d;
+                    if (d >= 2.6) return 0.0;
+                    final t = (d - 1.0) / 1.6;
+                    return 0.22 * (1.0 + math.cos(math.pi * t)) / 2.0;
+                  }
+
+                  final s0 = (focusHeight + normalHeight * 1.12) / 2;
+                  final s1 = normalHeight * 1.08;
+                  final s2 = normalHeight * 0.90;
+                  final s3 = normalHeight * 0.82;
+                  double offsetFor(double d) {
+                    if (d <= 1.0) return d * s0;
+                    if (d <= 2.0) return s0 + (d - 1.0) * s1;
+                    if (d <= 3.0) return s0 + s1 + (d - 2.0) * s2;
+                    return s0 + s1 + s2 + (d - 3.0) * s3;
+                  }
+
                   for (var i = first; i < last; i++) {
                     final distance = i - animatedActive;
                     final absoluteDistance = distance.abs();
                     final emphasis = active < 0
                         ? 0.0
                         : (1 - absoluteDistance).clamp(0.0, 1.0);
+                    final sizeWave =
+                        active < 0 ? 0.0 : waveFactor(absoluteDistance);
                     final metrics = emphasis > .001
                         ? expandedMetricsFor(i)
                         : Size(availableWidth, activeHeight);
@@ -327,23 +359,25 @@ class _LyricsViewState extends State<LyricsView> {
                         (expandedHeight - normalHeight) * emphasis;
                     final lineWidth = availableWidth +
                         (metrics.width - availableWidth) * emphasis;
-                    final spacing = (focusHeight + normalHeight) / 2;
-                    final center = absoluteDistance <= 1
-                        ? activeCenter + distance * spacing
-                        : activeCenter +
-                            distance.sign *
-                                (spacing +
-                                    (absoluteDistance - 1) * normalHeight);
+                    final center =
+                        activeCenter + distance.sign * offsetFor(absoluteDistance);
                     final top = center - lineHeight / 2;
                     final on = active >= 0 && i == anchor;
-                    final inactiveAlpha = active < 0 || distance > 0
+                    // 未唱行/已唱行按距离柔和递减：邻近句清晰（.58/.62），更远句逐步退淡。
+                    final nearBoost = absoluteDistance <= 1.0
+                        ? 1.0
+                        : (1.0 - (absoluteDistance - 1.0) / 1.6)
+                            .clamp(0.0, 1.0);
+                    final inactiveAlpha = active < 0
                         ? .19
-                        : distance >= -1.5
-                            ? .32
-                            : .16;
+                        : distance > 0
+                            ? .28 + .30 * nearBoost
+                            : distance >= -1.5
+                                ? .34 + .28 * nearBoost
+                                : .28 + .12 * nearBoost;
                     final style = TextStyle(
                       fontSize:
-                          normalSize + (activeSize - normalSize) * emphasis,
+                          normalSize + (activeSize - normalSize) * sizeWave,
                       height: 1.16,
                       fontWeight: FontWeight.lerp(
                           FontWeight.w400, FontWeight.w500, emphasis),
@@ -528,9 +562,16 @@ class _LyricsViewState extends State<LyricsView> {
                                           : s.muted))))
                   ])));
     }
-    if (lyrics.lines.isEmpty)
+    if (lyrics.lines.isEmpty) {
+      // mini 的行高已经是逻辑像素。再乘一次 Design.px 会把占位缩成一小条，
+      // 在撑开的歌词窗里上下各空出一大块。
+      final leading = count > 0 ? count - 1 : 0;
+      final emptyHeight = widget.mini
+          ? (widget.lineHeight ?? rowHeight) * leading +
+              (widget.activeLineHeight ?? widget.lineHeight ?? rowHeight)
+          : rowHeight * count;
       return SizedBox(
-          height: rowHeight * count,
+          height: emptyHeight,
           child: Center(
               child: Text(
                   widget.media['lyricsReason']?.toString() ?? '当前音源未提供歌词',
@@ -539,8 +580,11 @@ class _LyricsViewState extends State<LyricsView> {
                   overflow: TextOverflow.ellipsis,
                   textAlign: widget.textAlign,
                   style: TextStyle(
-                      fontSize: Design.px(widget.fontSize ?? 19),
+                      fontSize: widget.mini
+                          ? (widget.fontSize ?? 19)
+                          : Design.px(widget.fontSize ?? 19),
                       color: s.muted))));
+    }
     if (widget.mini) return _miniWindow(s);
     return Semantics(
         label: '歌词',
