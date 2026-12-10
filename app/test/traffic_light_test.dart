@@ -490,4 +490,59 @@ void main() {
     loaded.dispose();
     await gateway.dispose();
   });
+
+  testWidgets('三向信号解析与箭头环色显示一致（左转/直行/右转）', (t) async {
+    final snapshot = TrafficLightSnapshot.fromNative({
+      'trafficLights': {
+        'available': true,
+        'reason': 'live',
+        'ageMs': 0,
+        'ttlMs': 5000,
+        'lights': [
+          {
+            'rawDirection': 1,
+            'rawStatus': 1,
+            'direction': 'left',
+            'directionVerified': true,
+            'lamp': 'red',
+            'lampVerified': true,
+            'countdownSeconds': 60,
+          },
+          {
+            'rawDirection': 4,
+            'rawStatus': 4,
+            'direction': 'straight',
+            'directionVerified': true,
+            'lamp': 'green',
+            'lampVerified': true,
+            'countdownSeconds': 52,
+          },
+          {
+            'rawDirection': 2,
+            'rawStatus': 1,
+            'direction': 'right',
+            'directionVerified': true,
+            'lamp': 'red',
+            'lampVerified': true,
+            'countdownSeconds': 38,
+          },
+        ],
+      },
+    });
+    expect(snapshot.lights.map((s) => s.direction), ['left', 'straight', 'right']);
+    expect(SignalArrowPaths.mirrored('left'), isFalse);
+    expect(SignalArrowPaths.mirrored('straight'), isFalse);
+    expect(SignalArrowPaths.mirrored('right'), isTrue);
+    await t.pumpWidget(review(snapshot, size: const Size(640, 300)));
+    await t.pumpAndSettle();
+    for (final dir in const ['left', 'straight', 'right']) {
+      expect(find.byKey(ValueKey('traffic-ring-$dir')), findsOneWidget);
+    }
+    expect(find.text('60'), findsOneWidget);
+    expect(find.text('52'), findsOneWidget);
+    expect(find.text('38'), findsOneWidget);
+    expect(find.byType(SignalArrow), findsNWidgets(3));
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
 }

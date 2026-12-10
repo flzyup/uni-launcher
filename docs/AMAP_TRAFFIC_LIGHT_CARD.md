@@ -23,7 +23,7 @@ SHA-256 与精简证据见 [amap-traffic-evidence.json](../analysis/amap-traffic
 
 | Extra | 类型 | 静态代码确认的内容 |
 | --- | --- | --- |
-| `dir` | int | 单个方向的原始值；2026-11-15 实测 1=左转、4=直行，其余待补 |
+| `dir` | int | 单个方向的原始值；2026-11-15/2026-11-30 实测 1=左转、2=右转、3=掉头、4=直行，其余待补 |
 | `trafficLightStatus` | int | 原始灯态；2026-11-15 实测 1=红、4=绿，其余待补（**与巡航通道不是同一套**） |
 | `redLightCountDownSeconds` | int | 模型定义的红灯倒计时秒数 |
 | `waitRound` | int | 模型定义的等待轮次；显示规则待实测 |
@@ -68,7 +68,7 @@ SHA-256 与精简证据见 [amap-traffic-evidence.json](../analysis/amap-traffic
 
 | 项 | 现状 |
 |---|---|
-| 方向 | `dir` 1 → 左转、4 → 直行，表外为 `unknown` |
+| 方向 | `dir` 1 → 左转、2 → 右转、3 → 掉头、4 → 直行，表外为 `unknown` |
 | 灯色 | `trafficLightStatus` 1 → 红、4 → 绿，表外灰；**绿灯最后 3 秒按黄灯画**（展示层规则） |
 | 倒计时 | `redLightCountDownSeconds`，递减到 0 后显示 `—` |
 | 列数 | 1 列（协议限制；多方向只有巡航批量包才有） |

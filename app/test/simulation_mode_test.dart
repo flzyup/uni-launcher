@@ -87,6 +87,20 @@ void main() {
     expect(g.commands.last['action'], 'simulation-mode');
     expect(g.commands.last['value'], 'highFidelity');
     expect(mediaIsDemo(c.native.value), isFalse);
+    g.state['simulationMode'] = 'highFidelity';
+    g.state['simulation'] = {
+      'supported': true,
+      'locationActive': true,
+      'locationLabel': '人民大道 × 西藏中路 · 西向东',
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    for (final dir in const ['left', 'straight', 'right']) {
+      await t.tap(find.byKey(ValueKey('simulation-navi-$dir')));
+      await t.pump();
+      expect(g.commands.last['action'], 'simulation-navi-test');
+      expect(g.commands.last['value'], dir);
+    }
     await t.pumpWidget(const SizedBox.shrink());
     c.dispose();
     await g.dispose();

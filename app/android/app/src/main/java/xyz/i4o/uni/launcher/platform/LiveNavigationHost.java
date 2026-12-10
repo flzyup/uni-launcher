@@ -119,6 +119,18 @@ public final class LiveNavigationHost {
     public boolean hasActiveVisibleMap(){
         return !closed&&hostVisible&&map!=null&&!map.disposed&&map.requestedVisible;
     }
+    /** Deliver an intent directly onto the active VirtualDisplay so singleTask maps
+     *  stay inside the card without bouncing through Display 0 and leaking SurfaceViews. */
+    public boolean launchInEmbedded(String pkg,Intent intent){
+        LiveMap current=map;
+        if(closed||!hostVisible||current==null||current.disposed||!current.requestedVisible
+                ||current.display==null||!pkg.equals(current.pkg))return false;
+        ActivityOptions options=ActivityOptions.makeBasic();
+        options.setLaunchDisplayId(current.display.getDisplay().getDisplayId());
+        activity.startActivity(new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),options.toBundle());
+        current.focusEmbeddedStackAsync();
+        return true;
+    }
     // Texture composition moves with Flutter. There is no independent Android
     // layer to hide and no Surface recreation fence during page animations.
     public void preparePageChange(){}

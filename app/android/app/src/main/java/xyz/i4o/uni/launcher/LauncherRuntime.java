@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -751,6 +752,24 @@ public final class LauncherRuntime {
             prefs.edit().putString("simulationMode",mode.key).putBoolean("demo",mode.vehicleDemo).apply();
             simulationLocation.configure(mode.mockLocation);publish();return true;
         }
+        if("simulation-navi-test".equals(action)){
+            if(!EmulatorLocation.supported())return true;
+            EmulatorLocation.TestTarget target=EmulatorLocation.TestTarget.of(value);
+            if(target==null)return true;
+            boolean moved=simulationLocation.selectTarget(target);
+            if(simulationMode()!=SimulationMode.HIGH_FIDELITY){
+                SimulationMode high=SimulationMode.resolve("highFidelity",false,true);
+                prefs.edit().putString("simulationMode",high.key).putBoolean("demo",high.vehicleDemo).apply();
+                simulationLocation.configure(true);
+                moved=true;
+            }
+            publish();
+            String pkg=navigation.selected();
+            if(pkg.isEmpty()){toast("请先选择导航应用");return true;}
+            // Wait for Settings to close and AMap in ActivityView to consume the new fix before routing.
+            main.postDelayed(()->launchNaviTest(pkg,target),moved?2000:1200);
+            return true;
+        }
         if("select-player".equals(action)||"select-navigation".equals(action)){
             if(!"auto".equals(value)&&context.getPackageManager().getLaunchIntentForPackage(value)==null){toast("所选应用未安装或不可启动");return true;}
             String key="select-player".equals(action)?"mediaPackage":"navigationPackage";
@@ -1387,6 +1406,25 @@ public final class LauncherRuntime {
         int yOffset=Math.max(t.getYOffset(),xyz.i4o.uni.launcher.overlay.WorkspacePolicy.dockHeight(context,prefs)+gap);
         t.setGravity(android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL,0,yOffset);
         t.show();
+    }
+    private void launchNaviTest(String pkg,EmulatorLocation.TestTarget target){
+        try{
+            Uri uri=Uri.parse("androidauto://navi").buildUpon()
+                .appendQueryParameter("sourceApplication","uni")
+                .appendQueryParameter("poiname",target.destName)
+                .appendQueryParameter("lat",String.valueOf(target.destLat))
+                .appendQueryParameter("lon",String.valueOf(target.destLon))
+                .appendQueryParameter("dev","0")
+                .appendQueryParameter("style","2")
+                .build();
+            Intent intent=new Intent(Intent.ACTION_VIEW,uri).setPackage(pkg);
+            if(!MainActivity.launchEmbeddedNavigation(pkg,intent)){
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            }
+        }catch(Exception|LinkageError e){
+            UniLog.w(LogTags.NAV,"Unable to start simulation navigation target",e,"package",pkg,"target",target.key);
+            toast("无法发起测试导航");
+        }
     }
 
     private JSONObject storedAppNames(){

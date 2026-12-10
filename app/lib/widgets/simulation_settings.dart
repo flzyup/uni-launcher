@@ -53,7 +53,33 @@ class SimulationSettings extends StatelessWidget {
                                 ? '${info['locationLabel']} · 静止定位'
                                 : '${info['reason'] ?? '正在启用模拟定位'}',
                             style: TextStyle(
-                                color: s.muted, fontSize: Design.dz(15)))
+                                color: s.muted, fontSize: Design.dz(15))),
+                        SizedBox(height: Design.dz(10)),
+                        Row(children: [
+                          for (final item in const [
+                            ('left', '左转测试'),
+                            ('straight', '直行测试'),
+                            ('right', '右转测试')
+                          ]) ...[
+                            if (item.$1 != 'left')
+                              SizedBox(width: Design.dz(8)),
+                            Expanded(
+                                child: ChoiceButton(
+                                    key: ValueKey('simulation-navi-${item.$1}'),
+                                    selected: info['naviTarget'] == item.$1,
+                                    onPressed: () {
+                                      controller.command('simulation-navi-test',
+                                          value: item.$1);
+                                      controller.home();
+                                    },
+                                    child: Text(item.$2)))
+                          ]
+                        ]),
+                        SizedBox(height: Design.dz(6)),
+                        Text(
+                            '点击发起测试导航；人民大道 × 西藏中路不支持直行，直行测试会切至西藏南路 × 金陵东路。',
+                            style: TextStyle(
+                                color: s.muted, fontSize: Design.dz(13)))
                       ]
                     ])));
       });

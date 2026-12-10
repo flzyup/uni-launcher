@@ -36,11 +36,20 @@ public class AmapTrafficLightProtocolTest {
         JSONObject leftRed=AmapTrafficLightProtocol.standard(
             standard().put("dir",1).put("trafficLightStatus",1)).getJSONObject(0);
         assertEquals("left",leftRed.getString("direction"));assertEquals("red",leftRed.getString("lamp"));
+        JSONObject rightRed=AmapTrafficLightProtocol.standard(
+            standard().put("dir",2).put("trafficLightStatus",1)).getJSONObject(0);
+        assertEquals("right",rightRed.getString("direction"));assertEquals("red",rightRed.getString("lamp"));
+        JSONObject rightGreen=AmapTrafficLightProtocol.standard(
+            standard().put("dir",2).put("trafficLightStatus",4)).getJSONObject(0);
+        assertEquals("right",rightGreen.getString("direction"));assertEquals("green",rightGreen.getString("lamp"));
+        JSONObject uturnRed=AmapTrafficLightProtocol.standard(
+            standard().put("dir",3).put("trafficLightStatus",1)).getJSONObject(0);
+        assertEquals("uturn",uturnRed.getString("direction"));assertEquals("red",uturnRed.getString("lamp"));
         // 表外的值仍然是 unknown，不猜。
         assertEquals("unknown",AmapTrafficLightProtocol.standard(
             standard().put("trafficLightStatus",7)).getJSONObject(0).getString("lamp"));
         assertEquals("unknown",AmapTrafficLightProtocol.standard(
-            standard().put("dir",2)).getJSONObject(0).getString("direction"));
+            standard().put("dir",8)).getJSONObject(0).getString("direction"));
     }
 
     /** 改标准通道的表不能波及巡航通道 —— 用户 2026-11-15 确认巡航显示一直是对的。 */

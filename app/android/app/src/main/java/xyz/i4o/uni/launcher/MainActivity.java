@@ -111,6 +111,10 @@ public final class MainActivity extends FlutterActivity {
         try{a.getWindow().getDecorView().setSoundEffectsEnabled(enabled);}
         catch(RuntimeException ignored){}
     }
+    public static boolean launchEmbeddedNavigation(String pkg,Intent intent){
+        MainActivity a=active.get();
+        return a!=null&&a.mapHost!=null&&a.mapHost.launchInEmbedded(pkg,intent);
+    }
     public static void refreshNavigationChrome(boolean systemNavHidden){
         MainActivity a=active.get();
         if(a!=null)a.runOnUiThread(()->{

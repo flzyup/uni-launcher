@@ -13,8 +13,28 @@ import org.json.JSONObject;
 
 /** Stationary WGS84 fix. Never installs a test provider on physical hardware. */
 public final class EmulatorLocation {
-    // WGS84: 6 m before OSM signal node 601145301, eastbound Renmin Avenue.
-    // The road runs north-east here; follow its actual bearing rather than 90°.
+    /** Verified high-fidelity mock approaches and directional test targets. */
+    public enum TestTarget {
+        LEFT("left","左转测试",31.233055,121.471748,54.86f,"人民大道 × 西藏中路 · 西向东","人民公园北门",31.2368,121.4717),
+        STRAIGHT("straight","直行测试",31.22965,121.47400,165.0f,"西藏南路 × 金陵东路 · 北向南","老西门",31.2190,121.4810),
+        RIGHT("right","右转测试",31.233055,121.471748,54.86f,"人民大道 × 西藏中路 · 西向东","上海博物馆",31.2286,121.4756);
+
+        public final String key,label,intersectionLabel,destName;
+        public final double lat,lon,destLat,destLon;
+        public final float bearing;
+
+        TestTarget(String key,String label,double lat,double lon,float bearing,String intersectionLabel,String destName,double destLat,double destLon){
+            this.key=key;this.label=label;this.lat=lat;this.lon=lon;this.bearing=bearing;
+            this.intersectionLabel=intersectionLabel;this.destName=destName;this.destLat=destLat;this.destLon=destLon;
+        }
+
+        public static TestTarget of(String value){
+            for(TestTarget target:values())if(target.key.equals(value))return target;
+            return null;
+        }
+    }
+
+    // Default WGS84 fix: 6 m before OSM signal node 601145301, eastbound Renmin Avenue.
     public static final double LATITUDE=31.233055,LONGITUDE=121.471748;
     public static final float BEARING=54.86f;
     public static final String LABEL="人民大道 × 西藏中路 · 西向东";
@@ -27,6 +47,9 @@ public final class EmulatorLocation {
     private Boolean requested;
     private volatile boolean active;
     private volatile String reason="";
+    private volatile double currentLat=LATITUDE,currentLon=LONGITUDE;
+    private volatile float currentBearing=BEARING;
+    private volatile String currentLabel=LABEL,currentTarget="";
     private LocationManager locations;
     private final Set<String> owned=new HashSet<>();
     public EmulatorLocation(Context context,SharedPreferences prefs,Runnable changed){
@@ -34,6 +57,17 @@ public final class EmulatorLocation {
     }
     public static boolean supported(){
         return "ranchu".equals(Build.HARDWARE)||"goldfish".equals(Build.HARDWARE);
+    }
+    public synchronized boolean selectTarget(TestTarget target){
+        if(target==null||!supported())return false;
+        boolean moved=currentLat!=target.lat||currentLon!=target.lon||Float.compare(currentBearing,target.bearing)!=0;
+        currentLat=target.lat;currentLon=target.lon;currentBearing=target.bearing;
+        currentLabel=target.intersectionLabel;currentTarget=target.key;
+        if(worker!=null&&active)worker.post(()->{
+            try{inject();}catch(RuntimeException ignored){}
+        });
+        main.post(changed);
+        return moved;
     }
     public synchronized void configure(boolean enabled){
         enabled=enabled&&supported();
@@ -57,7 +91,7 @@ public final class EmulatorLocation {
                     locations.setTestProviderEnabled(provider,true);
                     locations.setTestProviderStatus(provider,LocationProvider.AVAILABLE,null,SystemClock.elapsedRealtime());
                 }
-                inject();active=true;worker.postDelayed(tick,2000);
+                inject();active=true;worker.postDelayed(tick,1000);
             }catch(RuntimeException error){
                 cleanup();reason=error instanceof SecurityException?"请允许 UNI 桌面模拟位置":"模拟定位不可用："+error.getClass().getSimpleName();
             }
@@ -66,13 +100,13 @@ public final class EmulatorLocation {
     }
     private final Runnable tick=new Runnable(){public void run(){
         if(!active)return;
-        try{inject();worker.postDelayed(this,2000);}
+        try{inject();worker.postDelayed(this,1000);}
         catch(RuntimeException error){cleanup();reason="模拟定位已停止："+error.getClass().getSimpleName();main.post(changed);}
     }};
     private void inject(){
         for(String provider:owned){
-            Location fix=new Location(provider);fix.setLatitude(LATITUDE);fix.setLongitude(LONGITUDE);
-            fix.setAccuracy(3);fix.setAltitude(5);fix.setSpeed(0);fix.setBearing(BEARING);
+            Location fix=new Location(provider);fix.setLatitude(currentLat);fix.setLongitude(currentLon);
+            fix.setAccuracy(3);fix.setAltitude(5);fix.setSpeed(0);fix.setBearing(currentBearing);
             fix.setTime(System.currentTimeMillis());fix.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
             locations.setTestProviderLocation(provider,fix);
         }
@@ -90,7 +124,8 @@ public final class EmulatorLocation {
     }
     public JSONObject snapshot(){
         JSONObject value=new JSONObject();try{value.put("supported",supported()).put("locationActive",active).put("reason",reason)
-            .put("locationLabel",LABEL).put("latitude",LATITUDE).put("longitude",LONGITUDE).put("bearing",BEARING).put("coordinateSystem","WGS84");}catch(Exception ignored){}
+            .put("locationLabel",currentLabel).put("latitude",currentLat).put("longitude",currentLon).put("bearing",currentBearing)
+            .put("coordinateSystem","WGS84").put("naviTarget",currentTarget);}catch(Exception ignored){}
         return value;
     }
 }

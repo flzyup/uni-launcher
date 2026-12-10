@@ -29,7 +29,7 @@ public final class AmapTrafficLightProtocol {
         // 倒计时与高德界面逐秒吻合；直行路段抓到 (dir4/status1) 对应红灯 24，
         // (dir4/status4) 对应绿灯 8。沿用巡航表会导致「红灯显示绿、绿灯显示灰」。
         // 表外的值仍然是 unknown，不猜；原始值留在 rawDirection/rawStatus 里。
-        String dir=direction==1?"left":direction==4?"straight":"unknown";
+        String dir=direction==1?"left":direction==2?"right":direction==3?"uturn":direction==4?"straight":"unknown";
         String lamp=status==1?"red":status==4?"green":"unknown";
         try{
             signal.put("direction",dir).put("lamp",lamp)
