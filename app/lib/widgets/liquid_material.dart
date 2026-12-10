@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../theme/liquid_backdrop.dart';
 import '../theme/launcher_theme.dart';
 import 'liquid_press.dart';
 
@@ -48,8 +49,36 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
   static Future<ui.FragmentProgram?>? _program;
   static bool _reportedBackend = false;
   static bool _reportedShader = false;
+  static final Map<bool, ui.ColorFilter> _colorFilters = {};
   ui.FragmentShader? _shader;
   bool _shaderRequested = false;
+  ui.ImageFilter? _cachedBackdropFilter;
+  double? _cachedBackdropSigma;
+  bool? _cachedBackdropDark;
+
+  /// Reuse the composed backdrop filter across rebuilds. Rebuilding it on every
+  /// media/sample tick makes Skia recreate the backdrop layer and re-upload its
+  /// texture, which is both wasted work on 820A and a source of one-frame
+  /// sampling garbage on software/older GLES drivers.
+  ui.ImageFilter _backdropFilterFor(double sigma, bool dark) {
+    if (_cachedBackdropFilter != null &&
+        _cachedBackdropSigma == sigma &&
+        _cachedBackdropDark == dark) {
+      return _cachedBackdropFilter!;
+    }
+    final colorFilter =
+        _colorFilters.putIfAbsent(dark, () => LiquidBackdrop.of(dark).filter);
+    final filter = ui.ImageFilter.compose(
+      outer: colorFilter,
+      inner: ui.ImageFilter.blur(
+          sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.clamp),
+    );
+    _cachedBackdropFilter = filter;
+    _cachedBackdropSigma = sigma;
+    _cachedBackdropDark = dark;
+    return filter;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -124,10 +153,11 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
     final sigma = s.lowPower
         ? (widget.sheet ? 8.0 : 4.0)
         : (widget.content ? 10.0 : (widget.sheet ? 14.0 : 10.0));
-    ui.ImageFilter filter = ui.ImageFilter.blur(
-        sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.clamp);
+    ui.ImageFilter filter;
     final shader = _shader;
     if (blur && !s.lowPower && !widget.content && shader != null) {
+      filter = ui.ImageFilter.blur(
+          sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.clamp);
       // The engine supplies texture dimensions (0,1) and sampler 0.
       shader.setFloat(2, widget.radius.topLeft.x);
       shader.setFloat(3, 10 + amount * 8);
@@ -136,10 +166,12 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
       shader.setFloat(6, interaction.point.dy);
       filter = ui.ImageFilter.compose(
           outer: ui.ImageFilter.shader(shader), inner: filter);
-    }
-    if (blur) {
-      filter =
-          ui.ImageFilter.compose(outer: s.liquidBackdrop.filter, inner: filter);
+      filter = ui.ImageFilter.compose(
+          outer: _colorFilters.putIfAbsent(
+              s.dark, () => LiquidBackdrop.of(s.dark).filter),
+          inner: filter);
+    } else {
+      filter = _backdropFilterFor(sigma, s.dark);
     }
     // Panels and cards preserve live backdrop sampling; interactive controls
     // carry a tactile Apple Liquid Glass frosted capsule body so normal-state
@@ -180,9 +212,13 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
                   child: fill)
               : fill),
       _LiquidDepth(
-          child: !nested && reveal != null
-              ? FadeTransition(opacity: reveal, child: widget.child)
-              : widget.child),
+          // Keep the content's repaints (lyrics, spectrum, media ticks) out of
+          // the backdrop pass. Re-evaluating the blur for every child frame is
+          // both expensive on 820A and a common source of sampling garbage.
+          child: RepaintBoundary(
+              child: !nested && reveal != null
+                  ? FadeTransition(opacity: reveal, child: widget.child)
+                  : widget.child)),
       if (!nested || widget.sheet || isControl || amount > 0)
         Positioned.fill(
             child: IgnorePointer(

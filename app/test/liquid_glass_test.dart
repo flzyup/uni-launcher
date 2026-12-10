@@ -28,6 +28,22 @@ void main() {
             w.key.toString().contains('liquid-edge-lens')),
         findsNothing);
 
+    // Rebuilding the card must reuse the composed backdrop filter. Recreating
+    // it on every media tick used to force Skia to reallocate the backdrop
+    // texture, which showed up as random one-frame speckles on software GLES.
+    final firstFilter =
+        t.widget<BackdropFilter>(find.byType(BackdropFilter).first).filter;
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(style),
+        home: const Scaffold(
+            body: SizedBox(
+                width: 320,
+                height: 180,
+                child: GlassSurface(child: Text('rebuilt'))))));
+    final secondFilter =
+        t.widget<BackdropFilter>(find.byType(BackdropFilter).first).filter;
+    expect(identical(firstFilter, secondFilter), isTrue);
+
     // A late fragment-program completion must not replace the visible Android
     // filter graph. This was the one-frame corruption seen on the 820A.
     await t.pump(const Duration(seconds: 1));
