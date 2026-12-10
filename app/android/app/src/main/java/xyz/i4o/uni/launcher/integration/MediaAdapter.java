@@ -168,11 +168,9 @@ public final class MediaAdapter {
     private final MediaController.Callback callback=new MediaController.Callback(){
         public void onMetadataChanged(MediaMetadata m){
             artworkDirty=true;steeringMetaDirty=true;
-            // 只有「换了一首」或「这首的封面才到」才让原车那边重新取图：metadata 回调很频繁，
-            // 每次都失效会不停写新文件、原车跟着反复下载同一张图。
-            String key=coverKey(m);
-            boolean hasArt=m!=null&&(m.containsKey(MediaMetadata.METADATA_KEY_ALBUM_ART)||m.containsKey(MediaMetadata.METADATA_KEY_ART));
-            if(!key.equals(metaKey)||hasArt!=metaArt){metaKey=key;metaArt=hasArt;OfficialMediaBridge.invalidateArtwork();}
+            // 仅在曲目切换、封面真正变化或首次补齐时通知原车刷新 URI：metadata 会频繁回调，
+            // 同图反复递增版本会导致原车重复落盘下载。
+            syncArtworkMetadata(m,false);
             noteMetadata(m);choose();changed.run();
         }
         // choose() already synchronizes the selected source, including switches.
@@ -391,8 +389,10 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
                 officialBridge.setOnlineSource(source);
             }
             noteSource(next==null?"":next.getPackageName(),observed.size());
-            if(next==null||controller==null||!next.getSessionToken().equals(controller.getSessionToken())){lastCover=null;lastCoverKey="";coverData="";artworkDirty=true;steeringMetaDirty=true;}
+            boolean controllerChanged=next==null?controller!=null:(controller==null||!next.getSessionToken().equals(controller.getSessionToken()));
+            if(controllerChanged){lastCover=null;lastCoverKey="";coverData="";artworkDirty=true;steeringMetaDirty=true;}
             controller=next;
+            if(controllerChanged)syncArtworkMetadata(next==null?null:next.getMetadata(),true);
             netease.setController(controller);
             actions.setController(controller);
             syncSteeringSession();
@@ -410,7 +410,7 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
     private void noteMetadata(MediaMetadata m){
         String title=m==null?"":nullToEmpty(m.getString(MediaMetadata.METADATA_KEY_TITLE));
         String artist=m==null?"":nullToEmpty(m.getString(MediaMetadata.METADATA_KEY_ARTIST));
-        boolean artwork=m!=null&&(m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)!=null||m.getBitmap(MediaMetadata.METADATA_KEY_ART)!=null);
+        boolean artwork=artworkBitmap(m)!=null;
         UniLog.done(LogTags.MEDIA,"media/metadata","title",title,"artist",artist,"hasArtwork",artwork,
             "mediaId",m==null?"":nullToEmpty(m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)));
         // 有的播放器（汽水这类）会把歌词塞进 metadata 的私有键里。键名不可枚举就先打出来，
@@ -493,8 +493,10 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         for(MediaController candidate:observed){
             if(!source.equals(candidate.getPackageName()))continue;
             onlineSwitchController=candidate;onlineSwitchSource=source;onlineSwitchAttempts=0;
+            lastCover=null;lastCoverKey="";coverData="";artworkDirty=true;steeringMetaDirty=true;
             controller=candidate;netease.setController(candidate);actions.setController(candidate);lastSource=source;
-            officialBridge.update(candidate);officialBridge.claimCurrent();
+            syncArtworkMetadata(candidate.getMetadata(),true);
+            syncSteeringSession();officialBridge.claimCurrent();
             dispatchOnlinePlay(candidate);
             handler.removeCallbacks(onlineSwitchRetry);
             handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
@@ -510,8 +512,10 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
             if(previous!=null&&isOnlinePlayer(previous.getPackageName()))pauseController(previous);
             clearOnlineSwitch(false);
             onlineSwitchController=candidate;onlineSwitchSource=candidate.getPackageName();onlineSwitchAttempts=0;
+            lastCover=null;lastCoverKey="";coverData="";artworkDirty=true;steeringMetaDirty=true;
             controller=candidate;netease.setController(candidate);actions.setController(candidate);lastSource=candidate.getPackageName();
-            officialBridge.update(candidate);officialBridge.claimCurrent();
+            syncArtworkMetadata(candidate.getMetadata(),true);
+            syncSteeringSession();officialBridge.claimCurrent();
             dispatchOnlinePlay(candidate);
             handler.removeCallbacks(onlineSwitchRetry);
             handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
@@ -549,9 +553,45 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
     private volatile String clusterLyric="";
     /** 缓存封面属于哪一首：标题|歌手|mediaId，换了歌就不再复用。 */
     private String lastCoverKey="";
-    /** 上一次 metadata 的曲目键 / 是否带封面，用来判断该不该让原车重新取图。 */
+    /** 上一次 metadata 的曲目键 / 封面指纹，用来判断该不该让原车重新取图。 */
+    private static final String METADATA_KEY_DISPLAY_ICON="android.media.metadata.DISPLAY_ICON";
     private String metaKey="";
-    private boolean metaArt;
+    private long metaArtSig;
+    private static Bitmap artworkBitmap(MediaMetadata m){
+        if(m==null)return null;
+        Bitmap b=m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if(b==null)b=m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if(b==null)b=m.getBitmap(METADATA_KEY_DISPLAY_ICON);
+        return b!=null&&!b.isRecycled()?b:null;
+    }
+    private static long artworkSignature(Bitmap bitmap){
+        if(bitmap==null||bitmap.isRecycled())return 0L;
+        long sig=1469598103934665603L;
+        sig=(sig^bitmap.getWidth())*1099511628211L;
+        sig=(sig^bitmap.getHeight())*1099511628211L;
+        try{
+            Bitmap tiny=Bitmap.createScaledBitmap(bitmap,16,16,false);
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream(256);
+            tiny.compress(Bitmap.CompressFormat.JPEG,30,bytes);
+            if(tiny!=bitmap)tiny.recycle();
+            for(byte b:bytes.toByteArray())sig=(sig^(b&0xff))*1099511628211L;
+        }catch(RuntimeException|OutOfMemoryError ignored){}
+        return sig==0L?1L:sig;
+    }
+    private void syncArtworkMetadata(MediaMetadata m,boolean forceInvalidate){
+        String key=coverKey(m);
+        Bitmap bitmap=artworkBitmap(m);
+        if(bitmap!=null){
+            lastCover=bitmap;lastCoverKey=key;
+        }else if(!key.equals(lastCoverKey)){
+            lastCover=null;lastCoverKey="";
+        }
+        boolean hasCached=!key.isEmpty()&&lastCover!=null&&!lastCover.isRecycled()&&key.equals(lastCoverKey);
+        long sig=bitmap!=null?artworkSignature(bitmap):(hasCached?metaArtSig:0L);
+        if(forceInvalidate||!key.equals(metaKey)||sig!=metaArtSig){
+            metaKey=key;metaArtSig=sig;OfficialMediaBridge.invalidateArtwork();
+        }
+    }
     private static String coverKey(MediaMetadata m){
         if(m==null)return "";
         CharSequence title=m.getText(MediaMetadata.METADATA_KEY_TITLE);
@@ -567,9 +607,8 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
             MediaMetadata meta=current==null?null:current.getMetadata();
             if(meta==null)return stubCover();
             String key=coverKey(meta);
-            Bitmap fromMeta=meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-            if(fromMeta==null)fromMeta=meta.getBitmap(MediaMetadata.METADATA_KEY_ART);
-            if(fromMeta!=null&&!fromMeta.isRecycled())return fromMeta;
+            Bitmap fromMeta=artworkBitmap(meta);
+            if(fromMeta!=null)return fromMeta;
             // 缓存的那张只在「还属于当前这首」时才用，否则仪表会出现上一首的图。
             if(lastCover!=null&&!lastCover.isRecycled()&&key.equals(lastCoverKey))return lastCover;
             return stubCover();
@@ -616,8 +655,8 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
                     copyText(source,metadata,MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
                     copyText(source,metadata,MediaMetadata.METADATA_KEY_MEDIA_ID);
                     long duration=source.getLong(MediaMetadata.METADATA_KEY_DURATION);if(duration>0)metadata.putLong(MediaMetadata.METADATA_KEY_DURATION,duration);
-                    Bitmap art=source.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);if(art==null)art=source.getBitmap(MediaMetadata.METADATA_KEY_ART);
-                    boolean fromPlayer=art!=null&&!art.isRecycled();
+                    Bitmap art=artworkBitmap(source);
+                    boolean fromPlayer=art!=null;
                     // 缓存的那张只在还属于当前这首时才用，避免会话里挂着上一首的图。
                     if(!fromPlayer&&lastCover!=null&&!lastCover.isRecycled()&&coverKey(source).equals(lastCoverKey)){art=lastCover;fromPlayer=true;}
                     // 会话里不塞占位图：实测仪表不读这条会话，占位图只会污染系统媒体面板。
@@ -852,8 +891,7 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
     private String artwork(MediaMetadata m){
         if(!artworkDirty)return coverData;artworkDirty=false;
         if(m==null){lastCover=null;lastCoverKey="";coverData="";UniLog.skip(LogTags.MEDIA,"media/artwork","reason","no-metadata");return "";}
-        Bitmap bitmap=m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if(bitmap==null)bitmap=m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        Bitmap bitmap=artworkBitmap(m);
         if(bitmap==lastCover)return coverData;
         lastCover=bitmap;lastCoverKey=coverKey(m);coverData="";
         if(bitmap!=null&&!bitmap.isRecycled())try{

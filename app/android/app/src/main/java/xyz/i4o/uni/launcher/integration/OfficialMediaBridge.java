@@ -95,6 +95,9 @@ public final class OfficialMediaBridge {
             playClaimed=Boolean.TRUE.equals(invoke("requestPlay",token));
             if(playClaimed){
                 invoke("updateCurrentSourceType",token,sample.type);
+                int artVersion=artworkVersion.get();
+                pushPlaylist(sample);
+                lastArtVersion=artVersion;
                 playbackAccepted=Boolean.TRUE.equals(invoke("updateMusicPlaybackState",token,wirePlayback));
             }
             reason=playbackAccepted?"":"原车媒体未接受音源切换";
@@ -217,7 +220,7 @@ public final class OfficialMediaBridge {
                 }
                 @Override public void onServiceDisconnected(ComponentName name){
                     if(session!=generation)return;
-apiReady=false;registered=false;registeredType=-1;registeredTypes="";playbackAccepted=false;playClaimed=false;token=null;reason="原车媒体服务已断开";
+apiReady=false;registered=false;registeredType=-1;registeredTypes="";playbackAccepted=false;playClaimed=false;token=null;lastTrack="";lastArtVersion=0;artworkKey="";artworkUri=null;reason="原车媒体服务已断开";
                     UniLog.fail(LogTags.MEDIA,"media/oem-session","reason","service-disconnected","component",name==null?"":name.getPackageName());
                     notifyChanged();
                 }
@@ -263,17 +266,18 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
                 playClaimed=Boolean.TRUE.equals(invoke("requestPlay",token));
                 if(playClaimed)invoke("updateCurrentSourceType",token,next.type);
             }
+            int artVersion=artworkVersion.get();
+            boolean artChanged=artVersion!=lastArtVersion;
             String track=next.source+"\n"+next.title+"\n"+next.artist+"\n"+next.duration;
             boolean trackChanged=!track.equals(lastTrack);
-            if(trackChanged){
-                java.lang.reflect.Method wrap=Class.forName("com.ecarx.sdk.mediacenter.MediaBeanHelper",true,clientType.getClassLoader()).getDeclaredMethod("getIMediaList",java.util.List.class);
-                wrap.setAccessible(true);
-                Object queue=wrap.invoke(null,Collections.singletonList(mediaInfo));
-                invoke("updatePlaylist",token,next.type,queue);lastTrack=track;
+            // 封面往往晚于标题到达：封面更新或重新抢回焦点时也要重推播放队列，
+            // 否则原车/仪表里的 IMediaInfo 还会一直拿着初次那张占位图 URI。
+            if(shouldPushPlaylist(trackChanged,artChanged,acquire)){
+                pushPlaylist(next);lastTrack=track;
             }
-            boolean push=trackChanged||stateChanged||acquire||lastArtVersion!=artworkVersion.get();
-            if(push)lastArtVersion=artworkVersion.get();
-            if(push)UniLog.enter(LogTags.MEDIA,"media/oem-playback","source",next.source,"trackChanged",trackChanged,"stateChanged",stateChanged,"acquire",acquire);
+            boolean push=shouldPushPlayback(trackChanged,stateChanged,acquire,artChanged);
+            if(push)lastArtVersion=artVersion;
+            if(push)UniLog.enter(LogTags.MEDIA,"media/oem-playback","source",next.source,"trackChanged",trackChanged,"artChanged",artChanged,"stateChanged",stateChanged,"acquire",acquire);
             if(push)playbackAccepted=Boolean.TRUE.equals(invoke("updateMusicPlaybackState",token,wirePlayback));
             long now=android.os.SystemClock.elapsedRealtime();
             if(now-lastProgressAt>=1000){lastProgressAt=now;invoke("updateCurrentProgress",token,next.position);}
@@ -340,8 +344,25 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
     /** 曲目或封面换了一份：让下一次 getArtwork 重新落盘，别把旧图当新的发出去。 */
     private static final java.util.concurrent.atomic.AtomicInteger artworkVersion=new java.util.concurrent.atomic.AtomicInteger(1);
     static void invalidateArtwork(){artworkVersion.incrementAndGet();}
-    /** 可能来取封面的进程：原车媒体中心、仪表服务。 */
-    private static final String[] ARTWORK_READERS={"ecarx.xsf.mediacenter","se.cevt.dimsupportservice","ecarx.launcher3"};
+    /** 可能来取封面的进程：原车媒体中心、仪表服务、诊断共享包。 */
+    private static final String[] ARTWORK_READERS={"ecarx.xsf.mediacenter","se.cevt.dimsupportservice","ecarx.launcher3","com.ecarx.diagnostic"};
+    static boolean shouldPushPlaylist(boolean trackChanged,boolean artChanged,boolean acquire){
+        return trackChanged||artChanged||acquire;
+    }
+    static boolean shouldPushPlayback(boolean trackChanged,boolean stateChanged,boolean acquire,boolean artChanged){
+        return trackChanged||stateChanged||acquire||artChanged;
+    }
+    static String artworkFileName(String owner,int version){
+        String safeOwner=owner==null?"":owner;
+        String key=safeOwner+"\u0000"+version;
+        return "cover_"+Math.abs(key.hashCode())+".png";
+    }
+    private void pushPlaylist(Sample target)throws Exception{
+        java.lang.reflect.Method wrap=Class.forName("com.ecarx.sdk.mediacenter.MediaBeanHelper",true,clientType.getClassLoader()).getDeclaredMethod("getIMediaList",java.util.List.class);
+        wrap.setAccessible(true);
+        Object queue=wrap.invoke(null,Collections.singletonList(mediaInfo));
+        invoke("updatePlaylist",token,target.type,queue);
+    }
     private String artworkKey="";
     private Uri artworkUri;
     private Uri artworkUri(){
@@ -359,7 +380,7 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
         try{
             java.io.File dir=ArtworkFileProvider.dir(context);
             pruneArtwork(dir);
-            String name="cover_"+Math.abs(key.hashCode())+".png";
+            String name=artworkFileName(owner,artworkVersion.get());
             java.io.File file=new java.io.File(dir,name);
             if(!file.isFile()||file.length()==0){
                 // 原车读图的进程流量不大，但没必要塞原尺寸图：512px 已经足够清楚。
@@ -455,7 +476,7 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
     private void release(){
         main.removeCallbacks(keepalive);
         try{if(api!=null&&token!=null)invoke("unregister",token);}catch(Exception|LinkageError ignored){}
-        token=null;registered=false;registeredType=-1;registeredTypes="";playbackAccepted=false;playClaimed=false;lastSource="";lastTrack="";lastPlaying=false;
+        token=null;registered=false;registeredType=-1;registeredTypes="";playbackAccepted=false;playClaimed=false;lastSource="";lastTrack="";lastPlaying=false;lastArtVersion=0;artworkKey="";artworkUri=null;
     }
     private Object invoke(String name,Object... args)throws Exception{
         for(Method method:apiType.getMethods()){
