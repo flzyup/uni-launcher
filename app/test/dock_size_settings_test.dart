@@ -53,7 +53,7 @@ void main() {
           .first);
       expect(
         title.style?.fontSize,
-        moreOrLessEquals(Design.px(23 * scale)),
+        moreOrLessEquals(Design.px(17 * scale)),
       );
       expect(tester.takeException(), isNull);
     }

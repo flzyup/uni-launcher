@@ -45,6 +45,7 @@ abstract final class _DockMetrics {
   static const double climateWidth = 644;
   static const double groupPadding = 12;
   static const double climateText = 22;
+  static const double musicTitle = 17;
 }
 
 class BottomDock extends StatelessWidget {
@@ -242,7 +243,8 @@ class BottomDock extends StatelessWidget {
                       key: const ValueKey('dock-track-marquee'),
                       data: title.isEmpty ? '暂无播放' : title,
                       style: TextStyle(
-                          fontSize: Design.px(23 * dockScale),
+                          fontSize: Design.px(
+                              _DockMetrics.musicTitle * dockScale),
                           fontWeight: FontWeight.w500)),
                   SizedBox(height: Design.px(4)),
                   // 副标题固定显示歌手（2026-12-03 用户口径）。歌词只在右侧
