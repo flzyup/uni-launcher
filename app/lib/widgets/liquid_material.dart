@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ImageFilterContext;
 import '../theme/launcher_theme.dart';
 import 'liquid_press.dart';
 
@@ -73,11 +74,14 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
 
   void _loadShaderIfNeeded() {
     // 嵌套分组和按钮共享外层采样，也不为它们分配用不到的着色器实例。
+    // Android（尤其 820A）保持 blur + painter 的固定滤镜拓扑：可见后再把
+    // BackdropFilter 热切到 fragment shader 会在部分 GLES 驱动上花屏一帧。
     final nested =
         context.dependOnInheritedWidgetOfExactType<_LiquidDepth>() != null;
     if (!_shaderRequested &&
         !nested &&
         !widget.content &&
+        defaultTargetPlatform != TargetPlatform.android &&
         ui.ImageFilter.isShaderFilterSupported) {
       _shaderRequested = true;
       _program ??=
@@ -149,14 +153,11 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
                     end: Alignment.bottomCenter,
                     colors: s.dark
                         ? [
-                            Colors.white
-                                .withValues(alpha: .135 + amount * .05),
-                            Colors.white
-                                .withValues(alpha: .065 + amount * .03),
+                            Colors.white.withValues(alpha: .135 + amount * .05),
+                            Colors.white.withValues(alpha: .065 + amount * .03),
                           ]
                         : [
-                            Colors.white
-                                .withValues(alpha: .64 + amount * .10),
+                            Colors.white.withValues(alpha: .64 + amount * .10),
                             Color.alphaBlend(
                                 const Color(0x0F0E2238),
                                 Colors.white
@@ -178,20 +179,6 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
                   filter: filter,
                   child: fill)
               : fill),
-      if (blur && !s.lowPower && !widget.content && shader == null)
-        Positioned.fill(
-            child: IgnorePointer(
-                child: Stack(fit: StackFit.expand, children: [
-          for (final band in const [(9.0, 1.035), (4.0, 1.07)])
-            ClipPath(
-                clipper: _LensRing(widget.radius, band.$1),
-                child: BackdropFilter(
-                    key: ValueKey('liquid-edge-lens-${band.$1}'),
-                    filterConfig: LiquidLensFilter(
-                        scale: band.$2 + amount * .025,
-                        point: interaction.point),
-                    child: const SizedBox.expand())),
-        ]))),
       _LiquidDepth(
           child: !nested && reveal != null
               ? FadeTransition(opacity: reveal, child: widget.child)
@@ -224,52 +211,6 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
                 : null),
         child: ClipRRect(borderRadius: widget.radius, child: surface));
   }
-}
-
-/// A size-aware optical magnification filter supported by Skia/GLES on Android
-/// 9. It samples the live backdrop; no screenshot or readback is involved.
-class LiquidLensFilter implements ImageFilterConfig {
-  final double scale;
-  final Offset point;
-  const LiquidLensFilter(
-      {required this.scale, this.point = const Offset(.5, .5)});
-  @override
-  ui.ImageFilter resolve(ImageFilterContext context) {
-    final center = Offset.lerp(
-        context.bounds.center,
-        context.bounds.topLeft +
-            Offset(context.bounds.width * point.dx,
-                context.bounds.height * point.dy),
-        .12)!;
-    final matrix = Matrix4.translationValues(center.dx, center.dy, 0)
-      ..scaleByDouble(scale, scale, 1, 1)
-      ..translateByDouble(-center.dx, -center.dy, 0, 1);
-    return ui.ImageFilter.matrix(matrix.storage,
-        filterQuality: FilterQuality.medium);
-  }
-
-  @override
-  ui.ImageFilter? get filter => null;
-  @override
-  String get debugShortDescription => 'liquidLens($scale)';
-}
-
-class _LensRing extends CustomClipper<Path> {
-  final BorderRadius radius;
-  final double thickness;
-  const _LensRing(this.radius, this.thickness);
-  @override
-  Path getClip(Size size) {
-    final outer = radius.toRRect(Offset.zero & size);
-    return Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRRect(outer)
-      ..addRRect(outer.deflate(thickness.clamp(0, size.shortestSide / 2)));
-  }
-
-  @override
-  bool shouldReclip(_LensRing old) =>
-      old.radius != radius || old.thickness != thickness;
 }
 
 /// Apple Liquid Glass specular optics:
@@ -335,10 +276,9 @@ class LiquidOpticsPainter extends CustomPainter {
     const ambientBegin = Alignment(-.12, -1.0);
     const ambientEnd = Alignment(.12, 1.0);
     final touchBegin = Alignment(point.dx * 2 - 1, point.dy * 2 - 1);
-    final lightBegin =
-        Alignment.lerp(ambientBegin, touchBegin, amount * .58)!;
-    final lightEnd =
-        Alignment.lerp(ambientEnd, Alignment(-touchBegin.x, -touchBegin.y), amount * .58)!;
+    final lightBegin = Alignment.lerp(ambientBegin, touchBegin, amount * .58)!;
+    final lightEnd = Alignment.lerp(
+        ambientEnd, Alignment(-touchBegin.x, -touchBegin.y), amount * .58)!;
     final strength = (quiet ? .62 : 1.0) * rimScale;
 
     if (control) {
@@ -352,24 +292,27 @@ class LiquidOpticsPainter extends CustomPainter {
             ..strokeWidth = 1.0
             ..color = dark
                 ? Colors.white.withValues(alpha: .18 + amount * .12)
-                : const Color(0xFF0F243C).withValues(alpha: .16 + amount * .06));
+                : const Color(0xFF0F243C)
+                    .withValues(alpha: .16 + amount * .06));
       final specular = radius.toRRect(rect.deflate(dark ? .6 : 1.25));
       canvas.drawRRect(
           specular,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.0 + amount * .35
-            ..shader = LinearGradient(
-                begin: lightBegin,
-                end: lightEnd,
-                colors: [
-                  Colors.white.withValues(
-                      alpha: (dark ? .44 : .88) + amount * (dark ? .22 : .10)),
-                  Colors.white.withValues(alpha: dark ? .14 : .34),
-                  Colors.white.withValues(alpha: dark ? .10 : .24),
-                  Colors.white.withValues(alpha: dark ? .22 : .46),
-                ],
-                stops: const [0, .34, .74, 1]).createShader(rect));
+            ..shader =
+                LinearGradient(begin: lightBegin, end: lightEnd, colors: [
+              Colors.white.withValues(
+                  alpha: (dark ? .44 : .88) + amount * (dark ? .22 : .10)),
+              Colors.white.withValues(alpha: dark ? .14 : .34),
+              Colors.white.withValues(alpha: dark ? .10 : .24),
+              Colors.white.withValues(alpha: dark ? .22 : .46),
+            ], stops: const [
+              0,
+              .34,
+              .74,
+              1
+            ]).createShader(rect));
     } else {
       if (!dark) {
         canvas.drawRRect(
@@ -386,17 +329,19 @@ class LiquidOpticsPainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.05 + amount * .45
-            ..shader = LinearGradient(
-                begin: lightBegin,
-                end: lightEnd,
-                colors: [
-                  Colors.white.withValues(
-                      alpha: ((dark ? .46 : .82) + amount * .22) * strength),
-                  Colors.white.withValues(alpha: (dark ? .16 : .34) * strength),
-                  Colors.white.withValues(alpha: (dark ? .10 : .22) * strength),
-                  Colors.white.withValues(alpha: (dark ? .21 : .38) * strength),
-                ],
-                stops: const [0, .30, .72, 1]).createShader(rect));
+            ..shader =
+                LinearGradient(begin: lightBegin, end: lightEnd, colors: [
+              Colors.white.withValues(
+                  alpha: ((dark ? .46 : .82) + amount * .22) * strength),
+              Colors.white.withValues(alpha: (dark ? .16 : .34) * strength),
+              Colors.white.withValues(alpha: (dark ? .10 : .22) * strength),
+              Colors.white.withValues(alpha: (dark ? .21 : .38) * strength),
+            ], stops: const [
+              0,
+              .30,
+              .72,
+              1
+            ]).createShader(rect));
       // Soft top overhead meniscus gleam hugging the upper rim (never bottom-right).
       final sheenH = math.min(size.height * .16, 10.0);
       if (sheenH > 2) {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/model/appearance.dart';
@@ -7,6 +8,34 @@ import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/liquid_material.dart';
 
 void main() {
+  testWidgets('Android glass keeps one stable backdrop sampling topology',
+      (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final style = SurfaceStyle.from(
+        const Appearance(themeStyle: 'blueGlass', glass: true), true);
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(style),
+        home: const Scaffold(
+            body: SizedBox(
+                width: 320,
+                height: 180,
+                child: GlassSurface(child: SizedBox.expand())))));
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is BackdropFilter &&
+            w.key.toString().contains('liquid-edge-lens')),
+        findsNothing);
+
+    // A late fragment-program completion must not replace the visible Android
+    // filter graph. This was the one-frame corruption seen on the 820A.
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(t.takeException(), isNull);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   for (final dark in [true, false]) {
     testWidgets(
         'live glass samples once, expands and lights at the touch in $dark',
@@ -99,8 +128,9 @@ void main() {
     expect(find.byType(BackdropFilter), findsWidgets);
     // 光学边缘（着色器 / 放大镜环）仍然不做，那两趟才是贵的。
     expect(
-        find.byWidgetPredicate(
-            (w) => w is BackdropFilter && w.filterConfig is LiquidLensFilter),
+        find.byWidgetPredicate((w) =>
+            w is BackdropFilter &&
+            w.key.toString().contains('liquid-edge-lens')),
         findsNothing);
     final gesture = await t.startGesture(t.getCenter(find.text('选择')));
     await t.pumpWidget(const SizedBox());
