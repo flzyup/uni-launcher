@@ -71,7 +71,8 @@ void main() {
     expect(LyricTimeline.empty.at(1234), LyricCursor.empty);
   });
 
-  testWidgets('karaoke layer clips the sung prefix instead of repainting the line',
+  testWidgets(
+      'karaoke layer clips the sung prefix instead of repainting the line',
       (tester) async {
     const style = TextStyle(fontSize: 24, color: Colors.white);
     await tester.pumpWidget(const MaterialApp(
@@ -91,7 +92,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('panel shows the active line and its translation', (tester) async {
+  testWidgets('panel shows the active line and its translation',
+      (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
       home: Scaffold(
@@ -108,7 +110,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('wordFillAt computes continuous intra-word progress without snapping', () {
+  test('wordFillAt computes continuous intra-word progress without snapping',
+      () {
     final timeline = LyricTimeline.parse(_payload);
     final line = timeline.lines.first;
     final mid = line.wordFillAt(1750);
@@ -151,5 +154,76 @@ void main() {
     expect(find.text('你好世界'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-}
 
+  testWidgets('dock lyric keeps word timing in its wrapped two-line layout',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+      home: Scaffold(
+        body: SizedBox(
+          width: 260,
+          child: LyricsView(
+            currentLineMaxLines: 2,
+            lineHeight: 32,
+            fontSize: 26,
+            media: const {
+              'title': '测试歌曲',
+              'artist': '测试歌手',
+              'lyricTimeline': _payload,
+              'playing': false,
+              'positionKnown': true,
+              'positionMs': 1750,
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final karaoke =
+        tester.widget<SoftKaraokeLine>(find.byType(SoftKaraokeLine));
+    expect(karaoke.maxLines, 2);
+    final text = tester
+        .widget<Text>(find.byKey(const ValueKey('current-lyric-wrapped')));
+    expect(text.maxLines, 2);
+    expect(text.softWrap, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dock lyric crossfades old line upward and new line into place',
+      (tester) async {
+    Widget view(int positionMs) => MaterialApp(
+          theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              child: LyricsView(
+                currentLineMaxLines: 2,
+                media: {
+                  'title': '测试歌曲',
+                  'artist': '测试歌手',
+                  'lyricTimeline': _payload,
+                  'playing': false,
+                  'positionKnown': true,
+                  'positionMs': positionMs,
+                },
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(view(1750));
+    await tester.pumpAndSettle();
+    expect(find.text('你好世界'), findsOneWidget);
+
+    await tester.pumpWidget(view(5500));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('你好世界'), findsOneWidget);
+    expect(find.text('第二行'), findsOneWidget);
+    expect(find.byType(FadeTransition), findsWidgets);
+
+    await tester.pumpAndSettle();
+    expect(find.text('你好世界'), findsNothing);
+    expect(find.text('第二行'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

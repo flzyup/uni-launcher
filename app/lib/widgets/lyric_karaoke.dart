@@ -21,6 +21,7 @@ class SoftKaraokeLine extends StatelessWidget {
   final Color unsungColor;
   final TextAlign textAlign;
   final double softEdgePx;
+  final int maxLines;
 
   const SoftKaraokeLine({
     super.key,
@@ -34,12 +35,16 @@ class SoftKaraokeLine extends StatelessWidget {
     required this.unsungColor,
     this.textAlign = TextAlign.start,
     this.softEdgePx = 10.0,
+    this.maxLines = 1,
   });
 
   @override
   Widget build(BuildContext context) {
     if (text.isEmpty) return const SizedBox.shrink();
     final progress = wordProgress01.clamp(0.0, 1.0);
+    if (maxLines > 1) {
+      return _wrappedLine(progress);
+    }
     // Fully unsung or fully sung short-circuits without building a shader.
     if (completed.isEmpty && (currentWord.isEmpty || progress <= 0.001)) {
       return Text(
@@ -101,9 +106,8 @@ class SoftKaraokeLine extends StatelessWidget {
       final fullW = measureWidth(text);
       final visibleW = fullW > maxW ? maxW : fullW;
       final doneW = measureWidth(completed);
-      final nextW = currentWord.isEmpty
-          ? doneW
-          : measureWidth(completed + currentWord);
+      final nextW =
+          currentWord.isEmpty ? doneW : measureWidth(completed + currentWord);
       final wordW = (nextW - doneW).clamp(0.0, double.infinity);
       final wipeInTextPx = (doneW + wordW * progress).clamp(0.0, visibleW);
 
@@ -140,6 +144,121 @@ class SoftKaraokeLine extends StatelessWidget {
         ),
       );
     });
+  }
+
+  /// A wrapped dock lyric cannot use one horizontal shader edge: every visual
+  /// row would receive the same wipe position. Split only the currently sung
+  /// rune instead. This keeps the two-line dock cheap while preserving a
+  /// continuous-looking word transition for Latin words and CJK glyphs.
+  Widget _wrappedLine(double progress) {
+    final runes = text.runes.toList(growable: false);
+    final completedCount = completed.runes.length.clamp(0, runes.length);
+    final currentCount =
+        currentWord.runes.length.clamp(0, runes.length - completedCount);
+    final fill = currentCount * progress;
+    final fullyFilled = fill.floor().clamp(0, currentCount);
+    final partial = (fill - fullyFilled).clamp(0.0, 1.0);
+    final sungEnd = completedCount + fullyFilled;
+    final partialEnd =
+        partial > 0.001 && sungEnd < runes.length ? sungEnd + 1 : sungEnd;
+
+    String slice(int start, int end) =>
+        String.fromCharCodes(runes.sublist(start, end));
+
+    final sungStyle = style.copyWith(color: sungColor);
+    final unsungStyle = style.copyWith(color: unsungColor, shadows: null);
+    final spans = <InlineSpan>[];
+    if (sungEnd > 0) {
+      spans.add(TextSpan(text: slice(0, sungEnd), style: sungStyle));
+    }
+    if (partialEnd > sungEnd) {
+      spans.add(TextSpan(
+          text: slice(sungEnd, partialEnd),
+          style: style.copyWith(
+              color: Color.lerp(unsungColor, sungColor, partial),
+              shadows: partial > .55 ? style.shadows : null)));
+    }
+    if (partialEnd < runes.length) {
+      spans.add(
+          TextSpan(text: slice(partialEnd, runes.length), style: unsungStyle));
+    }
+
+    return Text.rich(
+      TextSpan(children: spans),
+      key: textKey,
+      maxLines: maxLines,
+      softWrap: true,
+      overflow: TextOverflow.ellipsis,
+      textAlign: textAlign,
+    );
+  }
+}
+
+/// A single low-cost line/window transition shared by card and dock lyrics.
+///
+/// [AnimatedSwitcher] owns one transient ticker for the visible lyric view; the
+/// word fill itself still comes from [LyricsView]'s existing media clock.
+class LyricLineTransition extends StatelessWidget {
+  final Key transitionKey;
+  final Widget child;
+  final Alignment alignment;
+  final Duration duration;
+
+  const LyricLineTransition({
+    super.key,
+    required this.transitionKey,
+    required this.child,
+    this.alignment = Alignment.center,
+    this.duration = const Duration(milliseconds: 320),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedSwitcher(
+      duration: reducedMotion ? Duration.zero : duration,
+      reverseDuration:
+          reducedMotion ? Duration.zero : const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: alignment,
+        fit: StackFit.passthrough,
+        children: [...previousChildren, if (currentChild != null) currentChild],
+      ),
+      transitionBuilder: (child, animation) =>
+          _LyricLineMotion(animation: animation, child: child),
+      child: KeyedSubtree(key: transitionKey, child: child),
+    );
+  }
+}
+
+class _LyricLineMotion extends AnimatedWidget {
+  final Widget child;
+
+  const _LyricLineMotion(
+      {required Animation<double> animation, required this.child})
+      : super(listenable: animation);
+
+  Animation<double> get animation => listenable as Animation<double>;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = animation.value.clamp(0.0, 1.0);
+    final outgoing = animation.status == AnimationStatus.reverse;
+    final offsetY = outgoing ? -.12 * (1 - value) : .16 * (1 - value);
+    final scale = outgoing ? .992 + .008 * value : .985 + .015 * value;
+    return FadeTransition(
+      opacity: animation,
+      child: FractionalTranslation(
+        translation: Offset(0, offsetY),
+        child: Transform.scale(
+          scale: scale,
+          alignment: Alignment.center,
+          child: child,
+        ),
+      ),
+    );
   }
 }
 
@@ -264,13 +383,15 @@ class LyricKaraokePanel extends StatelessWidget {
             key: const ValueKey('lyric-karaoke-empty'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: Design.px(fontSize * 0.72), color: surface.muted),
+            style: TextStyle(
+                fontSize: Design.px(fontSize * 0.72), color: surface.muted),
           ),
         ),
       );
     }
     final cursor = timeline.at(positionMs);
-    final muted = TextStyle(fontSize: secondary, height: 1.18, color: surface.muted);
+    final muted =
+        TextStyle(fontSize: secondary, height: 1.18, color: surface.muted);
     final accent = TextStyle(
       fontSize: size,
       height: 1.18,
@@ -282,7 +403,9 @@ class LyricKaraokePanel extends StatelessWidget {
       height: 1.18,
       color: surface.accent,
       fontWeight: FontWeight.w600,
-      shadows: [Shadow(color: surface.accent.withValues(alpha: 0.45), blurRadius: 12)],
+      shadows: [
+        Shadow(color: surface.accent.withValues(alpha: 0.45), blurRadius: 12)
+      ],
     );
 
     final rows = <Widget>[];
@@ -319,7 +442,8 @@ class LyricKaraokePanel extends StatelessWidget {
         accent,
         sung: estimatedKaraoke ? cursor.estimatedSungPrefix : cursor.sungPrefix,
       );
-      addLine(cursor.translation.isNotEmpty ? cursor.translation : cursor.next, muted);
+      addLine(cursor.translation.isNotEmpty ? cursor.translation : cursor.next,
+          muted);
     }
     return Semantics(
       label: '歌词',

@@ -63,9 +63,10 @@ void main() {
         ),
       ),
     ));
-    await t.pump();
-    final rect = t.getRect(
-        find.byKey(ValueKey('lyric-line-$line-active')));
+    // The lyric window now has a short switch transition. Anchor invariants
+    // describe its settled slot, not the intentional incoming offset.
+    await t.pumpAndSettle();
+    final rect = t.getRect(find.byKey(ValueKey('lyric-line-$line-active')));
     return rect.center.dy;
   }
 
@@ -74,16 +75,13 @@ void main() {
     final middle = await activeCenter(t, 12000, 4);
     final last = await activeCenter(t, 24000, 8);
     expect(middle, closeTo(first, .5));
-    expect(last, closeTo(first, .5),
-        reason: '唱到最后一句时当前行不能掉到窗口底部');
+    expect(last, closeTo(first, .5), reason: '唱到最后一句时当前行不能掉到窗口底部');
   });
 
   testWidgets('5 行窗口当前行居中：上方 2 行、下方 2 行', (t) async {
     final active = await activeCenter(t, 12000, 4);
-    final above = t.getRect(
-        find.byKey(const ValueKey('lyric-line-3-idle')));
-    final below = t.getRect(
-        find.byKey(const ValueKey('lyric-line-5-idle')));
+    final above = t.getRect(find.byKey(const ValueKey('lyric-line-3-idle')));
+    final below = t.getRect(find.byKey(const ValueKey('lyric-line-5-idle')));
     expect(active - above.bottom, greaterThan(0));
     expect(below.top - active, greaterThan(0));
     // 两行普通 + 当前行 + 两行普通：当前行的中心正好是整窗的垂直中心。

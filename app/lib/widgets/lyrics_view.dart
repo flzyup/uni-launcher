@@ -53,8 +53,7 @@ class _LyricsViewState extends State<LyricsView> {
   List<double> _lineOffsets = const [0];
   double get rowHeight => Design.px(widget.lineHeight ?? 36);
   int get visibleLines => widget.visibleLines ?? (widget.compact ? 1 : 3);
-  bool get _karaokeActive =>
-      widget.currentLineMaxLines == null && _timeline.hasWordTiming;
+  bool get _karaokeActive => _timeline.hasWordTiming;
   @override
   void initState() {
     super.initState();
@@ -157,9 +156,8 @@ class _LyricsViewState extends State<LyricsView> {
 
   void updateLine({bool reset = false}) {
     final timeline = MediaTimeline.fromJson(widget.media);
-    final pos = timeline.known
-        ? timeline.at(DateTime.now().millisecondsSinceEpoch)
-        : 0;
+    final pos =
+        timeline.known ? timeline.at(DateTime.now().millisecondsSinceEpoch) : 0;
     var next = timeline.known ? lyrics.activeAt(pos) : -1;
     final liveLine = widget.media['lyricLine']?.toString().trim() ?? '';
     if (liveLine.isNotEmpty && lyrics.lines.isNotEmpty) {
@@ -254,7 +252,8 @@ class _LyricsViewState extends State<LyricsView> {
         continue;
       }
       final lineKey = ValueKey('lyric-line-$i-${on ? "active" : "idle"}');
-      final timelineLine = i < _timeline.lines.length ? _timeline.lines[i] : null;
+      final timelineLine =
+          i < _timeline.lines.length ? _timeline.lines[i] : null;
       final activeStyle = TextStyle(
           fontSize: on ? activeSize : normalSize,
           height: 1.16,
@@ -312,10 +311,12 @@ class _LyricsViewState extends State<LyricsView> {
         label: '歌词',
         child: SizedBox(
             height: height,
-            child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: rows)));
+            child: LyricLineTransition(
+                transitionKey: ValueKey('mini-lyric-$payload-$active'),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: rows))));
   }
 
   @override
@@ -325,29 +326,58 @@ class _LyricsViewState extends State<LyricsView> {
     final liveLine = widget.media['lyricLine']?.toString().trim() ?? '';
     if (widget.currentLineMaxLines != null) {
       final maxLines = widget.currentLineMaxLines!.clamp(1, 2);
+      final lineIndex = active < 0 ? 0 : active;
       final current = liveLine.isNotEmpty
           ? liveLine
           : lyrics.lines.isNotEmpty
-              ? lyrics.lines[active < 0 ? 0 : active].text
+              ? lyrics.lines[lineIndex].text
               : widget.media['lyricsReason']?.toString() ?? '当前音源未提供歌词';
+      final timelineLine = lineIndex >= 0 && lineIndex < _timeline.lines.length
+          ? _timeline.lines[lineIndex]
+          : null;
+      final hasLyric = liveLine.isNotEmpty || lyrics.lines.isNotEmpty;
+      final style = TextStyle(
+          fontSize: Design.px(widget.fontSize ?? 26),
+          height: 1.2,
+          color: hasLyric ? s.accent : s.muted);
+      final Widget line;
+      if (hasLyric &&
+          timelineLine != null &&
+          timelineLine.wordTimed &&
+          timelineLine.text.trim() == current.trim()) {
+        final fill = timelineLine.wordFillAt(_positionMs);
+        line = SoftKaraokeLine(
+            textKey: const ValueKey('current-lyric-wrapped'),
+            text: current,
+            completed: fill.completed,
+            currentWord: fill.currentWord,
+            wordProgress01: fill.wordProgress01,
+            style: style,
+            sungColor: s.accent,
+            unsungColor: s.text.withValues(alpha: .52),
+            textAlign: TextAlign.center,
+            maxLines: maxLines);
+      } else {
+        line = Text(current,
+            key: const ValueKey('current-lyric-wrapped'),
+            textAlign: TextAlign.center,
+            softWrap: true,
+            maxLines: maxLines,
+            overflow: TextOverflow.ellipsis,
+            style: style);
+      }
       return Semantics(
           label: '当前歌词',
           child: SizedBox(
               height: rowHeight * maxLines,
               width: double.infinity,
               child: Center(
-                  child: Text(current,
-                      key: const ValueKey('current-lyric-wrapped'),
-                      textAlign: TextAlign.center,
-                      softWrap: true,
-                      maxLines: maxLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: Design.px(widget.fontSize ?? 26),
-                          height: 1.2,
-                          color: liveLine.isNotEmpty || lyrics.lines.isNotEmpty
-                              ? s.accent
-                              : s.muted)))));
+                  child: SizedBox(
+                      width: double.infinity,
+                      child: LyricLineTransition(
+                          transitionKey: ValueKey(
+                              'dock-lyric-$payload-$lineIndex-$current'),
+                          child: line)))));
     }
     if (lyrics.lines.isEmpty && liveLine.isNotEmpty) {
       final lines = count == 1
@@ -359,10 +389,9 @@ class _LyricsViewState extends State<LyricsView> {
             ];
       return SizedBox(
           height: rowHeight * count,
-          child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
+          child: LyricLineTransition(
+              transitionKey: ValueKey('live-lyric-$liveLine'),
               child: Column(
-                  key: ValueKey(liveLine),
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     for (var i = 0; i < lines.length; i++)
@@ -470,7 +499,8 @@ class _LyricsViewState extends State<LyricsView> {
                         style: baseStyle);
                   }
                   return SizedBox(
-                      height: _lineHeights.isEmpty ? rowHeight : _lineHeights[i],
+                      height:
+                          _lineHeights.isEmpty ? rowHeight : _lineHeights[i],
                       child: Align(
                           alignment: widget.textAlign == TextAlign.start
                               ? Alignment.centerLeft
