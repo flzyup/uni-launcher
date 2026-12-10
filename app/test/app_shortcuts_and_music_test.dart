@@ -185,17 +185,29 @@ void main() {
     expect(oneRowIcon.height, greaterThan(oneRowCell.height * .7),
         reason: '别收得太小，一行档图标仍是这张卡的主体');
 
-    // 4×2 的格子比图标高，图标是格宽限制的，不该跟着收（用户只让动顶边那一档）。
+    // 4×2 图标尺寸克制、保持适度留白与间距，不撑满格宽。
     await showCard(4, 2, [p0, p1, p2]);
     final twoRowCell =
         t.getSize(find.byKey(const ValueKey('shortcut-p0/.Main')));
-    final twoRowIcon = t.getSize(find
+    final twoRowIcon0 = t.getSize(find
         .descendant(
             of: find.byKey(const ValueKey('shortcut-p0/.Main')),
             matching: find.byType(FittedBox))
         .first);
-    expect(twoRowIcon.width, greaterThan(twoRowCell.width * .95),
-        reason: '4×2 那档图标原本就是格宽封顶，这一版不动它');
+    final twoRowRect0 = t.getRect(find
+        .descendant(
+            of: find.byKey(const ValueKey('shortcut-p0/.Main')),
+            matching: find.byType(FittedBox))
+        .first);
+    final twoRowRect1 = t.getRect(find
+        .descendant(
+            of: find.byKey(const ValueKey('shortcut-p1/.Main')),
+            matching: find.byType(FittedBox))
+        .first);
+    expect(twoRowIcon0.width, lessThan(twoRowCell.width * .72),
+        reason: '4×2 图标不宜过大，应保留留白');
+    expect(twoRowRect1.left - twoRowRect0.right, greaterThan(48),
+        reason: '4×2 相邻图标之间应保留充足间距');
 
     // 4×1 选满 4 个：一行正好，加号收掉。
     await showCard(4, 1, [p0, p1, p2, p3]);

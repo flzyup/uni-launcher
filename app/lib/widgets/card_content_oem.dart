@@ -543,39 +543,25 @@ class _ShortcutCard extends StatelessWidget {
         (card.h <= 2 && selected.isNotEmpty && selected.length < 4);
 
     Widget grid(BoxConstraints box) {
-      // 无卡头时把格间距收紧：参考图（iOS 主屏横条）的图标之间只留一条窄缝，
-      // 12 画布在 4 格宽里会显得四颗图标各站一边。
-      final gap = Design.px(bare ? 8 : 12);
-      final cellW = (box.maxWidth - gap * (cols - 1)) / cols;
-      final cellH = (box.maxHeight - gap * (rows - 1)) / rows;
+      final hGap = Design.px(cols <= 3 ? 16 : 20);
+      final vGap = Design.px(rows >= 3 ? 16 : 18);
+      final cellW = (box.maxWidth - hGap * (cols - 1)) / cols;
+      final cellH = (box.maxHeight - vGap * (rows - 1)) / rows;
       // 标签块 = 一行字（13.2 × 1.2）+ 与图标的间距。
-      final labelBlock = Design.px(13.2) * 1.2 + Design.px(10.8);
+      final labelBlock = Design.px(13.2) * 1.2 + Design.px(7.5);
       // 只有一行（最小档 3×2 / 4×2 / 4×1）就只显示图标：一行的高度全给图标
       // 更清楚，名字在编辑弹层里能看到。两行以上、且行高放得下
       // 「图标 44 + 标签」时才带名字——4×3 / 4×4 卡被压扁时同样退回图标。
       final showLabel = rows > 1 && cellH >= Design.px(44) + labelBlock;
-      // 上限 96（=80 画布）：卡片被拉到 8 格宽时，格子会宽到 150 画布，
-      // 不封顶就成了两三个巨型图标。
-      // 上限只防「12 格宽的卡里四个巨型图标」这种极端情况。原来是 96
-      // （=80 px），但卡宽是网格算的（4 格宽 ~608 px），图标却被这个上限
-      // 钉在 80 px，卡片越宽显得越小——4×3 / 4×2 的图标全被它封住了。
-      // 一格档（4×1 / 3×1）：格子高度就是整卡内容高，图标按 min(格宽,格高)
-      // 吃满会直接顶住卡片的上下边框（用户 2026-11-15 截图反馈「顶住上下边框」）。
-      // 收到 .72：4 格宽卡里图标 95.6 → 68.8 画布，上下各留 13.4（约卡高 14%）。
-      // 第一版给 .78 只有 11% 的缝，真图标撑满框后看着还是紧。
-      //
-      // 判据用「格子比宽还扁」而不是 `rows == 1`：4×2 也是一行（rows 恒 1），
-      // 但它的格子高 184、图标是**格宽**限制的，上下本来就有 35 的余量，
-      // 不该跟着收——用户只让动真正顶边的那一档。
       final hugHeight = cellH <= cellW;
-      final side = math.max(
-          Design.px(20),
-          math.min(
-              Design.px(260),
-              showLabel
-                  ? math.min(cellW * .86, cellH - labelBlock)
-                  : math.min(cellW, cellH) *
-                      (bare && hugHeight ? .72 : (bare ? 1 : .84))));
+      // 快捷应用图标尺寸需明显克制于全屏应用抽屉（96 画布），避免图标过大、间距拥挤。
+      final maxSide = Design.px(showLabel ? 72 : (bare && hugHeight ? 84 : 78));
+      final computedSide = showLabel
+          ? math.min(cellW * .62, (cellH - labelBlock) * .78)
+          : (bare && hugHeight
+              ? math.min(cellW * .66, cellH * .72)
+              : math.min(cellW, cellH) * .66);
+      final side = math.max(Design.px(20), math.min(maxSide, computedSide));
       // 应用数不足列数时补一颗加号，刚好填满就收掉：4×1 选 3 个 → 3 图标 +
       // 1 加号；选 4 个 → 一行正好，不再补。只补一颗，不把整行摊满——
       // 空位本身也是「还能放」的提示，全塞成加号只是噪点。
@@ -602,11 +588,11 @@ class _ShortcutCard extends StatelessWidget {
       // 行高富余只是上下留白，图标永远是正方形。
       return Column(children: [
         for (var row = 0; row * cols < capacity; row++) ...[
-          if (row > 0) SizedBox(height: gap),
+          if (row > 0) SizedBox(height: vGap),
           Expanded(
               child: Row(children: [
             for (var col = 0; col < cols; col++) ...[
-              if (col > 0) SizedBox(width: gap),
+              if (col > 0) SizedBox(width: hGap),
               Expanded(
                   child: row * cols + col < tiles.length
                       ? tiles[row * cols + col]
@@ -626,12 +612,9 @@ class _ShortcutCard extends StatelessWidget {
         onLongPress: controller.editing ? null : edit,
         child: bare
             ? Padding(
-                // 一格高的卡只有 ~77 画布，28 的上下留白会吃掉一半高度；
-                // 水平也收到 14：无卡头的形态就是让图标吃满整行（参考图
-                // 卡片内边距也很窄），30 会平白少掉一成图标宽度。
                 padding: EdgeInsets.symmetric(
-                    horizontal: Design.px(14),
-                    vertical: Design.px(card.h <= 1 ? 6 : 28)),
+                    horizontal: Design.px(card.h <= 1 ? 18 : 24),
+                    vertical: Design.px(card.h <= 1 ? 6 : 24)),
                 child: LayoutBuilder(builder: (_, box) => grid(box)))
             : Column(
                 // stretch 跟 `_OemCard` 那份 Column 一致：卡头是 Row，默认 center
@@ -640,7 +623,7 @@ class _ShortcutCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _Heading(card.title, '', 'apps', sub: '长按编辑'),
-                  SizedBox(height: Design.px(12)),
+                  SizedBox(height: Design.px(10)),
                   Expanded(
                       child: LayoutBuilder(builder: (_, box) => grid(box))),
                 ]));
@@ -707,7 +690,7 @@ class _MiniAppTile extends StatelessWidget {
                 children: [
               mark,
               if (showLabel) ...[
-                SizedBox(height: Design.px(10.8)),
+                SizedBox(height: Design.px(7.5)),
                 Text(label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
