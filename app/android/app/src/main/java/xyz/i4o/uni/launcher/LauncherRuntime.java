@@ -1114,8 +1114,8 @@ public final class LauncherRuntime {
             publish();return true;
         }
         if("favorite-toggle".equals(action)||"play-mode-toggle".equals(action)){
-            // 收藏 / 播放模式是**会话能力**，播放器不支持时按钮本身就不该亮。
-            if(prefs.getBoolean("demo",false)){toast("演示模式下收藏与播放模式不可用");publish();return true;}
+            // 收藏 / 播放模式是**会话能力**，高保真模式下对接真实播放器应正常可用，仅纯媒体演示模式禁用。
+            if(simulationMode().mediaDemo){toast("演示模式下收藏与播放模式不可用");publish();return true;}
             if(!media.command(action))toast("当前音源不支持此操作，或尚未授权媒体访问");
             publish();return true;
         }
