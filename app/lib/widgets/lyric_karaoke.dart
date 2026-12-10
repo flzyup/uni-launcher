@@ -198,11 +198,15 @@ class SoftKaraokeLine extends StatelessWidget {
 ///
 /// [AnimatedSwitcher] owns one transient ticker for the visible lyric view; the
 /// word fill itself still comes from [LyricsView]'s existing media clock.
+/// The old line is physically pulled upward while the new line rises from
+/// below. Keeping both layers opaque and clipping them at a shared boundary
+/// avoids the disconnected flash caused by a conventional cross-fade.
 class LyricLineTransition extends StatelessWidget {
   final Key transitionKey;
   final Widget child;
   final Alignment alignment;
   final Duration duration;
+  final double travel;
 
   const LyricLineTransition({
     super.key,
@@ -210,6 +214,7 @@ class LyricLineTransition extends StatelessWidget {
     required this.child,
     this.alignment = Alignment.center,
     this.duration = const Duration(milliseconds: 320),
+    this.travel = .6,
   });
 
   @override
@@ -217,17 +222,21 @@ class LyricLineTransition extends StatelessWidget {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     return AnimatedSwitcher(
       duration: reducedMotion ? Duration.zero : duration,
-      reverseDuration:
-          reducedMotion ? Duration.zero : const Duration(milliseconds: 220),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        alignment: alignment,
-        fit: StackFit.passthrough,
-        children: [...previousChildren, if (currentChild != null) currentChild],
+      reverseDuration: reducedMotion ? Duration.zero : duration,
+      switchInCurve: Curves.easeInOutCubic,
+      switchOutCurve: Curves.easeInOutCubic,
+      layoutBuilder: (currentChild, previousChildren) => ClipRect(
+        child: Stack(
+          alignment: alignment,
+          fit: StackFit.passthrough,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild,
+          ],
+        ),
       ),
       transitionBuilder: (child, animation) =>
-          _LyricLineMotion(animation: animation, child: child),
+          _LyricLineMotion(animation: animation, travel: travel, child: child),
       child: KeyedSubtree(key: transitionKey, child: child),
     );
   }
@@ -235,10 +244,13 @@ class LyricLineTransition extends StatelessWidget {
 
 class _LyricLineMotion extends AnimatedWidget {
   final Widget child;
+  final double travel;
 
-  const _LyricLineMotion(
-      {required Animation<double> animation, required this.child})
-      : super(listenable: animation);
+  const _LyricLineMotion({
+    required Animation<double> animation,
+    required this.travel,
+    required this.child,
+  }) : super(listenable: animation);
 
   Animation<double> get animation => listenable as Animation<double>;
 
@@ -246,20 +258,35 @@ class _LyricLineMotion extends AnimatedWidget {
   Widget build(BuildContext context) {
     final value = animation.value.clamp(0.0, 1.0);
     final outgoing = animation.status == AnimationStatus.reverse;
-    final offsetY = outgoing ? -.12 * (1 - value) : .16 * (1 - value);
-    final scale = outgoing ? .992 + .008 * value : .985 + .015 * value;
-    return FadeTransition(
-      opacity: animation,
+    final progress = outgoing ? 1 - value : value;
+    final offsetY = outgoing ? -travel * progress : travel * (1 - progress);
+    return ClipRect(
+      clipper: _LyricMotionClipper(progress: progress, outgoing: outgoing),
       child: FractionalTranslation(
         translation: Offset(0, offsetY),
-        child: Transform.scale(
-          scale: scale,
-          alignment: Alignment.center,
-          child: child,
-        ),
+        child: child,
       ),
     );
   }
+}
+
+class _LyricMotionClipper extends CustomClipper<Rect> {
+  final double progress;
+  final bool outgoing;
+
+  const _LyricMotionClipper({required this.progress, required this.outgoing});
+
+  @override
+  Rect getClip(Size size) {
+    final boundary = size.height * (1 - progress);
+    return outgoing
+        ? Rect.fromLTRB(0, 0, size.width, boundary)
+        : Rect.fromLTRB(0, boundary, size.width, size.height);
+  }
+
+  @override
+  bool shouldReclip(_LyricMotionClipper oldClipper) =>
+      progress != oldClipper.progress || outgoing != oldClipper.outgoing;
 }
 
 /// One line whose sung part is painted in the highlight colour.

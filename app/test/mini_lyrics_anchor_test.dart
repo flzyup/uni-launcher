@@ -87,4 +87,52 @@ void main() {
     // 两行普通 + 当前行 + 两行普通：当前行的中心正好是整窗的垂直中心。
     expect(active, closeTo(t.getRect(find.byType(LyricsView)).center.dy, .5));
   });
+
+  testWidgets('换句时每句只渲染一次并连续插值字号', (t) async {
+    Widget view(int positionMs) => MaterialApp(
+          theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+          home: Scaffold(
+            body: SizedBox(
+              width: 420,
+              height: 320,
+              child: LyricsView(
+                media: {
+                  'title': '单层轨道',
+                  'artist': '测试',
+                  'lyricTimeline': timeline,
+                  'positionMs': positionMs,
+                  'durationMs': 24000,
+                  'positionKnown': true,
+                  'playing': false,
+                },
+                mini: true,
+                visibleLines: 5,
+                lineHeight: 29,
+                activeLineHeight: 41,
+                fontSize: 17.5,
+                activeFontSize: 25,
+              ),
+            ),
+          ),
+        );
+
+    await t.pumpWidget(view(12000));
+    await t.pumpAndSettle();
+    await t.pumpWidget(view(15000));
+    await t.pump(const Duration(milliseconds: 180));
+
+    expect(find.text('第四句'), findsOneWidget);
+    expect(find.text('第五句'), findsOneWidget);
+    final oldStyle = t.widget<Text>(find.text('第四句')).style!;
+    final newStyle = t.widget<Text>(find.text('第五句')).style!;
+    expect(oldStyle.fontSize, inExclusiveRange(17.5, 25));
+    expect(newStyle.fontSize, inExclusiveRange(17.5, 25));
+    expect(
+      find.descendant(
+        of: find.byType(LyricsView),
+        matching: find.byType(Transform),
+      ),
+      findsNothing,
+    );
+  });
 }

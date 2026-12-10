@@ -189,7 +189,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dock lyric crossfades old line upward and new line into place',
+  testWidgets('dock lyric pushes old line upward without cross-fading',
       (tester) async {
     Widget view(int positionMs) => MaterialApp(
           theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
@@ -219,7 +219,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('你好世界'), findsOneWidget);
     expect(find.text('第二行'), findsOneWidget);
-    expect(find.byType(FadeTransition), findsWidgets);
+    final transition = find.byType(LyricLineTransition);
+    expect(
+        find.descendant(
+            of: transition, matching: find.byType(FractionalTranslation)),
+        findsWidgets);
+    expect(
+        find.descendant(of: transition, matching: find.byType(FadeTransition)),
+        findsNothing);
 
     await tester.pumpAndSettle();
     expect(find.text('你好世界'), findsNothing);

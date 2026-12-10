@@ -230,93 +230,150 @@ class _LyricsViewState extends State<LyricsView> {
     // 奇数列（卡片 5 行、播放器 5 行）当前句正好居中；偶数列（4 行）按稿子
     // 留两行已唱、一行未唱，所以偏下一点。
     final bias = count.isOdd ? (count - 1) ~/ 2 : (count - 1) * 2 ~/ 3;
-    // 槽位固定，不把 start 夹回 total - count：夹了之后唱到最后一句时当前行会
-    // 滑到窗口最底下（2026-11-27 实测截图，看着像歌词要掉出去）。现在越界的
-    // 槽位留空，当前句始终停在 [bias] 那一行，起唱前两句也是同样的位置。
-    final start = active < 0 ? 0 : anchor - bias;
     final normalHeight = widget.lineHeight ?? 29;
     final activeHeight = widget.activeLineHeight ?? normalHeight;
     final normalSize = widget.fontSize ?? 17.5;
     final activeSize = widget.activeFontSize ?? normalSize;
-    final rows = <Widget>[];
-    var height = 0.0;
-    for (var slot = 0; slot < count; slot++) {
-      final i = start + slot;
-      final inside = i >= 0 && i < total;
-      // 还没有时间轴时（active < 0）不点名当前行，整窗按「未唱」处理。
-      final on = inside && active >= 0 && i == anchor;
-      final row = on ? activeHeight : normalHeight;
-      height += row;
-      if (!inside) {
-        rows.add(SizedBox(height: row, width: double.infinity));
-        continue;
-      }
-      final lineKey = ValueKey('lyric-line-$i-${on ? "active" : "idle"}');
-      final timelineLine =
-          i < _timeline.lines.length ? _timeline.lines[i] : null;
-      final activeStyle = TextStyle(
-          fontSize: on ? activeSize : normalSize,
-          height: 1.16,
-          fontWeight: on ? FontWeight.w500 : FontWeight.w400,
-          color: on
-              ? s.accent
-              : s.text.withValues(
-                  alpha: active < 0 || i > anchor
-                      ? .19
-                      : i == anchor - 1
-                          ? .32
-                          : .16),
-          shadows: on
-              ? [
-                  Shadow(
-                      color: s.accent.withValues(alpha: .38), blurRadius: 22),
-                  Shadow(color: s.accent.withValues(alpha: .14), blurRadius: 5),
-                ]
-              : null);
-      final Widget lineWidget;
-      if (on && timelineLine != null && timelineLine.wordTimed) {
-        final fill = timelineLine.wordFillAt(_positionMs);
-        lineWidget = SoftKaraokeLine(
-          textKey: lineKey,
-          text: lyrics.lines[i].text,
-          completed: fill.completed,
-          currentWord: fill.currentWord,
-          wordProgress01: fill.wordProgress01,
-          style: activeStyle,
-          sungColor: s.accent,
-          unsungColor: s.text.withValues(alpha: .42),
-          textAlign: widget.textAlign,
-        );
-      } else {
-        lineWidget = Text(lyrics.lines[i].text,
-            key: lineKey,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: widget.textAlign,
-            style: activeStyle);
-      }
-      // 对齐跟随 [LyricsView.textAlign]：稿子卡是左对齐（贴着左侧竖线），
-      // 铺满页改成居中——那一列有 724 宽，歌句普遍只占三分之一，左对齐会让
-      // 右边空一大块（用户 2026-12-03）。
-      rows.add(SizedBox(
-          height: row,
-          width: double.infinity,
-          child: Align(
-              alignment: widget.textAlign == TextAlign.start
-                  ? Alignment.centerLeft
-                  : Alignment.center,
-              child: lineWidget)));
-    }
+    final windowHeight = normalHeight * (count - 1) + activeHeight;
+    final target = anchor.toDouble();
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+
+    // 只保留一套文字节点。active 的小数部分同时驱动行位置、字号、字重和光晕，
+    // 避免 AnimatedSwitcher 把两张文字纹理叠在一起后再缩放产生拖影。
     return Semantics(
-        label: '歌词',
-        child: SizedBox(
-            height: height,
-            child: LyricLineTransition(
-                transitionKey: ValueKey('mini-lyric-$payload-$active'),
-                child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: rows))));
+      label: '歌词',
+      child: SizedBox(
+        height: windowHeight,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final trackHeight = constraints.hasBoundedHeight
+                ? constraints.maxHeight
+                : windowHeight;
+            final activeCenter = (trackHeight - windowHeight) / 2 +
+                normalHeight * bias +
+                activeHeight / 2;
+            return ClipRect(
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey('mini-lyric-track-$payload'),
+                tween: Tween<double>(begin: target, end: target),
+                duration: reducedMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 360),
+                curve: Curves.easeInOutCubic,
+                builder: (context, animatedActive, _) {
+                  final first = (animatedActive.floor() - bias - 1)
+                      .clamp(0, total)
+                      .toInt();
+                  final last = (animatedActive.ceil() - bias + count + 1)
+                      .clamp(0, total)
+                      .toInt();
+                  final lines = <Widget>[];
+
+                  for (var i = first; i < last; i++) {
+                    final distance = i - animatedActive;
+                    final absoluteDistance = distance.abs();
+                    final emphasis = active < 0
+                        ? 0.0
+                        : (1 - absoluteDistance).clamp(0.0, 1.0);
+                    final lineHeight =
+                        normalHeight + (activeHeight - normalHeight) * emphasis;
+                    final spacing = (activeHeight + normalHeight) / 2;
+                    final center = absoluteDistance <= 1
+                        ? activeCenter + distance * spacing
+                        : activeCenter +
+                            distance.sign *
+                                (spacing +
+                                    (absoluteDistance - 1) * normalHeight);
+                    final top = center - lineHeight / 2;
+                    final on = active >= 0 && i == anchor;
+                    final inactiveAlpha = active < 0 || distance > 0
+                        ? .19
+                        : distance >= -1.5
+                            ? .32
+                            : .16;
+                    final style = TextStyle(
+                      fontSize:
+                          normalSize + (activeSize - normalSize) * emphasis,
+                      height: 1.16,
+                      fontWeight: FontWeight.lerp(
+                          FontWeight.w400, FontWeight.w500, emphasis),
+                      color: Color.lerp(
+                        s.text.withValues(alpha: inactiveAlpha),
+                        s.accent,
+                        emphasis,
+                      ),
+                      shadows: emphasis <= .001
+                          ? null
+                          : [
+                              Shadow(
+                                color:
+                                    s.accent.withValues(alpha: .38 * emphasis),
+                                blurRadius: 22 * emphasis,
+                              ),
+                              Shadow(
+                                color:
+                                    s.accent.withValues(alpha: .14 * emphasis),
+                                blurRadius: 5 * emphasis,
+                              ),
+                            ],
+                    );
+                    final lineKey =
+                        ValueKey('lyric-line-$i-${on ? "active" : "idle"}');
+                    final timelineLine =
+                        i < _timeline.lines.length ? _timeline.lines[i] : null;
+                    final Widget lineWidget;
+                    if (on && timelineLine != null && timelineLine.wordTimed) {
+                      final fill = timelineLine.wordFillAt(_positionMs);
+                      lineWidget = SoftKaraokeLine(
+                        textKey: lineKey,
+                        text: lyrics.lines[i].text,
+                        completed: fill.completed,
+                        currentWord: fill.currentWord,
+                        wordProgress01: fill.wordProgress01,
+                        style: style,
+                        sungColor: Color.lerp(
+                          s.text.withValues(alpha: inactiveAlpha),
+                          s.accent,
+                          emphasis,
+                        )!,
+                        unsungColor: Color.lerp(
+                          s.text.withValues(alpha: inactiveAlpha),
+                          s.text.withValues(alpha: .42),
+                          emphasis,
+                        )!,
+                        textAlign: widget.textAlign,
+                      );
+                    } else {
+                      lineWidget = Text(
+                        lyrics.lines[i].text,
+                        key: lineKey,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: widget.textAlign,
+                        style: style,
+                      );
+                    }
+                    lines.add(Positioned(
+                      left: 0,
+                      right: 0,
+                      top: top,
+                      height: lineHeight,
+                      child: Align(
+                        alignment: widget.textAlign == TextAlign.start
+                            ? Alignment.centerLeft
+                            : Alignment.center,
+                        child: lineWidget,
+                      ),
+                    ));
+                  }
+                  return Stack(clipBehavior: Clip.hardEdge, children: lines);
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -377,6 +434,7 @@ class _LyricsViewState extends State<LyricsView> {
                       child: LyricLineTransition(
                           transitionKey: ValueKey(
                               'dock-lyric-$payload-$lineIndex-$current'),
+                          travel: .72,
                           child: line)))));
     }
     if (lyrics.lines.isEmpty && liveLine.isNotEmpty) {
@@ -391,6 +449,7 @@ class _LyricsViewState extends State<LyricsView> {
           height: rowHeight * count,
           child: LyricLineTransition(
               transitionKey: ValueKey('live-lyric-$liveLine'),
+              travel: 1 / count,
               child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
