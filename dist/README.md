@@ -6,7 +6,7 @@
 
 | 文件 | 包名 | versionCode | versionName | 签名 | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| `UNI-Launcher-0.7.15-IP753-20261126_144147.apk` | `xyz.i4o.uni.launcher` | **2061** | `0.7.15` | AOSP 测试签名（testkey） | `4e772ae91a007e9a29d8f957a49fecc8bca7d6b9bec1678e1dbb7de313f84314` |
+| `UNI-Launcher-0.7.16-IP753.apk` | `xyz.i4o.uni.launcher` | **2062** | `0.7.16` | AOSP 测试签名（testkey） | `e64eaef28c468110486d9d0cec3af9629de921e81d537704ff46fd0401927109` |
 
 > 这是**唯一需要安装**的包。装到车机后重启桌面。
 
@@ -22,5 +22,7 @@
 | `UNI-Launcher-0.7.11-IP753-liquid-glass.apk` | 旧包，**不要装** |
 | `UNI-Launcher-0.7.11-IP753-unified-glass.apk` | 旧包，**不要装** |
 | `UNI-Launcher-0.7.11-IP753.apk` | 旧包，**不要装** |
+| `UNI-Launcher-0.7.15-IP753-20261126_144147.apk` | 旧包，**不要装** |
+| `UNI-Launcher-0.7.16-IP753-20261201_102359.apk` | 旧包，**不要装** |
 | `UNI-Launcher-0.7.2-arm64-v8a.apk` | 旧包，**不要装** |
 | `UNI-Launcher-0.7.6-arm64-v8a.apk` | 旧包，**不要装** |
