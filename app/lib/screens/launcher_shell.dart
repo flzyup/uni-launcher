@@ -53,7 +53,7 @@ class _LauncherShellState extends State<LauncherShell> {
   }
 
   late final ValueNotifier<double> pagePosition =
-      ValueNotifier(widget.controller.page.toDouble());
+      ValueNotifier((widget.controller.page + 1).toDouble());
   LauncherController get controller => widget.controller;
 
   void _reportViewport(String metrics) {

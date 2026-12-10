@@ -315,7 +315,7 @@ class BottomDock extends StatelessWidget {
                                       mapOf(native['globalDock'])['expanded'] !=
                                           true
                                   : !c.settings &&
-                                      c.page == 0 &&
+                                      c.page == LauncherController.showroomPage &&
                                       (ModalRoute.of(context)?.isCurrent ??
                                           true);
                               return navBtn(

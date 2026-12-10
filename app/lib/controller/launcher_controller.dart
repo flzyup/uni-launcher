@@ -72,12 +72,15 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 日历），写死 2 会让首启的页点少一个、尾部草稿页错位。
   static int pagesOf(List<LauncherCard> list) =>
       list.fold<int>(1, (n, c) => max(n, c.page + 1)).clamp(1, 20);
-  int page = 0, pageCount = pagesOf(defaultCards());
-  final pageChanged = ValueNotifier<int>(0);
+  /// 第 0 页（领克 01 3D 展厅），与用户卡片页（0..pageCount-1）分离，不破坏既有布局存档。
+  static const int showroomPage = -1;
+
+  int page = showroomPage, pageCount = pagesOf(defaultCards());
+  final pageChanged = ValueNotifier<int>(showroomPage);
 
   /// 原生记着的「上次停在第几页」（走 `desktopPage` 这条轻量通道顺手落盘，
   /// 不写整份设计 JSON，也就不会在每次翻页时触发一次完整快照回灌）。
-  int lastDesktopPage = 0;
+  int lastDesktopPage = showroomPage;
 
   /// 开机页只结算一次：prelude 与 bootstrap 都会调 `_applyDesign`，而用户可能
   /// 在 bootstrap 到达之前就已经翻过页了，第二次不能再把页码拽回去。
@@ -344,7 +347,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 原生顺手带上的应用显示名，优先于布局里存的那一份。
   void _applyDesign(Object? raw, Object? names, [Object? lastPage]) {
     if (lastPage is num) {
-      lastDesktopPage = lastPage.toInt().clamp(0, 19);
+      lastDesktopPage = lastPage.toInt().clamp(showroomPage, 19);
     }
     if (raw is! String || raw.isEmpty) return;
     try {
@@ -387,11 +390,11 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     _bootPageSettled = true;
     final wanted =
         appearance.bootPage >= 0 ? appearance.bootPage : lastDesktopPage;
-    final target = wanted.clamp(0, pageCount - 1);
+    final target = wanted.clamp(showroomPage, pageCount - 1);
     if (target == page) return;
     page = target;
     pageChanged.value = target;
-    // 原生侧靠这一条决定「桌面内容要不要盖在地图上」（page == 0 才接管），
+    // 原生侧靠这一条决定「桌面内容要不要盖在地图上」（page <= 0 才接管），
     // 启动时不同步会让它一直以为停在第 1 页。
     unawaited(gateway.setDesktopPage(target).catchError((Object _) {}));
   }
@@ -835,7 +838,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       // 底栏面板窗口一并收起（底栏没在跑时这条是空操作）。
       popToLauncherRoot();
       unawaited(command('dismiss-dock-panel'));
-      _setPage(0);
+      _setPage(showroomPage);
     } else {
       // 保留用户离开时那一页，但**必须取消在途的切页请求**：延迟返回的平台
       // 回复不允许在回桌面之后再改一次页码。只递增请求号，不额外下发
@@ -894,8 +897,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     // pageCount itself is the transient trailing library page. It is not part
     // of pageCount until a card is actually placed there —— 而且**只有编辑态**
     // 才挂着它（普通浏览时那页不存在，见 desktop.dart 的 _gridsFor）。
+    // showroomPage (-1) 是领克 01 3D 展厅页，编辑模式下限定在卡片页 0..pageCount。
+    final minPage = editing ? 0 : showroomPage;
     final last = editing ? pageCount : (pageCount - 1).clamp(0, 20);
-    final target = value.clamp(0, last).toInt(), request = ++_pageRequest;
+    final target = value.clamp(minPage, last).toInt(), request = ++_pageRequest;
     if (target == page) return;
     unfocusCard();
     // Page selection is intentionally a small one-way platform call. Sending
@@ -929,6 +934,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     _backupPages = pageCount;
     editing = true;
     settings = false;
+    if (page < 0) _setPage(0);
     notifyListeners();
   }
 

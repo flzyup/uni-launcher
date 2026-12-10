@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import xyz.i4o.uni.launcher.TestFileLogger;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
 
@@ -85,6 +86,8 @@ public final class OfficialCarReader implements VehicleAdapter {
     // comparison before any readings may be published as vehicle state.
     private long bodyProbeAt;
     private String bodyProbeJson = "{}";
+    private String lastBodyProbeSig = "";
+    private boolean trunkLightDiscoveryDone;
     private long commandSequence;
     private PendingCommand pending; // worker only; never replayed/retried
     private final JSONObject retainedClimate=new JSONObject();
@@ -541,6 +544,7 @@ public final class OfficialCarReader implements VehicleAdapter {
             UniLog.i(LogTags.VEHICLE, "车辆厂商读取权限未授权", "permission", OfficialCarContract.PERMISSION,
                     "phase", "connect");
             UniLog.fail(LogTags.VEHICLE, "vehicle/connect", "source", "official-reader", "reason", "PERMISSION_DENIED");
+            TestFileLogger.w("UniVehicle", "CAR_VENDOR_EXTENSION not granted (non-platform signature?)");
             publishUnavailable("车辆厂商读取权限未授权");
             return;
         }
@@ -558,10 +562,12 @@ public final class OfficialCarReader implements VehicleAdapter {
                     .invoke(null, context, propertyConnection);
             if (androidCar == null) throw new IllegalStateException("ANDROID_CAR_ABSENT");
             call(androidCar, "connect", NONE);
+            TestFileLogger.i("UniVehicle", "OfficialCarReader initialized, connecting android.car.Car");
             UniLog.done(LogTags.VEHICLE, "vehicle/connect", "source", "official-reader",
                     "writeSignatures", writeSignaturesAvailable, "sdkReady", sdkReady);
         } catch (Exception | LinkageError e) {
             setupError = failure(e);
+            TestFileLogger.w("UniVehicle", "OfficialCarReader init failed: " + setupError);
             UniLog.e(LogTags.VEHICLE, "官方车辆接口初始化失败", e, "error", setupError);
             UniLog.fail(LogTags.VEHICLE, "vehicle/connect", "source", "official-reader", "error", setupError);
             publishUnavailable("官方车辆接口初始化失败：" + setupError);
@@ -780,12 +786,26 @@ public final class OfficialCarReader implements VehicleAdapter {
             if (!pt.isEmpty() && !"UNKNOWN".equals(pt)) state.put("powertrainType", pt);
             new OfficialHybridReader(propertyManager).appendTo(fields);
             state.put("settings", settingsSnapshot(fields, errors));
-            if (SystemClock.elapsedRealtime() - bodyProbeAt >= 5000 || bodyProbeAt == 0) {
+            // 车身门/尾门只读探针缩短至 600ms，让主页 3D 车模开合秒级跟手
+            boolean refreshedBodyProbe = false;
+            long bodyProbeElapsedMs = 0;
+            if (SystemClock.elapsedRealtime() - bodyProbeAt >= 600 || bodyProbeAt == 0) {
                 bodyProbeAt = SystemClock.elapsedRealtime();
+                long tProbe = SystemClock.uptimeMillis();
                 bodyProbeJson = readBodyProbe().toString();
+                bodyProbeElapsedMs = SystemClock.uptimeMillis() - tProbe;
+                refreshedBodyProbe = true;
             }
-            state.put("bodyProbe", new JSONObject(bodyProbeJson));
-            OfficialBodySignals.append(fields, new JSONObject(bodyProbeJson), driverZone);
+            JSONObject bodyProbeObj = new JSONObject(bodyProbeJson);
+            state.put("bodyProbe", bodyProbeObj);
+            OfficialBodySignals.append(fields, bodyProbeObj, driverZone);
+            if (refreshedBodyProbe) {
+                logBodyProbeDiff(bodyProbeObj, fields, driverZone, bodyProbeElapsedMs);
+            }
+            if (!trunkLightDiscoveryDone) {
+                trunkLightDiscoveryDone = true;
+                OfficialTrunkLightDiscovery.runOnce(functions, signals);
+            }
             if (fields.getJSONObject("power").optBoolean("valid"))
                 lastPowerField = fields.getJSONObject("power");
             for (String key : new String[]{"left", "right", "fan", "auto", "ac", "power", "sync", "recirc"}) {
@@ -966,6 +986,54 @@ public final class OfficialCarReader implements VehicleAdapter {
     private static void appendProbeDetail(StringBuilder details, String name, String reason) {
         if (details.length() > 0) details.append(';');
         details.append(name).append("(reason=").append(reason).append(')');
+    }
+
+    /** 仅在首次或门/尾门原始信号发生变化时落盘快照，避免 600ms 轮询刷屏。 */
+    private void logBodyProbeDiff(JSONObject probe, JSONObject fields, int driverZone, long elapsedMs) {
+        try {
+            StringBuilder sig = new StringBuilder();
+            sig.append("dz=").append(driverZone).append(" zones=[");
+            JSONArray zones = probe.optJSONArray("zones");
+            if (zones != null) {
+                for (int i = 0; i < zones.length(); i++) {
+                    JSONObject z = zones.optJSONObject(i);
+                    if (z == null) continue;
+                    if (i > 0) sig.append(',');
+                    sig.append(z.optInt("zone")).append(':')
+                            .append(z.optString("support", "?"))
+                            .append('=').append(z.has("raw") ? z.opt("raw") : z.optString("reason", "-"));
+                }
+            }
+            sig.append("] props=[");
+            JSONArray props = probe.optJSONArray("properties");
+            if (props != null) {
+                for (int i = 0; i < props.length(); i++) {
+                    JSONObject p = props.optJSONObject(i);
+                    if (p == null) continue;
+                    if (i > 0) sig.append(',');
+                    sig.append(p.optString("name")).append('(').append(p.optInt("propertyId")).append("):")
+                            .append("hal=").append(p.has("halStatus") ? p.optInt("halStatus") : -1)
+                            .append("/act=").append(p.optBoolean("active", false))
+                            .append("/raw=").append(p.has("raw") ? p.opt("raw") : p.optString("reason", "-"));
+                }
+            }
+            sig.append(']');
+            String signature = sig.toString();
+            if (!signature.equals(lastBodyProbeSig)) {
+                lastBodyProbeSig = signature;
+                StringBuilder mapped = new StringBuilder();
+                for (String key : new String[]{"doorFrontLeft", "doorFrontRight", "doorRearLeft", "doorRearRight", "tailgateOpen"}) {
+                    JSONObject f = fields.optJSONObject(key);
+                    if (mapped.length() > 0) mapped.append(' ');
+                    mapped.append(key).append('=');
+                    if (f != null && f.optBoolean("valid")) mapped.append(f.optBoolean("value"));
+                    else mapped.append("invalid");
+                }
+                TestFileLogger.i("UniBodyProbe", "changed (" + elapsedMs + "ms) " + signature + " | mapped: " + mapped);
+            } else if (elapsedMs > 80) {
+                TestFileLogger.w("UniBodyProbe", "slow readBodyProbe: " + elapsedMs + "ms");
+            }
+        } catch (Exception ignored) {}
     }
 
     /** Read and support surface of the two 记忆配置 settings. Support comes from

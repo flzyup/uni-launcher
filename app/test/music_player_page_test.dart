@@ -218,6 +218,7 @@ void main() {
     };
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [const LauncherCard('m', 'music', '音乐', 0, 0, 4, 4, 0)];
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
@@ -240,6 +241,7 @@ void main() {
     final g = FakeGateway();
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [
       const LauncherCard('m', 'music', '音乐', 0, 0, 4, 4, 0),
       const LauncherCard('t', 'trafficLight', '红绿灯', 0, 8, 4, 2, 0),
@@ -302,6 +304,7 @@ void main() {
     final g = FakeGateway();
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [const LauncherCard('m', 'music', '音乐', 0, 0, 10, 6, 0)];
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
@@ -400,6 +403,7 @@ void main() {
     final g = FakeGateway();
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [const LauncherCard('m', 'music', '音乐', 0, 0, 4, 4, 0)];
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
@@ -422,6 +426,7 @@ void main() {
     final g = FakeGateway();
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [const LauncherCard('m', 'music', '音乐', 0, 0, 4, 4, 0)];
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();

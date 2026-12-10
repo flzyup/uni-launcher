@@ -30,6 +30,7 @@ void main() {
     };
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [LauncherCard('music-1', 'music', '正在播放', 0, 0, w, h, 0)];
     await tester.pumpWidget(LauncherApp(controller: c));
     if (settle) {
@@ -116,6 +117,7 @@ void main() {
     };
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [const LauncherCard('music-1', 'music', '正在播放', 0, 0, 4, 4, 0)];
     await tester.pumpWidget(LauncherApp(controller: c));
     await tester.pumpAndSettle();
@@ -162,6 +164,7 @@ void main() {
     };
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [const LauncherCard('music-1', 'music', '正在播放', 0, 0, 4, 5, 0)];
     await tester.pumpWidget(LauncherApp(controller: c));
     await tester.pumpAndSettle();
