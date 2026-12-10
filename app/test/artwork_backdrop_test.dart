@@ -14,6 +14,7 @@ void main() {
     final g = FakeGateway();
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [const LauncherCard('music-1', 'music', '音乐', 0, 0, 4, 4, 0)];
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();

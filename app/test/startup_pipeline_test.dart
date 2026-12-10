@@ -86,6 +86,7 @@ void main() {
     t.view.devicePixelRatio = 1;
     final g = FakeGateway(), c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     addTearDown(() async {

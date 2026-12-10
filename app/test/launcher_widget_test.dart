@@ -26,7 +26,9 @@ void main() {
 
   testWidgets('home uses Flutter cards with zero blur filters by default',
       (t) async {
-    await launch(t);
+    final (c, _) = await launch(t);
+    await c.switchPage(0);
+    await t.pumpAndSettle();
     expect(find.byType(BackdropFilter), findsNothing);
     expect(find.byKey(const ValueKey('nav-1')), findsOneWidget);
     final dock = t.getRect(find.byKey(const ValueKey('bottom-dock')));
@@ -123,6 +125,8 @@ void main() {
   testWidgets('card library adds card and completes persistent layout',
       (t) async {
     final (c, g) = await launch(t);
+    await c.switchPage(0);
+    await t.pumpAndSettle();
     await t.longPress(find.byKey(const ValueKey('music-1')));
     await t.pumpAndSettle();
     expect(c.editing, true);

@@ -21,6 +21,7 @@ import 'uni_icon.dart';
 import 'native_slice_builder.dart';
 import 'scene_background.dart';
 import 'tap_feedback.dart';
+import 'car_showroom_page.dart';
 
 part 'desktop_drag.dart';
 
@@ -148,7 +149,7 @@ class _HeaderState extends State<Header> {
                 // 页点数 = 可见页数：临时尾页只有编辑态才挂着（2026-11-14 起
                 // 普通浏览不再有那张空白页），所以这里也只在编辑时 +1。
                 pageCount: widget.controller.pageCount +
-                    (widget.controller.editing ? 1 : 0)),
+                    (widget.controller.editing ? 2 : 1)),
         ]));
   }
 }
@@ -188,7 +189,7 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
   LauncherController get controller => widget.controller;
   final _pagerKey = GlobalKey<DesktopPageStackState>();
   late final _pagePosition =
-      widget.position ?? ValueNotifier(controller.page.toDouble());
+      widget.position ?? ValueNotifier((controller.page + 1).toDouble());
   bool warmed = false;
 
   /// 上一次建好的卡片树，和它的「布局签名」（见 _gridsFor）。
@@ -271,9 +272,11 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
                       grids: [
                         for (int i = 0; i < grids.length; i++)
                           EmbeddedContentPolicy(
-                              key: ValueKey('desktop-page-$i'),
+                              key: ValueKey(i == 0
+                                  ? 'desktop-page-showroom'
+                                  : 'desktop-page-${i - 1}'),
                               enabled: EmbeddedContentPolicy.allowed(context),
-                              visible: i == page &&
+                              visible: (i - 1) == page &&
                                   !c.settings &&
                                   c.focusedCard.value == null,
                               child: Padding(
@@ -322,7 +325,9 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
     final cached = _cachedGrids;
     if (cached != null && signature == _gridsSignature) return cached;
     _gridsSignature = signature;
+    // 槽位 0 为领克 01 3D 展厅（对应 controller.page == -1），槽位 1..pageCount 为卡片页。
     return _cachedGrids = <Widget>[
+      CarShowroomPage(controller: c),
       for (int page = 0; page < c.pageCount; page++) _grid(context, page),
       // 临时尾页只在编辑态挂着：普通浏览时它会变成一张永远滑得到的空白页
       // （中间一颗「添加一张卡片」按钮），用户 2026-11-14 要求不要这一页。
@@ -661,10 +666,10 @@ class _DesktopStaticLayers extends StatelessWidget {
                   Expanded(
                       child: DesktopPageStack(
                           key: pagerKey,
-                          page: c.page,
+                          page: c.page + 1,
                           position: position,
-                          onPageRequested: (page) =>
-                              unawaited(c.switchPage(page)),
+                          onPageRequested: (slot) =>
+                              unawaited(c.switchPage(slot - 1)),
                           effect: c.appearance.pageTransition,
                           // 首尾环回只在普通浏览时开：编辑态要留给"边缘拖卡换页"，
                           // 铺满一张卡、设置页、拖拽落位时也不该绕圈。
@@ -742,14 +747,15 @@ class _DesktopPageIndicator extends StatelessWidget {
                           top: 0,
                           bottom: 0,
                           child: Semantics(
-                              label: '桌面第${i + 1}页',
+                              label: i == 0 ? '3D 车模展厅' : '桌面第$i页',
                               button: true,
                               child: GestureDetector(
-                                  key: ValueKey('page-$i'),
+                                  key: ValueKey(
+                                      i == 0 ? 'page-showroom' : 'page-${i - 1}'),
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () {
                                     tapFeedback();
-                                    c.switchPage(i);
+                                    c.switchPage(i - 1);
                                   })))
                   ])),
               if (c.editing)

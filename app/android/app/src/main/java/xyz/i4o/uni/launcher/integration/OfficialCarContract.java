@@ -95,6 +95,13 @@ public final class OfficialCarContract {
     public static final int CB_FRONT_MAX = 0x21402126, CB_REAR_DEFROST = 0x21402127;
 
     /**
+     * 电动尾门控制功能 ID 占位（尚未在 IP753 实车 ecarx.adapterapi.jar 核对）。
+     * 为避免向 CAN 总线发送未验证指令，0 表示当前未启用实车写入；核对真实
+     * BCM 尾门 functionId 后填入并接入 OfficialCarReader.command() 即可生效。
+     */
+    public static final int TRUNK_CONTROL_FUNCTION = 0;
+
+    /**
      * Drive mode and engine start-stop, the two settings the launcher may apply
      * once at startup ("记忆配置").
      *

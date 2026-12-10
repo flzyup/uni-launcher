@@ -272,6 +272,7 @@ void main() {
     await t.pumpAndSettle();
     expect(jsonDecode(g.saved!)['preferences']['pageTransition'], 'slide');
     c.home();
+    await c.switchPage(0);
     await t.pumpAndSettle();
     final dockBefore = t.getRect(find.byKey(const ValueKey('bottom-dock')));
     final indicator = find.byKey(const ValueKey('page-indicator-active'));
