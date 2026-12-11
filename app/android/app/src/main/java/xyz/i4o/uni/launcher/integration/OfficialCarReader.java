@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import xyz.i4o.uni.launcher.core.VehicleIdentity;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
 
@@ -78,6 +79,7 @@ public final class OfficialCarReader implements VehicleAdapter {
     private volatile boolean writeSignaturesAvailable;
     private volatile String lastCommandJson = "{}";
     private volatile int cameraCapability = -1;
+    private volatile VehicleIdentity.Info cachedIdentity;
     /** 上一次落盘的「读不到」原因；用来避免每秒重复写同一句话。 */
     private volatile String lastUnavailableReason = "";
     private String lastInvalidDetail = "";
@@ -85,6 +87,7 @@ public final class OfficialCarReader implements VehicleAdapter {
     // comparison before any readings may be published as vehicle state.
     private long bodyProbeAt;
     private String bodyProbeJson = "{}";
+    private volatile long lastCommandSettledAtElapsedMs;
     private long commandSequence;
     private PendingCommand pending; // worker only; never replayed/retried
     private final JSONObject retainedClimate=new JSONObject();
@@ -284,6 +287,7 @@ public final class OfficialCarReader implements VehicleAdapter {
             commandStatus(id, plan.key, "sent", startup ? "启动记忆配置：已发送，等待状态读回" : "已发送，等待状态读回");
             refreshSoon();
         } catch (Exception | LinkageError e) {
+            lastCommandSettledAtElapsedMs = SystemClock.elapsedRealtime();
             pending = null;
             String reason = failure(e);
             commandStatus(id, plan.key, "failed", reason);
@@ -634,6 +638,21 @@ public final class OfficialCarReader implements VehicleAdapter {
         } catch (RejectedExecutionException e) { climateQueued.set(false); }
     }
 
+    private static final String[] CLIMATE_FIELD_KEYS = {
+            "left", "right", "fan", "auto", "ac", "power", "sync", "recirc",
+            "frontDefrostMax", "rearDefrost", "blowing"
+    };
+    private static final String[] CLIMATE_CAPABILITY_KEYS = {
+            "left", "right", "fan", "power", "auto", "ac", "recirc", "sync", "blowing"
+    };
+    private static final String[] SEAT_CAPABILITY_KEYS = {
+            "driverHeat", "driverVent", "passengerHeat"
+    };
+    private static final String[] RETAINED_CLIMATE_KEYS = {
+            "left", "right", "fan", "auto", "ac", "power", "sync", "recirc",
+            "blowing", "driverHeat", "driverVent", "passengerHeat"
+    };
+
     private synchronized void collectClimateFast() {
         if (closed) return;
         if (pending != null && SystemClock.elapsedRealtime() > pending.deadline)
@@ -643,53 +662,153 @@ public final class OfficialCarReader implements VehicleAdapter {
             return;
         }
         try {
+            long elapsedNow = SystemClock.elapsedRealtime();
+            JSONObject previousFields = lastFullState.optJSONObject("fields");
             JSONObject state = new JSONObject(lastFullState.toString());
             state.put("updatedAtMs", System.currentTimeMillis());
             JSONObject fields = state.getJSONObject("fields");
             JSONObject climate = state.getJSONObject("climate");
-            add(fields, readField("left", OfficialCarContract.PA_LEFT_TEMP, OfficialCarContract.TEMP, 1, "temp"), "left");
-            add(fields, readField("right", OfficialCarContract.PA_RIGHT_TEMP, OfficialCarContract.TEMP, 4, "temp"), "right");
-            add(fields, readField("fan", OfficialCarContract.PA_FAN, OfficialCarContract.FAN, 0, "fan"), "fan");
-            add(fields, readField("auto", OfficialCarContract.PA_AUTO, OfficialCarContract.AUTO, 0, "switch"), "auto");
-            add(fields, readField("ac", OfficialCarContract.PA_AC, OfficialCarContract.AC, 0, "switch"), "ac");
-            add(fields, readField("power", OfficialCarContract.PA_POWER, OfficialCarContract.POWER, 0, "switch"), "power");
-            add(fields, readField("sync", OfficialCarContract.PA_SYNC, OfficialCarContract.SYNC, 0, "switch"), "sync");
-            add(fields, readField("recirc", OfficialCarContract.PA_RECIRC, OfficialCarContract.CIRCULATION, 0, "switch"), "recirc");
-            add(fields, readField("frontDefrostMax", OfficialCarContract.PA_FRONT_MAX, OfficialCarContract.FRONT_MAX, 0, "switch"), "frontDefrostMax");
-            add(fields, readField("rearDefrost", OfficialCarContract.PA_REAR_DEFROST, OfficialCarContract.REAR_DEFROST, 0, "switch"), "rearDefrost");
-            add(fields, readField("blowing", OfficialCarContract.PA_BLOWING, OfficialCarContract.BLOWING, 0, "blowing"), "blowing");
-            if (fields.getJSONObject("power").optBoolean("valid"))
-                lastPowerField = fields.getJSONObject("power");
-            for (String key : new String[]{"left", "right", "fan", "auto", "ac", "power", "sync", "recirc", "frontDefrostMax", "rearDefrost", "blowing"}) {
-                JSONObject field = fields.getJSONObject(key);
-                if (field.optBoolean("valid")) {
-                    climate.put(key, field.get("value"));
-                    if (!"frontDefrostMax".equals(key) && !"rearDefrost".equals(key) && !"blowing".equals(key))
-                        retainedClimate.put(key, field.opt("value"));
-                } else if (retainedClimate.has(key)) {
-                    climate.put(key, retainedClimate.opt(key));
-                }
+            int driverZone = state.optInt("driverZone", 0);
+            if (driverZone == 0) {
+                driverZone = driverZone(new JSONArray());
+                if (driverZone != 0) state.put("driverZone", driverZone);
             }
-            JSONObject capabilities = new JSONObject();
-            boolean anyWritable = false;
-            for (String key : new String[]{"left", "right", "fan", "power", "auto", "ac", "recirc", "sync", "blowing"}) {
-                JSONObject field = fields.getJSONObject(key);
-                boolean writable = freshWritable(field);
-                if ("power".equals(key) && !writable && lastPowerField != null
-                        && Boolean.FALSE.equals(retainedClimate.opt("power"))) {
-                    field = powerFallback(field); writable = freshWritable(field);
-                }
-                anyWritable |= writable;
-                capabilities.put(key, new JSONObject().put("supported", field.optBoolean("supported"))
-                        .put("readable", field.optBoolean("valid") || writable).put("writable", writable));
-            }
+            readClimateAndSeatFields(fields, driverZone);
+            // Must inspect raw hardware reads before stabilizing UI continuity so confirmation never trusts stale state.
             checkPending(fields);
-            state.put("writable", anyWritable).put("readOnly", false).put("climateCapabilities", capabilities);
+            boolean hasPending = pending != null;
+            boolean inTransition = hasPending || (lastCommandSettledAtElapsedMs > 0 && elapsedNow - lastCommandSettledAtElapsedMs <= 1500);
+            stabilizeClimateFields(fields, previousFields, hasPending, inTransition, elapsedNow);
+            updateRetainedAndClimate(fields, climate, false);
+            boolean anyWritable = applyClimateCapabilities(state, fields, climate);
+            state.put("writable", anyWritable);
             lastFullState = state;
             publish(state);
         } catch (Exception | LinkageError e) {
             collectSafely();
         }
+    }
+
+    private void readClimateAndSeatFields(JSONObject fields, int driverZone) throws Exception {
+        add(fields, readField("left", OfficialCarContract.PA_LEFT_TEMP, OfficialCarContract.TEMP, 1, "temp"), "left");
+        add(fields, readField("right", OfficialCarContract.PA_RIGHT_TEMP, OfficialCarContract.TEMP, 4, "temp"), "right");
+        add(fields, readField("fan", OfficialCarContract.PA_FAN, OfficialCarContract.FAN, 0, "fan"), "fan");
+        add(fields, readField("auto", OfficialCarContract.PA_AUTO, OfficialCarContract.AUTO, 0, "switch"), "auto");
+        add(fields, readField("ac", OfficialCarContract.PA_AC, OfficialCarContract.AC, 0, "switch"), "ac");
+        add(fields, readField("power", OfficialCarContract.PA_POWER, OfficialCarContract.POWER, 0, "switch"), "power");
+        add(fields, readField("sync", OfficialCarContract.PA_SYNC, OfficialCarContract.SYNC, 0, "switch"), "sync");
+        add(fields, readField("recirc", OfficialCarContract.PA_RECIRC, OfficialCarContract.CIRCULATION, 0, "switch"), "recirc");
+        add(fields, readField("frontDefrostMax", OfficialCarContract.PA_FRONT_MAX, OfficialCarContract.FRONT_MAX, 0, "switch"), "frontDefrostMax");
+        add(fields, readField("rearDefrost", OfficialCarContract.PA_REAR_DEFROST, OfficialCarContract.REAR_DEFROST, 0, "switch"), "rearDefrost");
+        add(fields, readField("blowing", OfficialCarContract.PA_BLOWING, OfficialCarContract.BLOWING, 0, "blowing"), "blowing");
+        JSONObject leftHeat = readField("leftSeatHeat", OfficialCarContract.PA_LEFT_HEAT, OfficialCarContract.HEAT, 1, "seat");
+        JSONObject rightHeat = readField("rightSeatHeat", OfficialCarContract.PA_RIGHT_HEAT, OfficialCarContract.HEAT, 4, "seat");
+        add(fields, leftHeat, "leftSeatHeat");
+        add(fields, rightHeat, "rightSeatHeat");
+        if (driverZone != 0) {
+            add(fields, copy(driverZone == 1 ? leftHeat : rightHeat), "driverHeat");
+            add(fields, copy(driverZone == 1 ? rightHeat : leftHeat), "passengerHeat");
+            add(fields, readField("driverVent", OfficialCarContract.PA_VENT, OfficialCarContract.VENT, driverZone, "seat"), "driverVent");
+        } else {
+            add(fields, invalid("驾驶位配置尚未确认"), "driverHeat");
+            add(fields, invalid("驾驶位配置尚未确认"), "passengerHeat");
+            add(fields, invalid("驾驶位配置尚未确认"), "driverVent");
+            add(fields, readField("seatVentilation", OfficialCarContract.PA_VENT, 0, 0, "seat"), "seatVentilation");
+        }
+    }
+
+    /**
+     * Prevents transient ECU transition glitches (PA/SDK mapper lag or brief inactive
+     * callbacks while a write is settling) from flashing UI controls to disabled/unknown.
+     * Raw fields are always checked by {@link #checkPending(JSONObject)} first.
+     */
+    static void stabilizeClimateFields(JSONObject fields, JSONObject previousFields,
+            boolean hasPending, boolean inTransition, long elapsedNow) throws Exception {
+        if ((!hasPending && !inTransition) || fields == null || previousFields == null) return;
+        JSONObject powerField = fields.optJSONObject("power");
+        boolean powerConfirmedOff = !hasPending && powerField != null
+                && powerField.optBoolean("valid")
+                && Boolean.FALSE.equals(powerField.opt("value"));
+        for (String key : CLIMATE_FIELD_KEYS) {
+            stabilizeOneField(fields, previousFields, key, hasPending && !powerConfirmedOff, inTransition && !powerConfirmedOff, elapsedNow);
+        }
+        for (String key : SEAT_CAPABILITY_KEYS) {
+            stabilizeOneField(fields, previousFields, key, hasPending, inTransition, elapsedNow);
+        }
+    }
+
+    private static void stabilizeOneField(JSONObject fields, JSONObject previousFields, String key,
+            boolean keepInvalidPrevious, boolean keepMappingWritable, long elapsedNow) throws Exception {
+        JSONObject raw = fields.optJSONObject(key);
+        JSONObject prev = previousFields.optJSONObject(key);
+        if (raw == null || prev == null || !prev.optBoolean("valid")) return;
+        long prevAge = elapsedNow - prev.optLong("updatedAtElapsedMs", -1);
+        if (prevAge < 0 || prevAge > 5000) return;
+        if (!raw.optBoolean("valid")) {
+            if (keepInvalidPrevious) {
+                fields.put(key, new JSONObject(prev.toString()));
+            }
+            return;
+        }
+        if (keepMappingWritable && !raw.optBoolean("writable") && prev.optBoolean("writable")
+                && raw.optBoolean("supported") && "active".equals(raw.optString("supportStatus"))
+                && raw.has("sdkMappingConsistent") && !raw.optBoolean("sdkMappingConsistent")) {
+            raw.put("writable", true);
+        }
+    }
+
+    private void updateRetainedAndClimate(JSONObject fields, JSONObject climate, boolean updateFromInvalid) throws Exception {
+        JSONObject power = fields.optJSONObject("power");
+        if (power != null && power.optBoolean("valid")) lastPowerField = power;
+        for (String key : RETAINED_CLIMATE_KEYS) {
+            JSONObject field = fields.optJSONObject(key);
+            if (field == null) continue;
+            if (field.optBoolean("valid")) {
+                climate.put(key, field.get("value"));
+                retainedClimate.put(key, field.opt("value"));
+            } else if (!updateFromInvalid && retainedClimate.has(key)) {
+                climate.put(key, retainedClimate.opt(key));
+            }
+        }
+        JSONObject frontMax = fields.optJSONObject("frontDefrostMax");
+        if (frontMax != null && frontMax.optBoolean("valid")) climate.put("frontDefrostMax", frontMax.get("value"));
+        JSONObject rearDefrost = fields.optJSONObject("rearDefrost");
+        if (rearDefrost != null && rearDefrost.optBoolean("valid")) climate.put("rearDefrost", rearDefrost.get("value"));
+    }
+
+    private boolean applyClimateCapabilities(JSONObject state, JSONObject fields, JSONObject climate) throws Exception {
+        JSONObject seats = state.optJSONObject("seatCapabilities");
+        if (seats == null) {
+            seats = new JSONObject();
+            state.put("seatCapabilities", seats);
+        }
+        for (String key : SEAT_CAPABILITY_KEYS) {
+            JSONObject field = fields.getJSONObject(key);
+            seats.put(key, new JSONObject().put("supported", field.optBoolean("supported"))
+                    .put("readable", field.optBoolean("valid")).put("writable", freshWritable(field))
+                    .put("reason", field.optBoolean("valid") ? "官方接口已读取" : field.optString("reason")));
+        }
+        JSONObject capabilities = new JSONObject();
+        boolean anyWritable = false;
+        for (String key : CLIMATE_CAPABILITY_KEYS) {
+            JSONObject field = fields.getJSONObject(key);
+            boolean writable = freshWritable(field);
+            if ("power".equals(key) && !writable && lastPowerField != null
+                    && Boolean.FALSE.equals(retainedClimate.opt("power"))) {
+                field = powerFallback(field);
+                writable = freshWritable(field);
+            }
+            anyWritable |= writable;
+            capabilities.put(key, new JSONObject().put("supported", field.optBoolean("supported"))
+                    .put("readable", field.optBoolean("valid") || writable).put("writable", writable));
+        }
+        java.util.Iterator<String> retainedKeys = retainedClimate.keys();
+        while (retainedKeys.hasNext()) {
+            String key = retainedKeys.next();
+            if (!climate.has(key)) climate.put(key, retainedClimate.opt(key));
+        }
+        state.put("writable", anyWritable).put("readOnly", false).put("climateCapabilities", capabilities);
+        return anyWritable;
     }
 
     /**
@@ -736,30 +855,7 @@ public final class OfficialCarReader implements VehicleAdapter {
             subscribe(errors);
             int driverZone = driverZone(errors);
             state.put("driverZone", driverZone);
-            add(fields, readField("left", OfficialCarContract.PA_LEFT_TEMP, OfficialCarContract.TEMP, 1, "temp"), "left");
-            add(fields, readField("right", OfficialCarContract.PA_RIGHT_TEMP, OfficialCarContract.TEMP, 4, "temp"), "right");
-            add(fields, readField("fan", OfficialCarContract.PA_FAN, OfficialCarContract.FAN, 0, "fan"), "fan");
-            add(fields, readField("auto", OfficialCarContract.PA_AUTO, OfficialCarContract.AUTO, 0, "switch"), "auto");
-            add(fields, readField("ac", OfficialCarContract.PA_AC, OfficialCarContract.AC, 0, "switch"), "ac");
-            add(fields, readField("power", OfficialCarContract.PA_POWER, OfficialCarContract.POWER, 0, "switch"), "power");
-            add(fields, readField("sync", OfficialCarContract.PA_SYNC, OfficialCarContract.SYNC, 0, "switch"), "sync");
-            add(fields, readField("recirc", OfficialCarContract.PA_RECIRC, OfficialCarContract.CIRCULATION, 0, "switch"), "recirc");
-            add(fields, readField("frontDefrostMax", OfficialCarContract.PA_FRONT_MAX, OfficialCarContract.FRONT_MAX, 0, "switch"), "frontDefrostMax");
-            add(fields, readField("rearDefrost", OfficialCarContract.PA_REAR_DEFROST, OfficialCarContract.REAR_DEFROST, 0, "switch"), "rearDefrost");
-            add(fields, readField("blowing", OfficialCarContract.PA_BLOWING, OfficialCarContract.BLOWING, 0, "blowing"), "blowing");
-            JSONObject leftHeat = readField("leftSeatHeat", OfficialCarContract.PA_LEFT_HEAT, OfficialCarContract.HEAT, 1, "seat");
-            JSONObject rightHeat = readField("rightSeatHeat", OfficialCarContract.PA_RIGHT_HEAT, OfficialCarContract.HEAT, 4, "seat");
-            add(fields, leftHeat, "leftSeatHeat"); add(fields, rightHeat, "rightSeatHeat");
-            if (driverZone != 0) {
-                add(fields, copy(driverZone == 1 ? leftHeat : rightHeat), "driverHeat");
-                add(fields, copy(driverZone == 1 ? rightHeat : leftHeat), "passengerHeat");
-                add(fields, readField("driverVent", OfficialCarContract.PA_VENT, OfficialCarContract.VENT, driverZone, "seat"), "driverVent");
-            } else {
-                add(fields, invalid("驾驶位配置尚未确认"), "driverHeat");
-                add(fields, invalid("驾驶位配置尚未确认"), "passengerHeat");
-                add(fields, invalid("驾驶位配置尚未确认"), "driverVent");
-                add(fields, readField("seatVentilation", OfficialCarContract.PA_VENT, 0, 0, "seat"), "seatVentilation");
-            }
+            readClimateAndSeatFields(fields, driverZone);
             add(fields, readField("pressureFrontLeft", OfficialCarContract.PA_PRESSURE_FL, 0, 0, "pressure"), "pressureFrontLeft");
             add(fields, readField("pressureFrontRight", OfficialCarContract.PA_PRESSURE_FR, 0, 0, "pressure"), "pressureFrontRight");
             add(fields, readField("pressureRearLeft", OfficialCarContract.PA_PRESSURE_RL, 0, 0, "pressure"), "pressureRearLeft");
@@ -786,12 +882,13 @@ public final class OfficialCarReader implements VehicleAdapter {
             }
             state.put("bodyProbe", new JSONObject(bodyProbeJson));
             OfficialBodySignals.append(fields, new JSONObject(bodyProbeJson), driverZone);
-            if (fields.getJSONObject("power").optBoolean("valid"))
-                lastPowerField = fields.getJSONObject("power");
-            for (String key : new String[]{"left", "right", "fan", "auto", "ac", "power", "sync", "recirc"}) {
-                JSONObject field = fields.getJSONObject(key);
-                if (field.optBoolean("valid")) retainedClimate.put(key, field.opt("value"));
-            }
+            long elapsedNow = SystemClock.elapsedRealtime();
+            JSONObject previousFields = lastFullState == null ? null : lastFullState.optJSONObject("fields");
+            checkPending(fields);
+            boolean hasPending = pending != null;
+            boolean inTransition = hasPending || (lastCommandSettledAtElapsedMs > 0 && elapsedNow - lastCommandSettledAtElapsedMs <= 1500);
+            stabilizeClimateFields(fields, previousFields, hasPending, inTransition, elapsedNow);
+            updateRetainedAndClimate(fields, climate, true);
             int capability = -1;
             try {
                 Object value = call(functions, "getFunctionValue", new Class<?>[]{int.class}, OfficialCarContract.PAC_CAMERA_CAPABILITY);
@@ -852,31 +949,7 @@ public final class OfficialCarReader implements VehicleAdapter {
                     UniLog.w(LogTags.VEHICLE, "温度单位与写入契约不一致，温度写入已禁用",
                             "sourceUnit", sourceUnit, "expected", "°C");
             }
-            JSONObject seats = state.getJSONObject("seatCapabilities");
-            for (String key : new String[]{"driverHeat", "driverVent", "passengerHeat"}) {
-                JSONObject field = fields.getJSONObject(key);
-                seats.put(key, new JSONObject().put("supported", field.optBoolean("supported"))
-                        .put("readable", field.optBoolean("valid")).put("writable", freshWritable(field))
-                        .put("reason", field.optBoolean("valid") ? "官方接口已读取" : field.optString("reason")));
-            }
-            JSONObject capabilities = new JSONObject(); boolean anyWritable = false;
-            for (String key : new String[]{"left", "right", "fan", "power", "auto", "ac", "recirc", "sync", "blowing"}) {
-                JSONObject field = fields.getJSONObject(key); boolean writable = freshWritable(field);
-                if ("power".equals(key) && !writable && lastPowerField != null
-                        && Boolean.FALSE.equals(retainedClimate.opt("power"))) {
-                    field = powerFallback(field); writable = freshWritable(field);
-                }
-                anyWritable |= writable;
-                capabilities.put(key, new JSONObject().put("supported", field.optBoolean("supported"))
-                        .put("readable", field.optBoolean("valid") || writable).put("writable", writable));
-            }
-            java.util.Iterator<String> retainedKeys = retainedClimate.keys();
-            while (retainedKeys.hasNext()) {
-                String key = retainedKeys.next();
-                if (!climate.has(key)) climate.put(key, retainedClimate.opt(key));
-            }
-            checkPending(fields);
-            state.put("writable", anyWritable).put("readOnly", false).put("climateCapabilities", capabilities);
+            boolean anyWritable = applyClimateCapabilities(state, fields, climate);
             state.put("memory", new JSONObject(memoryState.toString()));
             state.put("connected", true).put("validFieldCount", validCount)
                     .put("reason", validCount > 0 ? "已读取官方车辆状态；按各项能力接受用户操作" : "服务已连接，字段尚无有效读数");
@@ -1157,6 +1230,7 @@ public final class OfficialCarReader implements VehicleAdapter {
                     "function", plan.function, "zone", plan.zone);
             refreshClimateSoon();
         } catch (Exception | LinkageError e) {
+            lastCommandSettledAtElapsedMs = SystemClock.elapsedRealtime();
             pending = null; commandStatus(id, key, "failed", failure(e)); commandBusy.set(false);
             UniLog.fail(LogTags.VEHICLE, "vehicle/command", "id", id, "key", key, "error", failure(e));
         }
@@ -1279,6 +1353,7 @@ public final class OfficialCarReader implements VehicleAdapter {
         if (!"confirmed".equals(status)) { restoreQueue.clear(); restoringClimate = false; }
         boolean startupSetting = pending.startup;
         if (startupSetting) memoryResult(pending.key, status, reason);
+        lastCommandSettledAtElapsedMs = SystemClock.elapsedRealtime();
         pending = null;
         if (powerOnConfirmed && restoreProfile != null && restoreProfile.length() > 0) {
             beginClimateRestore(); return;
@@ -1407,12 +1482,37 @@ public final class OfficialCarReader implements VehicleAdapter {
         if (registered > 0) UniLog.i(LogTags.VEHICLE, "已注册官方信号回调", "count", registered);
     }
 
+    private VehicleIdentity.Info resolveIdentity() {
+        VehicleIdentity.Info current = cachedIdentity;
+        if (current != null && current.isKnown()) return current;
+        VehicleIdentity.Info probed = VehicleIdentityReader.read(context, sdkCar, androidCar);
+        if (probed.isKnown() || current == null) {
+            cachedIdentity = probed;
+            if (probed.isKnown()) {
+                UniLog.i(LogTags.VEHICLE, "识别车辆品牌型号",
+                        "brand", probed.brand, "model", probed.model,
+                        "vehicleType", probed.vehicleType, "projectCode", probed.projectCode,
+                        "displayName", probed.displayName);
+            }
+        }
+        return cachedIdentity;
+    }
+
     private JSONObject base() throws Exception {
-        return new JSONObject().put("connected", false).put("writable", false).put("readOnly", true)
+        JSONObject j = new JSONObject().put("connected", false).put("writable", false).put("readOnly", true)
                 .put("source", "官方 Car.create / CarPropertyManager PA 只读")
                 .put("fields", new JSONObject()).put("climate", new JSONObject())
                 .put("seatCapabilities", new JSONObject()).put("errors", new JSONArray())
                 .put("updatedAtMs", System.currentTimeMillis());
+        VehicleIdentity.Info id = resolveIdentity();
+        if (id != null) {
+            if (!id.brand.isEmpty()) j.put("brand", id.brand);
+            if (!id.model.isEmpty()) j.put("model", id.model);
+            if (!id.vehicleType.isEmpty()) j.put("vehicleType", id.vehicleType);
+            if (!id.projectCode.isEmpty()) j.put("projectCode", id.projectCode);
+            if (!id.displayName.isEmpty()) j.put("displayName", id.displayName);
+        }
+        return j;
     }
 
     private JSONObject unavailable(String reason) {
