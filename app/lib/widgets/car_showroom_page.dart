@@ -28,6 +28,8 @@ class _PaintOption {
 
 /// 领克灰（参照领克官方展厅 CarPaint_Grey 暮云灰/金属银灰，带微妙冷蓝金属调）。
 const Color kShowroomGreyPaint = Color(0xFF6B737C);
+// 01 参考图中的中性金属灰，与 05 原有偏蓝的灰分开配置。
+const Color kShowroom01GreyPaint = Color(0xFF404146);
 
 class _ModelOption {
   final String id;
@@ -52,7 +54,7 @@ const _paintOptions05 = [
 ];
 
 const _paintOptions01 = [
-  _PaintOption('领克灰', kShowroomGreyPaint),
+  _PaintOption('领克灰', kShowroom01GreyPaint),
   _PaintOption('珍珠白', Color(0xFFE6ECF2)),
   _PaintOption('极夜黑', Color(0xFF0A0C10)),
   _PaintOption('旷野绿', Color(0xFF2F4A3B)),
