@@ -74,6 +74,12 @@ public final class MediaAdapter {
     private boolean started;
     private String preferred="auto";
     private String lastSource="";
+    /** 仪表音源锁定状态：-1 跟随自动，6 锁定在线音乐（拒绝蓝牙串台），2 主动切到蓝牙。 */
+    private static final int CLUSTER_SOURCE_AUTO=-1;
+    private static final long ONLINE_SWITCH_GRACE_MS=4000;
+    private static final long BT_PLAY_CONFIRM_MS=1600;
+    private int clusterSourceLock=CLUSTER_SOURCE_AUTO;
+    private long lastSelectOnlineAt=Long.MIN_VALUE/2;
     private final android.content.SharedPreferences lastTrackPrefs;
     private String savedTrackKey="";
     private long lastTrackWriteAt;
@@ -84,6 +90,7 @@ public final class MediaAdapter {
     private boolean steeringMetaDirty=true;
     private JSONArray activeSources=new JSONArray();
     private final List<MediaController> observed=new ArrayList<>();
+    private final Map<MediaController,MediaController.Callback> observedCallbacks=new HashMap<>();
     /** The package of the session that is currently selected (logging only). */
     private String loggedSource="";
     /** Whether the mirrored steering session is active (logging only). */
@@ -164,29 +171,71 @@ public final class MediaAdapter {
         }
         return labelValue;
     }
-    public void setPreferredPackage(String value){preferred=value==null||value.isEmpty()?"auto":value;start();}
-    private final MediaController.Callback callback=new MediaController.Callback(){
-        public void onMetadataChanged(MediaMetadata m){
-            artworkDirty=true;steeringMetaDirty=true;
-            // 仅在曲目切换、封面真正变化或首次补齐时通知原车刷新 URI：metadata 会频繁回调，
-            // 同图反复递增版本会导致原车重复落盘下载。
-            syncArtworkMetadata(m,false);
-            noteMetadata(m);choose();changed.run();
-        }
-        // choose() already synchronizes the selected source, including switches.
-        public void onPlaybackStateChanged(PlaybackState s){
-            // 传输控制到底有没有落地，唯一的证据就在这条回调里。
-            if(effects.observe(fingerprint()))UniLog.i(LogTags.MEDIA,"传输控制已落地","source",controller==null?"":controller.getPackageName());
-            choose();changed.run();
-        }
-        public void onExtrasChanged(Bundle extras){syncSteeringSession();changed.run();}
-        // 「收藏 / 播放模式」有自己专属的会话回调：那个回调只跟着**选中**的会话走，
-        // 共用这个回调会把别的播放器的评分也当成当前曲目的收藏态。
-        public void onSessionDestroyed(){
-            try{select(manager.getActiveSessions(listener));}catch(SecurityException e){authorized=false;select(null);}
-            changed.run();
-        }
-    };
+    public void setPreferredPackage(String value){
+        preferred=value==null||value.isEmpty()?"auto":value;
+        if(MediaSourcePolicy.isBluetoothSource(preferred))clusterSourceLock=DimMediaBridge.SOURCE_BLUETOOTH;
+        else if(isOnlinePlayer(preferred))clusterSourceLock=DimMediaBridge.SOURCE_ONLINE;
+        else if("auto".equals(preferred))clusterSourceLock=CLUSTER_SOURCE_AUTO;
+        officialBridge.setOnlineLocked(isOnlineLocked());
+        start();
+    }
+    private boolean isOnlineLocked(){
+        return clusterSourceLock==DimMediaBridge.SOURCE_ONLINE
+            ||MediaSourcePolicy.isExplicitOnline(preferred,context.getPackageName());
+    }
+    private static boolean isActivelyPlaying(String pkg,PlaybackState p){
+        if(p==null)return false;
+        int state=p.getState();
+        if(state==PlaybackState.STATE_PLAYING)return true;
+        // 在线音乐切歌缓冲期间短暂处于 BUFFERING/CONNECTING，仍视为当前正在播的在线源，
+        // 避免蓝牙在这几百毫秒内趁机抢占焦点导致仪表随机串台。
+        return !MediaSourcePolicy.isBluetoothSource(pkg)
+            &&(state==PlaybackState.STATE_BUFFERING||state==PlaybackState.STATE_CONNECTING);
+    }
+    private MediaController.Callback createSessionCallback(final MediaController source){
+        return new MediaController.Callback(){
+            @Override public void onMetadataChanged(MediaMetadata m){
+                boolean selected=controller!=null&&controller.getSessionToken().equals(source.getSessionToken());
+                if(MediaSourcePolicy.isBluetoothSource(source.getPackageName())&&!selected){
+                    if(isOnlineLocked()||(controller!=null&&isOnlinePlayer(controller.getPackageName())&&isActivelyPlaying(controller.getPackageName(),controller.getPlaybackState()))){
+                        officialBridge.defendOnlineSource();
+                    }
+                    choose();changed.run();
+                    return;
+                }
+                if(selected){
+                    artworkDirty=true;steeringMetaDirty=true;
+                    // 仅在曲目切换、封面真正变化或首次补齐时通知原车刷新 URI：metadata 会频繁回调，
+                    // 同图反复递增版本会导致原车重复落盘下载。
+                    syncArtworkMetadata(m,false);
+                    noteMetadata(m);
+                }
+                choose();changed.run();
+            }
+            // choose() already synchronizes the selected source, including switches.
+            @Override public void onPlaybackStateChanged(PlaybackState s){
+                boolean selected=controller!=null&&controller.getSessionToken().equals(source.getSessionToken());
+                if(selected&&effects.observe(fingerprint()))UniLog.i(LogTags.MEDIA,"传输控制已落地","source",controller==null?"":controller.getPackageName());
+                if(MediaSourcePolicy.isBluetoothSource(source.getPackageName())&&!selected){
+                    if(isOnlineLocked()||(controller!=null&&isOnlinePlayer(controller.getPackageName())&&isActivelyPlaying(controller.getPackageName(),controller.getPlaybackState()))){
+                        officialBridge.defendOnlineSource();
+                    }
+                }
+                choose();changed.run();
+            }
+            @Override public void onExtrasChanged(Bundle extras){
+                if(controller!=null&&controller.getSessionToken().equals(source.getSessionToken())){
+                    syncSteeringSession();changed.run();
+                }
+            }
+            // 「收藏 / 播放模式」有自己专属的会话回调：那个回调只跟着**选中**的会话走，
+            // 共用这个回调会把别的播放器的评分也当成当前曲目的收藏态。
+            @Override public void onSessionDestroyed(){
+                try{select(manager.getActiveSessions(listener));}catch(SecurityException e){authorized=false;select(null);}
+                changed.run();
+            }
+        };
+    }
     private final MediaSessionManager.OnActiveSessionsChangedListener sessions=new MediaSessionManager.OnActiveSessionsChangedListener(){
         public void onActiveSessionsChanged(List<MediaController> list){select(list);changed.run();}
     };
@@ -238,8 +287,13 @@ public final class MediaAdapter {
                 onSteeringAction("dim",action);
             }
             @Override public void onDimSource(int sourceType){
-                // 仪表把音源切成在线音乐：把焦点要回当前播放器，仪表和桌面还是同一首。
-                if(sourceType==DimMediaBridge.SOURCE_ONLINE&&controller!=null)officialBridge.claimCurrent();
+                // 仪表把音源切成在线音乐：锁定在线音乐源并暂停蓝牙，切回/抢回当前在线播放器焦点；
+                // 仪表主动切到蓝牙音乐：解除在线锁定并交回蓝牙会话。
+                if(sourceType==DimMediaBridge.SOURCE_ONLINE){
+                    selectOnline(lastTrackPrefs.getString("lastOnlineSource",""));
+                }else if(sourceType==DimMediaBridge.SOURCE_BLUETOOTH){
+                    selectBluetooth();
+                }
                 changed.run();
             }
         });
@@ -301,7 +355,10 @@ public final class MediaAdapter {
         return started;
     }
     private void select(List<MediaController> list){
-        for(MediaController c:observed)c.unregisterCallback(callback);
+        for(Map.Entry<MediaController,MediaController.Callback> entry:observedCallbacks.entrySet()){
+            try{entry.getKey().unregisterCallback(entry.getValue());}catch(RuntimeException ignored){}
+        }
+        observedCallbacks.clear();
         observed.clear();
         activeSources=new JSONArray();
         if(list!=null)for(MediaController c:list)if(!context.getPackageName().equals(c.getPackageName()))observed.add(c);
@@ -310,7 +367,11 @@ public final class MediaAdapter {
         choose();
         // Observe every session: a player's state can change without the
         // active-session list changing, including paused -> playing.
-        for(MediaController c:observed)c.registerCallback(callback,handler);
+        for(MediaController c:observed){
+            MediaController.Callback cb=createSessionCallback(c);
+            observedCallbacks.put(c,cb);
+            c.registerCallback(cb,handler);
+        }
     }
 
     /**
@@ -350,15 +411,33 @@ public final class MediaAdapter {
             activeSources=new JSONArray();
             String[] packages=new String[observed.size()];boolean[] playing=new boolean[observed.size()];
             boolean[] metadata=new boolean[observed.size()],current=new boolean[observed.size()];
+            boolean onlineSessionExists=false,onlineActivelyPlaying=false,bluetoothActivelyPlaying=false;
             for(int i=0;i<observed.size();i++){
                 MediaController c=observed.get(i);PlaybackState p=c.getPlaybackState();
-                packages[i]=c.getPackageName();playing[i]=p!=null&&p.getState()==PlaybackState.STATE_PLAYING;
+                packages[i]=c.getPackageName();playing[i]=isActivelyPlaying(packages[i],p);
                 MediaMetadata m=c.getMetadata();String title=m==null?null:m.getString(MediaMetadata.METADATA_KEY_TITLE);
                 metadata[i]=title!=null&&!title.trim().isEmpty();
                 current[i]=controller!=null&&controller.getSessionToken().equals(c.getSessionToken());
+                if(isOnlinePlayer(packages[i])){
+                    onlineSessionExists=true;
+                    if(playing[i])onlineActivelyPlaying=true;
+                }else if(MediaSourcePolicy.isBluetoothSource(packages[i])&&playing[i]){
+                    bluetoothActivelyPlaying=true;
+                }
                 try{activeSources.put(new JSONObject().put("package",packages[i]).put("playing",playing[i]));}catch(Exception ignored){}
             }
-            int selected=MediaSourcePolicy.selectSessions(preferred,lastSource,packages,playing,metadata,current);
+            boolean withinOnlineGrace=onlineSwitchController!=null
+                ||(SystemClock.elapsedRealtime()-lastSelectOnlineAt)<ONLINE_SWITCH_GRACE_MS;
+            if(MediaSourcePolicy.shouldReleaseOnlineLock(
+                    clusterSourceLock==DimMediaBridge.SOURCE_ONLINE,
+                    MediaSourcePolicy.isExplicitOnline(preferred,context.getPackageName()),
+                    onlineSessionExists,onlineActivelyPlaying,bluetoothActivelyPlaying,withinOnlineGrace)){
+                clusterSourceLock=CLUSTER_SOURCE_AUTO;
+                officialBridge.setOnlineLocked(false);
+                UniLog.i(LogTags.MEDIA,"自动解除在线音源锁定","onlineSessionExists",onlineSessionExists,"bluetoothPlaying",bluetoothActivelyPlaying);
+            }
+            boolean excludeBluetooth=isOnlineLocked();
+            int selected=MediaSourcePolicy.selectSessions(preferred,lastSource,packages,playing,metadata,current,excludeBluetooth);
             MediaController next=selected>=0?observed.get(selected):null;
             MediaController switching=onlineSwitchController;
             if(switching!=null){
@@ -403,8 +482,8 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         if(source.equals(loggedSource))return;
         String previous=loggedSource;
         loggedSource=source;
-        if(source.isEmpty())UniLog.i(LogTags.MEDIA,"媒体会话已断开","previous",previous);
-        else UniLog.i(LogTags.MEDIA,"媒体会话已连接","source",source,"previous",previous,"sessions",sessions);
+        if(source.isEmpty())UniLog.i(LogTags.MEDIA,"媒体会话已断开","previous",previous,"preferred",preferred,"lock",clusterSourceLock);
+        else UniLog.i(LogTags.MEDIA,"媒体会话已连接","source",source,"previous",previous,"sessions",sessions,"preferred",preferred,"lock",clusterSourceLock);
     }
     /** Logs the metadata of the session that reported it. */
     private void noteMetadata(MediaMetadata m){
@@ -484,30 +563,67 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         lastInjectKind=SteeringKeyPolicy.kind(action);
         lastInjectAt=SystemClock.elapsedRealtime();
     }
-    private static boolean isOnlinePlayer(String source){
-        return NeteaseMediaAdapter.PACKAGE.equals(source)||"com.tencent.qqmusiccar".equals(source)||"com.tencent.qqmusic".equals(source);
+    private boolean isOnlinePlayer(String source){
+        return MediaSourcePolicy.isOnlineSource(source,context.getPackageName());
+    }
+    private MediaController findOnlineController(String requested){
+        String[] candidates={
+            MediaSourcePolicy.isExplicitOnline(preferred,context.getPackageName())?preferred:"",
+            isOnlinePlayer(requested)?requested:"",
+            lastTrackPrefs.getString("lastOnlineSource","")
+        };
+        for(String pkg:candidates){
+            if(!isOnlinePlayer(pkg))continue;
+            for(MediaController c:observed){
+                if(pkg.equals(c.getPackageName()))return c;
+            }
+        }
+        // 回退到当前已在播放或已有的任意在线音乐会话。
+        for(MediaController c:observed){
+            if(isOnlinePlayer(c.getPackageName())&&isActivelyPlaying(c.getPackageName(),c.getPlaybackState()))return c;
+        }
+        for(MediaController c:observed){
+            if(isOnlinePlayer(c.getPackageName()))return c;
+        }
+        return null;
     }
     private boolean selectOnline(String source){
-        if(!isOnlinePlayer(source))return false;
-        clearOnlineSwitch(false);
+        clusterSourceLock=DimMediaBridge.SOURCE_ONLINE;
+        lastSelectOnlineAt=SystemClock.elapsedRealtime();
+        officialBridge.setOnlineLocked(true);
+        // 仪表选了在线音乐：先暂停蓝牙播放，避免手机 A2DP 继续发状态抢仪表焦点。
         for(MediaController candidate:observed){
-            if(!source.equals(candidate.getPackageName()))continue;
-            onlineSwitchController=candidate;onlineSwitchSource=source;onlineSwitchAttempts=0;
-            lastCover=null;lastCoverKey="";coverData="";artworkDirty=true;steeringMetaDirty=true;
-            controller=candidate;netease.setController(candidate);actions.setController(candidate);lastSource=source;
-            syncArtworkMetadata(candidate.getMetadata(),true);
-            syncSteeringSession();officialBridge.claimCurrent();
-            dispatchOnlinePlay(candidate);
-            handler.removeCallbacks(onlineSwitchRetry);
-            handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
-            changed.run();
-            return true;
+            if(MediaSourcePolicy.isBluetoothSource(candidate.getPackageName()))pauseController(candidate);
         }
-        return false;
+        clearOnlineSwitch(false);
+        MediaController target=findOnlineController(source);
+        if(target==null){
+            choose();
+            officialBridge.claimCurrent();
+            changed.run();
+            return false;
+        }
+        String resolved=target.getPackageName();
+        onlineSwitchController=target;onlineSwitchSource=resolved;onlineSwitchAttempts=0;
+        lastCover=null;lastCoverKey="";coverData="";artworkDirty=true;steeringMetaDirty=true;
+        controller=target;netease.setController(target);actions.setController(target);lastSource=resolved;
+        if(!resolved.equals(lastTrackPrefs.getString("lastOnlineSource",""))){
+            lastTrackPrefs.edit().putString("lastOnlineSource",resolved).apply();
+        }
+        officialBridge.setOnlineSource(resolved);
+        syncArtworkMetadata(target.getMetadata(),true);
+        syncSteeringSession();officialBridge.claimCurrent();
+        dispatchOnlinePlay(target);
+        handler.removeCallbacks(onlineSwitchRetry);
+        handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
+        changed.run();
+        return true;
     }
     private boolean selectBluetooth(){
+        clusterSourceLock=DimMediaBridge.SOURCE_BLUETOOTH;
+        officialBridge.setOnlineLocked(false);
         for(MediaController candidate:observed){
-            if(!"com.android.bluetooth".equals(candidate.getPackageName()))continue;
+            if(!MediaSourcePolicy.isBluetoothSource(candidate.getPackageName()))continue;
             MediaController previous=controller;
             if(previous!=null&&isOnlinePlayer(previous.getPackageName()))pauseController(previous);
             clearOnlineSwitch(false);
@@ -515,14 +631,18 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
             lastCover=null;lastCoverKey="";coverData="";artworkDirty=true;steeringMetaDirty=true;
             controller=candidate;netease.setController(candidate);actions.setController(candidate);lastSource=candidate.getPackageName();
             syncArtworkMetadata(candidate.getMetadata(),true);
-            syncSteeringSession();officialBridge.claimCurrent();
-            dispatchOnlinePlay(candidate);
+            syncSteeringSession();
+            dispatchBluetoothPlay(candidate);
             handler.removeCallbacks(onlineSwitchRetry);
             handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
             changed.run();
             return true;
         }
         return false;
+    }
+    private void dispatchBluetoothPlay(MediaController target){
+        if(officialBridge.sendInternalControl("play",()->dispatchOnlinePlay(target)))return;
+        dispatchOnlinePlay(target);
     }
     private void pauseController(MediaController target){
         try{
@@ -621,21 +741,25 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         // creates a competing media-button session and can steal wheel keys
         // after the phone reconnects. Respect an actively playing Bluetooth
         // session even when the UI is pinned to a paused online player.
-        boolean bluetoothSelected=controller!=null&&"com.android.bluetooth".equals(controller.getPackageName());
+        boolean onlineLocked=isOnlineLocked();
+        officialBridge.setOnlineLocked(onlineLocked);
+        boolean bluetoothSelected=controller!=null&&MediaSourcePolicy.isBluetoothSource(controller.getPackageName());
         boolean bluetoothPlaying=false;
         for(MediaController candidate:observed){
-            if(!"com.android.bluetooth".equals(candidate.getPackageName()))continue;
+            if(!MediaSourcePolicy.isBluetoothSource(candidate.getPackageName()))continue;
             PlaybackState state=candidate.getPlaybackState();
             if(state!=null&&state.getState()==PlaybackState.STATE_PLAYING){bluetoothPlaying=true;break;}
         }
         PlaybackState selectedState=controller==null?null:controller.getPlaybackState();
         if(bluetoothSelected){
-            officialBridge.update(controller);
+            if(!onlineLocked)officialBridge.update(controller);
             steeringSession.setActive(false);
+            noteSteering(false);
             return;
         }
         boolean onlineSwitchActive=onlineSwitchController!=null;
-        if(!onlineSwitchActive&&bluetoothPlaying&&(selectedState==null||selectedState.getState()!=PlaybackState.STATE_PLAYING)){
+        boolean selectedActive=controller!=null&&isActivelyPlaying(controller.getPackageName(),selectedState);
+        if(!onlineLocked&&!onlineSwitchActive&&bluetoothPlaying&&!selectedActive){
             officialBridge.update(null);
             steeringSession.setActive(false);
             return;
@@ -1058,10 +1182,41 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
             else UniLog.fail(LogTags.MEDIA,"media/transport","action",action,"route","netease","reason","rejected");
             return accepted;
         }
+        if(MediaSourcePolicy.isBluetoothSource(controller.getPackageName())){
+            String resolved=resolveBluetoothAction(action,controller.getPlaybackState());
+            if(!resolved.isEmpty()){
+                final MediaController target=controller;
+                boolean dispatched=officialBridge.sendInternalControl(resolved,
+                    ()->fallbackBluetoothCommand(target,action,positionMs,wantsPlay));
+                if(dispatched){
+                    armEffect(action);
+                    if(wantsPlay)schedulePlayFallback(target,BT_PLAY_CONFIRM_MS);
+                    UniLog.done(LogTags.MEDIA,"media/transport","action",action,"resolved",resolved,"route","oem-internal","source",target.getPackageName());
+                    return true;
+                }
+            }
+        }
         if(transport(action,positionMs)){armEffect(action);if(wantsPlay)schedulePlayFallback(controller);return true;}
         // 播放器没有可用的传输控制，或者根本不暴露 SKIP_TO_NEXT（酷狗车机版）：
         // 先走它自己的广播，再退回按键注入。
         return relayKey(action);
+    }
+    private static String resolveBluetoothAction(String action,PlaybackState p){
+        if("play".equals(action)||"pause".equals(action)||"next".equals(action)||"previous".equals(action))return action;
+        if("toggle-play".equals(action)){
+            boolean playing=p!=null&&p.getState()==PlaybackState.STATE_PLAYING;
+            return playing?"pause":"play";
+        }
+        return "";
+    }
+    private void fallbackBluetoothCommand(MediaController target,String action,long positionMs,boolean wantsPlay){
+        if(controller==null||!controller.getSessionToken().equals(target.getSessionToken()))return;
+        if(transport(action,positionMs)){
+            armEffect(action);
+            if(wantsPlay)schedulePlayFallback(target);
+            return;
+        }
+        relayKey(action);
     }
     /**
      * 同一类指令上一把超时没动：这次直接换按键注入，不再走传输控制。
@@ -1158,8 +1313,11 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         return false;
     }
     private void schedulePlayFallback(MediaController target){
+        schedulePlayFallback(target,PLAY_CONFIRM_MS);
+    }
+    private void schedulePlayFallback(MediaController target,long delayMs){
         pendingPlayToken=target.getSessionToken();pendingPlaySource=target.getPackageName();pendingPlayStage=0;
-        handler.removeCallbacks(playFallback);handler.postDelayed(playFallback,PLAY_CONFIRM_MS);
+        handler.removeCallbacks(playFallback);handler.postDelayed(playFallback,delayMs);
     }
     private void clearPlayFallback(){
         handler.removeCallbacks(playFallback);pendingPlayToken=null;pendingPlaySource="";pendingPlayStage=0;

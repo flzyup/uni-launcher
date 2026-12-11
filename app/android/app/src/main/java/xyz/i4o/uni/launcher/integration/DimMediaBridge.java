@@ -48,6 +48,8 @@ final class DimMediaBridge{
         void onDimSource(int sourceType);
     }
     private static final String ENTRY="com.ecarx.xui.adaptapi.diminteraction.DimInteraction";
+    /** IMediaInteraction.SOURCE_TYPE_BT。 */
+    static final int SOURCE_BLUETOOTH=2;
     /** IMediaInteraction.SOURCE_TYPE_ONLINE。 */
     static final int SOURCE_ONLINE=6;
     private static final long RETRY_MS=3000;
