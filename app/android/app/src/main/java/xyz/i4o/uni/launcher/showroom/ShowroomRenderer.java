@@ -754,25 +754,27 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         float pulse = 0.85f + 0.15f * (float) Math.sin(time * 1.7f);
         switch (id) {
             case CarMesh.PAINT: {
-                // 车漆：领克灰(2021 款「天空灰」中性银灰金属漆)、珍珠白(通透珠光白)、
-                // 极夜黑(深邃高亮金属黑)、旷野绿(深墨绿金属漆)。按亮度分档给
-                // 漫反射/粗糙度/金属度/清漆，白漆降金属度、黑漆提清漆。
+                // 参照领克官方展厅 CarPaint_Grey / CarPaint_White / CarPaint_Black 校准三档车漆：
+                // · 白（极昼白）：压低漫反射倍率避免引擎盖 248 过曝拍平，留出顶面到侧面的立体冷白过渡
+                // · 黑（暗夜黑）：压暗底漆、降粗糙度与金属度，杜绝整车发灰成炭灰，只保留锐利清漆反光带
+                // · 灰/绿金属漆：提高金属度与清漆对比，呈现正视通透、掠射沉稳的金属漆 Flop 质感
                 float luma = paint[0] * 0.2126f + paint[1] * 0.7152f + paint[2] * 0.0722f;
-                float isWhite = clamp((luma - 0.45f) / 0.35f, 0f, 1f);
-                float isBlack = clamp((0.025f - luma) / 0.020f, 0f, 1f);
-                float diffK = lerp(1.02f, 1.24f, isWhite) * lerp(1.0f, 0.85f, isBlack);
-                float rough = lerp(0.28f, 0.34f, isWhite) * lerp(1.0f, 0.72f, isBlack);
-                float metal = lerp(0.42f, 0.06f, isWhite) * lerp(1.0f, 0.50f, isBlack);
-                float coat = lerp(0.84f, 0.68f, isWhite) + isBlack * 0.24f;
-                GLES20.glUniform3f(uBase, paint[0], paint[1], paint[2]);
+                float isWhite = clamp((luma - 0.42f) / 0.30f, 0f, 1f);
+                float isBlack = clamp((0.025f - luma) / 0.018f, 0f, 1f);
+                float diffK = lerp(lerp(0.96f, 0.84f, isWhite), 0.35f, isBlack);
+                float rough = lerp(lerp(0.24f, 0.26f, isWhite), 0.05f, isBlack);
+                float metal = lerp(lerp(0.56f, 0.05f, isWhite), 0.04f, isBlack);
+                float coat = lerp(lerp(0.88f, 0.82f, isWhite), 0.42f, isBlack);
+                float baseScale = lerp(1.0f, 0.40f, isBlack);
+                GLES20.glUniform3f(uBase, paint[0] * baseScale, paint[1] * baseScale, paint[2] * baseScale);
                 GLES20.glUniform4f(uMat, diffK, rough, metal, coat);
                 GLES20.glUniform3f(uEmit, 0, 0, 0);
                 break;
             }
             case CarMesh.GLASS:
-                // 官网同款深熏黑隐私车窗与全景天窗，表面如黑玉般干净利落
-                GLES20.glUniform3f(uBase, 0.003f, 0.005f, 0.008f);
-                GLES20.glUniform4f(uMat, 0.10f, 0.02f, 0.04f, 0.62f);
+                // 官网同款深熏黑隐私车窗与全景天窗，带清透棚拍高光与天光反射
+                GLES20.glUniform3f(uBase, 0.008f, 0.014f, 0.018f);
+                GLES20.glUniform4f(uMat, 0.14f, 0.02f, 0.04f, 0.95f);
                 GLES20.glUniform3f(uEmit, 0, 0, 0);
                 break;
             case CarMesh.LENS:

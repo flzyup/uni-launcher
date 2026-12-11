@@ -21,6 +21,9 @@ __pycache__/
 .DS_Store
 /build-test/
 
+# 官方展厅车模（版权素材，不入库，用 tools/showroom/fetch_showroom_model.py 拉取）
+/tools/showroom/models/
+
 # Agent workspace notes and local-only debug tooling.
 /.workbuddy/
 /tools/drag_probe.mjs

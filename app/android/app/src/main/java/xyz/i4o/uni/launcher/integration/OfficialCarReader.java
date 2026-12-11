@@ -680,6 +680,13 @@ public final class OfficialCarReader implements VehicleAdapter {
                 if (driverZone != 0) state.put("driverZone", driverZone);
             }
             readClimateAndSeatFields(fields, driverZone);
+            if (SystemClock.elapsedRealtime() - bodyProbeAt >= 600 || bodyProbeAt == 0) {
+                bodyProbeAt = SystemClock.elapsedRealtime();
+                bodyProbeJson = readBodyProbe().toString();
+            }
+            JSONObject fastBodyProbe = new JSONObject(bodyProbeJson);
+            state.put("bodyProbe", fastBodyProbe);
+            OfficialBodySignals.append(fields, fastBodyProbe, driverZone);
             // Must inspect raw hardware reads before stabilizing UI continuity so confirmation never trusts stale state.
             checkPending(fields);
             boolean hasPending = pending != null;

@@ -109,10 +109,20 @@ final class ShowroomShaders {
             + "  vec3 c=(diff+specBase+flakeSpec)*(1.0-coatAmt*0.65)+coat+vec3(coatSpec)+uEmit;\n"
             + "  c=aces(c*uExposure);\n"
             + "  c=pow(c,vec3(1.0/2.2));\n"
-            // 半透明玻璃（uAlpha < 1.0）：车窗深熏黑(0.70)，灯罩清澈(0.20)，掠射角自然加深
-            + "  float a=uAlpha<0.99?clamp(mix(uAlpha,0.92,pow(1.0-nv,2.4)),0.16,0.92):1.0;\n"
-            + "  if(uMirror>0.5)a*=0.22*exp(vWorld.y*2.8);\n"
-            + "  gl_FragColor=vec4(c*a,a);\n"
+            // 半透明玻璃（uAlpha < 1.0）：车窗深熏黑(0.70)，灯罩清澈(0.20)，掠射角自然加深；
+            // 物理上表层镜面反射直接叠加在透射之上，控制适度强度避免暗夜模式下发白发雾。
+            + "  if(uAlpha<0.99){\n"
+            + "    float glassF=mix(0.05,0.65,pow(1.0-nv,3.6));\n"
+            + "    vec3 glassRefl=aces((coatEnv*glassF*uMat.w*0.24+vec3(coatSpec*0.75))*specAo*uExposure);\n"
+            + "    glassRefl=pow(glassRefl,vec3(1.0/2.2));\n"
+            + "    float a=clamp(mix(uAlpha,0.92,pow(1.0-nv,2.4)),0.16,0.92);\n"
+            + "    if(uMirror>0.5)a*=0.22*exp(vWorld.y*2.8);\n"
+            + "    gl_FragColor=vec4(clamp(c*a+glassRefl*(1.0-a*0.55),0.0,1.0),a);\n"
+            + "  }else{\n"
+            + "    float a=1.0;\n"
+            + "    if(uMirror>0.5)a*=0.22*exp(vWorld.y*2.8);\n"
+            + "    gl_FragColor=vec4(c*a,a);\n"
+            + "  }\n"
             + "}\n";
 
     static final String FLOOR_VERTEX = ""

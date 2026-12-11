@@ -26,14 +26,8 @@ class _PaintOption {
   const _PaintOption(this.name, this.color);
 }
 
-/// 2021 款实车「天空灰」：中深中性银灰，三通道必须相等。
-/// 暴露为公开常量供回归测试锁定，防止再次被改成蓝灰、绿灰或退回偏浅值。
-///
-/// 明度经 820A / Android 9 模拟器真机取样定稿：把 #5B5B5B / #555555 /
-/// #505050 / #4A4A4A 临时做成四档色板，以 #636363 截图为基准锁定 15.8 万个
-/// 车漆像素坐标，逐档截屏比对同坐标亮度（相对基准 -3.3% / -5.8% / -7.8% /
-/// -10.2%），取 -7.8% 这档：明显变深、引擎盖高光与车门层次仍清楚、不发黑。
-const Color kShowroomGreyPaint = Color(0xFF505050);
+/// 领克灰（参照领克官方展厅 CarPaint_Grey 暮云灰/金属银灰，带微妙冷蓝金属调）。
+const Color kShowroomGreyPaint = Color(0xFF6B737C);
 
 class _ModelOption {
   final String id;
@@ -53,14 +47,14 @@ const Color kShowroom05ExplorerGreen = Color(0xFF488B28);
 const _paintOptions05 = [
   _PaintOption('探索绿', kShowroom05ExplorerGreen),
   _PaintOption('领克灰', kShowroomGreyPaint),
-  _PaintOption('珍珠白', Color(0xFFE3E7EA)),
-  _PaintOption('极夜黑', Color(0xFF14161B)),
+  _PaintOption('珍珠白', Color(0xFFE6ECF2)),
+  _PaintOption('极夜黑', Color(0xFF0A0C10)),
 ];
 
 const _paintOptions01 = [
   _PaintOption('领克灰', kShowroomGreyPaint),
-  _PaintOption('珍珠白', Color(0xFFE3E7EA)),
-  _PaintOption('极夜黑', Color(0xFF14161B)),
+  _PaintOption('珍珠白', Color(0xFFE6ECF2)),
+  _PaintOption('极夜黑', Color(0xFF0A0C10)),
   _PaintOption('旷野绿', Color(0xFF2F4A3B)),
 ];
 
@@ -671,7 +665,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
           top: Design.px(120),
           child: NativeSliceBuilder(
             valueListenable: widget.controller.native,
-            select: (n) => [n['demo'], n['body']],
+            select: (n) => [n['demo'], n['vehicle'], n['body']],
             builder: (context, native) {
               final trunkOpen = _currentDoors(native).trunk;
               return _HoldTrunkButton(

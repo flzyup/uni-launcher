@@ -55,19 +55,14 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('LYNK & CO 05'), findsOneWidget);
 
-    // 2021 款「天空灰」必须是中性灰：三通道相等。曾经误用焕新款配色球
-    // 图标的蓝调像素 (#4A5060)，经 γ=2.2 转线性后 B/R≈1.77，车渲染成蓝灰。
+    // 领克灰基准色：参照官方 CarPaint_Grey 金属银灰（带微妙冷蓝调，不发暗成黑炭也不发白）
     final argb = kShowroomGreyPaint.toARGB32();
     final red = (argb >> 16) & 0xff,
         green = (argb >> 8) & 0xff,
         blue = argb & 0xff;
-    expect(green, red, reason: '灰漆不得偏绿/偏蓝');
-    expect(blue, red, reason: '灰漆不得偏蓝');
-    // 明度锁定：#636363 偏浅、#4A5060 偏蓝都曾被打回；#505050 是 820A 模拟器
-    // 四档灰阶取样定稿值，允许 ±8 微调，但不得退回偏浅或压到发黑。
-    expect(red, greaterThanOrEqualTo(0x48),
-        reason: '灰漆不得压到发黑');
-    expect(red, lessThanOrEqualTo(0x58), reason: '灰漆不得退回偏浅');
+    expect(red, inInclusiveRange(0x60, 0x88));
+    expect(green, greaterThanOrEqualTo(red));
+    expect(blue, greaterThanOrEqualTo(green));
     await t.tap(find.byKey(const ValueKey('paint-珍珠白')));
     await t.tap(find.byKey(const ValueKey('paint-探索绿')));
     await t.pumpAndSettle();
@@ -148,5 +143,74 @@ void main() {
     await t.longPress(find.byKey(const ValueKey('showroom-badge')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('showroom-door-debug')), findsOneWidget);
+  });
+
+  testWidgets('live vehicle 5-door signals update showroom open/close states',
+      (t) async {
+    final (c, g) = await boot(t);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    Map<String, dynamic> field(bool open) => {
+          'valid': true,
+          'value': open,
+          'updatedAtMs': now,
+        };
+
+    // 切到非演示（实车）模式，推入 5 门组合状态：左前 + 右后 + 尾门打开
+    g.stream.add({
+      ...g.state,
+      'demo': false,
+      'vehicle': {
+        'connected': true,
+        'fields': {
+          'doorFrontLeft': field(true),
+          'doorFrontRight': field(false),
+          'doorRearLeft': field(false),
+          'doorRearRight': field(true),
+          'tailgateOpen': field(true),
+        },
+      },
+    });
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('showroom-door-debug')), findsNothing);
+    expect(find.text('未关：左前门 · 右后门 · 尾门'), findsOneWidget);
+    expect(find.text('长按关尾门'), findsOneWidget);
+
+    // 5 门全部打开
+    g.stream.add({
+      ...g.state,
+      'demo': false,
+      'vehicle': {
+        'connected': true,
+        'fields': {
+          'doorFrontLeft': field(true),
+          'doorFrontRight': field(true),
+          'doorRearLeft': field(true),
+          'doorRearRight': field(true),
+          'tailgateOpen': field(true),
+        },
+      },
+    });
+    await t.pumpAndSettle();
+    expect(find.text('未关：左前门 · 右前门 · 左后门 · 右后门 · 尾门'), findsOneWidget);
+
+    // 5 门全部关闭，提示自动收起
+    g.stream.add({
+      ...g.state,
+      'demo': false,
+      'vehicle': {
+        'connected': true,
+        'fields': {
+          'doorFrontLeft': field(false),
+          'doorFrontRight': field(false),
+          'doorRearLeft': field(false),
+          'doorRearRight': field(false),
+          'tailgateOpen': field(false),
+        },
+      },
+    });
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-door-alert')), findsNothing);
+    expect(find.text('长按开尾门'), findsOneWidget);
   });
 }
