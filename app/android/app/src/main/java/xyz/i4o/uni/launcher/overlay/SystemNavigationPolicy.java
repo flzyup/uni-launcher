@@ -13,6 +13,33 @@ public final class SystemNavigationPolicy {
     private static final String SAVED="uniSystemNavSaved", APPLIED="uniSystemNavApplied";
     private SystemNavigationPolicy(){}
     public static boolean granted(Context c){return c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")==PackageManager.PERMISSION_GRANTED;}
+    /** Returns true when a {@code policy_control} rule hides the navigation bar for {@code packageName}. */
+    public static boolean isHiddenByPolicy(String policy,String packageName){
+        if(policy==null||policy.isEmpty())return false;
+        for(String part:policy.split(":")){
+            if(part.isEmpty())continue;
+            String value=null;
+            if(part.startsWith("immersive.full="))value=part.substring("immersive.full=".length());
+            else if(part.startsWith("immersive.navigation="))value=part.substring("immersive.navigation=".length());
+            if(value==null||value.isEmpty())continue;
+            boolean matchesAll=false,excluded=false,explicitInclude=false;
+            for(String rawToken:value.split(",")){
+                String token=rawToken.trim();
+                if("*".equals(token))matchesAll=true;
+                else if(packageName!=null&&token.equals("-"+packageName))excluded=true;
+                else if(packageName!=null&&token.equals(packageName))explicitInclude=true;
+            }
+            if((matchesAll&&!excluded)||explicitInclude)return true;
+        }
+        return false;
+    }
+    /** True when either our preference or the active system {@code policy_control} hides the OEM nav bar. */
+    public static boolean isEffectivelyHidden(Context c,SharedPreferences p){
+        if(p!=null&&p.getBoolean("systemNavigationHidden",false))return true;
+        try{
+            return isHiddenByPolicy(Settings.Global.getString(c.getContentResolver(),"policy_control"),c.getPackageName());
+        }catch(RuntimeException ignored){return false;}
+    }
     public static boolean setHidden(Context c,SharedPreferences p,boolean hidden){
         if(!granted(c)){UniLog.w(LogTags.SYS,"未授予 WRITE_SECURE_SETTINGS，无法管理原有导航栏","hidden",hidden);UniLog.skip(LogTags.SYS,"sys/nav-policy","hidden",hidden,"reason","permission");return false;}
         try{

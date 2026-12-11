@@ -624,22 +624,29 @@ public final class MainActivity extends FlutterActivity {
             // 136px OEM bar after a virtual-display focus change. Stable insets
             // retain the reservation even when content/system insets become 0.
             if(insets!=null&&insets.getStableInsetBottom()>0)reservedBottomPx=insets.getStableInsetBottom();
+            JSONObject dockSnapshot=GlobalDockService.snapshot(this,overlayAllowed());
+            boolean globalDockActive=dockSnapshot.optBoolean("enabled",false)
+                &&dockSnapshot.optBoolean("running",false)
+                &&dockSnapshot.optBoolean("visible",false);
+            boolean systemNavHidden=SystemNavigationPolicy.isEffectivelyHidden(this,rt.prefs());
+            boolean navHidden=rt.prefs().getBoolean("hideNavigation",false)||systemNavHidden;
             if(content!=null&&content.getHeight()>0){
                 int usable=content.getHeight();
                 android.util.DisplayMetrics real=realMetrics();
-                if(!rt.prefs().getBoolean("hideNavigation",false)&&!rt.prefs().getBoolean("systemNavigationHidden",false)
-                    &&real.heightPixels>reservedBottomPx)
+                if(!navHidden&&real.heightPixels>reservedBottomPx)
                     usable=Math.min(usable,real.heightPixels-reservedBottomPx);
-                if(rt.prefs().getBoolean("globalDockEnabled",false)){
+                if(globalDockActive){
                     usable=Math.min(usable,xyz.i4o.uni.launcher.overlay.WorkspacePolicy.dockTop(this,rt.prefs()));
                 }
-                state.put("contentHeightPx",content.getHeight()).put("viewportHeightPx",usable).put("reservedBottomPx",reservedBottomPx);
+                state.put("contentHeightPx",content.getHeight())
+                    .put("viewportHeightPx",usable)
+                    .put("reservedBottomPx",navHidden?0:reservedBottomPx);
             }
             long d2=android.os.SystemClock.elapsedRealtimeNanos();
             state.put("initialSettings",initialSettings)
-                .put("systemNavigationHidden",rt.prefs().getBoolean("systemNavigationHidden",false))
+                .put("systemNavigationHidden",systemNavHidden)
                 .put("systemNavigationGranted",navGranted())
-                .put("globalDock",GlobalDockService.snapshot(this,overlayAllowed()));
+                .put("globalDock",dockSnapshot);
             long d3=android.os.SystemClock.elapsedRealtimeNanos();
             splitInsetsMs=(d1-d0)/1000000L;splitGeometryMs=(d2-d1)/1000000L;splitDockMs=(d3-d2)/1000000L;
         }catch(Exception e){UniLog.e(LogTags.APP,"窗口快照失败",e);}
