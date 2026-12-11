@@ -48,6 +48,26 @@ void main() {
     // filter graph. This was the one-frame corruption seen on the 820A.
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(BackdropFilter), findsOneWidget);
+
+    // Toggling AdaptiveQuality lowPower on Android must keep the exact same
+    // composed ImageFilter instance so Skia never reallocates backdrop textures.
+    final lowPowerStyle = SurfaceStyle.from(
+        const Appearance(themeStyle: 'blueGlass', glass: true), true,
+        lowPower: true);
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(lowPowerStyle),
+        home: const Scaffold(
+            body: SizedBox(
+                width: 320,
+                height: 180,
+                child: GlassSurface(child: Text('low-power'))))));
+    await t.pumpAndSettle();
+    final lowPowerFilter =
+        t.widget<BackdropFilter>(find.byType(BackdropFilter).first).filter;
+    expect(identical(firstFilter, lowPowerFilter), isTrue);
+    expect(t.widget<BackdropFilter>(find.byType(BackdropFilter).first).enabled,
+        isFalse);
+
     expect(t.takeException(), isNull);
     debugDefaultTargetPlatformOverride = null;
   });
@@ -127,7 +147,7 @@ void main() {
     expect(t.hasRunningAnimations, isFalse);
   });
   testWidgets(
-      'quality fallback keeps a cheaper blur and drops the optical edge passes',
+      'quality fallback keeps glass fill but suspends backdrop sampling',
       (t) async {
     final style = SurfaceStyle.from(
         const Appearance(themeStyle: 'blueGlass', glass: true), true,
@@ -140,8 +160,12 @@ void main() {
                     selected: false,
                     onPressed: () {},
                     child: const Text('选择'))))));
-    // 降档保留实时采样（sigma 压到 4），否则玻璃会退化成不透明色块。
+    // 保留同一层 BackdropFilter 以稳定图层拓扑，但降档时不得采样背景。
     expect(find.byType(BackdropFilter), findsWidgets);
+    expect(
+        t.widgetList<BackdropFilter>(find.byType(BackdropFilter))
+            .every((filter) => !filter.enabled),
+        isTrue);
     // 光学边缘（着色器 / 放大镜环）仍然不做，那两趟才是贵的。
     expect(
         find.byWidgetPredicate((w) =>

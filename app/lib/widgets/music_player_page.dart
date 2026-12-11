@@ -404,65 +404,14 @@ class _PlayButton extends StatelessWidget {
   final VoidCallback? onTap;
   const _PlayButton({required this.playing, this.onTap});
   @override
-  Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    final enabled = onTap != null;
-    final radius = BorderRadius.circular(Design.px(36));
-    final BoxDecoration deco;
-    if (s.nocturne) {
-      deco = BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [s.accentHi, s.accentLo]),
-          boxShadow: [
-            BoxShadow(
-                color: s.accent.withValues(alpha: .10),
-                spreadRadius: Design.px(5)),
-            BoxShadow(
-                color: s.accent.withValues(alpha: .45),
-                offset: Offset(0, Design.px(16)),
-                blurRadius: Design.px(38),
-                spreadRadius: -Design.px(12))
-          ]);
-    } else if (s.liquidGlass) {
-      deco = BoxDecoration(
-          shape: BoxShape.circle,
-          color: s.accent.withValues(alpha: s.dark ? .84 : .92),
-          border: Border.all(
-              color: Colors.white.withValues(alpha: s.dark ? .28 : .52)));
-    } else {
-      deco = BoxDecoration(shape: BoxShape.circle, color: s.accent);
-    }
-    final inner = Container(
-        width: Design.px(72),
-        height: Design.px(72),
-        decoration: deco,
-        // 28 → 40：跟两侧的 34 一起放大，72 圆里不再是个小三角
-        // （用户 2026-12-03 截图指出偏小）。
-        child: Icon(playing ? Icons.pause : Icons.play_arrow,
-            size: Design.px(40),
-            color: enabled ? s.accentText : s.disabled));
-    return LiquidPress(
-        enabled: enabled,
-        child: Semantics(
-            button: true,
-            enabled: enabled,
-            label: playing ? '暂停' : '播放',
-            child: GestureDetector(
-                key: const ValueKey('music-player-toggle'),
-                onTap: onTap == null
-                    ? null
-                    : () {
-                        tapFeedback();
-                        onTap!();
-                      },
-                child: s.liquidGlass
-                    ? LiquidMaterial(
-                        radius: radius, shadow: false, child: inner)
-                    : inner)));
-  }
+  Widget build(BuildContext context) => DesignPlayButton(
+      key: const ValueKey('music-player-toggle'),
+      playing: playing,
+      onTap: onTap,
+      size: Design.px(72),
+      iconSize: Design.px(40),
+      strongGlow: true,
+      tooltip: false);
 }
 
 /// `.lyr`：318 高、左侧 2px 渐变竖线、上下渐隐，当前句放大发光。
@@ -610,6 +559,7 @@ class _SourcePill extends StatelessWidget {
                   borderRadius: radius,
                   child: content));
           return LiquidPress(
+              borderRadius: radius,
               child: s.liquidGlass
                   ? LiquidMaterial(radius: radius, shadow: false, child: ink)
                   : DecoratedBox(

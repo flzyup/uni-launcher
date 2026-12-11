@@ -77,9 +77,15 @@ void paintSpectrum(Canvas canvas, Size size,
     required Color accent,
     required Color edge,
     required String style,
-    int count = spectrumBandCount}) {
+    int count = spectrumBandCount,
+    bool ambientHero = false}) {
   if (size.isEmpty || size.height < 2) return;
   final n = count.clamp(4, 64);
+  if (ambientHero) {
+    _paintAmbientHeroSpectrum(canvas, size,
+        levels: levels, accent: accent, style: style, count: n);
+    return;
+  }
   final step = size.width / n;
   final width = (step * .56).clamp(1.0, 9.0);
   final track = Paint()..color = edge.withValues(alpha: .5);
@@ -152,6 +158,173 @@ void paintSpectrum(Canvas canvas, Size size,
         x, mirror ? (size.height - h) / 2 : size.height - h, width, h);
     canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(1)),
         ink);
+  }
+}
+
+/// Wallpaper-blended ambient visualizer for the Negative-One hero stage:
+/// translucent glass-lit bars/contours with soft mirrored reflection and no
+/// harsh opaque idle tracks, so the wallpaper shines seamlessly through.
+void _paintAmbientHeroSpectrum(Canvas canvas, Size size,
+    {required List<double> levels,
+    required Color accent,
+    required String style,
+    required int count}) {
+  final mirror = style == 'mirror';
+  final step = size.width / count;
+  final width = (step * .42).clamp(2.0, 7.5);
+  final baseline = mirror ? size.height / 2 : size.height * .72;
+  final upMax = baseline - 4;
+  final reflectMax = size.height - baseline - 4;
+  final topTip = Color.lerp(accent, Colors.white, .46)!;
+  final upPaint = Paint()
+    ..shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      stops: const [0.0, 0.45, 1.0],
+      colors: [
+        topTip.withValues(alpha: .82),
+        accent.withValues(alpha: .54),
+        accent.withValues(alpha: .10),
+      ],
+    ).createShader(Rect.fromLTWH(0, mirror ? 4 : 0, size.width,
+        mirror ? size.height - 8 : baseline));
+  final reflectPaint = Paint()
+    ..shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        accent.withValues(alpha: .24),
+        accent.withValues(alpha: .0),
+      ],
+    ).createShader(Rect.fromLTWH(0, baseline, size.width, reflectMax + 4));
+
+  // Whisper-thin luminous horizon line anchoring the visualizer/reflection to the wallpaper
+  final horizonPaint = Paint()
+    ..shader = LinearGradient(
+      colors: [
+        accent.withValues(alpha: 0),
+        topTip.withValues(alpha: .28),
+        accent.withValues(alpha: 0),
+      ],
+      stops: const [0.0, 0.5, 1.0],
+    ).createShader(Rect.fromLTWH(0, baseline - 1, size.width, 2))
+    ..strokeWidth = 1.0;
+  canvas.drawLine(
+      Offset(0, baseline), Offset(size.width, baseline), horizonPaint);
+
+  if (style == 'outline') {
+    final upSize = Size(size.width, baseline);
+    final path = buildSpectrumContour(upSize, levels, count: count);
+    final fill = Path.from(path)
+      ..lineTo(size.width, baseline)
+      ..lineTo(0, baseline)
+      ..close();
+    canvas.drawPath(
+      fill,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            accent.withValues(alpha: .24),
+            accent.withValues(alpha: .02),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, baseline)),
+    );
+    canvas.save();
+    canvas.translate(0, baseline);
+    canvas.scale(1, -(reflectMax / math.max(1.0, upMax)).clamp(0.18, 0.36));
+    canvas.translate(0, -baseline);
+    canvas.drawPath(
+      fill,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            accent.withValues(alpha: .0),
+            accent.withValues(alpha: .22),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, baseline)),
+    );
+    canvas.restore();
+    canvas.drawPath(
+      path,
+      upPaint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeJoin = StrokeJoin.round,
+    );
+    return;
+  }
+
+  if (style == 'segments') {
+    final segments = (upMax / 9.0).floor().clamp(6, 14);
+    final cell = upMax / segments;
+    final cellH = math.max(2.5, cell - 2.8);
+    final r = Radius.circular(math.min(width / 2, 1.8));
+    final maxReflectRows = (reflectMax / cell).floor();
+    for (var i = 0; i < count; i++) {
+      final raw = _bandLevel(levels, i, count);
+      final norm = (i + .5) / count;
+      final edgeTaper = math.sin(norm * math.pi).clamp(0.25, 1.0);
+      final value = raw * (0.45 + 0.55 * edgeTaper);
+      if (value <= .012) continue;
+      final x = (i + .5) * step - width / 2;
+      final lit = (value * segments).ceil().clamp(1, segments);
+      for (var j = 0; j < lit; j++) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, baseline - (j + 1) * cell, width, cellH),
+            r,
+          ),
+          upPaint,
+        );
+      }
+      final reflectLit = math.min((lit * .38).ceil(), maxReflectRows);
+      for (var j = 0; j < reflectLit; j++) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, baseline + 2 + j * cell, width, cellH),
+            r,
+          ),
+          reflectPaint,
+        );
+      }
+    }
+    return;
+  }
+
+  for (var i = 0; i < count; i++) {
+    final raw = _bandLevel(levels, i, count);
+    // Gentle center-weighted envelope so outer bars taper gracefully into wallpaper
+    final norm = (i + .5) / count;
+    final edgeTaper = math.sin(norm * math.pi).clamp(0.25, 1.0);
+    final value = raw * (0.45 + 0.55 * edgeTaper);
+    if (value <= .012) continue;
+    final x = (i + .5) * step - width / 2;
+    final radius = Radius.circular(width / 2);
+    if (mirror) {
+      final h = (value * (size.height - 8)).clamp(4.0, size.height - 8);
+      final top = (size.height - h) / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(x, top, width, h), radius),
+        upPaint,
+      );
+      continue;
+    }
+    final h = (value * upMax).clamp(3.0, upMax);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, baseline - h, width, h), radius),
+      upPaint,
+    );
+    final rh = (h * .36).clamp(2.0, reflectMax);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, baseline + 2, width, rh), radius),
+      reflectPaint,
+    );
   }
 }
 

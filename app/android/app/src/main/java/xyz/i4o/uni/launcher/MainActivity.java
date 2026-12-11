@@ -272,11 +272,12 @@ public final class MainActivity extends FlutterActivity {
                     android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
                     File dir=new File(getFilesDir(),"ota"); if(!dir.isDirectory()&&!dir.mkdirs()) throw new IllegalStateException("ota directory");
                     cleanupInstalledOta(dir);
-                    Map<String,Object> data=new HashMap<>();data.put("versionName",info.versionName);data.put("versionCode",(long)info.versionCode);data.put("sdk",android.os.Build.VERSION.SDK_INT);data.put("abis",java.util.Arrays.asList(android.os.Build.SUPPORTED_ABIS));data.put("directory",dir.getAbsolutePath());data.put("enabled",getPreferences(0).getBoolean("otaEnabledV2",false));data.put("intervalMinutes",getPreferences(0).getInt("otaIntervalMinutes",30));data.put("dismissedVersion",getPreferences(0).getInt("otaDismissedVersion",0));data.put("dismissedAt",getPreferences(0).getLong("otaDismissedAt",0));result.success(data);
+                    Map<String,Object> data=new HashMap<>();data.put("versionName",info.versionName);data.put("versionCode",(long)info.versionCode);data.put("sdk",android.os.Build.VERSION.SDK_INT);data.put("abis",java.util.Arrays.asList(android.os.Build.SUPPORTED_ABIS));data.put("directory",dir.getAbsolutePath());data.put("enabled",getPreferences(0).getBoolean("otaEnabledV2",false));data.put("intervalMinutes",getPreferences(0).getInt("otaIntervalMinutes",30));String savedChannel=getPreferences(0).getString("otaChannel","stable");data.put("channel","dev".equals(savedChannel)?"dev":"stable");data.put("dismissedVersion",getPreferences(0).getInt("otaDismissedVersion",0));data.put("dismissedAt",getPreferences(0).getLong("otaDismissedAt",0));result.success(data);
                 }
                 else if("otaDismiss".equals(call.method)){if(call.arguments instanceof Number)getPreferences(0).edit().putInt("otaDismissedVersion",((Number)call.arguments).intValue()).putLong("otaDismissedAt",System.currentTimeMillis()).apply();result.success(null);}
                 else if("otaEnabled".equals(call.method)){getPreferences(0).edit().putBoolean("otaEnabledV2",Boolean.TRUE.equals(call.arguments)).apply();result.success(null);}
                 else if("otaInterval".equals(call.method)){int minutes=call.arguments instanceof Number?((Number)call.arguments).intValue():30;if(minutes!=30&&minutes!=120&&minutes!=720&&minutes!=1440)throw new IllegalArgumentException("Invalid interval");getPreferences(0).edit().putInt("otaIntervalMinutes",minutes).apply();result.success(null);}
+                else if("otaChannel".equals(call.method)){String ch=call.arguments instanceof CharSequence?call.arguments.toString():"stable";if(!"stable".equals(ch)&&!"dev".equals(ch))throw new IllegalArgumentException("Invalid channel");getPreferences(0).edit().putString("otaChannel",ch).apply();result.success(null);}
                 else if("otaCanInstall".equals(call.method)){result.success(android.os.Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls());}
                 else if("otaInstall".equals(call.method)){
                     File f=new File(new File(getFilesDir(),"ota"),"update.apk");
@@ -631,22 +632,29 @@ public final class MainActivity extends FlutterActivity {
             // 136px OEM bar after a virtual-display focus change. Stable insets
             // retain the reservation even when content/system insets become 0.
             if(insets!=null&&insets.getStableInsetBottom()>0)reservedBottomPx=insets.getStableInsetBottom();
+            JSONObject dockSnapshot=GlobalDockService.snapshot(this,overlayAllowed());
+            boolean globalDockActive=dockSnapshot.optBoolean("enabled",false)
+                &&dockSnapshot.optBoolean("running",false)
+                &&dockSnapshot.optBoolean("visible",false);
+            boolean systemNavHidden=SystemNavigationPolicy.isEffectivelyHidden(this,rt.prefs());
+            boolean navHidden=rt.prefs().getBoolean("hideNavigation",false)||systemNavHidden;
             if(content!=null&&content.getHeight()>0){
                 int usable=content.getHeight();
                 android.util.DisplayMetrics real=realMetrics();
-                if(!rt.prefs().getBoolean("hideNavigation",false)&&!rt.prefs().getBoolean("systemNavigationHidden",false)
-                    &&real.heightPixels>reservedBottomPx)
+                if(!navHidden&&real.heightPixels>reservedBottomPx)
                     usable=Math.min(usable,real.heightPixels-reservedBottomPx);
-                if(rt.prefs().getBoolean("globalDockEnabled",false)){
+                if(globalDockActive){
                     usable=Math.min(usable,xyz.i4o.uni.launcher.overlay.WorkspacePolicy.dockTop(this,rt.prefs()));
                 }
-                state.put("contentHeightPx",content.getHeight()).put("viewportHeightPx",usable).put("reservedBottomPx",reservedBottomPx);
+                state.put("contentHeightPx",content.getHeight())
+                    .put("viewportHeightPx",usable)
+                    .put("reservedBottomPx",navHidden?0:reservedBottomPx);
             }
             long d2=android.os.SystemClock.elapsedRealtimeNanos();
             state.put("initialSettings",initialSettings)
-                .put("systemNavigationHidden",rt.prefs().getBoolean("systemNavigationHidden",false))
+                .put("systemNavigationHidden",systemNavHidden)
                 .put("systemNavigationGranted",navGranted())
-                .put("globalDock",GlobalDockService.snapshot(this,overlayAllowed()));
+                .put("globalDock",dockSnapshot);
             long d3=android.os.SystemClock.elapsedRealtimeNanos();
             splitInsetsMs=(d1-d0)/1000000L;splitGeometryMs=(d2-d1)/1000000L;splitDockMs=(d3-d2)/1000000L;
         }catch(Exception e){UniLog.e(LogTags.APP,"窗口快照失败",e);}

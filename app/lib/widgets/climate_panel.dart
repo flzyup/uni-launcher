@@ -38,6 +38,8 @@ Future<void> showClimatePanel(
                 mapOf(n['vehicle'])['climate'],
                 mapOf(n['vehicle'])['fields'],
                 mapOf(n['vehicle'])['writable'],
+                mapOf(n['vehicle'])['climateCapabilities'],
+                mapOf(n['vehicle'])['seatCapabilities'],
                 mapOf(n['vehicle'])['lastCommand'],
               ],
           builder: (context, n) {
@@ -210,7 +212,8 @@ Future<void> showClimatePanel(
                     final field = VehicleField.fromNative(n, 'blowing');
                     final mode = demo
                         ? climate['blowing'] as String?
-                        : field.value as String?;
+                        : (field.valid ? field.value : climate['blowing'])
+                            as String?;
                     final mask = airflowMask(mode);
                     final writable = climateWritable(n, 'blowing');
                     return Column(

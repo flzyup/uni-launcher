@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../theme/liquid_backdrop.dart';
 import '../theme/launcher_theme.dart';
+import 'dock_window_scope.dart';
 import 'liquid_press.dart';
 
 /// Shares material depth, preventing nested controls from blurring text in
@@ -50,33 +51,24 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
   static bool _reportedBackend = false;
   static bool _reportedShader = false;
   static final Map<bool, ui.ColorFilter> _colorFilters = {};
+  static final Map<String, ui.ImageFilter> _sharedBackdropFilters = {};
   ui.FragmentShader? _shader;
   bool _shaderRequested = false;
-  ui.ImageFilter? _cachedBackdropFilter;
-  double? _cachedBackdropSigma;
-  bool? _cachedBackdropDark;
 
-  /// Reuse the composed backdrop filter across rebuilds. Rebuilding it on every
-  /// media/sample tick makes Skia recreate the backdrop layer and re-upload its
-  /// texture, which is both wasted work on 820A and a source of one-frame
-  /// sampling garbage on software/older GLES drivers.
+  /// Reuse the composed backdrop filter across rebuilds and across cards in the
+  /// same BackdropGroup. Rebuilding it on every tick or quality flip makes Skia
+  /// reallocate backdrop textures on Adreno 530 (one-frame flicker/speckles).
   ui.ImageFilter _backdropFilterFor(double sigma, bool dark) {
-    if (_cachedBackdropFilter != null &&
-        _cachedBackdropSigma == sigma &&
-        _cachedBackdropDark == dark) {
-      return _cachedBackdropFilter!;
-    }
-    final colorFilter =
-        _colorFilters.putIfAbsent(dark, () => LiquidBackdrop.of(dark).filter);
-    final filter = ui.ImageFilter.compose(
-      outer: colorFilter,
-      inner: ui.ImageFilter.blur(
-          sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.clamp),
-    );
-    _cachedBackdropFilter = filter;
-    _cachedBackdropSigma = sigma;
-    _cachedBackdropDark = dark;
-    return filter;
+    final key = '${sigma.toStringAsFixed(1)}|$dark';
+    return _sharedBackdropFilters.putIfAbsent(key, () {
+      final colorFilter =
+          _colorFilters.putIfAbsent(dark, () => LiquidBackdrop.of(dark).filter);
+      return ui.ImageFilter.compose(
+        outer: colorFilter,
+        inner: ui.ImageFilter.blur(
+            sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.clamp),
+      );
+    });
   }
 
   @override
@@ -146,13 +138,18 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
         context.dependOnInheritedWidgetOfExactType<_LiquidDepth>() != null;
     final interaction = LiquidInteraction.of(context);
     final reveal = LiquidReveal.of(context);
+    final hasBackdrop = DockWindowScope.of(context)?.hasBackdrop ?? true;
     final amount = interaction.amount.clamp(0.0, 1.0);
-    final blur = s.glass && !nested;
-    // 降级只压模糊半径（820A budget），不是把实时采样整层拿掉——拿掉之后
-    // 玻璃就退化成不透明色块，卡片和面板全看着是死的。
-    final sigma = s.lowPower
-        ? (widget.sheet ? 8.0 : 4.0)
-        : (widget.content ? 10.0 : (widget.sheet ? 14.0 : 10.0));
+    final blur = s.glass && !nested && (hasBackdrop || widget.sheet);
+    // Keep the same filter object and render layer across quality transitions.
+    // BackdropFilter.enabled below suspends the costly backdrop read when the
+    // 820A is degraded without replacing the card's glass fill or layer tree.
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final sigma = isAndroid
+        ? (widget.sheet ? 14.0 : 8.0)
+        : (s.lowPower
+            ? (widget.sheet ? 10.0 : 4.0)
+            : (widget.content ? 10.0 : (widget.sheet ? 20.0 : 10.0)));
     ui.ImageFilter filter;
     final shader = _shader;
     if (blur && !s.lowPower && !widget.content && shader != null) {
@@ -173,6 +170,36 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
     } else {
       filter = _backdropFilterFor(sigma, s.dark);
     }
+    final useGroupedBackdrop = blur &&
+        !widget.sheet &&
+        shader == null &&
+        BackdropGroup.of(context) != null;
+    // Floating sheets/menus (UNI menu, dialogs, All Apps) need a genuine frosted
+    // glass veil so they read cleanly over busy desktop content, and remain
+    // frosted even inside an overlay window with no cross-window backdrop.
+    final List<Color> sheetFrostedColors = !hasBackdrop
+        ? (s.dark
+            ? const [
+                Color(0xE6182636),
+                Color(0xDC121D2B),
+                Color(0xE00D1622),
+              ]
+            : const [
+                Color(0xF0F1F7FD),
+                Color(0xE6E4EEF8),
+                Color(0xEAD8E5F2),
+              ])
+        : (s.dark
+            ? const [
+                Color(0x88162333),
+                Color(0x73101B29),
+                Color(0x800C1520),
+              ]
+            : const [
+                Color(0xA6F2F8FE),
+                Color(0x94E6F0F9),
+                Color(0x9EDCE8F4),
+              ]);
     // Panels and cards preserve live backdrop sampling; interactive controls
     // carry a tactile Apple Liquid Glass frosted capsule body so normal-state
     // buttons stay clearly legible in both dark and light appearances.
@@ -198,18 +225,27 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
                 : LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: s.liquidFill(
-                        nested: nested,
-                        sheet: widget.sheet,
-                        content: widget.content),
+                    colors: widget.sheet && !nested
+                        ? sheetFrostedColors
+                        : s.liquidFill(
+                            nested: nested,
+                            sheet: widget.sheet,
+                            content: widget.content),
                     stops: const [0, .46, 1])));
     final surface = Stack(fit: StackFit.passthrough, children: [
       Positioned.fill(
           child: blur
-              ? BackdropFilter(
-                  key: const ValueKey('liquid-live-backdrop'),
-                  filter: filter,
-                  child: fill)
+              ? (useGroupedBackdrop
+                  ? BackdropFilter.grouped(
+                      key: const ValueKey('liquid-live-backdrop'),
+                      filter: filter,
+                      enabled: !s.lowPower,
+                      child: fill)
+                  : BackdropFilter(
+                      key: const ValueKey('liquid-live-backdrop'),
+                      filter: filter,
+                      enabled: !s.lowPower,
+                      child: fill))
               : fill),
       _LiquidDepth(
           // Keep the content's repaints (lyrics, spectrum, media ticks) out of

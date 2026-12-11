@@ -16,7 +16,6 @@ Future<void> showCleanerPanel(
   if (await c.presentGlobalPanel('cleaner') || !context.mounted) return;
   await showLauncherSheet<void>(context,
       title: '垃圾清理',
-      subtitle: '扫全机缓存、临时文件与残留；照片、导航离线地图和行车记录不动',
       closeLabel: '关闭垃圾清理',
       width: Design.px(880),
       height: Design.px(780),

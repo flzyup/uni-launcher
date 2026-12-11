@@ -266,8 +266,8 @@ void main() {
         home: const Scaffold(
             body: GlassSurface(
                 child: GlassSurface(card: true, child: Text('预览卡片'))))));
-    expect(find.byType(BackdropFilter), findsNWidgets(4));
-    // Outer lens has blur + two edge filters; the content card adds one blur.
+    expect(find.byType(BackdropFilter), findsNWidgets(2));
+    // Outer lens has one live backdrop blur; the content card owns its own blur.
     expect(t.takeException(), isNull);
   });
 
@@ -297,4 +297,46 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets(
+      'settings header stays crisp on dark wallpaper overlay and back button keeps screen style',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final gateway = FakeGateway(), c = LauncherController(gateway);
+    await c.initialize();
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    const overlayOnBright = Appearance(
+        themeStyle: 'blueGlass',
+        mode: 'dark',
+        wallpaper: 'coastal',
+        wallpaperOverlay: true);
+    expect(overlayOnBright.backgroundIsDark(true), isTrue);
+
+    c.setAppearance(overlayOnBright, save: false);
+    c.openSettings();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+
+    final backStyle = SurfaceStyle.of(
+        t.element(find.byKey(const ValueKey('settings-back'))));
+    expect(backStyle.dark, isTrue);
+
+    final titleStyle =
+        DefaultTextStyle.of(t.element(find.text('桌面设置'))).style;
+    expect(titleStyle.color!.computeLuminance(), greaterThan(.7));
+    expect(
+        titleStyle.shadows?.any((sh) => sh.color.computeLuminance() > .5) ??
+            false,
+        isFalse,
+        reason: 'Must never paint a fuzzy white blur halo around settings title');
+    expect(t.takeException(), isNull);
+  });
 }

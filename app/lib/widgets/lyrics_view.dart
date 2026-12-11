@@ -20,6 +20,7 @@ class LyricsView extends StatefulWidget {
   /// 这一档的 [fontSize] / [lineHeight] / [activeFontSize] / [activeLineHeight]
   /// 一律按逻辑像素算，不再过 [Design.px]——卡片是按可用宽度自己算比例缩放的。
   final bool mini;
+  final bool wallpaperHero;
   final double? activeFontSize, activeLineHeight;
   const LyricsView(
       {super.key,
@@ -31,6 +32,7 @@ class LyricsView extends StatefulWidget {
       this.fontSize,
       this.textAlign = TextAlign.center,
       this.mini = false,
+      this.wallpaperHero = false,
       this.activeFontSize,
       this.activeLineHeight});
   @override
@@ -375,6 +377,18 @@ class _LyricsViewState extends State<LyricsView> {
                             : distance >= -1.5
                                 ? .34 + .28 * nearBoost
                                 : .28 + .12 * nearBoost;
+                    // Keep the same vibrant accent highlight & word-by-word
+                    // karaoke sweep as the music card; wallpaperHero only adds
+                    // a subtle dark drop shadow for legibility over photos.
+                    final activeInk = s.accent;
+                    final backdropShadow = widget.wallpaperHero
+                        ? Shadow(
+                            color: (s.dark ? Colors.black : Colors.white)
+                                .withValues(alpha: s.dark ? .58 : .72),
+                            blurRadius: 16,
+                            offset: const Offset(0, 2),
+                          )
+                        : null;
                     final style = TextStyle(
                       fontSize:
                           normalSize + (activeSize - normalSize) * sizeWave,
@@ -383,12 +397,13 @@ class _LyricsViewState extends State<LyricsView> {
                           FontWeight.w400, FontWeight.w500, emphasis),
                       color: Color.lerp(
                         s.text.withValues(alpha: inactiveAlpha),
-                        s.accent,
+                        activeInk,
                         emphasis,
                       ),
                       shadows: emphasis <= .001
-                          ? null
+                          ? (backdropShadow == null ? null : [backdropShadow])
                           : [
+                              if (backdropShadow != null) backdropShadow,
                               Shadow(
                                 color:
                                     s.accent.withValues(alpha: .38 * emphasis),
@@ -417,7 +432,7 @@ class _LyricsViewState extends State<LyricsView> {
                         style: style,
                         sungColor: Color.lerp(
                           s.text.withValues(alpha: inactiveAlpha),
-                          s.accent,
+                          activeInk,
                           emphasis,
                         )!,
                         unsungColor: Color.lerp(
@@ -534,8 +549,19 @@ class _LyricsViewState extends State<LyricsView> {
               liveLine,
               widget.media['lyricNext']?.toString() ?? '',
             ];
+      final heroShadow = widget.wallpaperHero
+          ? Shadow(
+              color: (s.dark ? Colors.black : Colors.white)
+                  .withValues(alpha: s.dark ? .58 : .72),
+              blurRadius: 16,
+              offset: const Offset(0, 2),
+            )
+          : null;
+      final liveHeight = widget.wallpaperHero
+          ? (widget.activeLineHeight ?? widget.lineHeight ?? rowHeight)
+          : rowHeight;
       return SizedBox(
-          height: rowHeight * count,
+          height: liveHeight * count,
           child: LyricLineTransition(
               transitionKey: ValueKey('live-lyric-$liveLine'),
               travel: 1 / count,
@@ -544,7 +570,7 @@ class _LyricsViewState extends State<LyricsView> {
                   children: [
                     for (var i = 0; i < lines.length; i++)
                       SizedBox(
-                          height: rowHeight,
+                          height: liveHeight,
                           width: double.infinity,
                           child: Align(
                               alignment: widget.textAlign == TextAlign.start
@@ -555,14 +581,37 @@ class _LyricsViewState extends State<LyricsView> {
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: widget.textAlign,
                                   style: TextStyle(
-                                      fontSize:
-                                          Design.px(widget.fontSize ?? 20),
+                                      fontSize: widget.wallpaperHero
+                                          ? ((lines.length == 1 || i == 1)
+                                              ? (widget.activeFontSize ??
+                                                  Design.px(36))
+                                              : (widget.fontSize ??
+                                                  Design.px(21)))
+                                          : Design.px(widget.fontSize ?? 20),
+                                      fontWeight: widget.wallpaperHero &&
+                                              (lines.length == 1 || i == 1)
+                                          ? FontWeight.w500
+                                          : FontWeight.w400,
                                       color: (lines.length == 1 || i == 1)
                                           ? s.accent
-                                          : s.muted))))
+                                          : s.text.withValues(
+                                              alpha: widget.wallpaperHero
+                                                  ? .56
+                                                  : .55),
+                                      shadows: heroShadow == null
+                                          ? null
+                                          : [
+                                              heroShadow,
+                                              if (lines.length == 1 || i == 1)
+                                                Shadow(
+                                                    color: s.accent
+                                                        .withValues(alpha: .36),
+                                                    blurRadius: 20),
+                                            ]))))
                   ])));
     }
     if (lyrics.lines.isEmpty) {
+      if (widget.wallpaperHero) return const SizedBox.shrink();
       // mini 的行高已经是逻辑像素。再乘一次 Design.px 会把占位缩成一小条，
       // 在撑开的歌词窗里上下各空出一大块。
       final leading = count > 0 ? count - 1 : 0;

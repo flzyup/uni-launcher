@@ -510,12 +510,13 @@ public final class GlobalDockService extends Service {
             engine.destroy();
         }
     }
-    /** 只有真的会列出应用的页面才需要整份图标；底栏本身只查显示名。 */
+    /** 只有真的会列出应用的页面才需要整份图标；底栏本身仅在配置了底栏快捷应用时才同步图标。 */
     private boolean panelNeedsApps(){
-        return "apps".equals(panel)||"navigation".equals(panel)||"music-picker".equals(panel);
+        return "apps".equals(panel)||"navigation".equals(panel)||"music-picker".equals(panel)
+            ||"dock-shortcuts".equals(panel)||"dock-shortcuts-picker".equals(panel);
     }
     private JSONObject state(LauncherRuntime.StaticCursor cursor,boolean isPanel,boolean includeRecent){
-        JSONObject j=runtime.snapshot(cursor,isPanel&&panelNeedsApps());try{
+        JSONObject j=runtime.snapshot(cursor,isPanel?panelNeedsApps():runtime.hasDockShortcutApps());try{
             j.put("hostMode",isPanel?"global-panel":"global-dock").put("globalDock",snapshot(this))
              .put("systemNavigationHidden",runtime.prefs().getBoolean("systemNavigationHidden",false))
              .put("systemNavigationGranted",SystemNavigationPolicy.granted(this));
@@ -523,13 +524,17 @@ public final class GlobalDockService extends Service {
         }catch(Exception ignored){}return j;
     }
     private void showPanel(String kind){
-        if(!java.util.Arrays.asList("apps","climate","media","vehicle","navigation","music-picker","uni-menu","transfer","cleaner").contains(kind))return;
+        if(!java.util.Arrays.asList("apps","climate","media","vehicle","navigation","music-picker","uni-menu","dock-shortcuts","dock-shortcuts-picker","transfer","cleaner").contains(kind))return;
         // Tapping the same button again closes it; different buttons replace it.
         if(kind.equals(panel)){dismissPanel();return;}
         main.removeCallbacks(releaseIdlePanel);
         if("recents".equals(panel))resetRecentItems();
         if(panel.isEmpty()||"recents".equals(panel))panelBackdrop=captureBackdrop();
         panel=kind;panelReady=false;panelRevision++;
+        // The panel engine may already be sitting on a label-only projection
+        // (UNI menu). Forcing the icon cursor open makes this publish carry the
+        // real app icons, instead of reusing that projection for the picker.
+        if(panelWindow!=null&&panelNeedsApps())panelWindow.cursor.icons=false;
         UniLog.enter(LogTags.DOCK,"dock/attach","surface","panel","panel",kind);
         try{if(panelWindow==null)panelWindow=new OverlayWindow(true);}
         catch(RuntimeException e){panel="";UniLog.fail(LogTags.DOCK,"dock/engine","surface","panel","error",String.valueOf(e.getMessage()));UniLog.fail(LogTags.DOCK,"dock/attach","surface","panel","error",String.valueOf(e.getMessage()));UniLog.e(LogTags.DOCK,"Cannot create panel",e,"tag","UniDock");toast(this,"面板暂不可用");}

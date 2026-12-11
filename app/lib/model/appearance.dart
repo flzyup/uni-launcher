@@ -65,13 +65,44 @@ const wallpaperPresets = <WallpaperPreset>[
       'precision', '精密曲面', 'assets/wallpapers/precision-grid.jpg', false),
   WallpaperPreset(
       'terrain', '数字地形', 'assets/wallpapers/digital-terrain.jpg', true),
+  WallpaperPreset(
+      'aurora', '极光雪原', 'assets/wallpapers/aurora-arctic.jpg', true),
+  WallpaperPreset(
+      'cyber', '赛博星港', 'assets/wallpapers/cyber-skyline.jpg', true),
+  WallpaperPreset(
+      'nebula', '深空星云', 'assets/wallpapers/deep-nebula.jpg', true),
+  WallpaperPreset(
+      'alpine', '雪山晴岚', 'assets/wallpapers/alpine-sunlight.jpg', false),
 ];
 
 class Appearance {
   static const themeStyles = ['classic', 'blueGlass', 'nocturne'];
   static const spectrumStyles = ['bars', 'segments', 'mirror', 'outline'];
+  static const wallpaperTransitions = ['fade', 'zoom', 'slide', 'reveal'];
+  static const wallpaperTransitionLabels = <String, String>{
+    'fade': '淡入淡出',
+    'zoom': '景深缩放',
+    'slide': '平滑滑动',
+    'reveal': '幕布展开',
+  };
+  static String normalizeWallpaperTransition(Object? raw) {
+    final value = raw?.toString() ?? '';
+    return wallpaperTransitions.contains(value) ? value : 'fade';
+  }
   static const dockSizes = ['small', 'medium', 'large', 'extraLarge'];
   static const dockLayouts = ['full', 'floating'];
+  static const defaultDarkWallpapers = <String>[
+    'graphite',
+    'neon',
+    'terrain',
+    'aurora',
+    'cyber',
+    'nebula',
+  ];
+  static const defaultHomePages = ['minusOne', 'main'];
+  static const int bootPageDefault = -3;
+  static const int bootPageMinusOne = -2;
+  static const int bootPageLast = -1;
   static const defaultDesktopName = 'LYNK & CO / 05';
   static String normalizeDesktopName(Object? value) {
     final name =
@@ -102,7 +133,18 @@ class Appearance {
   final bool dualWallpaper;
   final bool wallpaperCarousel;
   final int wallpaperCarouselMinutes;
+  final int? wallpaperCarouselSeconds;
+  final String wallpaperTransition;
   final List<String> carouselWallpapers;
+
+  int get effectiveCarouselSeconds =>
+      (wallpaperCarouselSeconds ?? (wallpaperCarouselMinutes * 60))
+          .clamp(15, 86400);
+
+  static String formatCarouselDuration(int seconds) {
+    if (seconds < 60) return '${seconds}秒';
+    return '${seconds ~/ 60}分钟';
+  }
   final bool dockMusicProgressBackground;
 
   /// 底栏音乐的「烟雾流体」进度：shader 画的三层刀口 + 拖影。
@@ -111,6 +153,11 @@ class Appearance {
   /// 或者嫌它花，直接关；关掉后回落到原来那条细渐变进度。
   final bool dockMusicFluid;
   final bool dockMusicVisual;
+  /// 底栏音乐工具条是否显示歌词行（默认关闭：关闭时歌曲信息区上行显示歌名、下行显示歌手）。
+  final bool dockMusicLyrics;
+  /// 底栏音乐控制条右侧独立的快捷应用列表（与桌面/负一屏快捷应用卡片数据独立，最多 6 个）。
+  static const int maxDockShortcuts = 6;
+  final List<String> dockShortcutApps;
   final bool borderBeam;
 
   /// 铺满档 / 播放器的背景用当前曲目封面模糊图，而不是玻璃底。
@@ -119,44 +166,98 @@ class Appearance {
   /// 小卡用封面当底会脏，也和其它卡的玻璃观感不统一。
   final bool artworkBackdrop;
 
-  /// 开机落在第几页：`-1` 表示「上次停留的那一页」，其余是 0 起的页索引。
-  ///
-  /// 这条设置同时决定了一件事：导航卡在别的页上时，桌面一打开就不会去
-  /// 碰那张卡，也就不会把导航应用拉起来（`EmbeddedNavigationCard` 只在
-  /// 所在页可见时才向原生发 `create`）。所以「不自动启动高德」是靠
-  /// 「开机停在没导航卡的那页」实现的，见 docs/AMAP_TRAFFIC_LIGHT_CARD.md 附近。
+  /// 开机落在第几页：`-1` 表示「上次停留」，`-2` 表示「负一屏」，`-3` 表示「跟随默认主屏」，
+  /// 其余是 0 起的常规页索引。
   final int bootPage;
+
+  /// 是否启用负一屏（壁纸专属屏，位于主屏左侧）。
+  final bool minusOneEnabled;
+
+  /// 默认主屏（按 HOME 键与「跟随默认主屏」开机落点）：`'main'` 或 `'minusOne'`。
+  final String defaultHomePage;
+
+  /// 是否已完成或跳过负一屏首次操作引导蒙版教程。
+  final bool minusOneGuideSeen;
   const Appearance(
       {this.desktopName = defaultDesktopName,
       this.mode = 'system',
       this.themeStyle = 'blueGlass',
       this.palette = 'mint',
       this.custom = '#38A4A0',
-      this.radius = 0,
-      this.glass = false,
+      this.radius = 24,
+      this.glass = true,
       this.wallpaperOverlay = false,
       this.dockMusicProgressBackground = true,
       this.dockMusicFluid = true,
-      // 底栏音乐条的「字幕 / 频谱区域」默认关闭（用户 2026-12-07）：
-      // 默认只留播放控制、封面、歌曲与歌手。
+      // 底栏音乐条的频谱与歌词默认关闭（用户 2026-12-11）：
+      // 默认只留封面、歌名/歌手跑马灯与播放控制。
       this.dockMusicVisual = false,
+      this.dockMusicLyrics = false,
+      this.dockShortcutApps = const [],
       this.borderBeam = false,
       this.artworkBackdrop = true,
       this.bootPage = -1,
+      this.minusOneEnabled = true,
+      this.defaultHomePage = 'minusOne',
+      this.minusOneGuideSeen = false,
       this.pageTransition = 'slide',
       this.spectrumStyle = 'segments',
-      this.wallpaper = 'gradient',
+      this.wallpaper = 'graphite',
       this.wallpaperPath = '',
       this.dualWallpaper = false,
       this.nightWallpaper = 'graphite',
       this.nightWallpaperPath = '',
       this.nightWallpaperLuminance,
-      this.wallpaperCarousel = false,
-      this.wallpaperCarouselMinutes = 30,
-      this.carouselWallpapers = const [],
+      this.wallpaperCarousel = true,
+      this.wallpaperCarouselMinutes = 1,
+      this.wallpaperCarouselSeconds = 30,
+      this.wallpaperTransition = 'fade',
+      this.carouselWallpapers = defaultDarkWallpapers,
       this.dockSize = 'large',
       this.dockLayout = 'floating',
       this.wallpaperLuminance});
+  static List<String> normalizeDockShortcutApps(Object? raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<String>()
+        .where((id) => id.isNotEmpty && id.length <= 512)
+        .toSet()
+        .take(maxDockShortcuts)
+        .toList(growable: false);
+  }
+
+  static String normalizeDefaultHomePage(Object? raw) {
+    final text = raw?.toString() ?? '';
+    if (text == 'minusOne') return 'minusOne';
+    if (text == 'main' || text == 'page-0') return 'main';
+    if (text.startsWith('page-')) {
+      final idx = int.tryParse(text.substring(5));
+      if (idx != null && idx >= 1 && idx < 20) return 'page-$idx';
+    }
+    return 'minusOne';
+  }
+
+  static String defaultHomePageId(int logicalPage) {
+    if (logicalPage < 0) return 'minusOne';
+    if (logicalPage == 0) return 'main';
+    return 'page-${logicalPage.clamp(1, 19)}';
+  }
+
+  int resolveDefaultPageIndex({
+    required bool minusOneEnabled,
+    required int pageCount,
+  }) {
+    if (defaultHomePage == 'minusOne') return minusOneEnabled ? -1 : 0;
+    if (defaultHomePage.startsWith('page-')) {
+      final idx = int.tryParse(defaultHomePage.substring(5));
+      if (idx != null && idx >= 0) {
+        final maxPage = pageCount > 0 ? pageCount - 1 : 0;
+        return idx.clamp(0, maxPage);
+      }
+    }
+    return 0;
+  }
+
   factory Appearance.fromJson(Map<String, dynamic> json) => Appearance(
         desktopName: normalizeDesktopName(json['desktopName']),
         themeStyle: themeStyles.contains(json['themeStyle'])
@@ -186,6 +287,10 @@ class Appearance {
         dockMusicVisual: json['dockMusicVisual'] is bool
             ? json['dockMusicVisual'] as bool
             : false,
+        dockMusicLyrics: json['dockMusicLyrics'] is bool
+            ? json['dockMusicLyrics'] as bool
+            : false,
+        dockShortcutApps: normalizeDockShortcutApps(json['dockShortcutApps']),
         borderBeam: json['borderBeam'] == true,
         artworkBackdrop: json['artworkBackdrop'] is bool
             ? json['artworkBackdrop'] as bool
@@ -193,8 +298,13 @@ class Appearance {
         // 非法值一律回落到「上次停留」，而不是第 1 页：宁可保持默认语义，
         // 也不要把一个读不懂的数字当成用户的明确选择。
         bootPage: json['bootPage'] is num
-            ? (json['bootPage'] as num).toInt().clamp(-1, 19)
-            : -1,
+            ? (json['bootPage'] as num).toInt().clamp(bootPageDefault, 19)
+            : bootPageLast,
+        minusOneEnabled: json['minusOneEnabled'] is bool
+            ? json['minusOneEnabled'] as bool
+            : true,
+        defaultHomePage: normalizeDefaultHomePage(json['defaultHomePage']),
+        minusOneGuideSeen: json['minusOneGuideSeen'] == true,
         pageTransition: normalizePageEffect(json['pageTransition']),
         spectrumStyle: spectrumStyles.contains(json['spectrumStyle'])
             ? json['spectrumStyle']
@@ -223,6 +333,11 @@ class Appearance {
         wallpaperCarouselMinutes: json['wallpaperCarouselMinutes'] is num
             ? (json['wallpaperCarouselMinutes'] as num).toInt().clamp(1, 1440)
             : 30,
+        wallpaperCarouselSeconds: json['wallpaperCarouselSeconds'] is num
+            ? (json['wallpaperCarouselSeconds'] as num).toInt().clamp(15, 86400)
+            : null,
+        wallpaperTransition:
+            normalizeWallpaperTransition(json['wallpaperTransition']),
         carouselWallpapers: json['carouselWallpapers'] is List
             ? (json['carouselWallpapers'] as List)
                 .whereType<String>()
@@ -251,6 +366,8 @@ class Appearance {
           bool? dockMusicProgressBackground,
           bool? dockMusicFluid,
           bool? dockMusicVisual,
+          bool? dockMusicLyrics,
+          List<String>? dockShortcutApps,
           bool? borderBeam,
           bool? artworkBackdrop,
           String? pageTransition,
@@ -263,10 +380,15 @@ class Appearance {
           double? nightWallpaperLuminance,
           bool? wallpaperCarousel,
           int? wallpaperCarouselMinutes,
+          int? wallpaperCarouselSeconds,
+          String? wallpaperTransition,
           List<String>? carouselWallpapers,
           String? dockSize,
           String? dockLayout,
           int? bootPage,
+          bool? minusOneEnabled,
+          String? defaultHomePage,
+          bool? minusOneGuideSeen,
           double? wallpaperLuminance}) =>
       Appearance(
           desktopName: normalizeDesktopName(desktopName ?? this.desktopName),
@@ -281,9 +403,18 @@ class Appearance {
               dockMusicProgressBackground ?? this.dockMusicProgressBackground,
           dockMusicFluid: dockMusicFluid ?? this.dockMusicFluid,
           dockMusicVisual: dockMusicVisual ?? this.dockMusicVisual,
+          dockMusicLyrics: dockMusicLyrics ?? this.dockMusicLyrics,
+          dockShortcutApps: dockShortcutApps != null
+              ? normalizeDockShortcutApps(dockShortcutApps)
+              : this.dockShortcutApps,
           borderBeam: borderBeam ?? this.borderBeam,
           artworkBackdrop: artworkBackdrop ?? this.artworkBackdrop,
-          bootPage: (bootPage ?? this.bootPage).clamp(-1, 19),
+          bootPage: (bootPage ?? this.bootPage).clamp(bootPageDefault, 19),
+          minusOneEnabled: minusOneEnabled ?? this.minusOneEnabled,
+          defaultHomePage: defaultHomePage != null
+              ? normalizeDefaultHomePage(defaultHomePage)
+              : this.defaultHomePage,
+          minusOneGuideSeen: minusOneGuideSeen ?? this.minusOneGuideSeen,
           pageTransition: pageTransition ?? this.pageTransition,
           spectrumStyle: spectrumStyles.contains(spectrumStyle)
               ? spectrumStyle!
@@ -299,6 +430,14 @@ class Appearance {
           wallpaperCarouselMinutes:
               (wallpaperCarouselMinutes ?? this.wallpaperCarouselMinutes)
                   .clamp(1, 1440),
+          wallpaperCarouselSeconds: wallpaperCarouselSeconds != null
+              ? wallpaperCarouselSeconds.clamp(15, 86400)
+              : (wallpaperCarouselMinutes != null
+                  ? (wallpaperCarouselMinutes.clamp(1, 1440) * 60)
+                  : this.wallpaperCarouselSeconds),
+          wallpaperTransition: wallpaperTransition != null
+              ? normalizeWallpaperTransition(wallpaperTransition)
+              : this.wallpaperTransition,
           carouselWallpapers: carouselWallpapers ?? this.carouselWallpapers,
           dockSize: dockSizes.contains(dockSize) ? dockSize! : this.dockSize,
           dockLayout:
@@ -316,9 +455,14 @@ class Appearance {
         'dockMusicProgressBackground': dockMusicProgressBackground,
         'dockMusicFluid': dockMusicFluid,
         'dockMusicVisual': dockMusicVisual,
+        'dockMusicLyrics': dockMusicLyrics,
+        if (dockShortcutApps.isNotEmpty) 'dockShortcutApps': dockShortcutApps,
         'borderBeam': borderBeam,
         'artworkBackdrop': artworkBackdrop,
         'bootPage': bootPage,
+        if (!minusOneEnabled) 'minusOneEnabled': false,
+        'defaultHomePage': defaultHomePage,
+        if (minusOneGuideSeen) 'minusOneGuideSeen': true,
         'pageTransition': pageTransition,
         'spectrumStyle': spectrumStyle,
         'wallpaper': wallpaper,
@@ -333,9 +477,13 @@ class Appearance {
           'nightWallpaperPath': nightWallpaperPath,
         if (dualWallpaper && nightWallpaperLuminance != null)
           'nightWallpaperLuminance': nightWallpaperLuminance,
-        if (wallpaperCarousel) 'wallpaperCarousel': true,
+        'wallpaperCarousel': wallpaperCarousel,
         if (wallpaperCarousel)
           'wallpaperCarouselMinutes': wallpaperCarouselMinutes,
+        if (wallpaperCarousel && wallpaperCarouselSeconds != null)
+          'wallpaperCarouselSeconds': wallpaperCarouselSeconds,
+        if (wallpaperTransition != 'fade')
+          'wallpaperTransition': wallpaperTransition,
         if (carouselWallpapers.isNotEmpty)
           'carouselWallpapers': carouselWallpapers,
       };
@@ -375,6 +523,8 @@ class Appearance {
     final dark = isDark(systemDark);
     final activeId = effectiveWallpaper(dark);
     if (activeId == 'gradient') return dark;
+    // 深色主题下开启「叠加主题渐变」会把照片压暗成深蓝底，文字须保持浅色。
+    if (dark && wallpaperOverlay) return true;
     if (activeId == 'custom') {
       final lum = effectiveWallpaperLuminance(dark);
       return lum == null ? dark : lum < .48;

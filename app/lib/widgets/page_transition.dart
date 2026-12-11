@@ -130,7 +130,10 @@ class DesktopPageStackState extends State<DesktopPageStack>
   void didUpdateWidget(DesktopPageStack oldWidget) {
     super.didUpdateWidget(oldWidget);
     final target = _bounded(widget.page);
-    if (oldWidget.effect != widget.effect || _motionDisabled) {
+    if (oldWidget.effect != widget.effect ||
+        _motionDisabled ||
+        (oldWidget.children.length != widget.children.length &&
+            oldWidget.page != widget.page)) {
       _jump(target);
     } else if (oldWidget.page != widget.page && target != _toPage) {
       _settle(target);
@@ -146,6 +149,8 @@ class DesktopPageStackState extends State<DesktopPageStack>
   void _jump(int target) {
     _animation.stop();
     _dragging = _moving = false;
+    _wrapTo = null;
+    _wrapFromReal = null;
     _fromPage = _toPage = target;
     _painted = {target};
     _animation.value = target.toDouble();
@@ -260,7 +265,12 @@ class DesktopPageStackState extends State<DesktopPageStack>
   }
 
   void dragCancel() {
-    if (!_dragging) return;
+    if (!_dragging) {
+      if (_moving && !_animation.isAnimating) {
+        _settle(_bounded(widget.page));
+      }
+      return;
+    }
     if (_wrapping) {
       _completeWrap(complete: false);
       return;

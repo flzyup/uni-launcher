@@ -23,7 +23,6 @@ Future<void> showSteeringKeySheet(
     showLauncherSheet<void>(
       context,
       title: '方控接管',
-      subtitle: '方向盘媒体键交给桌面；原车媒体中心照旧收到，250ms 内折叠',
       closeLabel: '关闭方控接管',
       width: Design.px(1440),
       glowType: 'music',

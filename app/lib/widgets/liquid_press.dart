@@ -23,7 +23,13 @@ class LiquidInteraction extends InheritedWidget {
 class LiquidPress extends StatefulWidget {
   final Widget child;
   final bool enabled;
-  const LiquidPress({super.key, required this.child, this.enabled = true});
+  final BorderRadius? borderRadius;
+  const LiquidPress({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.borderRadius,
+  });
   @override
   State<LiquidPress> createState() => _LiquidPressState();
 }
@@ -127,7 +133,8 @@ class _LiquidPressState extends State<LiquidPress>
                             foregroundPainter: _TouchLight(
                                 value.clamp(0.0, 1.0),
                                 point,
-                                style.controlRadius),
+                                widget.borderRadius ??
+                                    BorderRadius.circular(style.controlRadius)),
                             child: child))));
           }),
     );
@@ -135,15 +142,15 @@ class _LiquidPressState extends State<LiquidPress>
 }
 
 class _TouchLight extends CustomPainter {
-  final double amount, radius;
+  final double amount;
+  final BorderRadius borderRadius;
   final Offset point;
-  const _TouchLight(this.amount, this.point, this.radius);
+  const _TouchLight(this.amount, this.point, this.borderRadius);
   @override
   void paint(Canvas canvas, Size size) {
     if (amount <= 0 || size.isEmpty) return;
     final rect = Offset.zero & size;
-    final shape =
-        RRect.fromRectAndRadius(rect.deflate(.6), Radius.circular(radius));
+    final shape = borderRadius.toRRect(rect.deflate(.6));
     canvas.save();
     canvas.clipRRect(shape);
     canvas.drawRect(
@@ -167,5 +174,7 @@ class _TouchLight extends CustomPainter {
 
   @override
   bool shouldRepaint(_TouchLight old) =>
-      old.amount != amount || old.point != point || old.radius != radius;
+      old.amount != amount ||
+      old.point != point ||
+      old.borderRadius != borderRadius;
 }

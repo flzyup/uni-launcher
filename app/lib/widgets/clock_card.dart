@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
-import 'uni_icon.dart';
 
 class ClockCard extends StatefulWidget {
   final String title;
@@ -37,66 +36,54 @@ class _ClockCardState extends State<ClockCard> {
     return Semantics(
         label: '系统时间',
         child: LayoutBuilder(builder: (context, box) {
-          final width = math.max(box.maxWidth, Design.px(340));
-          final height = math.max(box.maxHeight, Design.px(230));
+          final width = math.max(box.maxWidth, Design.px(280));
+          final height = math.max(box.maxHeight, Design.px(160));
+          final timeSize = math.min(height * .48, width * .29);
+          final dateSize = math.max(Design.px(16), math.min(height * .11, Design.px(24)));
+          final content = Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: Design.px(28), vertical: Design.px(22)),
+              child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(
+                                  text: d.hour.toString().padLeft(2, '0')),
+                              TextSpan(
+                                  text: ':',
+                                  style: TextStyle(color: s.accent)),
+                              TextSpan(
+                                  text: d.minute.toString().padLeft(2, '0')),
+                            ]),
+                            style: TextStyle(
+                                fontSize: timeSize,
+                                height: .96,
+                                fontWeight: FontWeight.w200,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                                letterSpacing: Design.px(3)),
+                            maxLines: 1,
+                            softWrap: false)),
+                    SizedBox(height: Design.px(10)),
+                    Text(
+                        '${d.month}月${d.day}日 · ${weekdays[d.weekday - 1]}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: dateSize,
+                            height: 1.2,
+                            color: s.muted)),
+                  ]));
+          if (width == box.maxWidth && height == box.maxHeight) return content;
           return FittedBox(
               fit: BoxFit.contain,
-              child: SizedBox(
-                  width: width,
-                  height: height,
-                  child: Padding(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: Design.px(30), vertical: Design.px(28)),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              Expanded(
-                                  child: Text(widget.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                          fontSize: Design.px(23),
-                                          height: 1.2,
-                                          color: s.muted))),
-                              UniIcon('clock',
-                                  size: Design.px(32), color: s.muted)
-                            ]),
-                            SizedBox(height: Design.px(16)),
-                            FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text.rich(
-                                    TextSpan(children: [
-                                      TextSpan(
-                                          text: d.hour
-                                              .toString()
-                                              .padLeft(2, '0')),
-                                      TextSpan(
-                                          text: ':',
-                                          style: TextStyle(color: s.accent)),
-                                      TextSpan(
-                                          text: d.minute
-                                              .toString()
-                                              .padLeft(2, '0')),
-                                    ]),
-                                    style: TextStyle(
-                                        fontSize: Design.px(78),
-                                        height: 1,
-                                        fontWeight: FontWeight.w300,
-                                        letterSpacing: Design.px(4)),
-                                    maxLines: 1,
-                                    softWrap: false)),
-                            SizedBox(height: Design.px(4)),
-                            Text(
-                                '${d.month} 月 ${d.day} 日 · ${weekdays[d.weekday - 1]}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    fontSize: Design.px(20),
-                                    height: 1.2,
-                                    color: s.muted)),
-                          ]))));
+              child: SizedBox(width: width, height: height, child: content));
         }));
   }
 }

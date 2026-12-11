@@ -77,7 +77,6 @@ class SystemSettingsPanel extends StatelessWidget {
                                   BoxConstraints(minHeight: box.maxHeight),
                               child: SettingBlock(
                                   title: '原车系统设置&安卓设置',
-                                  note: '按系统应用提供的名称列出设置入口。',
                                   trailing: DesignTextAction('重新检索',
                                       key: const ValueKey(
                                           'refresh-system-settings'),

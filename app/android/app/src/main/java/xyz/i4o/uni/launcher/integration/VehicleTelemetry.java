@@ -2,6 +2,7 @@ package xyz.i4o.uni.launcher.integration;
 
 import android.content.Context;
 import org.json.JSONObject;
+import xyz.i4o.uni.launcher.core.VehicleIdentity;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
 
@@ -13,6 +14,7 @@ public final class VehicleTelemetry implements VehicleAdapter {
     private final Context context;
     private final Runnable changed;
     private volatile OfficialCarReader reader;
+    private volatile VehicleIdentity.Info fallbackIdentity;
     public VehicleTelemetry(Context context,Runnable changed){this.context=context.getApplicationContext();this.changed=changed;}
     public synchronized void start(){
         if(reader!=null)return;
@@ -24,7 +26,15 @@ public final class VehicleTelemetry implements VehicleAdapter {
         if(current!=null)return current.snapshot();
         JSONObject result=new JSONObject();try{result.put("connected",false).put("writable",false)
             .put("reason","车辆数据读取已暂停").put("fields",new JSONObject())
-            .put("climate",new JSONObject()).put("seatCapabilities",new JSONObject());}catch(Exception ignored){}
+            .put("climate",new JSONObject()).put("seatCapabilities",new JSONObject());
+            VehicleIdentity.Info id=fallbackIdentity;
+            if(id==null)fallbackIdentity=id=VehicleIdentityReader.read(context,null,null);
+            if(!id.brand.isEmpty())result.put("brand",id.brand);
+            if(!id.model.isEmpty())result.put("model",id.model);
+            if(!id.vehicleType.isEmpty())result.put("vehicleType",id.vehicleType);
+            if(!id.projectCode.isEmpty())result.put("projectCode",id.projectCode);
+            if(!id.displayName.isEmpty())result.put("displayName",id.displayName);
+        }catch(Exception ignored){}
         return result;
     }
     public boolean command(String action,String zone,String mode){

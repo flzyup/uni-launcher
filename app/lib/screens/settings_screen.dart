@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../controller/launcher_controller.dart';
 import '../model/appearance.dart';
+import '../model/minus_one_layout.dart';
 import '../model/page_motion.dart';
+import '../model/vehicle_data.dart';
 import '../theme/design_tokens.dart';
-import '../theme/launcher_type.dart';
 import '../theme/launcher_theme.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/liquid_press.dart';
@@ -35,6 +36,7 @@ import '../widgets/storage_cleaner_panel.dart';
 import '../widgets/color_picker.dart';
 import '../widgets/native_slice_builder.dart';
 import '../widgets/wallpaper_library_sheet.dart';
+import '../widgets/shortcut_grid_picker.dart';
 import '../platform/ambient_light.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -86,7 +88,9 @@ class SettingsScreen extends StatelessWidget {
         'system' => SystemSettingsPanel(controller: c),
         'about' => update == null
             ? const Center(child: Text('更新服务暂不可用'))
-            : AboutPanel(update: update),
+            : AboutPanel(
+                update: update,
+                vehicleLabel: vehicleHeaderTitle(c.native.value)),
         _ => SystemSettingsPanel(controller: c)
       };
 }
@@ -101,11 +105,7 @@ class SettingsScreen extends StatelessWidget {
 class _SettingsHeader extends StatelessWidget {
   const _SettingsHeader();
   @override
-  Widget build(BuildContext context) => WallpaperInk(
-      appearance: SettingsControllerScope.of(context).appearance,
-      child: Builder(builder: _content));
-
-  Widget _content(BuildContext context) {
+  Widget build(BuildContext context) {
     final c = SettingsControllerScope.of(context), s = SurfaceStyle.of(context);
     return Row(children: [
       DesignCircleButton(
@@ -117,31 +117,19 @@ class _SettingsHeader extends StatelessWidget {
           iconSize: Design.dz(24),
           iconColor: s.nocturne ? s.text.withValues(alpha: .8) : s.text),
       SizedBox(width: Design.dz(20)),
-      // 58 高的头部里要装 30 + 3 + 16.67 两行：不同字体度量会把两行的
-      // 向上取整量凑到 59，从而撑出 1px 溢出条（黄黑斜纹）。
-      // 这里不再靠手调行高凑数，交给 FittedBox 在必要时等比缩 1%——
-      // 正常字体下完全不缩放，任何字体下都不会溢出。
       Flexible(
-          child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('桌面设置',
-                        style: TextStyle(
-                            fontSize: Design.dz(30),
-                            height: 1.15,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: Design.dz(-.3))),
-                    SizedBox(height: Design.dz(3)),
-                    Text('按分类管理外观、应用、动画与车辆',
-                        style: TextStyle(
-                            fontSize: Design.dz(16.67),
-                            height: 1.15,
-                            color: s.muted))
-                  ]))),
+        child: WallpaperInk(
+          appearance: c.appearance,
+          child: Text('桌面设置',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: Design.dz(30),
+                  height: 1.15,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: Design.dz(-.3))),
+        ),
+      ),
       const Spacer()
     ]);
   }
@@ -352,7 +340,6 @@ class DockSettings extends StatelessWidget {
               dense: true,
               child: SettingRow(
                   label: '按键点击音',
-                  note: '底栏、面板、设置页同时生效',
                   height: 48,
                   divider: false,
                   trailing: DesignSwitch(
@@ -363,46 +350,106 @@ class DockSettings extends StatelessWidget {
         });
   }
 
-  /// 底部音乐工具条：字幕/频谱区域 + 进度条那层流体效果。
-  ///
-  /// 两颗开关说的是同一块区域的两层：一个是「要不要这块字幕/频谱」，
-  /// 一个是「进度条画成什么」。分开摆，省得混成一句说明。
+  /// 底部音乐工具条：歌词开关 + 频谱区开关 + 进度条流体效果 + 独立底栏快捷应用。
+  /// 两行双列紧凑排布，保证「应用与底栏」整页无需滚动即可一屏看完。
   Widget _musicToolbarBlock(BuildContext context, LauncherController c) {
     final a = c.appearance;
-    // 流体那条 shader 只有暗夜色一套调色板（试过给浅色反推一版，出来是灰糊），
-    // 所以浅色皮肤下不给这颗开关——留着也是个按了没反应的哑开关。
-    final nocturne = SurfaceStyle.of(context).nocturne;
+    final s = SurfaceStyle.of(context);
+    final nocturne = s.nocturne;
+    Widget pairDivider() => Container(
+        width: 1,
+        height: Design.dz(22),
+        margin: EdgeInsets.symmetric(horizontal: Design.dz(14)),
+        color: s.edge.withValues(alpha: .6));
     return SettingBlock(
         title: '底部音乐工具条',
-        note: '底栏右侧的音乐信息区域',
         dense: true,
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SettingRow(
-              label: '字幕 / 频谱区域',
-              note: '关闭后保留播放控制、封面、歌曲与歌手',
-              height: 48,
-              trailing: DesignSwitch(
-                  key: const ValueKey('dock-music-visual-switch'),
-                  value: a.dockMusicVisual,
-                  onChanged: (value) =>
-                      c.setAppearance(a.copyWith(dockMusicVisual: value)))),
-          // 浅色皮肤下留着这一行但置灰：直接隐藏会让这页在三套皮肤下高度不一致
-          // （three_skin_geometry 盯着这件事），而置灰还能说明「为什么点不了」。
-          SettingRow(
-              label: '进度条烟雾流体',
-              // 文案三套皮肤必须一模一样：three_skin_geometry 会比文字盒宽度，
-              // 换一句就会误报成「几何不一致」。
-              note: '仅暗夜深色生效；关掉回落细渐变进度',
-              height: 48,
-              divider: false,
-              trailing: DesignSwitch(
-                  key: const ValueKey('dock-music-fluid-switch'),
-                  value: nocturne && a.dockMusicFluid,
-                  onChanged: nocturne
-                      ? (value) =>
-                          c.setAppearance(a.copyWith(dockMusicFluid: value))
-                      : null)),
+          SizedBox(
+            height: Design.dz(46),
+            child: Row(children: [
+              Expanded(
+                child: Row(children: [
+                  Expanded(
+                    child: Text('底栏歌词',
+                        style: TextStyle(
+                            fontSize: Design.dz(15.5),
+                            fontWeight: FontWeight.w500,
+                            color: s.text)),
+                  ),
+                  DesignSwitch(
+                      key: const ValueKey('dock-music-lyrics-switch'),
+                      value: a.dockMusicLyrics,
+                      onChanged: (value) =>
+                          c.setAppearance(a.copyWith(dockMusicLyrics: value))),
+                ]),
+              ),
+              pairDivider(),
+              Expanded(
+                child: Row(children: [
+                  Expanded(
+                    child: Text('底栏频谱',
+                        style: TextStyle(
+                            fontSize: Design.dz(15.5),
+                            fontWeight: FontWeight.w500,
+                            color: s.text)),
+                  ),
+                  DesignSwitch(
+                      key: const ValueKey('dock-music-visual-switch'),
+                      value: a.dockMusicVisual,
+                      onChanged: (value) =>
+                          c.setAppearance(a.copyWith(dockMusicVisual: value))),
+                ]),
+              ),
+            ]),
+          ),
+          Divider(height: 1, thickness: 1, color: s.edge.withValues(alpha: .5)),
+          SizedBox(
+            height: Design.dz(46),
+            child: Row(children: [
+              Expanded(
+                child: Row(children: [
+                  Expanded(
+                    child: Text('进度条烟雾流体',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: Design.dz(15.5),
+                            fontWeight: FontWeight.w500,
+                            color: nocturne ? s.text : s.muted)),
+                  ),
+                  DesignSwitch(
+                      key: const ValueKey('dock-music-fluid-switch'),
+                      value: nocturne && a.dockMusicFluid,
+                      onChanged: nocturne
+                          ? (value) =>
+                              c.setAppearance(a.copyWith(dockMusicFluid: value))
+                          : null),
+                ]),
+              ),
+              pairDivider(),
+              Expanded(
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                        '快捷应用 (${a.dockShortcutApps.length}/${Appearance.maxDockShortcuts})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: Design.dz(15.5),
+                            fontWeight: FontWeight.w500,
+                            color: s.text)),
+                  ),
+                  DesignSmallAction(
+                    '管理',
+                    key: const ValueKey('dock-shortcuts-settings-manage'),
+                    onPressed: () => showDockShortcutPicker(context, c),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
         ]));
   }
 }
@@ -446,17 +493,6 @@ class BootAndHomeSettings extends StatelessWidget {
           ];
 
           final currentTarget = '${prefs['homeKeyTarget'] ?? 'uni'}';
-          final currentLabel = homeApps.firstWhere(
-            (a) =>
-                a['package'] == currentTarget ||
-                (a['isUni'] == true &&
-                    (currentTarget == 'uni' ||
-                        currentTarget == 'xyz.i4o.uni.launcher')) ||
-                (a['package'] == 'ecarx.launcher3' &&
-                    (currentTarget == 'oem' ||
-                        currentTarget == 'ecarx.launcher3')),
-            orElse: () => {'label': currentTarget},
-          )['label'] as String;
 
           // 命令只认 uni / oem 两个别名和真实包名，选项显示的却是应用名，
           // 所以 key 与选中判定都从这里算，别在按钮里各写一份。
@@ -479,7 +515,6 @@ class BootAndHomeSettings extends StatelessWidget {
           return SettingBlock(
               title: '开机与 HOME 键',
               dense: true,
-              note: '通电后进哪个桌面 · 按圆键回哪个桌面',
               trailing: DesignTextAction('双击最近任务',
                   key: const ValueKey('home-double-tap-entry'),
                   onPressed: () => showHomeDoubleTapSheet(context, c)),
@@ -489,7 +524,6 @@ class BootAndHomeSettings extends StatelessWidget {
                     SettingRow(
                       key: const ValueKey('boot-autostart'),
                       label: '开机自启动 UNI 桌面',
-                      note: '车机通电开机完成后自动进入 UNI 桌面；关闭后保留在原车系统桌面',
                       trailing: DesignSwitch(
                           key: const ValueKey('boot-autostart-switch'),
                           value: bootAutostart,
@@ -504,9 +538,50 @@ class BootAndHomeSettings extends StatelessWidget {
                         listenable: c,
                         builder: (context, _) {
                           final bootPage = c.appearance.bootPage;
+                          final defaultHome = c.appearance.defaultHomePage;
                           return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                Row(children: [
+                                  Text('默认主屏',
+                                      style: TextStyle(
+                                          fontSize: Design.dz(13.5),
+                                          color: s.muted)),
+                                  SizedBox(width: Design.dz(12)),
+                                  Expanded(
+                                      child: Wrap(
+                                          spacing: Design.dz(8),
+                                          runSpacing: Design.dz(8),
+                                          children: [
+                                        for (final (id, label) in [
+                                          if (c.hasMinusOne)
+                                            ('minusOne', '负一屏'),
+                                          for (var i = 0; i < c.pageCount; i++)
+                                            (
+                                              Appearance.defaultHomePageId(i),
+                                              '第 ${i + 1} 页'
+                                            ),
+                                        ])
+                                          ChoiceButton(
+                                              key: ValueKey(
+                                                  'dock-default-home-$id'),
+                                              kind: ChoiceKind.filled,
+                                              height: 36,
+                                              radius: 10,
+                                              shrink: true,
+                                              selected: defaultHome == id,
+                                              onPressed: () =>
+                                                  c.setDefaultHomePage(id),
+                                              child: Text(label,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                      fontSize:
+                                                          Design.dz(13)))),
+                                      ])),
+                                ]),
+                                SizedBox(height: Design.dz(10)),
                                 Text('开机进入',
                                     style: TextStyle(
                                         fontSize: Design.dz(13.5),
@@ -516,15 +591,28 @@ class BootAndHomeSettings extends StatelessWidget {
                                     spacing: Design.dz(9),
                                     runSpacing: Design.dz(9),
                                     children: [
-                                      for (final (label, value) in [
-                                        ('上次停留', -1),
+                                      for (final (label, value, keyName) in [
+                                        (
+                                          '上次停留',
+                                          Appearance.bootPageLast,
+                                          'boot-page-last'
+                                        ),
+                                        (
+                                          '默认主屏',
+                                          Appearance.bootPageDefault,
+                                          'boot-page-default'
+                                        ),
+                                        if (c.hasMinusOne)
+                                          (
+                                            '负一屏',
+                                            Appearance.bootPageMinusOne,
+                                            'boot-page-minus-1'
+                                          ),
                                         for (var i = 0; i < c.pageCount; i++)
-                                          ('第 ${i + 1} 页', i),
+                                          ('第 ${i + 1} 页', i, 'boot-page-$i'),
                                       ])
                                         ChoiceButton(
-                                            key: ValueKey(value < 0
-                                                ? 'boot-page-last'
-                                                : 'boot-page-$value'),
+                                            key: ValueKey(keyName),
                                             kind: ChoiceKind.filled,
                                             height: 40,
                                             radius: 11,
@@ -566,21 +654,11 @@ class BootAndHomeSettings extends StatelessWidget {
                                     style:
                                         TextStyle(fontSize: Design.dz(13.5)))),
                         ]),
-                    SizedBox(height: Design.dz(7)),
-                    Text('当前：$currentLabel · 底栏 HOME 图标固定回 UNI 首页',
-                        style: TextStyle(
-                            fontSize: Design.dz(11),
-                            height: LauncherType.lineLoose,
-                            color: s.muted)),
                   ]));
         },
       );
 }
 
-/// 系统默认桌面：交给 Android 自己那套「默认应用」页面去改。
-///
-/// 单独一块而不是塞进「开机与 HOME 键」里：那块已经有三颗桌面档位，再加一句
-/// 「去系统里改」会让人以为上面那三颗没生效。这一块归左栏，正好把两栏高度拉平。
 class SystemDefaultHomeBlock extends StatelessWidget {
   final LauncherController controller;
   const SystemDefaultHomeBlock({super.key, required this.controller});
@@ -588,7 +666,6 @@ class SystemDefaultHomeBlock extends StatelessWidget {
   Widget build(BuildContext context) => SettingBlock(
         title: '系统默认桌面',
         dense: true,
-        note: '由 Android 管理，可切回官方默认桌面',
         child: Align(
             alignment: Alignment.centerLeft,
             child: DesignSmallAction('打开系统设置',
@@ -613,10 +690,9 @@ class SpectrumSettings extends StatelessWidget {
   const SpectrumSettings({super.key, required this.controller});
   @override
   Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context), c = controller;
+    final c = controller;
     return SettingBlock(
         title: '音乐频谱',
-        note: '卡片、音乐弹窗与底栏共用样式',
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // sim f12 · 音乐频谱：四张 spcard 一行排开（flex:1）。
@@ -636,23 +712,16 @@ class SpectrumSettings extends StatelessWidget {
                               c.appearance.copyWith(spectrumStyle: entry.key))))
                 ]
               ])),
-          SizedBox(height: Design.dz(13.33)),
-          Text('底栏右侧左右滑动可切换歌词和频谱；预览为静态示意。',
-              style: TextStyle(fontSize: Design.dz(13.5), color: s.muted)),
-          SizedBox(height: Design.dz(6)),
+          SizedBox(height: Design.dz(10)),
           SettingRow(
               label: '音乐进度动态背景',
-              note: '背景长度同步播放进度，光晕向进度线左侧展开',
               trailing: DesignSwitch(
                   key: const ValueKey('dock-music-progress-switch'),
                   value: c.appearance.dockMusicProgressBackground,
                   onChanged: (value) => c.setAppearance(c.appearance
                       .copyWith(dockMusicProgressBackground: value)))),
-          // 只影响点开卡片后的整页播放器：桌面小卡保持玻璃底，用了封面底会
-          // 脏，而且和别的卡不统一。
           SettingRow(
               label: '全屏音乐封面背景',
-              note: '用当前曲目封面做模糊底；关掉回玻璃底',
               divider: false,
               trailing: DesignSwitch(
                   key: const ValueKey('artwork-backdrop-switch'),
@@ -821,11 +890,8 @@ class _ThemeStyleBlock extends StatelessWidget {
     ];
     return SettingBlock(
         title: '主题样式',
-        note: '材质与控件外观',
         dense: true,
         padding: AppearanceSettings.blockPadding(),
-        trailing: Text('已安装 3 套',
-            style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
         child: Column(children: [
           Row(children: [
             for (final (index, style) in styles.indexed) ...[
@@ -933,7 +999,6 @@ class _ThemeModeBlock extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     return SettingBlock(
         title: '主题风格',
-        note: a.themeStyle == 'nocturne' ? '浅色为透明玻璃，深色为近黑玻璃' : '智能调色会匹配壁纸明暗',
         dense: true,
         padding: AppearanceSettings.blockPadding(),
         trailing: InkWell(
@@ -988,7 +1053,6 @@ class _PaletteBlock extends StatelessWidget {
     ];
     return SettingBlock(
         title: '主题配色',
-        note: '同步改变强调色与背景氛围',
         dense: true,
         padding: AppearanceSettings.blockPadding(),
         child: Row(children: [
@@ -1181,179 +1245,290 @@ class _PaletteDot extends StatelessWidget {
   }
 }
 
-/// 桌面壁纸：`.wallrail` 横排 160×90 缩略图，标题行右侧是「查看全部」和
-/// 叠加开关（设计稿只有链接，开关是本项目已有能力，保留）。
+/// 桌面壁纸：收拢为点击打开壁纸库弹窗编辑，仅展示当前已选壁纸（单张、日夜双槽或轮播池）的缩略折叠列表。
 class WallpaperSetting extends StatelessWidget {
   final LauncherController controller;
   const WallpaperSetting({super.key, required this.controller});
 
+  static String _labelOf(String id, String path) {
+    final preset = Appearance.presetById(id);
+    if (preset != null) return preset.name;
+    if (path.isNotEmpty) {
+      final seg = path.split('/').where((e) => e.isNotEmpty).lastOrNull ?? '';
+      final dot = seg.lastIndexOf('.');
+      final clean = dot > 0 ? seg.substring(0, dot) : seg;
+      if (clean.isNotEmpty) {
+        return clean.length > 14 ? '${clean.substring(0, 14)}…' : clean;
+      }
+    }
+    return '自定义图片';
+  }
+
+  static List<_SelectedWallpaperThumb> _selectedThumbs(
+      Appearance a, bool dark) {
+    if (a.wallpaperCarousel) {
+      final pool = a.carouselWallpapers.isNotEmpty
+          ? a.carouselWallpapers
+          : wallpaperPresets
+              .where((p) => p.id != 'gradient')
+              .map((p) => p.id)
+              .toList(growable: false);
+      return [
+        for (final entry in pool)
+          Appearance.presetById(entry) != null
+              ? _SelectedWallpaperThumb(
+                  id: entry,
+                  appearance: a.copyWith(dualWallpaper: false, wallpaper: entry),
+                )
+              : _SelectedWallpaperThumb(
+                  id: 'custom',
+                  appearance: a.copyWith(
+                      dualWallpaper: false,
+                      wallpaper: 'custom',
+                      wallpaperPath: entry),
+                ),
+      ];
+    }
+    if (a.dualWallpaper) {
+      return [
+        _SelectedWallpaperThumb(
+          id: a.wallpaper,
+          appearance: a.copyWith(dualWallpaper: false),
+        ),
+        _SelectedWallpaperThumb(
+          id: a.nightWallpaper,
+          appearance: a.copyWith(
+            dualWallpaper: false,
+            wallpaper: a.nightWallpaper,
+            wallpaperPath: a.nightWallpaperPath,
+          ),
+        ),
+      ];
+    }
+    final activeId = a.effectiveWallpaper(dark);
+    final activePath = a.effectiveWallpaperPath(dark);
+    return [
+      _SelectedWallpaperThumb(
+        id: activeId,
+        appearance: a.copyWith(
+          dualWallpaper: false,
+          wallpaper: activeId,
+          wallpaperPath: activePath,
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = controller, a = c.appearance, s = SurfaceStyle.of(context);
-    final items = wallpaperPresets.length + 1;
-    return SettingBlock(
-        title: '桌面壁纸',
-        note: '共 $items 张 · 与主题渐变叠加显示',
-        dense: true,
-        padding: AppearanceSettings.blockPadding(),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('叠加主题渐变',
-              style: TextStyle(
-                  fontSize: Design.dz(12.5),
-                  color: a.wallpaper == 'gradient'
-                      ? s.muted
-                      : s.text.withValues(alpha: .8))),
-          SizedBox(width: Design.dz(6)),
-          DesignSwitch(
-              key: const ValueKey('wallpaper-overlay'),
-              value: a.wallpaper == 'gradient' ? true : a.wallpaperOverlay,
-              onChanged: a.wallpaper == 'gradient'
-                  ? null
-                  : (value) =>
-                      c.setAppearance(a.copyWith(wallpaperOverlay: value))),
-          SizedBox(width: Design.dz(10)),
-          DesignTextAction('查看全部',
-              onPressed: () => showWallpaperLibrary(context, c)),
-        ]),
-        child: LayoutBuilder(builder: (context, box) {
-          // 设计稿 `.wpt` 是 160×90 的固定缩略图，横排可滑。但 160×4 + 9×3 =
-          // 667 比这块内容区（约 631）宽出一截，第四张就会被切掉一角。这里按
-          // 「一行正好四张」反算宽度：(可用宽 - 3 道间距) / 4，封顶仍是 160；
-          // 高度按 16:9 跟着走，缩略图不会被拉扁。窗口更宽时四张仍是完整的
-          // 第一屏，多出来的滑出去，剩下的在「查看全部」里看。
-          const gap = 9.0;
-          final tileWidth =
-              ((box.maxWidth - gap * 3) / 4).clamp(96.0, 160.0).floorToDouble();
-          Widget tileAt(int index) {
-            if (index == wallpaperPresets.length) {
-              return _WallpaperRailTile(
-                  width: tileWidth,
-                  id: 'custom',
-                  name: '本地图片',
-                  appearance: a,
-                  selected: a.wallpaper == 'custom',
-                  placeholder: Icon(Icons.image_outlined, size: Design.dz(24)),
-                  onTap: () async {
-                    try {
-                      final picked = await c.gateway.pickWallpaper();
-                      if (picked != null) {
-                        c.setAppearance(c.appearance.copyWith(
-                            wallpaper: 'custom',
-                            wallpaperPath: picked.path,
-                            wallpaperLuminance: picked.luminance,
-                            mode: 'smart'));
-                      } else if (context.mounted) {
-                        showLauncherToast(context, '没有选中图片：本地导入需要文件选择器与存储权限');
-                      }
-                    } catch (_) {
-                      if (context.mounted) {
-                        showLauncherToast(context, '无法读取这张图片，请选择 JPG 或 PNG');
-                      }
-                    }
-                  });
-            }
-            final preset = wallpaperPresets[index];
-            return _WallpaperRailTile(
-                width: tileWidth,
-                id: preset.id,
-                name: preset.name,
-                appearance: a.copyWith(wallpaper: preset.id),
-                selected: a.wallpaper == preset.id,
-                onTap: () => c.setAppearance(
-                    a.copyWith(wallpaper: preset.id, mode: 'smart')));
-          }
+    final thumbs = _selectedThumbs(a, s.dark);
+    final activeId = a.effectiveWallpaper(s.dark);
+    final activePath = a.effectiveWallpaperPath(s.dark);
 
-          // 只有九张图，虚拟化没有意义：用 SingleChildScrollView + Row，
-          // 既保留横滑，也让这一排的高度由外面那层 SizedBox 定死，不必再
-          // 由 viewport 自己推。
-          return SizedBox(
-              height: tileWidth * 9 / 16,
-              child: SingleChildScrollView(
-                  key: const ValueKey('wallpaper-rail'),
-                  scrollDirection: Axis.horizontal,
-                  padding: EdgeInsets.zero,
-                  child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < items; i++) ...[
-                          if (i > 0) const SizedBox(width: gap),
-                          tileAt(i),
-                        ]
-                      ])));
-        }));
+    final String summaryTitle;
+    String? summaryMeta;
+    if (a.wallpaperCarousel) {
+      summaryTitle = a.carouselWallpapers.isNotEmpty
+          ? '壁纸轮播 · 已选 ${a.carouselWallpapers.length} 张'
+          : '壁纸轮播 · 全部 ${thumbs.length} 张';
+      final anim = Appearance.wallpaperTransitionLabels[a.wallpaperTransition] ??
+          a.wallpaperTransition;
+      summaryMeta =
+          '$anim · ${Appearance.formatCarouselDuration(a.effectiveCarouselSeconds)}';
+    } else if (a.dualWallpaper) {
+      summaryTitle =
+          '${_labelOf(a.wallpaper, a.wallpaperPath)} / ${_labelOf(a.nightWallpaper, a.nightWallpaperPath)}';
+      summaryMeta = '日夜双槽';
+    } else {
+      summaryTitle = _labelOf(activeId, activePath);
+    }
+
+    final radius = BorderRadius.circular(s.controlRadius);
+    return SettingBlock(
+      title: '桌面壁纸',
+      dense: true,
+      padding: AppearanceSettings.blockPadding(),
+      child: Material(
+        color: s.nocturne ? s.text.withValues(alpha: .035) : s.soft,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+              color: s.nocturne ? s.text.withValues(alpha: .10) : s.edge),
+        ),
+        child: InkWell(
+          key: const ValueKey('wallpaper-setting-entry'),
+          onTap: () => showWallpaperLibrary(context, c),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: Design.dz(12),
+              vertical: Design.dz(10),
+            ),
+            child: Row(
+              children: [
+                _CollapsedWallpaperStack(
+                  key: const ValueKey('wallpaper-collapsed-stack'),
+                  thumbs: thumbs,
+                ),
+                SizedBox(width: Design.dz(14)),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        summaryTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: Design.dz(14),
+                          fontWeight: FontWeight.w500,
+                          color: s.text,
+                        ),
+                      ),
+                      if (summaryMeta != null) ...[
+                        SizedBox(height: Design.dz(4)),
+                        Text(
+                          summaryMeta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: Design.dz(12),
+                            color: s.muted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                SizedBox(width: Design.dz(8)),
+                Text(
+                  '壁纸库',
+                  style: TextStyle(
+                    fontSize: Design.dz(13),
+                    color: s.accent,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                SizedBox(width: Design.dz(2)),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: Design.dz(18),
+                  color: s.accent,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
-class _WallpaperRailTile extends StatelessWidget {
-  final String id, name;
-  final double width;
+class _SelectedWallpaperThumb {
+  final String id;
   final Appearance appearance;
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget? placeholder;
-  const _WallpaperRailTile(
-      {required this.id,
-      required this.name,
-      required this.width,
-      required this.appearance,
-      required this.selected,
-      required this.onTap,
-      this.placeholder});
+  const _SelectedWallpaperThumb({required this.id, required this.appearance});
+}
+
+class _CollapsedWallpaperStack extends StatelessWidget {
+  final List<_SelectedWallpaperThumb> thumbs;
+  const _CollapsedWallpaperStack({super.key, required this.thumbs});
 
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final radius = BorderRadius.circular(s.controlRadius);
-    final side = BorderSide(
-        color: selected
-            ? s.accent.withValues(alpha: s.nocturne ? .55 : .85)
-            : (s.nocturne ? s.text.withValues(alpha: .1) : s.edge),
-        width: selected ? Design.dz(1.5) : 1);
-    final OutlinedBorder shape =
-        RoundedRectangleBorder(borderRadius: radius, side: side);
+    final shown = thumbs.take(4).toList(growable: false);
+    final extra = thumbs.length - shown.length;
+    const cardW = 112.0;
+    const cardH = 63.0; // exact 16:9
+    const overlapStep = 26.0;
+    final totalW = cardW + (shown.length - 1) * overlapStep;
+    final cardRadius = BorderRadius.circular(Design.dz(8));
+
     return SizedBox(
-        width: width,
-        child: Material(
-            color: s.nocturne ? s.text.withValues(alpha: .03) : s.soft,
-            clipBehavior: Clip.antiAlias,
-            shape: shape,
-            child: InkWell(
-                key: ValueKey('wallpaper-$id'),
-                onTap: onTap,
-                child: Stack(fit: StackFit.expand, children: [
-                  if (id != 'custom' || appearance.wallpaperPath.isNotEmpty)
-                    SceneBackground(
-                        key: ValueKey('wallpaper-preview-$id'),
-                        wallpaperCacheWidth: 360,
-                        appearance: id == 'custom'
-                            ? appearance.copyWith(wallpaper: 'custom')
-                            : appearance,
-                        child: const SizedBox.expand())
-                  else
-                    Center(child: placeholder),
-                  Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                          padding: EdgeInsets.fromLTRB(Design.dz(8),
-                              Design.dz(16), Design.dz(8), Design.dz(7)),
-                          decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                Color(0x00000000),
-                                Color(0xC7000000)
-                              ])),
-                          child: Text(name,
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: Design.dz(12.5),
-                                  color: Colors.white.withValues(alpha: .86)))))
-                ]))));
+      width: totalW,
+      height: cardH,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (var i = shown.length - 1; i >= 0; i--)
+            Positioned(
+              left: i * overlapStep,
+              top: 0,
+              width: cardW,
+              height: cardH,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: cardRadius,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: .32),
+                      blurRadius: 8,
+                      offset: const Offset(2, 2),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: cardRadius,
+                  child: DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      borderRadius: cardRadius,
+                      border: Border.all(
+                        color: i == 0
+                            ? s.accent.withValues(alpha: .72)
+                            : Colors.white.withValues(alpha: .28),
+                        width: i == 0 ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        SceneBackground(
+                          key: i == 0
+                              ? ValueKey('wallpaper-preview-${shown[i].id}')
+                              : ValueKey(
+                                  'wallpaper-stack-${shown[i].id}-$i'),
+                          wallpaperCacheWidth: 360,
+                          animateWallpaper: false,
+                          appearance: shown[i].appearance,
+                          child: const SizedBox.expand(),
+                        ),
+                        if (i == shown.length - 1 && extra > 0)
+                          Positioned(
+                            right: Design.dz(4),
+                            bottom: Design.dz(4),
+                            child: Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: Design.dz(5),
+                                vertical: Design.dz(1.5),
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xCC0A111C),
+                                borderRadius:
+                                    BorderRadius.circular(Design.dz(999)),
+                              ),
+                              child: Text(
+                                '+$extra',
+                                style: TextStyle(
+                                  fontSize: Design.dz(10.5),
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
@@ -1366,7 +1541,6 @@ class RadiusSetting extends StatelessWidget {
     final c = controller, a = c.appearance, s = SurfaceStyle.of(context);
     return SettingBlock(
         title: '卡片圆角',
-        note: '0 为直角 · 默认 28px · Nocturne 25',
         dense: true,
         padding: AppearanceSettings.blockPadding(),
         child: Row(children: [
@@ -1580,32 +1754,18 @@ class DesktopPreview extends StatelessWidget {
         // 屏里出现一个点了没反应的开关。
         Container(
             key: const ValueKey('capability-switch-row'),
-            height: Design.dz(58),
+            height: Design.dz(50),
             decoration: BoxDecoration(
                 border: Border(
                     bottom: BorderSide(color: s.text.withValues(alpha: .055)))),
             child: Row(children: [
               Expanded(
-                  child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(s.nocturne ? '流光边缘' : '实时玻璃效果',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: Design.dz(15),
-                                color: s.text.withValues(alpha: .82))),
-                        SizedBox(height: Design.dz(3)),
-                        Text(
-                            s.nocturne
-                                ? '暗夜深色卡片流光；关闭后保留静态光晕'
-                                : '背景模糊与半透明材质',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: Design.dz(12), color: s.muted))
-                      ])),
+                  child: Text(s.nocturne ? '流光边缘' : '实时玻璃效果',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: Design.dz(15),
+                          color: s.text.withValues(alpha: .86)))),
               SizedBox(width: Design.dz(12)),
               if (s.nocturne)
                 DesignSwitch(
@@ -1619,7 +1779,115 @@ class DesktopPreview extends StatelessWidget {
                     value: a.glass,
                     onChanged: (v) => c.setAppearance(a.copyWith(glass: v)))
             ])),
+        SizedBox(height: Design.dz(8)),
+        _MinusOnePreviewSettings(controller: c),
       ];
+}
+
+class _MinusOnePreviewSettings extends StatelessWidget {
+  final LauncherController controller;
+  const _MinusOnePreviewSettings({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final c = controller;
+    final a = c.appearance;
+    final centerMode = c.minusOne.centerMode;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: Design.dz(48),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: s.text.withValues(alpha: .055)),
+            ),
+          ),
+          child: Row(children: [
+            Expanded(
+              child: Text('负一屏壁纸桌面',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: Design.dz(15),
+                      color: s.text.withValues(alpha: .86))),
+            ),
+            SizedBox(width: Design.dz(12)),
+            DesignSwitch(
+              key: const ValueKey('minus-one-enabled-switch'),
+              value: a.minusOneEnabled,
+              onChanged: c.setMinusOneEnabled,
+            ),
+          ]),
+        ),
+        if (a.minusOneEnabled) ...[
+          SizedBox(height: Design.dz(10)),
+          Row(children: [
+            Text('默认主屏',
+                style: TextStyle(fontSize: Design.dz(13), color: s.muted)),
+            const Spacer(),
+            for (final (id, label) in [
+              ('minusOne', '负一屏'),
+              ('main', '主屏'),
+            ]) ...[
+              SizedBox(width: Design.dz(8)),
+              ChoiceButton(
+                key: ValueKey('default-home-$id'),
+                kind: ChoiceKind.filled,
+                height: 32,
+                radius: 10,
+                shrink: true,
+                selected: a.defaultHomePage == id,
+                onPressed: () => c.setDefaultHomePage(id),
+                child: Text(label, style: TextStyle(fontSize: Design.dz(13))),
+              ),
+            ],
+          ]),
+          SizedBox(height: Design.dz(10)),
+          Row(children: [
+            Text('中心展示',
+                style: TextStyle(fontSize: Design.dz(13), color: s.muted)),
+            const Spacer(),
+            for (final (mode, label) in [
+              (MinusOneCenterMode.none, '纯壁纸'),
+              (MinusOneCenterMode.lyrics, '歌词'),
+              (MinusOneCenterMode.spectrum, '频谱'),
+            ]) ...[
+              SizedBox(width: Design.dz(6)),
+              ChoiceButton(
+                key: ValueKey('settings-minus1-center-${mode.name}'),
+                kind: ChoiceKind.filled,
+                height: 32,
+                radius: 10,
+                shrink: true,
+                selected: centerMode == mode,
+                onPressed: () => c.setMinusOneCenterMode(mode),
+                child: Text(label, style: TextStyle(fontSize: Design.dz(12.5))),
+              ),
+            ],
+          ]),
+          SizedBox(height: Design.dz(10)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              DesignTextAction(
+                '蒙版操作教程',
+                key: const ValueKey('replay-minus-one-guide'),
+                onPressed: c.openMinusOneGuide,
+              ),
+              SizedBox(width: Design.dz(12)),
+              DesignTextAction(
+                '自定义负一屏卡片',
+                key: const ValueKey('edit-minus-one-button'),
+                onPressed: c.openMinusOneEditor,
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// 真桌面缩略：和桌面用同一套组件（[Header] / [Desktop] / [BottomDock]），
@@ -1782,7 +2050,6 @@ Future<String?> editCustomColor(
     BuildContext context, LauncherController c) async {
   final result = await showCustomColorPicker(context,
       title: '自定义主题色',
-      subtitle: '从完整色域取色，或选择常用颜色',
       initial: Color(
           0xFF000000 | int.parse(c.appearance.custom.substring(1), radix: 16)),
       presets: [
@@ -1800,7 +2067,7 @@ class PageMotionSettings extends StatelessWidget {
   const PageMotionSettings({super.key, required this.controller});
   @override
   Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context), c = controller;
+    final c = controller;
     return SingleChildScrollView(
         key: const PageStorageKey('motion-settings-scroll'),
         child:
@@ -1808,38 +2075,24 @@ class PageMotionSettings extends StatelessWidget {
           // sim f12 · 桌面翻屏：五张 fxcard 一行排开（flex:1，等高）。
           SettingBlock(
               title: '桌面翻屏',
-              note: '页面与指示条跟随手势，底栏保持固定',
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    IntrinsicHeight(
-                        child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                          for (final (index, option)
-                              in pageEffects.indexed) ...[
-                            if (index > 0) SizedBox(width: Design.dz(11.67)),
-                            Expanded(
-                                child: SettingsChoiceCard(
-                                    key: ValueKey('transition-${option.id}'),
-                                    title: option.name,
-                                    detail: option.detail,
-                                    selected: c.appearance.pageTransition ==
-                                        option.id,
-                                    onTap: () => c.setAppearance(c.appearance
-                                        .copyWith(pageTransition: option.id)),
-                                    preview:
-                                        PageEffectPreview(effect: option.id)))
-                          ]
-                        ])),
-                    SizedBox(height: Design.dz(13.33)),
-                    Text(
-                        '左右拖动桌面，松手后自动吸附；也可点击页码切换。平移只移动页面图层，适合车机使用。系统要求减少动态效果时暂停动画。',
-                        style: TextStyle(
-                            fontSize: Design.dz(13.5),
-                            height: LauncherType.lineLoose,
-                            color: s.muted)),
-                  ])),
+              child: IntrinsicHeight(
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                    for (final (index, option) in pageEffects.indexed) ...[
+                      if (index > 0) SizedBox(width: Design.dz(11.67)),
+                      Expanded(
+                          child: SettingsChoiceCard(
+                              key: ValueKey('transition-${option.id}'),
+                              title: option.name,
+                              detail: option.detail,
+                              selected:
+                                  c.appearance.pageTransition == option.id,
+                              onTap: () => c.setAppearance(c.appearance
+                                  .copyWith(pageTransition: option.id)),
+                              preview: PageEffectPreview(effect: option.id)))
+                    ]
+                  ]))),
           SizedBox(height: Design.dz(11.67)),
           SpectrumSettings(controller: c),
         ]));

@@ -13,7 +13,6 @@ Future<void> showDayNightSheet(
     showLauncherSheet<void>(
       context,
       title: '日夜模式联动',
-      subtitle: '按车机光感、高德日夜广播或自定义时段自动切换深浅主题与双槽壁纸',
       closeLabel: '关闭日夜联动',
       width: Design.px(1220),
       glowType: 'clockWeather',
@@ -137,7 +136,6 @@ class _DayNightBody extends StatelessWidget {
               children: [
                 SettingRow(
                   label: '桌面切换日夜时同步通知高德',
-                  note: '向高德车机版发送 10048 日夜切换广播',
                   divider: false,
                   trailing: DesignSwitch(
                     key: const ValueKey('daynight-sync-amap-switch'),

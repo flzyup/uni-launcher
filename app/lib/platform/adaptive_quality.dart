@@ -28,8 +28,8 @@ class AdaptiveQuality extends ChangeNotifier {
   /// 单帧总耗时（build + raster）超过这个就记一次「贵帧」。
   static const double degradeAbove = 22.0;
 
-  /// 恢复要求：窗口内所有帧都低于这个值。
-  static const double recoverBelow = 14.0;
+  /// 恢复要求：窗口均值低于这个值，并且贵帧不超过一成。
+  static const double recoverBelow = 12.0;
 
   /// 判断用的滚动窗口长度（帧）。
   static const int _window = 40;
@@ -41,7 +41,11 @@ class AdaptiveQuality extends ChangeNotifier {
   static const Duration _warmup = Duration(seconds: 4);
 
   /// 降级后要持续平滑这么久才恢复（抖动一次不要来回翻）。
-  static const Duration _recoverHold = Duration(seconds: 3);
+  static const Duration _recoverHold = Duration(seconds: 8);
+
+  /// 降级后至少保持这么久，避免偶发的空闲帧过早重新打开实时模糊。
+  /// 恢复后仍允许立即再次降级，以免高负载时被驻留时间锁住。
+  static const Duration _minDwell = Duration(seconds: 20);
 
   final Stopwatch _clock = Stopwatch();
   final List<double> _frames = <double>[];
@@ -49,6 +53,7 @@ class AdaptiveQuality extends ChangeNotifier {
   bool _degraded = false;
   bool _started = false;
   Duration? _smoothSince;
+  Duration? _lastChange;
   Duration _lastReport = Duration.zero;
   bool _baselineReported = false;
 
@@ -95,6 +100,9 @@ class AdaptiveQuality extends ChangeNotifier {
     if (_frames.length < _minimumFrames) return;
 
     final average = averageFrameMs;
+    final now = _clock.elapsed;
+    final settled =
+        _lastChange == null || now - _lastChange! >= _minDwell;
     // 每次启动报一次基线：实车上一行就能看出这台车这一版到底多少毫秒。
     if (!_baselineReported && _clock.elapsed >= _reportEvery) {
       _baselineReported = true;
@@ -110,7 +118,7 @@ class AdaptiveQuality extends ChangeNotifier {
       if (average > degradeAbove || heavy * 3 >= _frames.length) _setDegraded(true);
       return;
     }
-    final now = _clock.elapsed;
+    if (!settled) return;
     if (average > recoverBelow) {
       _smoothSince = null;
       return;
@@ -131,6 +139,7 @@ class AdaptiveQuality extends ChangeNotifier {
   void _setDegraded(bool value) {
     if (_degraded == value) return;
     _degraded = value;
+    _lastChange = _clock.elapsed;
     _report(value ? 'degraded' : 'recovered');
     notifyListeners();
     // 刚恢复的那几帧仍然是旧设置渲染出来的，别让它把自己立刻又判回去。

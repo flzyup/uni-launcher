@@ -6,8 +6,6 @@ class _BodyCard extends StatelessWidget {
   const _BodyCard({required this.card, required this.native});
   @override
   Widget build(BuildContext context) {
-    // 稿子 f2 的副标题是「全部正常 · 1 处关注」——按车门/尾门/前舱的开闭状态算，
-    // 胎压阈值没有可靠来源，不编。
     final doors = VehicleDoorSnapshot.fromNative(native);
     final open = [
       doors.frontLeft,
@@ -18,12 +16,32 @@ class _BodyCard extends StatelessWidget {
       doors.hood
     ].where((value) => value == true).length;
     return _CardCanvas(
-        minHeight: 300,
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _Heading(card.title == '车门状态' ? '车况与胎压' : card.title, '', 'car',
-              sub: open == 0 ? '全部正常' : '车门未关 · $open 处'),
-          Expanded(child: VehicleStatusDiagram(native: native)),
+        minHeight: 260,
+        padded: false,
+        child: Stack(children: [
+          Positioned.fill(
+              child: Padding(
+                  padding: EdgeInsets.symmetric(
+                      horizontal: Design.px(18), vertical: Design.px(14)),
+                  child: VehicleStatusDiagram(native: native))),
+          if (open > 0)
+            Positioned(
+                top: Design.px(14),
+                right: Design.px(16),
+                child: Container(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: Design.px(11), vertical: Design.px(4)),
+                    decoration: BoxDecoration(
+                        color: const Color(0xFFF5A623).withValues(alpha: .16),
+                        borderRadius: BorderRadius.circular(Design.px(999)),
+                        border: Border.all(
+                            color: const Color(0xFFF5A623)
+                                .withValues(alpha: .42))),
+                    child: Text('车门未关 · $open 处',
+                        style: TextStyle(
+                            fontSize: Design.px(13),
+                            fontWeight: FontWeight.w500,
+                            color: const Color(0xFFF5A623))))),
         ]));
   }
 }
@@ -87,19 +105,16 @@ class _OemCard extends StatelessWidget {
           // 卡片真被压小的时候由 _CardCanvas 的 FittedBox 等比缩。
           minWidth: card.type == 'member' && !compact ? 602 : 340,
           minHeight: card.type == 'member'
-              ? (compact ? 300 : 880)
+              ? (compact ? 260 : 820)
               : card.type == 'tpms'
-                  ? 310
-                  : 300,
+                  ? 260
+                  : 260,
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _Heading(
-                title,
-                card.type == 'member' ? '账号中心' : specFor(card.type).source,
-                cardSymbol(card.type),
-                // 稿子里「胎压」卡头与「车况与胎压」是同一枚车形图形
-                // （tire.svg 没有对应稿子图形，会退成环里一枚轮胎图标）。
-                kind: card.type == 'tpms' ? 'car' : null),
+            if (card.type == 'cleanup' || card.type == 'ride') ...[
+              _Heading(title),
+              SizedBox(height: Design.px(10)),
+            ],
             if (card.type == 'member') ...[
               Expanded(
                   child: _AccountCardBody(
@@ -113,16 +128,16 @@ class _OemCard extends StatelessWidget {
               Expanded(
                   child: Row(children: [
                 Container(
-                    width: Design.px(editing ? 70 : 92),
-                    height: Design.px(editing ? 70 : 92),
+                    width: Design.px(88),
+                    height: Design.px(88),
                     decoration: BoxDecoration(
                         color: s.soft,
                         borderRadius: BorderRadius.circular(s.radius * .8)),
                     child: Center(
                         child: UniIcon('broom',
-                            size: Design.px(editing ? 40 : 49),
+                            size: Design.px(46),
                             color: s.accent))),
-                SizedBox(width: Design.px(26)),
+                SizedBox(width: Design.px(24)),
                 Expanded(
                     child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -139,39 +154,37 @@ class _OemCard extends StatelessWidget {
                                 Text(_memoryUsed(memory),
                                     key: const ValueKey('cleanup-memory-used'),
                                     style: TextStyle(
-                                        fontSize: Design.px(editing ? 46 : 68),
+                                        fontSize: Design.px(66),
                                         height: 1,
                                         fontWeight: FontWeight.w300)),
                                 if (memory['usedBytes'] != null) ...[
                                   SizedBox(width: Design.px(8)),
                                   Text('GB',
                                       style: TextStyle(
-                                          fontSize:
-                                              Design.px(editing ? 16 : 20),
+                                          fontSize: Design.px(20),
                                           color: s.muted)),
                                 ],
                               ])),
-                      SizedBox(height: Design.px(14)),
+                      SizedBox(height: Design.px(12)),
                       Text(_memoryDetail(memory),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: Design.px(editing ? 18 : 20),
+                              fontSize: Design.px(19),
                               color: s.muted)),
                     ])),
               ])),
               _OpenCardButton('打开清理',
-                  compact: editing,
+                  compact: false,
                   onTap: () =>
                       controller.command('official-widget', value: 'cleanup')),
             ] else if (card.type == 'calendar') ...[
-              SizedBox(height: Design.px(editing ? 12 : 18)),
               Row(children: [
                 Text('${demo ? 24 : calendar['day'] ?? '—'}',
                     style: TextStyle(
-                        fontSize: Design.px(editing ? 65 : 94),
+                        fontSize: Design.px(92),
                         height: 1,
-                        fontWeight: FontWeight.w300,
+                        fontWeight: FontWeight.w200,
                         color: s.accent)),
                 SizedBox(width: Design.px(26)),
                 Expanded(
@@ -182,8 +195,8 @@ class _OemCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style:
-                              TextStyle(fontSize: Design.px(25), height: 1.2)),
-                      SizedBox(height: Design.px(12)),
+                              TextStyle(fontSize: Design.px(26), height: 1.2)),
+                      SizedBox(height: Design.px(10)),
                       Text(
                           demo
                               ? '2026 年 10 月'
@@ -191,58 +204,76 @@ class _OemCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: Design.px(20),
+                              fontSize: Design.px(19),
                               height: 1.2,
                               color: s.muted)),
                     ])),
               ]),
               const Spacer(),
-              InkWell(
-                  key: const ValueKey('calendar-agenda'),
-                  onTap: !demo && calendar['authorized'] != true
-                      ? () => controller.command('calendar-access')
-                      : null,
-                  child: Container(
-                      padding:
-                          EdgeInsets.only(top: Design.px(editing ? 12 : 20)),
-                      decoration: BoxDecoration(
-                          border: Border(top: BorderSide(color: s.edge))),
-                      child: Row(children: [
-                        Container(
-                            width: Design.px(4),
-                            height: Design.px(39),
-                            decoration: BoxDecoration(
-                                color: s.accent,
-                                borderRadius:
-                                    BorderRadius.circular(Design.px(3)))),
-                        SizedBox(width: Design.px(16)),
-                        Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                              Text(
-                                  demo
-                                      ? '10:30  车辆保养预约'
-                                      : calendar['eventAvailable'] == true
-                                          ? '${calendar['title'] ?? '未命名日程'}'
-                                          : calendar['authorized'] == true
-                                              ? '暂无日程'
-                                              : '点击授权日历',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: Design.px(editing ? 19 : 22),
-                                      height: 1.2)),
-                              SizedBox(height: Design.px(editing ? 6 : 10)),
-                              Text(demo ? '领克中心' : _calendarDetail(calendar),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: Design.px(editing ? 16 : 18),
-                                      height: 1.2,
-                                      color: s.muted)),
-                            ])),
-                      ]))),
+              LiquidPress(
+                  enabled: !demo && calendar['authorized'] != true,
+                  child: Material(
+                      type: MaterialType.transparency,
+                      borderRadius: BorderRadius.circular(Design.px(12)),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                          key: const ValueKey('calendar-agenda'),
+                          borderRadius: BorderRadius.circular(Design.px(12)),
+                          highlightColor: s.accent.withValues(alpha: .16),
+                          hoverColor: s.accent.withValues(alpha: .06),
+                          focusColor: s.accent.withValues(alpha: .10),
+                          splashColor: s.accent.withValues(alpha: .12),
+                          onTap: !demo && calendar['authorized'] != true
+                              ? () => controller.command('calendar-access')
+                              : null,
+                          child: Container(
+                              padding: EdgeInsets.only(top: Design.px(18)),
+                              decoration: BoxDecoration(
+                                  border:
+                                      Border(top: BorderSide(color: s.edge))),
+                              child: Row(children: [
+                                Container(
+                                    width: Design.px(4),
+                                    height: Design.px(40),
+                                    decoration: BoxDecoration(
+                                        color: s.accent,
+                                        borderRadius: BorderRadius.circular(
+                                            Design.px(3)))),
+                                SizedBox(width: Design.px(16)),
+                                Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Text(
+                                          demo
+                                              ? '10:30  车辆保养预约'
+                                              : calendar['eventAvailable'] ==
+                                                      true
+                                                  ? '${calendar['title'] ?? '未命名日程'}'
+                                                  : calendar['authorized'] ==
+                                                          true
+                                                      ? '暂无日程'
+                                                      : '点击授权日历',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize: Design.px(22),
+                                              height: 1.2)),
+                                      SizedBox(height: Design.px(8)),
+                                      Text(
+                                          demo
+                                              ? '领克中心'
+                                              : _calendarDetail(calendar),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize:
+                                                  Design.px(editing ? 16 : 18),
+                                              height: 1.2,
+                                              color: s.muted)),
+                                    ])),
+                              ]))))),
             ] else if (card.type == 'tpms') ...[
               Expanded(child: TireDiagram(native: controller.native.value)),
               _StateLine(
@@ -268,9 +299,15 @@ class _OemCard extends StatelessWidget {
       if (card.type != 'member') return content;
       return Material(
           type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(s.radius),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
               key: const ValueKey('member-card-open'),
               borderRadius: BorderRadius.circular(s.radius),
+              highlightColor: s.accent.withValues(alpha: .12),
+              hoverColor: s.accent.withValues(alpha: .05),
+              focusColor: s.accent.withValues(alpha: .08),
+              splashColor: s.accent.withValues(alpha: .10),
               onTap: editing
                   ? null
                   : () => showAccountDetails(context, controller),
@@ -406,60 +443,148 @@ class _WeatherCard extends StatelessWidget {
     final weather = WeatherSnapshot.fromNative(native);
     final city =
         demo ? (card.title == '天气' ? weather.city : card.title) : weather.city;
+    final today = weather.forecasts.isNotEmpty ? weather.forecasts.first : null;
+    final rangeText = today != null &&
+            today.minimum != null &&
+            today.maximum != null
+        ? '${today.minimum!.round()}° / ${today.maximum!.round()}°'
+        : null;
+    final detailBits = <String>[
+      if (weather.apparentTemperature != null)
+        '体感 ${weather.apparentTemperature!.round()}°',
+      if (weather.humidity != null) '湿度 ${weather.humidity!.round()}%',
+      if (weather.windSpeed != null) '风速 ${weather.windSpeed!.round()} km/h',
+    ];
+    final showForecast = card.h >= 3 && weather.forecasts.length >= 2;
+    const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    String dayLabel(WeatherForecast f, int idx) {
+      if (idx == 0) return '今天';
+      if (idx == 1) return '明天';
+      final dt = f.date;
+      return dt == null ? '第${idx + 1}天' : weekdays[dt.weekday - 1];
+    }
+
     return Material(
         type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(s.radius),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
             key: const ValueKey('weather-card-open'),
             borderRadius: BorderRadius.circular(s.radius),
+            highlightColor: s.accent.withValues(alpha: .12),
+            hoverColor: s.accent.withValues(alpha: .05),
+            focusColor: s.accent.withValues(alpha: .08),
+            splashColor: s.accent.withValues(alpha: .10),
             onTap:
                 editing ? null : () => showWeatherDetails(context, controller),
             child: _CardCanvas(
-                minHeight: editing ? 180 : 230,
+                minHeight: showForecast ? 280 : 190,
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(children: [
-                        UniIcon('pin', size: Design.px(23), color: s.text),
-                        SizedBox(width: Design.px(8)),
+                        UniIcon('pin', size: Design.px(18), color: s.muted),
+                        SizedBox(width: Design.px(7)),
                         Expanded(
                             child: Text(city,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                    fontSize: Design.px(23), height: 1.2))),
-                        Text(weather.source.replaceAll('原车', ''),
-                            style: TextStyle(
-                                fontSize: Design.px(20), color: s.muted)),
+                                    fontSize: Design.px(18),
+                                    height: 1.2,
+                                    color: s.muted))),
+                        if (rangeText != null)
+                          Text(rangeText,
+                              style: TextStyle(
+                                  fontSize: Design.px(17), color: s.muted)),
                       ]),
                       Expanded(
-                          child: Row(children: [
-                        Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(weather.temperature?.toString() ?? '—',
-                                  style: TextStyle(
-                                      fontSize: Design.px(editing ? 48 : 65),
-                                      height: 1,
-                                      fontWeight: FontWeight.w400,
-                                      letterSpacing: Design.px(-2))),
-                              Padding(
-                                  padding: EdgeInsets.only(top: Design.px(7)),
-                                  child: Text('°',
+                          child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                            Expanded(
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                  Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.baseline,
+                                      textBaseline: TextBaseline.alphabetic,
+                                      children: [
+                                        Text(
+                                            '${weather.temperature ?? '—'}°',
+                                            style: TextStyle(
+                                                fontSize: Design.px(74),
+                                                height: 1,
+                                                fontWeight: FontWeight.w200,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures()
+                                                ],
+                                                letterSpacing: Design.px(-2))),
+                                        SizedBox(width: Design.px(14)),
+                                        Flexible(
+                                            child: Text(weather.description,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontSize: Design.px(24),
+                                                    color: s.text.withValues(
+                                                        alpha: .88)))),
+                                      ]),
+                                  if (detailBits.isNotEmpty) ...[
+                                    SizedBox(height: Design.px(8)),
+                                    Text(detailBits.take(2).join(' · '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: Design.px(15.5),
+                                            color: s.muted)),
+                                  ],
+                                ])),
+                            SizedBox(width: Design.px(16)),
+                            WeatherIcon(
+                                condition: weather.condition,
+                                night: weather.night,
+                                size: Design.px(96),
+                                color: s.accent),
+                          ])),
+                      if (showForecast) ...[
+                        Container(
+                            height: 1, color: s.edge.withValues(alpha: .65)),
+                        SizedBox(height: Design.px(14)),
+                        Row(children: [
+                          for (var i = 0;
+                              i < math.min(4, weather.forecasts.length);
+                              i++)
+                            Expanded(
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                  Text(dayLabel(weather.forecasts[i], i),
                                       style: TextStyle(
-                                          fontSize:
-                                              Design.px(editing ? 28 : 36),
-                                          height: 1))),
-                            ]),
-                        SizedBox(width: Design.px(20)),
-                        Expanded(
-                            child: Text(weather.description,
-                                style: TextStyle(fontSize: Design.px(25)))),
-                        WeatherIcon(
-                            condition: weather.condition,
-                            night: weather.night,
-                            size: Design.px(editing ? 80 : 100),
-                            color: s.accent),
-                      ])),
+                                          fontSize: Design.px(13.5),
+                                          color: s.muted)),
+                                  SizedBox(height: Design.px(6)),
+                                  WeatherIcon(
+                                      condition: weather.forecasts[i].condition,
+                                      size: Design.px(28),
+                                      color: s.accent),
+                                  SizedBox(height: Design.px(6)),
+                                  Text(
+                                      '${weather.forecasts[i].minimum?.round() ?? '—'}°/${weather.forecasts[i].maximum?.round() ?? '—'}°',
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                          fontSize: Design.px(13.5),
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures()
+                                          ],
+                                          color:
+                                              s.text.withValues(alpha: .82))),
+                                ])),
+                        ]),
+                      ],
                     ]))));
   }
 }
@@ -494,20 +619,17 @@ class _ShortcutCard extends StatelessWidget {
             ? 2
             : 3;
     final capacity = cols * rows;
-    final selected = card.shortcutApps.take(capacity).toList();
+    final sourceApps = card.shortcutApps.isNotEmpty
+        ? card.shortcutApps
+        : controller.sharedShortcutApps;
+    final selected = sourceApps.take(capacity).toList();
     Future<void> edit() async {
       if (controller.editing) return;
-      final result = await showLauncherSheet<List<String>>(context,
-          title: '管理快捷应用',
-          subtitle: '选择最多 $capacity 个应用',
-          width: Design.px(900),
-          height: Design.px(700),
-          glowType: 'shortcuts',
-          builder: (_) => _ShortcutPicker(
-              apps: available,
-              initial: card.shortcutApps,
-              capacity: capacity,
-              controller: controller));
+      final result = await showSharedShortcutPicker(
+        context,
+        controller,
+        initial: sourceApps,
+      );
       if (result != null) await controller.setShortcutApps(card.id, result);
     }
 
@@ -535,12 +657,9 @@ class _ShortcutCard extends StatelessWidget {
               : () => controller.command('launch-app', value: id));
     }
 
-    // 卡片小于 4×3 且应用不足 4 个时，整张卡按「一行大图标」画：不要卡头，
-    // 应用不足列数时补一颗虚线加号——用户 2026-11-15 给的参考图就是这种
-    // iOS 主屏横条。一格高（4×1）的卡本来就放不下卡头，无条件走这一套；
-    // 一个应用都没选的 2 格卡保留卡头——纯一颗加号看不出这张卡是干什么的。
-    final bare = card.h <= 1 ||
-        (card.h <= 2 && selected.isNotEmpty && selected.length < 4);
+    // All sizes of shortcuts are headerless: the app icon grid and dashed '+'
+    // slot are 100% self-explanatory without a bulky icon/title/hint header.
+    const bare = true;
 
     Widget grid(BoxConstraints box) {
       final hGap = Design.px(cols <= 3 ? 16 : 20);
@@ -610,31 +729,16 @@ class _ShortcutCard extends StatelessWidget {
     final body = GestureDetector(
         behavior: HitTestBehavior.opaque,
         onLongPress: controller.editing ? null : edit,
-        child: bare
-            ? Padding(
-                padding: EdgeInsets.symmetric(
-                    horizontal: Design.px(card.h <= 1 ? 18 : 24),
-                    vertical: Design.px(card.h <= 1 ? 6 : 24)),
-                child: LayoutBuilder(builder: (_, box) => grid(box)))
-            : Column(
-                // stretch 跟 `_OemCard` 那份 Column 一致：卡头是 Row，默认 center
-                // 看似也能撑满，但一旦有人往这里塞窄组件就会居中，两张卡的卡头
-                // 从此对不齐。
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Heading(card.title, '', 'apps', sub: '长按编辑'),
-                  SizedBox(height: Design.px(10)),
-                  Expanded(
-                      child: LayoutBuilder(builder: (_, box) => grid(box))),
-                ]));
+        child: Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: Design.px(card.h <= 1 ? 18 : 24),
+                vertical: Design.px(card.h <= 1 ? 6 : 20)),
+            child: LayoutBuilder(builder: (_, box) => grid(box))));
 
     return _CardCanvas(
-        // 无卡头时按真实尺寸排版：minHeight 190 是「卡头 + 一行内容」的基准，
-        // 一格高的卡只有 ~77 画布，走 FittedBox 会被整体缩到四成，图标反而
-        // 更小。minWidth 同理——这个尺寸的卡不需要等比兜底。
-        minWidth: bare ? 0 : 340,
-        minHeight: bare ? 0 : 190,
-        padded: !bare,
+        minWidth: 0,
+        minHeight: 0,
+        padded: false,
         child: body);
   }
 }
@@ -675,132 +779,39 @@ class _MiniAppTile extends StatelessWidget {
         dimension: side,
         child: dashed
             ? CustomPaint(
-                painter: _DashedBorderPainter(
+                painter: DashedBorderPainter(
                     color: s.text.withValues(alpha: .16), radius: radius),
                 child: Center(child: icon))
             // contain 而不是 scaleDown：系统图标常常只有 48~96px，
             // 不放大就补不满格子，看起来还是「小图标」。
             : FittedBox(fit: BoxFit.contain, child: icon));
-    return InkWell(
-        borderRadius: BorderRadius.circular(Design.px(16)),
-        onTap: onTap,
-        child: Center(
-            child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-              mark,
-              if (showLabel) ...[
-                SizedBox(height: Design.px(7.5)),
-                Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: Design.px(13.2),
-                        letterSpacing: Design.px(.53),
-                        color: s.muted)),
-              ],
-            ])));
-  }
-}
-
-/// 虚线圆角框。Flutter 的 Border 不支持虚线，稿子的「添加」格是
-/// `border:1px dashed`，这里按 6 / 4 的短划把圆角矩形描一遍。
-class _DashedBorderPainter extends CustomPainter {
-  final Color color;
-  final double radius;
-  const _DashedBorderPainter({required this.color, required this.radius});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..isAntiAlias = true;
-    final rect = Rect.fromLTWH(.5, .5, size.width - 1, size.height - 1);
-    final path = Path()
-      ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
-    // 短划长度跟着框走：图标格小到 40 画布单位时，固定的 6/4 会密成一圈虚线。
-    final dash = (size.width * .1).clamp(4.0, 8.0);
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final end = distance + dash < metric.length
-            ? distance + dash
-            : metric.length;
-        canvas.drawPath(metric.extractPath(distance, end), paint);
-        distance += dash + 4;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedBorderPainter old) =>
-      old.color != color || old.radius != radius;
-}
-
-class _ShortcutPicker extends StatefulWidget {
-  final List<Map<String, dynamic>> apps;
-  final List<String> initial;
-  final int capacity;
-  final LauncherController controller;
-  const _ShortcutPicker(
-      {required this.apps,
-      required this.initial,
-      required this.capacity,
-      required this.controller});
-  @override
-  State<_ShortcutPicker> createState() => _ShortcutPickerState();
-}
-
-class _ShortcutPickerState extends State<_ShortcutPicker> {
-  late final List<String> selected = List.of(widget.initial);
-  @override
-  Widget build(BuildContext context) {
-    final installed = {
-      for (final app in widget.apps)
-        if (app['id'] is String) app['id'] as String: app
-    };
-    return Column(children: [
-      Expanded(
-          child: ListView(children: [
-        for (final id in selected.where((id) => !installed.containsKey(id)))
-          ListTile(
-              key: ValueKey('shortcut-option-$id'),
-              title: Text('应用不可用：$id'),
-              trailing: const Icon(Icons.remove_circle_outline),
-              onTap: () => setState(() => selected.remove(id))),
-        for (final app in widget.apps)
-          if (app['id'] is String)
-            Builder(builder: (context) {
-              final id = app['id'] as String, chosen = selected.contains(id);
-              final bytes = app['iconBytes'];
-              return ListTile(
-                  key: ValueKey('shortcut-option-$id'),
-                  leading: SizedBox.square(
-                      dimension: Design.px(36),
-                      child: bytes is Uint8List
-                          ? Image.memory(bytes,
-                              errorBuilder: (_, __, ___) =>
-                                  const Icon(Icons.apps))
-                          : const Icon(Icons.apps)),
-                  title: Text(widget.controller.appName(app)),
-                  trailing: Icon(
-                      chosen ? Icons.check_circle : Icons.add_circle_outline),
-                  enabled: chosen || selected.length < widget.capacity,
-                  onTap: () => setState(() {
-                        if (chosen) {
-                          selected.remove(id);
-                        } else if (selected.length < widget.capacity) {
-                          selected.add(id);
-                        }
-                      }));
-            }),
-      ])),
-      TextButton(
-          key: const ValueKey('shortcut-picker-save'),
-          onPressed: () => Navigator.pop(context, selected),
-          child: const Text('完成')),
-    ]);
+    final tileRadius = BorderRadius.circular(Design.px(16));
+    return LiquidPress(
+        enabled: onTap != null,
+        child: Material(
+            type: MaterialType.transparency,
+            borderRadius: tileRadius,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                borderRadius: tileRadius,
+                highlightColor: s.accent.withValues(alpha: .20),
+                hoverColor: s.accent.withValues(alpha: .08),
+                focusColor: s.accent.withValues(alpha: .14),
+                splashColor: s.accent.withValues(alpha: .16),
+                onTap: onTap,
+                child: Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  mark,
+                  if (showLabel) ...[
+                    SizedBox(height: Design.px(7.5)),
+                    Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: Design.px(13.2),
+                            letterSpacing: Design.px(.53),
+                            color: s.muted)),
+                  ],
+                ])))));
   }
 }

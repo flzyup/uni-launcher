@@ -20,13 +20,18 @@ class AudioSpectrum extends StatefulWidget {
   /// 桌面卡片从 3 格宽到 11 格宽差三倍多，写死 24 根时窄卡挤成一排细线、
   /// 宽卡稀得像刻度。底栏与铺满档宽度固定，不传，仍是 24 段一一对应。
   final bool autoBars;
+
+  /// 负一屏壁纸融合模式：采用半透明柔和渐变与镜面倒影，不画生硬底槽，
+  /// 让壁纸色彩与细节自然透出。
+  final bool ambientHero;
   const AudioSpectrum(
       {super.key,
       required this.playing,
       this.height = 42,
       this.service,
       this.style,
-      this.autoBars = false});
+      this.autoBars = false,
+      this.ambientHero = false});
   @override
   State<AudioSpectrum> createState() => _AudioSpectrumState();
 }
@@ -72,8 +77,10 @@ class _AudioSpectrumState extends State<AudioSpectrum>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    visible = TickerMode.valuesOf(context).enabled &&
-        (ModalRoute.of(context)?.isCurrent ?? true);
+    // Rely on TickerMode rather than ModalRoute.isCurrent so floating popups
+    // (opaque == false, e.g. UNI menu) never freeze the visible desktop spectrum;
+    // opaque full-screen routes & settings already disable TickerMode.
+    visible = TickerMode.valuesOf(context).enabled;
     scheduleDemand();
   }
 
@@ -127,7 +134,8 @@ class _AudioSpectrumState extends State<AudioSpectrum>
                       s.accent,
                       track,
                       widget.style ?? s.spectrumStyle,
-                      autoBars: widget.autoBars)),
+                      autoBars: widget.autoBars,
+                      ambientHero: widget.ambientHero)),
               if (!service.granted && presentation == 'permission-required')
                 Center(
                     child: TextButton.icon(
@@ -150,8 +158,9 @@ class AudioSpectrumPainter extends CustomPainter {
   final Color accent, edge;
   final String style;
   final bool autoBars;
+  final bool ambientHero;
   AudioSpectrumPainter(this.service, this.accent, this.edge, this.style,
-      {this.autoBars = false})
+      {this.autoBars = false, this.ambientHero = false})
       : super(repaint: service);
   @override
   void paint(Canvas canvas, Size size) => paintSpectrum(canvas, size,
@@ -159,12 +168,14 @@ class AudioSpectrumPainter extends CustomPainter {
       accent: accent,
       edge: edge,
       style: style,
-      count: autoBars ? spectrumBarCountFor(size.width) : spectrumBandCount);
+      count: autoBars ? spectrumBarCountFor(size.width) : spectrumBandCount,
+      ambientHero: ambientHero);
   @override
   bool shouldRepaint(AudioSpectrumPainter old) =>
       old.service != service ||
       old.accent != accent ||
       old.edge != edge ||
       old.style != style ||
-      old.autoBars != autoBars;
+      old.autoBars != autoBars ||
+      old.ambientHero != ambientHero;
 }

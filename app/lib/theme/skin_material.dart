@@ -75,20 +75,19 @@ class SkinMaterial {
   );
 
   static const _classicDark = SkinMaterial(
-    // 浅底主题不压暗：一层黑渐变铺在透明白卡上会直接变灰。
     cardShade: 0,
-    pageDot: Color(0x59FFFFFF),
-    pageDotActive: Color(0xE0FFFFFF),
-    capsule: Color(0x14B3D9D9),
-    capsuleEdge: Color(0x2BE0FFFC),
+    pageDot: Color(0x5CFFFFFF),
+    pageDotActive: Color(0xF0FFFFFF),
+    capsule: Color(0x0EFFFFFF),
+    capsuleEdge: Color(0x1FFFFFFF),
   );
 
   static const _classicLight = SkinMaterial(
     cardShade: 0,
-    pageDot: Color(0x59000000),
-    pageDotActive: Color(0xE0000000),
-    capsule: Color(0x5CFFFFFF),
-    capsuleEdge: Color(0xC2FFFFFF),
+    pageDot: Color(0x4D0D1A26),
+    pageDotActive: Color(0xE00D1A26),
+    capsule: Color(0x70FFFFFF),
+    capsuleEdge: Color(0x24142230),
   );
 
   static const _glassDark = SkinMaterial(

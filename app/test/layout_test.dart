@@ -9,8 +9,9 @@ import 'fake_gateway.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('glass defaults off and migrates missing old preference', () {
-    expect(const Appearance().glass, false);
+  test('glass defaults on for fresh install and migrates missing old preference',
+      () {
+    expect(const Appearance().glass, true);
     expect(Appearance.fromJson({'radius': 0}).glass, false);
   });
   test('radius accepts square corners and clamps range', () {

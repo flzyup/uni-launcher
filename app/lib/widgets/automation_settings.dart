@@ -14,7 +14,6 @@ Future<void> showAutomationCarControlSheet(
     showLauncherSheet<void>(
       context,
       title: '车窗 · 热点 · 智能自动任务',
-      subtitle: '逐扇车窗快控、开机自动热点与 12 触发 × 14 动作规则引擎',
       closeLabel: '关闭',
       width: Design.px(1420),
       glowType: 'vehicle',

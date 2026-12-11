@@ -59,7 +59,9 @@ void main() {
   testWidgets('降级时暗夜卡片阴影收一半，正常态不动', (t) async {
     Future<List<BoxShadow>> shadows({required bool lowPower}) async {
       final s = SurfaceStyle.from(
-          const Appearance(mode: 'dark', themeStyle: 'nocturne'), true,
+          const Appearance(
+              mode: 'dark', themeStyle: 'nocturne', wallpaper: 'gradient'),
+          true,
           lowPower: lowPower);
       await t.pumpWidget(MaterialApp(
           theme: launcherTheme(s),

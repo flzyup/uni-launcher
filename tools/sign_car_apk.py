@@ -96,7 +96,7 @@ def first_existing(candidates):
     return None
 
 
-keystore = first_existing([
+keystore = None if args.toolchain is not None else first_existing([
     args.ks,
     os.environ.get('UNI_SIGNING_STORE'),
     REPO / 'app' / 'android' / 'signing' / 'uni-debug.keystore',

@@ -4,6 +4,8 @@ import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/model/card_layout.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
+import 'package:uni_launcher/widgets/choice_button.dart';
+import 'package:uni_launcher/widgets/liquid_press.dart';
 import 'package:uni_launcher/widgets/lyrics_view.dart';
 import 'package:uni_launcher/widgets/media_artwork.dart';
 import 'package:uni_launcher/widgets/music_action_buttons.dart';
@@ -491,5 +493,58 @@ void main() {
         tester.getRect(find.byKey(const ValueKey('music-card-transport-next')));
     expect((play.left - prev.right) / prev.width, closeTo(44 / 54, .02));
     expect(next.left - play.right, closeTo(play.left - prev.right, .5));
+  });
+
+  testWidgets('各尺寸音乐卡片统一使用主题播放与圆形控制按钮及按压反馈', (tester) async {
+    for (final (w, h, playKey) in [
+      (4, 2, 'music-card-compact-play'),
+      (4, 3, 'music-card-compact-play'),
+      (4, 4, 'music-card-transport-play'),
+      (4, 6, 'music-card-transport-play'),
+    ]) {
+      final c = await pumpMusicCard(tester, {
+        'available': true,
+        'playing': true,
+        'canToggle': true,
+        'canPrevious': true,
+        'canNext': true,
+      }, w: w, h: h);
+
+      final playFinder = find.byKey(ValueKey(playKey));
+      final prevFinder =
+          find.byKey(const ValueKey('music-card-transport-previous'));
+      final nextFinder =
+          find.byKey(const ValueKey('music-card-transport-next'));
+      expect(tester.widget(playFinder), isA<DesignPlayButton>(),
+          reason: '$w×$h play button');
+      expect(tester.widget(prevFinder), isA<DesignCircleButton>(),
+          reason: '$w×$h previous button');
+      expect(tester.widget(nextFinder), isA<DesignCircleButton>(),
+          reason: '$w×$h next button');
+
+      for (final target in [playFinder, prevFinder, nextFinder]) {
+        expect(
+            find.descendant(of: target, matching: find.byType(LiquidPress)),
+            findsOneWidget);
+        final ink = tester.widget<InkWell>(
+            find.descendant(of: target, matching: find.byType(InkWell)));
+        expect(ink.highlightColor, isNotNull);
+        expect(ink.hoverColor, isNotNull);
+        expect(ink.splashColor, isNotNull);
+        expect(ink.overlayColor, isNotNull);
+      }
+
+      // 整卡点击进入播放器保持静默（enableFeedback: false），避免点击音像误触。
+      final cardInk = tester.widget<InkWell>(
+          find.byKey(const ValueKey('music-card-open-panel')));
+      expect(cardInk.enableFeedback, isFalse);
+      expect(cardInk.highlightColor, isNotNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await (c.gateway as FakeGateway).dispose();
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
   });
 }

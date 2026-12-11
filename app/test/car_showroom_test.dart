@@ -79,6 +79,10 @@ void main() {
 
     c.homeFirst();
     await t.pumpAndSettle();
+    expect(c.page, c.defaultPageIndex);
+
+    await t.tap(find.byKey(const ValueKey('page-showroom')));
+    await t.pumpAndSettle();
     expect(c.page, LauncherController.showroomPage);
   });
 

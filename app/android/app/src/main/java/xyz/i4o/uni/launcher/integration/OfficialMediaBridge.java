@@ -30,8 +30,8 @@ import xyz.i4o.uni.launcher.log.UniLog;
  * cached sample and never wait for that same UI thread. */
 public final class OfficialMediaBridge {
     public interface Commands { boolean send(String action,String source); }
-    private static final int ONLINE=6;
-    private static final int BLUETOOTH=2;
+    static final int ONLINE=6;
+    static final int BLUETOOTH=2;
     private final Context context;
     private final Commands commands;
     private final Runnable changed;
@@ -42,6 +42,8 @@ public final class OfficialMediaBridge {
     private volatile String reason="未连接原车媒体中心";
     /** 设置页「仪表同步」的开关，默认开。关掉即反注册解绑，仪表交回原车播放器。 */
     private volatile boolean enabled=true;
+    /** 仪表已选择在线音乐或设置已锁定在线音源：严禁蓝牙样本覆盖仪表，并在蓝牙事件抖动时主动抢回在线音乐焦点。 */
+    private volatile boolean onlineLocked;
     private volatile int callbackCount;
     private volatile String lastCallback="";
     private volatile int generation;
@@ -53,6 +55,14 @@ public final class OfficialMediaBridge {
     private final Runnable emptySource=()->{waitingForSource=false;sample=Sample.EMPTY;if(running)worker.execute(()->publish(Sample.EMPTY));};
     private volatile boolean bound;
     private ServiceConnection connection;
+    private volatile boolean internalBound;
+    private ServiceConnection internalConnection;
+    private volatile IBinder internalBinder;
+    private static final String INTERNAL_API_DESCRIPTOR="ecarx.xsf.mediacenter.IMediaCenterInternalApiSvc";
+    static final int INTERNAL_TX_PLAY=4;
+    static final int INTERNAL_TX_PAUSE=5;
+    static final int INTERNAL_TX_NEXT=9;
+    static final int INTERNAL_TX_PREVIOUS=10;
     private volatile Object token;
     private Class<?> apiType,clientType,playbackType;
     private boolean initialized;
@@ -65,9 +75,12 @@ public final class OfficialMediaBridge {
     /**
      * 抢占保底。原车媒体中心的焦点会被别的客户端抢走，而本地链路一个状态都没变，
      * {@link #publish} 因此不会重发，仪表上的卡片就悄悄换人了。
-     * 只补不抢：焦点还在自己手上时什么都不做，丢了才重新 requestPlay。
+     * 只补不抢：焦点还在自己手上且音源未漂移时什么都不做，丢了才重新 requestPlay。
      */
     private static final long CLAIM_KEEPALIVE_MS=25_000;
+    private static final long ONLINE_LOCKED_KEEPALIVE_MS=10_000;
+    private static final long DEFEND_DEBOUNCE_MS=800;
+    private volatile long lastDefendAt;
     private volatile String focusOwner="";
     private final Runnable keepalive=()->{
         if(!running||!registered||token==null)return;
@@ -83,6 +96,42 @@ public final class OfficialMediaBridge {
         onlineSource=next;
         if(running)worker.execute(()->publish(sample));
     }
+    public void setOnlineLocked(boolean locked){
+        if(onlineLocked==locked)return;
+        onlineLocked=locked;
+        if(running&&registered)scheduleKeepalive();
+    }
+    public boolean isOnlineLocked(){return onlineLocked;}
+    /** When Online Music is locked on the cluster/settings, reject Bluetooth samples outright. */
+    static boolean shouldRejectSample(boolean onlineLocked,int sampleType){
+        return onlineLocked&&sampleType==BLUETOOTH;
+    }
+    /** When a background Bluetooth session fires AVRCP events while Online is active/locked, defend cluster focus. */
+    static boolean shouldDefendOnline(boolean onlineLocked,int currentSampleType,boolean sampleAvailable,boolean samplePlaying){
+        return sampleAvailable&&currentSampleType==ONLINE&&(onlineLocked||samplePlaying);
+    }
+    /** Reclaim cluster focus if OEM focus drifted away from us OR MediaCenter source type drifted away from ONLINE. */
+    static boolean shouldReclaimOnline(boolean onlineLocked,int currentSampleType,String focusOwner,String ownPackage,int oemCurrentSourceType){
+        boolean ownerIsUs=focusOwner!=null&&!focusOwner.isEmpty()&&ownPackage!=null&&!ownPackage.isEmpty()&&focusOwner.contains(ownPackage);
+        if(!ownerIsUs)return true;
+        return (onlineLocked||currentSampleType==ONLINE)&&oemCurrentSourceType>=0&&oemCurrentSourceType!=ONLINE;
+    }
+    /** Re-assert ONLINE source focus immediately when a background Bluetooth tick tries to steal the cluster card. */
+    public void defendOnlineSource(){
+        if(!running||!enabled)return;
+        Sample current=sample;
+        if(!shouldDefendOnline(onlineLocked,current.type,current.available,current.playing))return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now-lastDefendAt<DEFEND_DEBOUNCE_MS)return;
+        lastDefendAt=now;
+        worker.execute(()->{
+            if(!running||!enabled||!registered||token==null)return;
+            if(!shouldDefendOnline(onlineLocked,sample.type,sample.available,sample.playing))return;
+            UniLog.i(LogTags.MEDIA,"防御蓝牙抢占，重申在线音乐仪表焦点","source",sample.source,"title",sample.title);
+            claim();
+            scheduleKeepalive();
+        });
+    }
     /** Claim the current sample's source without fabricating playback state. */
     public void claimCurrent(){
         if(!running||!enabled)return;
@@ -91,6 +140,7 @@ public final class OfficialMediaBridge {
     /** 断言"当前音源是我"，并把播放信息重新推一遍。OEM Binder 调用，跑在 worker 上。 */
     private void claim(){
         if(!running||!registered||token==null||!sample.available)return;
+        if(shouldRejectSample(onlineLocked,sample.type))return;
         try{
             playClaimed=Boolean.TRUE.equals(invoke("requestPlay",token));
             if(playClaimed){
@@ -104,19 +154,23 @@ public final class OfficialMediaBridge {
             notifyChanged();
         }catch(Exception|LinkageError e){reason="原车音源切换失败："+root(e).getClass().getSimpleName();android.util.Log.w("UniOemMedia",reason,e);}
     }
-    /** 保底心跳：焦点丢了才重新抢占，一秒不多抢。 */
+    /** 保底心跳：焦点丢了或原车音源类型漂移到蓝牙时重新抢占，一秒不多抢。 */
     private void reclaim(){
         if(!running||!enabled||!registered||token==null)return;
         try{
+            if(shouldRejectSample(onlineLocked,sample.type)){scheduleKeepalive();return;}
             String owner=focusOwner();
-            if(!owner.isEmpty()&&owner.contains(context.getPackageName())){scheduleKeepalive();return;}
-            android.util.Log.i("UniOemMedia","claim keepalive focus="+(owner.isEmpty()?"unknown":owner));
+            int oemSource=queryOemSourceType();
+            if(!shouldReclaimOnline(onlineLocked,sample.type,owner,context.getPackageName(),oemSource)){
+                scheduleKeepalive();return;
+            }
+            android.util.Log.i("UniOemMedia","claim keepalive focus="+(owner.isEmpty()?"unknown":owner)+" oemSource="+oemSource);
             claim();
         }finally{scheduleKeepalive();}
     }
     private void scheduleKeepalive(){
         main.removeCallbacks(keepalive);
-        if(running&&registered)main.postDelayed(keepalive,CLAIM_KEEPALIVE_MS);
+        if(running&&registered)main.postDelayed(keepalive,onlineLocked?ONLINE_LOCKED_KEEPALIVE_MS:CLAIM_KEEPALIVE_MS);
     }
     /**
      * 当前霸占原车媒体焦点的客户端。这辆车的 SDK 不一定有这个方法，
@@ -128,15 +182,51 @@ public final class OfficialMediaBridge {
         catch(Exception|LinkageError ignored){focusOwner="";}
         return focusOwner;
     }
+    /** 查询原车媒体中心当前音源类型；SDK 无此接口时返回 -1。 */
+    private int queryOemSourceType(){
+        if(api==null)return -1;
+        for(String name:new String[]{"getCurrentSourceType","queryCurrentSourceType"}){
+            try{
+                Object v=invoke(name);
+                if(v instanceof Number)return ((Number)v).intValue();
+            }catch(Exception|LinkageError ignored){}
+            if(token!=null){
+                try{
+                    Object v=invoke(name,token);
+                    if(v instanceof Number)return ((Number)v).intValue();
+                }catch(Exception|LinkageError ignored){}
+            }
+        }
+        return -1;
+    }
     private int[] sourceTypes(Sample current){
-        if(!current.available)return new int[0];
-        return !onlineSource.isEmpty()?new int[]{BLUETOOTH,ONLINE}:new int[]{current.type};
+        if(!current.available||current.type==BLUETOOTH)return new int[0];
+        // UNI 只在原车媒体中心注册在线音乐（SOURCE_TYPE_ONLINE=6）；
+        // 蓝牙（sourceType=2）原样留给原车 com.tencent.wecarflow 持有，避免抢走
+        // BTMusicManager 的焦点导致上电首次点播放 1~2 秒后被原车发 AVRCP PAUSE 打断。
+        return new int[]{ONLINE};
     }
     private String sourceTypesKey(Sample current){return java.util.Arrays.toString(sourceTypes(current));}
     private String registeredTypes="";
     public void update(MediaController controller){
         if(!enabled)return;
+        boolean incomingBluetooth=controller!=null&&"com.android.bluetooth".equals(controller.getPackageName());
+        if(incomingBluetooth&&onlineLocked){
+            UniLog.d(LogTags.MEDIA,"忽略蓝牙取样：仪表已锁定在线音乐","source","com.android.bluetooth");
+            return;
+        }
+        if(incomingBluetooth){
+            // 蓝牙音乐由原车 com.tencent.wecarflow 独占媒体中心焦点：立刻让位并反注册，
+            // 不能等 2.5s 延迟，否则用户点击播放时会与原车 BTMusicManager 冲突触发自动暂停。
+            main.removeCallbacks(emptySource);waitingForSource=false;sample=Sample.EMPTY;
+            if(running)worker.execute(this::release);
+            return;
+        }
         Sample next=Sample.from(context,controller);
+        if(shouldRejectSample(onlineLocked,next.type)){
+            UniLog.d(LogTags.MEDIA,"忽略蓝牙取样：仪表已锁定在线音乐","source",next.source,"title",next.title);
+            return;
+        }
         if(!next.available&&running&&sample.available){
             if(!waitingForSource){waitingForSource=true;main.postDelayed(emptySource,2500);}return;
         }
@@ -144,6 +234,47 @@ public final class OfficialMediaBridge {
         UniLog.d(LogTags.MEDIA,"原车媒体取样","available",next.available,"playing",next.playing,"source",next.source,"title",next.title,"running",running,"registered",registered);
         if(!running)return;
         worker.execute(()->publish(next));
+    }
+    static int internalTransactionFor(String action){
+        if("play".equals(action))return INTERNAL_TX_PLAY;
+        if("pause".equals(action))return INTERNAL_TX_PAUSE;
+        if("next".equals(action))return INTERNAL_TX_NEXT;
+        if("previous".equals(action))return INTERNAL_TX_PREVIOUS;
+        return -1;
+    }
+    /**
+     * 通过原车 IMediaCenterInternalApiSvc 透传蓝牙播控。
+     * 上电开机后直接对 com.android.bluetooth 调 TransportControls.play() 会被原车
+     * com.tencent.wecarflow(BTMusicManager) 判为 isBtExternal=false 并立刻补发 AVRCP PAUSE；
+     * 先让出 UNI 注册再经原车内部播控通道触发 play，可让 BTMusicManager 正常接管焦点。
+     */
+    public boolean sendInternalControl(String action,Runnable onFallback){
+        int tx=internalTransactionFor(action);
+        IBinder binder=internalBinder;
+        if(tx<0||binder==null||!binder.isBinderAlive())return false;
+        worker.execute(()->{
+            if(registered)release();
+            int result=transactInternalInt(binder,tx);
+            boolean ok=result>0;
+            UniLog.i(LogTags.MEDIA,"原车内部播控通道","action",action,"tx",tx,"result",result,"ok",ok);
+            if(!ok&&onFallback!=null)main.post(onFallback);
+        });
+        return true;
+    }
+    private static int transactInternalInt(IBinder binder,int code){
+        android.os.Parcel data=android.os.Parcel.obtain();
+        android.os.Parcel reply=android.os.Parcel.obtain();
+        try{
+            data.writeInterfaceToken(INTERNAL_API_DESCRIPTOR);
+            if(!binder.transact(code,data,reply,0))return -1;
+            reply.readException();
+            return reply.readInt();
+        }catch(Exception|LinkageError e){
+            return -1;
+        }finally{
+            reply.recycle();
+            data.recycle();
+        }
     }
     /**
      * 设置页「仪表同步」开关：关掉后立刻反注册并解绑原车媒体中心，仪表跟回原车播放器，
@@ -165,7 +296,8 @@ public final class OfficialMediaBridge {
         main.removeCallbacks(keepalive);main.removeCallbacks(emptySource);waitingForSource=false;sample=Sample.EMPTY;worker.execute(()->{
             release();
             if(bound&&connection!=null)try{context.unbindService(connection);}catch(RuntimeException ignored){}
-            bound=false;apiReady=false;initialized=false;api=null;connection=null;
+            if(internalBound&&internalConnection!=null)try{context.unbindService(internalConnection);}catch(RuntimeException ignored){}
+            bound=false;internalBound=false;internalBinder=null;apiReady=false;initialized=false;api=null;connection=null;internalConnection=null;
         });
         UniLog.done(LogTags.MEDIA,"media/oem-session","action","unbind","tag","UniOemMedia");
     }
@@ -227,6 +359,17 @@ apiReady=false;registered=false;registeredType=-1;registeredTypes="";playbackAcc
             };
             reason="正在连接原车媒体中心";
             bound=context.bindService(new Intent("ecarx.xsf.MEDIA_CENTER_SERVICE").setComponent(new ComponentName("ecarx.xsf.mediacenter","ecarx.xsf.mediacenter.MediaCenterService")),connection,Context.BIND_AUTO_CREATE);
+            internalConnection=new ServiceConnection(){
+                @Override public void onServiceConnected(ComponentName name,IBinder binder){
+                    if(running&&session==generation)internalBinder=binder;
+                }
+                @Override public void onServiceDisconnected(ComponentName name){
+                    if(session==generation)internalBinder=null;
+                }
+            };
+            try{
+                internalBound=context.bindService(new Intent("ecarx.xsf.MEDIA_CENTER_INTERNAL_API_SERVICE").setComponent(new ComponentName("ecarx.xsf.mediacenter","ecarx.xsf.mediacenter.MediaCenterService")),internalConnection,Context.BIND_AUTO_CREATE);
+            }catch(RuntimeException ignored){internalBound=false;}
             if(!bound){reason="原车媒体中心未接受服务绑定";UniLog.fail(LogTags.MEDIA,"media/oem-session","reason","bind-refused","component","ecarx.xsf.mediacenter");notifyChanged();}
             else UniLog.done(LogTags.MEDIA,"media/oem-session","action","bind","bound",true,"tag","UniOemMedia");
         }catch(Exception|LinkageError e){reason="原车媒体接入失败："+root(e).getClass().getSimpleName();UniLog.w(LogTags.MEDIA,reason,e,"tag","UniOemMedia","stage","initialize");UniLog.fail(LogTags.MEDIA,"media/oem-session","reason","initialize-failed","error",root(e).getClass().getSimpleName());notifyChanged();}
@@ -252,6 +395,7 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
     }
     private void publish(Sample next){
         if(!running||!enabled)return;
+        if(shouldRejectSample(onlineLocked,next.type))return;
         if(!next.available){if(registered)release();return;}
         if(!initialized)initialize();
         if(!registered&&apiReady)register();
@@ -305,19 +449,20 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
             case "onPlay":return dispatch("play");
             case "onPause":return dispatch("pause");
             case "onSourceSelected":
-                if(!current.available||args==null||args.length==0||!(args[0] instanceof Number))return false;
+                if(args==null||args.length==0||!(args[0] instanceof Number))return false;
                 int selected=((Number)args[0]).intValue();
-                if(selected==current.type)return dispatch("play");
-                if(selected==ONLINE&&current.type==BLUETOOTH&&!onlineSource.isEmpty()){
+                if(selected==ONLINE){
                     String source=onlineSource;int session=generation;
-                    main.post(()->{if(running&&session==generation&&source.equals(onlineSource))commands.send("select-online",source);});
+                    main.post(()->{if(running&&session==generation)commands.send("select-online",source);});
                     return true;
                 }
-                if(selected==BLUETOOTH&&current.type==ONLINE&&!onlineSource.isEmpty()){
+                if(selected==BLUETOOTH){
                     int session=generation;
                     main.post(()->{if(running&&session==generation)commands.send("select-bluetooth","com.android.bluetooth");});
                     return true;
                 }
+                if(!current.available)return false;
+                if(selected==current.type)return dispatch("play");
                 return false;
             default:return defaultValue(method.getReturnType());
         }
@@ -494,7 +639,8 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
     public JSONObject snapshot(){
         JSONObject out=new JSONObject();try{out.put("registered",registered).put("playbackAccepted",playbackAccepted).put("playClaimed",playClaimed)
             .put("bound",bound).put("sourceType",sample.available?sample.type:-1).put("callbackCount",callbackCount).put("lastCallback",lastCallback)
-            .put("focusOwner",focusOwner).put("keepaliveMs",CLAIM_KEEPALIVE_MS).put("enabled",enabled).put("reason",reason);}catch(Exception ignored){}return out;
+            .put("focusOwner",focusOwner).put("keepaliveMs",onlineLocked?ONLINE_LOCKED_KEEPALIVE_MS:CLAIM_KEEPALIVE_MS)
+            .put("onlineLocked",onlineLocked).put("enabled",enabled).put("reason",reason);}catch(Exception ignored){}return out;
     }
     static Object defaultValue(Class<?> type){
         if(type==boolean.class)return false;if(type==int.class)return 0;if(type==long.class)return 0L;if(type==float.class)return 0f;if(type==double.class)return 0d;return null;
@@ -516,7 +662,7 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
             // 结果洛雪（cn.toside.music.*）这类第三方播放器根本不会去原车媒体中心注册，
             // 仪表就没有媒体卡片、方控换歌也还在原车那边空转。现在除蓝牙按 BLUETOOTH
             // 处理，别的都按 sourceType=6（自定义源）注册，和 HY 的做法一致。
-            if("".equals(pkg))return EMPTY;
+            if("".equals(pkg)||"com.android.bluetooth".equals(pkg))return EMPTY;
             try{
                 MediaMetadata m=c.getMetadata();PlaybackState p=c.getPlaybackState();
                 Intent intent=context.getPackageManager().getLaunchIntentForPackage(pkg);

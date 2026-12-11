@@ -227,7 +227,6 @@ Future<void> editCard(
         BuildContext context, LauncherController c, LauncherCard card) =>
     showLauncherSheet<void>(context,
         title: '编辑${specFor(card.type).label}卡片',
-        subtitle: '选择尺寸与位置',
         closeLabel: '关闭卡片设置',
         width: Design.px(780),
         glowType: card.type,

@@ -136,7 +136,7 @@ public final class WorkspacePolicy {
     /** 当前**落地**的栈数（不是请求成功数），供底栏快照的 `workspaceResizes` 使用。 */
     public int resized(){return landed.size();}
     public static int systemBarHeight(Context c,SharedPreferences p){
-        if(p.getBoolean("systemNavigationHidden",false))return 0;
+        if(SystemNavigationPolicy.isEffectivelyHidden(c,p))return 0;
         android.content.res.Resources r=c.getResources();
         int id=r.getIdentifier("navigation_bar_height_landscape","dimen","android");
         if(id==0)id=r.getIdentifier("navigation_bar_height","dimen","android");

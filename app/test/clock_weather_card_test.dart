@@ -19,7 +19,7 @@ void main() {
     }
   };
 
-  testWidgets('右下天气图标是原尺寸档，不再占卡高三分之一', (t) async {
+  testWidgets('时间天气卡去掉冗余卡头并放大天气信息占比，编辑态不隐藏天气', (t) async {
     const card = LauncherCard('clock', 'clockWeather', '时间', 0, 0, 4, 4, 0);
     await t.pumpWidget(MaterialApp(
         theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
@@ -31,14 +31,29 @@ void main() {
                     child: ClockWeatherCard(
                         card: card, native: native, editing: false))))));
     await t.pump();
+    // 冗余的「时间天气」卡头标题不再出现。
+    expect(find.text('时间天气'), findsNothing);
     final icon = t.widget<WeatherIcon>(find.byType(WeatherIcon));
-    // 放大那版是「卡高 1/3 × 1.02」≈ 0.34×卡高；原尺寸档在 0.12~0.16 之间
-    // （卡高 420、上下各留 26 的内边距）。
-    expect(icon.size, lessThan(420 * .2));
-    expect(icon.size, greaterThan(420 * .1));
-    // 温度与描述仍在这一块里。
+    // 天气图标与温度作为双焦点呈现，尺寸清晰易读且不越界。
+    expect(icon.size, greaterThan(420 * .18));
+    expect(icon.size, lessThan(420 * .32));
     expect(find.text('24°'), findsOneWidget);
     expect(find.text('多云'), findsOneWidget);
+    expect(find.text('杭州'), findsOneWidget);
+
+    // 零位移编辑态下天气区保持可见、不消失。
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+        home: Scaffold(
+            body: Center(
+                child: SizedBox(
+                    width: 600,
+                    height: 420,
+                    child: ClockWeatherCard(
+                        card: card, native: native, editing: true))))));
+    await t.pump();
+    expect(find.byType(WeatherIcon), findsOneWidget);
+    expect(find.text('24°'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

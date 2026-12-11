@@ -13,7 +13,6 @@ Future<void> showHomeDoubleTapSheet(
     showLauncherSheet<void>(
       context,
       title: 'HOME 键双击最近任务',
-      subtitle: '350ms 双击窗口：单击回首屏，双击拉起 UNI 最近任务',
       closeLabel: '关闭',
       width: Design.px(1100),
       glowType: 'shortcuts',
@@ -38,7 +37,6 @@ Future<void> showHomeDoubleTapSheet(
                     children: [
                       SettingRow(
                         label: '双击 HOME 打开桌面最近任务',
-                        note: '开启后 350ms 内连按两次实体 HOME 键拉起 UNI 最近任务',
                         trailing: DesignSwitch(
                           key: const ValueKey('home-double-recents-switch'),
                           value: enabled,
@@ -48,7 +46,6 @@ Future<void> showHomeDoubleTapSheet(
                       ),
                       SettingRow(
                         label: '压制原车最近任务防双弹',
-                        note: '禁用 com.ecarx.recents 避免车机原厂最近任务同时弹出（关闭后自动恢复）',
                         divider: false,
                         trailing: DesignSwitch(
                           key: const ValueKey('home-suppress-oem-switch'),
