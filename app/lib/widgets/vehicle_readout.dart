@@ -293,14 +293,14 @@ class VehicleReadout extends StatelessWidget {
                             _tire(context, '左后', 'pressureRearLeft',
                                 right: Design.dz(30),
                                 bottom: Design.dz(6),
-                                warn: minPressure != null && minPressure < 2.3)
+                                warn: minPressure != null && minPressure < 1.85)
                           ])),
                           SizedBox(height: Design.dz(4)),
                           row('最高胎压', maxPressure?.toStringAsFixed(2) ?? '—',
                               unit: 'bar'),
                           row('最低胎压', minPressure?.toStringAsFixed(2) ?? '—',
                               unit: 'bar',
-                              color: minPressure != null && minPressure < 2.3
+                              color: minPressure != null && minPressure < 1.85
                                   ? _amber
                                   : null),
                           Container(
@@ -319,7 +319,7 @@ class VehicleReadout extends StatelessWidget {
                                         fontSize: Design.dz(12),
                                         color: ink.withValues(alpha: .38))),
                                 const Spacer(),
-                                if (minPressure != null && minPressure < 2.3)
+                                if (minPressure != null && minPressure < 1.85)
                                   Text(
                                       '${tireLabel(minKey ?? '')}偏低 '
                                       '${(2.42 - minPressure).toStringAsFixed(2)} bar',
