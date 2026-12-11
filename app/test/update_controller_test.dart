@@ -61,6 +61,11 @@ void main() {
     expect(u.intervalMinutes, 120);
     await u.setInterval(15);
     expect(u.intervalMinutes, 120);
+    expect(u.channel, UpdateController.channelStable);
+    await u.setChannel(UpdateController.channelDev);
+    expect(u.channel, UpdateController.channelDev);
+    await u.setChannel('nightly');
+    expect(u.channel, UpdateController.channelDev);
     u.dispose();
     messenger.setMockMethodCallHandler(bridge, null);
     await tester.runAsync(() => dir.delete(recursive: true));

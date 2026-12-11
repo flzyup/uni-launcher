@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/ota/update_controller.dart';
@@ -9,6 +10,16 @@ void main() {
   testWidgets(
       'about shows bundled contributors and update dialog distinguishes versions',
       (t) async {
+    const bridge = MethodChannel('xyz.i4o.uni.launcher/platform');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(bridge, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(bridge, null));
+
     final u = UpdateController();
     u.info = {'versionName': '0.6.19', 'versionCode': 2033, 'sdk': 28};
     u.state = 'found';
@@ -42,7 +53,22 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('当前  0.6.19'), findsOneWidget);
     expect(find.text('新版本  0.6.20'), findsOneWidget);
+    expect(find.text('通道  稳定版'), findsOneWidget);
     expect(find.textContaining('下载更新'), findsOneWidget);
+    Navigator.of(t.element(find.text('当前  0.6.19'))).pop();
+    await t.pumpAndSettle();
+
+    // Switch between 稳定版 and 开发版 channels
+    expect(find.byKey(const ValueKey('ota-channel-stable')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ota-channel-dev')), findsOneWidget);
+    expect(u.channel, UpdateController.channelStable);
+    await u.setChannel(UpdateController.channelDev);
+    await t.pumpAndSettle();
+    expect(u.channel, UpdateController.channelDev);
+    expect(
+        calls.any((c) => c.method == 'otaChannel' && c.arguments == 'dev'),
+        isTrue);
+
     await t.pumpWidget(const SizedBox.shrink());
     u.dispose();
   });

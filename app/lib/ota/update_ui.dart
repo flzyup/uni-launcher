@@ -11,7 +11,8 @@ import 'update_controller.dart';
 
 class AboutPanel extends StatefulWidget {
   final UpdateController update;
-  const AboutPanel({super.key, required this.update});
+  final String? vehicleLabel;
+  const AboutPanel({super.key, required this.update, this.vehicleLabel});
   @override
   State<AboutPanel> createState() => _AboutPanelState();
 }
@@ -67,7 +68,7 @@ class _AboutPanelState extends State<AboutPanel> {
                       ]),
                   SizedBox(height: Design.dz(6)),
                   Text(
-                      'UNI Desktop · feat/lynkco-05 · 领克 05 PHEV · 构建 ${u.info['versionCode'] ?? '—'}',
+                      'UNI Desktop · ${widget.vehicleLabel ?? 'LYNK & CO / 05'} · 构建 ${u.info['versionCode'] ?? '—'}',
                       style:
                           TextStyle(fontSize: Design.dz(13), color: s.muted)),
                   SizedBox(height: Design.dz(16)),
@@ -83,8 +84,10 @@ class _AboutPanelState extends State<AboutPanel> {
                                         context, u,
                                         manual: true))),
                             SettingRow(
+                                label: '更新版本通道',
+                                trailing: _channelPicker(u)),
+                            SettingRow(
                                 label: '自动检查更新',
-                                note: '桌面启动时会静默检查一次',
                                 trailing: DesignSwitch(
                                     key: const ValueKey('auto-update'),
                                     value: u.enabled,
@@ -124,6 +127,36 @@ class _AboutPanelState extends State<AboutPanel> {
                                   fontSize: Design.dz(13), color: s.muted))))
                 ]));
       });
+
+  Widget _channelPicker(UpdateController u) {
+    final busy = u.state == 'downloading' || u.state == 'verifying';
+    const options = [
+      (UpdateController.channelStable, '稳定版'),
+      (UpdateController.channelDev, '开发版'),
+    ];
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (final (index, option) in options.indexed) ...[
+        if (index > 0) SizedBox(width: Design.dz(8)),
+        ChoiceButton(
+          key: ValueKey('ota-channel-${option.$1}'),
+          kind: ChoiceKind.filled,
+          height: 36,
+          radius: 10,
+          shrink: true,
+          selected: u.channel == option.$1,
+          onPressed: busy
+              ? null
+              : () {
+                  if (u.channel == option.$1) return;
+                  unawaited(u.setChannel(option.$1).then((_) {
+                    if (mounted) unawaited(u.check(manual: true));
+                  }));
+                },
+          child: Text(option.$2, style: TextStyle(fontSize: Design.dz(13.5))),
+        ),
+      ],
+    ]);
+  }
 
   Widget _intervalPicker(UpdateController u, SurfaceStyle s) {
     const options = {30: '30 分钟', 120: '2 小时', 720: '半天', 1440: '1 天'};
@@ -212,7 +245,14 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController u,
                       SizedBox(height: Design.px(14)),
                       Wrap(spacing: Design.px(12), children: [
                         badge('当前', '${u.info['versionName'] ?? '—'}', s.muted),
-                        badge('新版本', '${r['version_name']}', s.accent)
+                        badge('新版本', '${r['version_name']}', s.accent),
+                        badge(
+                            '通道',
+                            (r['channel'] ?? u.channel) ==
+                                    UpdateController.channelDev
+                                ? '开发版'
+                                : '稳定版',
+                            s.muted),
                       ]),
                       SizedBox(height: Design.px(20))
                     ],

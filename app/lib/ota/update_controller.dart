@@ -39,6 +39,10 @@ bool isTrustedDownload(Uri uri, Set<String> hosts, Set<String> httpHosts) =>
         (uri.scheme == 'http' && httpHosts.contains(uri.host.toLowerCase())));
 
 class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
+  static const channelStable = 'stable';
+  static const channelDev = 'dev';
+  static const channels = [channelStable, channelDev];
+
   @visibleForTesting
   final bool allowHttpForTesting;
   @visibleForTesting
@@ -47,7 +51,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic> info = {};
   Map<String, dynamic>? release;
   List<String> contributors = List.of(defaultContributors);
-  String state = 'idle', error = '';
+  String state = 'idle', error = '', channel = channelStable;
   double progress = 0;
   bool enabled = false,
       cancelled = false,
@@ -93,6 +97,8 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
       intervalMinutes = const [30, 120, 720, 1440].contains(savedInterval)
           ? savedInterval!
           : 30;
+      final savedChannel = info['channel']?.toString();
+      channel = channels.contains(savedChannel) ? savedChannel! : channelStable;
       final dismissedMs = (info['dismissedAt'] as num?)?.toInt() ?? 0;
       dismissedVersion = (info['dismissedVersion'] as num?)?.toInt();
       if (dismissedMs > 0)
@@ -190,6 +196,23 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
     await _bridge.invokeMethod<void>('otaInterval', minutes);
   }
 
+  Future<void> setChannel(String next) async {
+    if (!channels.contains(next) ||
+        next == channel ||
+        state == 'downloading' ||
+        state == 'verifying') return;
+    channel = next;
+    release = null;
+    state = 'idle';
+    error = '';
+    dismissedVersion = null;
+    dismissedAt = null;
+    notifyListeners();
+    try {
+      await _bridge.invokeMethod<void>('otaChannel', next);
+    } catch (_) {/* Keep in-memory channel selection in non-Android tests. */}
+  }
+
   Future<Map<String, dynamic>> _get(Uri uri) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
@@ -221,7 +244,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
     _silentResult = silent;
     lastAttempt = DateTime.now();
     UniLog.enter(UniLogTags.ota, 'ota/check',
-        fields: {'manual': manual, 'silent': silent});
+        fields: {'manual': manual, 'silent': silent, 'channel': channel});
     if (manual) {
       state = 'checking';
       notifyListeners();
@@ -232,7 +255,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         'version_code': '${info['versionCode']}',
         'sdk': '${info['sdk']}',
         'abis': (info['abis'] as List).join(','),
-        'channel': 'stable',
+        'channel': channel,
         'platform': otaPlatform,
       }));
       if (data['schema_version'] != 1 || data['update_available'] is! bool)
