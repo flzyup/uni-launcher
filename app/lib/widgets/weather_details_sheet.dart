@@ -13,7 +13,6 @@ Future<void> showWeatherDetails(
   unawaited(controller.command('weather-forecast-refresh'));
   await showLauncherSheet<void>(context,
       title: '天气详情',
-      subtitle: '当前天气与未来预报',
       closeLabel: '关闭天气详情',
       width: Design.px(1320),
       height: Design.px(740),

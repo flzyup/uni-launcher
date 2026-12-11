@@ -13,7 +13,6 @@ Future<void> showAccountDetails(
     BuildContext context, LauncherController controller) async {
   await showLauncherSheet<void>(context,
       title: '账号详情',
-      subtitle: '领克账号与登录状态',
       closeLabel: '关闭账号详情',
       width: Design.px(980),
       height: Design.px(650),

@@ -65,7 +65,6 @@ class _LampBlock extends StatelessWidget {
     final rhythm = settings.engine == AmbientLightSettings.engineRhythm;
     return SettingBlock(
         title: '音乐律动氛围灯',
-        note: '按正在播放的音乐频谱换算颜色与亮度',
         padding: EdgeInsets.fromLTRB(
             Design.dz(17), Design.dz(10), Design.dz(17), Design.dz(11)),
         trailing: DesignSwitch(
@@ -1100,7 +1099,6 @@ Future<String?> _editRhythmColor(
     BuildContext context, String label, String custom, double initial) async {
   final result = await showCustomColorPicker(context,
       title: '自定义$label颜色',
-      subtitle: '从完整色域取色，或选择常用颜色',
       initial: custom.isNotEmpty
           ? Color(0xFF000000 | int.parse(custom.substring(1), radix: 16))
           : HSVColor.fromAHSV(1, initial, .85, 1).toColor(),

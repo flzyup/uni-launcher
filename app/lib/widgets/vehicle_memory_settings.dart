@@ -329,19 +329,11 @@ class VehicleMemorySettings extends StatelessWidget {
     return SettingBlock(
         dense: true,
         title: '开机自动播放音乐',
-        note: '启动后先拉起关联播放器，约 12 秒后恢复播放；播放器不会留在前台',
         trailing: DesignSwitch(
             key: const ValueKey('auto-play-music'),
             value: enabled,
             onChanged: (v) => c.command('auto-play-music', enabled: v)),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('关联播放器在「导航与媒体」里选择。请在播放器中先播放一首歌曲并授权媒体访问。',
-              style: TextStyle(
-                  color: s.muted,
-                  fontSize: Design.px(17),
-                  height: LauncherType.lineLoose)),
-        ]));
+        child: const SizedBox.shrink());
   }
 
   /// 开机自动启动无线 adb：把 adbd 拉到 5555，PC 直接 adb connect。
@@ -460,8 +452,7 @@ class VehicleMemorySettings extends StatelessWidget {
     return SettingBlock(
         dense: true,
         title: '开机自启动',
-        note: '以开机时刻为基准，桌面进程晚起来也能补上'
-            '${enabled ? '' : ' · 当前不生效'}',
+        note: enabled ? null : '当前未启用',
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           InkWell(
               key: const ValueKey('automation-sheet-entry'),

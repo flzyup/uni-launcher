@@ -32,7 +32,7 @@ String colorHex(Color color) =>
 Future<String?> showCustomColorPicker(
   BuildContext context, {
   required String title,
-  required String subtitle,
+  String? subtitle,
   required Color initial,
   List<Color> presets = const [],
 }) async {

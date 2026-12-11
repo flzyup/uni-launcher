@@ -25,7 +25,6 @@ class SimulationSettings extends StatelessWidget {
             padding: EdgeInsets.only(bottom: Design.dz(12)),
             child: SettingBlock(
                 title: '模拟器运行模式',
-                note: '高保真：车辆模拟，音乐与红绿灯使用真实应用数据。',
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

@@ -25,7 +25,6 @@ Future<void> showWordLyricSheet(
     showLauncherSheet<void>(
       context,
       title: '词级歌词 · 时间轴',
-      subtitle: '逐字时间戳驱动填充；底栏、音乐卡、仪表投屏共用同一份数据',
       closeLabel: '关闭词级歌词',
       width: Design.px(1440),
       glowType: 'music',
