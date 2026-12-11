@@ -1,5 +1,7 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
+import '../model/appearance.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'card_content.dart';
@@ -8,6 +10,7 @@ import 'liquid_press.dart';
 import 'launcher_dialog.dart';
 import 'dock_music_visual.dart';
 import 'dock_music_progress_background.dart';
+import 'shortcut_grid_picker.dart';
 import 'uni_app_icon.dart';
 import 'file_transfer_popup.dart';
 import 'uni_icon.dart';
@@ -17,6 +20,7 @@ import 'dock_window_scope.dart';
 import 'native_slice_builder.dart';
 import 'media_artwork.dart';
 import 'marquee_text.dart';
+import 'minus_one_guide.dart';
 import '../model/vehicle_data.dart';
 import '../model/simulation_mode.dart';
 import 'vehicle_readout.dart';
@@ -35,9 +39,11 @@ double _dockContentScale(String size) => switch (size) {
 /// 底栏统一的触控尺寸、图标基准和相邻控件间距，均以 1920 设计尺寸表示。
 abstract final class _DockMetrics {
   static const double action = 56;
+  static const double mediaAction = 44;
   static const double icon = 31;
+  static const double mediaIcon = 26;
   static const double navIcon = 36;
-  static const double spacing = 4;
+  static const double spacing = 2;
   /// 导航五键之间的间距。比播放键的 `spacing` 宽：空调栏收窄腾出的宽度全给这里，
   /// 否则会被 `Expanded` 的音乐区吃掉，前面五个图标仍然挤在一起。
   static const double navSpacing = 18;
@@ -46,6 +52,9 @@ abstract final class _DockMetrics {
   static const double groupPadding = 12;
   static const double climateText = 22;
   static const double musicTitle = 17;
+  static const double musicMaxWidth = 540;
+  static const double shortcutButton = 46;
+  static const double shortcutGap = navSpacing;
 }
 
 class BottomDock extends StatelessWidget {
@@ -53,7 +62,7 @@ class BottomDock extends StatelessWidget {
   const BottomDock({super.key, required this.controller});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-      listenable: controller.pageChanged,
+      listenable: Listenable.merge([controller, controller.pageChanged]),
       builder: (context, _) => NativeSliceBuilder(
           valueListenable: controller.native,
           select: (n) => [
@@ -64,6 +73,7 @@ class BottomDock extends StatelessWidget {
                 mapOf(n['vehicle'])['fields'],
                 mapOf(n['vehicle'])['writable'],
                 n['media'],
+                n['apps'],
                 n['desktopSelected'],
                 mapOf(n['globalDock'])['expanded'],
               ],
@@ -76,12 +86,26 @@ class BottomDock extends StatelessWidget {
                 media = mapOf(native['media']),
                 title = '${media['title'] ?? ''}'.trim(),
                 artist = '${media['artist'] ?? ''}'.trim(),
-                panelExpanded = mapOf(native['globalDock'])['expanded'] == true,
                 canPlay = mediaDemo || media['available'] == true,
                 canToggle = mediaDemo || media['canToggle'] == true,
                 playing = media['playing'] == true,
                 dockScale = _dockContentScale(c.appearance.dockSize),
+                showMusicLyrics = c.appearance.dockMusicLyrics,
                 showMusicVisual = c.appearance.dockMusicVisual;
+            final installedApps = <String, Map<String, dynamic>>{
+              for (final raw
+                  in (native['apps'] is List ? native['apps'] as List : const []))
+                if (raw is Map && raw['id'] is String)
+                  raw['id'] as String: Map<String, dynamic>.from(raw),
+            };
+            final dockShortcuts = <Map<String, dynamic>>[
+              for (final id in c.dockShortcutApps)
+                installedApps[id] ??
+                    <String, dynamic>{
+                      'id': id,
+                      'label': id.split('/').first.split('.').last,
+                    },
+            ];
             Widget gap() =>
                 SizedBox(width: Design.px(_DockMetrics.groupSpacing));
             // 导航键不带外框（用户口径：悬停/常态都不要框），选中态仅靠
@@ -234,50 +258,99 @@ class BottomDock extends StatelessWidget {
             // AUTO 开关挪回空调面板里，底栏这一格只负责「看风量 / 进面板」。
             final Widget fanSlot =
                 DockFanCluster(controller: c, native: native, scale: dockScale);
+            final songArtistLabel = title.isEmpty
+                ? '等待媒体会话'
+                : (artist.isEmpty ? title : '$title - $artist');
             final Widget trackMetadata = Column(
                 key: const ValueKey('dock-track-title'),
                 mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  MarqueeText(
-                      key: const ValueKey('dock-track-marquee'),
-                      data: title.isEmpty ? '暂无播放' : title,
-                      style: TextStyle(
-                          fontSize: Design.px(
-                              _DockMetrics.musicTitle * dockScale),
-                          fontWeight: FontWeight.w500)),
-                  SizedBox(height: Design.px(4)),
-                  // 副标题固定显示歌手（2026-12-03 用户口径）。歌词只在右侧
-                  // 可左右滑动的那块里看，不再占这一行。
-                  MarqueeText(
-                      key: const ValueKey('dock-artist-marquee'),
-                      data: artist.isEmpty ? '等待媒体会话' : artist,
-                      style: TextStyle(
-                          fontSize: Design.px(14 * dockScale),
-                          color: s.muted))
-                ]);
+                children: showMusicLyrics
+                    ? [
+                        Flexible(
+                            child: DockInlineLyric(
+                                media: media,
+                                scale: dockScale,
+                                fallbackText:
+                                    title.isEmpty ? '暂无播放' : title)),
+                        SizedBox(height: Design.px(4)),
+                        MarqueeText(
+                            key: const ValueKey('dock-track-marquee'),
+                            data: songArtistLabel,
+                            style: TextStyle(
+                                fontSize: Design.px(13 * dockScale),
+                                height: 1.15,
+                                color: s.muted)),
+                      ]
+                    : [
+                        MarqueeText(
+                            key: const ValueKey('dock-track-marquee'),
+                            data: title.isEmpty ? '暂无播放' : title,
+                            style: TextStyle(
+                                fontSize: Design.px(
+                                    _DockMetrics.musicTitle * dockScale),
+                                fontWeight: FontWeight.w500)),
+                        SizedBox(height: Design.px(4)),
+                        MarqueeText(
+                            key: const ValueKey('dock-artist-marquee'),
+                            data: artist.isEmpty ? '等待媒体会话' : artist,
+                            style: TextStyle(
+                                fontSize: Design.px(14 * dockScale),
+                                color: s.muted)),
+                      ]);
             final Widget musicInfo = InkWell(
                 key: const ValueKey('music-info'),
                 onTap: () => showMusicPlayer(context, c),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                child: Row(children: [
                   ClipRRect(
-                      borderRadius: BorderRadius.circular(Design.px(16)),
+                      key: const ValueKey('dock-music-artwork'),
+                      borderRadius: BorderRadius.circular(Design.px(12)),
                       child: SizedBox(
-                          width: Design.px(55),
-                          height: Design.px(55),
+                          width: Design.px(52),
+                          height: Design.px(52),
                           child: MediaArtwork(media: media, demo: mediaDemo))),
-                  SizedBox(width: Design.px(16)),
-                  showMusicVisual
-                      ? Expanded(child: trackMetadata)
-                      : ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: Design.px(320)),
-                          child: trackMetadata),
-                  if (showMusicVisual) ...[
-                    SizedBox(width: Design.px(16)),
-                    Expanded(
-                        child: DockMusicVisual(media: media, demo: mediaDemo))
-                  ]
+                  SizedBox(width: Design.px(12)),
+                  Expanded(child: trackMetadata),
                 ]));
+            final Widget playbackControls = Row(
+                key: const ValueKey('dock-music-controls'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  action(
+                      'previous',
+                      Icons.skip_previous_outlined,
+                      '上一首',
+                      canPlay && (mediaDemo || media['canPrevious'] == true)
+                          ? () => c.command('previous')
+                          : null,
+                      width: _DockMetrics.mediaAction,
+                      iconScale: _DockMetrics.mediaIcon),
+                  SizedBox(width: Design.px(_DockMetrics.spacing)),
+                  IconAction(
+                      key: const ValueKey('play-pause'),
+                      icon: playing ? Icons.pause : Icons.play_arrow,
+                      label: playing ? '暂停' : '播放',
+                      size: Design.px(_DockMetrics.mediaAction),
+                      iconSize: Design.px(_DockMetrics.mediaIcon * dockScale),
+                      framed: false,
+                      foregroundColor: s.accent,
+                      onTap: media['available'] == true
+                          ? (canToggle
+                              ? () => c.command('toggle-play')
+                              : null)
+                          : () => c.command('toggle-play')),
+                  SizedBox(width: Design.px(_DockMetrics.spacing)),
+                  action(
+                      'next',
+                      Icons.skip_next_outlined,
+                      '下一首',
+                      canPlay && (mediaDemo || media['canNext'] == true)
+                          ? () => c.command('next')
+                          : null,
+                      width: _DockMetrics.mediaAction,
+                      iconScale: _DockMetrics.mediaIcon),
+                ]);
             final floating = c.appearance.dockLayout == 'floating';
             // The reserved strip stays the same height in both modes.
             return SizedBox(
@@ -297,7 +370,9 @@ class BottomDock extends StatelessWidget {
                         tone: SurfaceTone.strong,
                         padding: EdgeInsets.symmetric(
                             horizontal: Design.px(14), vertical: Design.px(7)),
-                        child: Row(children: [
+                        child: Row(
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            children: [
                           // 导航和音乐使用相同 56 触控格、4 间距，节约出的宽度给空调。
                           Row(mainAxisSize: MainAxisSize.min, children: [
                             navBtn(
@@ -315,7 +390,7 @@ class BottomDock extends StatelessWidget {
                                       mapOf(native['globalDock'])['expanded'] !=
                                           true
                                   : !c.settings &&
-                                      c.page == 0 &&
+                                      c.page == c.defaultPageIndex &&
                                       (ModalRoute.of(context)?.isCurrent ??
                                           true);
                               return navBtn(
@@ -325,7 +400,7 @@ class BottomDock extends StatelessWidget {
                                           _DockMetrics.navIcon * dockScale),
                                       color: homeActive ? s.accent : navFg),
                                   '首页，长按进入桌面设置',
-                                  c.home,
+                                  c.homeFirst,
                                   active: homeActive,
                                   longPress: c.openSettings);
                             }),
@@ -408,7 +483,9 @@ class BottomDock extends StatelessWidget {
                                           native, 'blowing');
                                       final mode = demo
                                           ? climate['blowing'] as String?
-                                          : field.value as String?;
+                                          : (field.valid
+                                              ? field.value
+                                              : climate['blowing']) as String?;
                                       const modes = [
                                         'auto',
                                         'face',
@@ -487,148 +564,451 @@ class BottomDock extends StatelessWidget {
                                       .map((item) => Expanded(child: item))
                                       .toList()))),
                           gap(),
-                          _DockMusicRegion(
-                              child: TickerMode(
-                                  enabled: !panelExpanded,
-                                  child: Center(
-                                      child: SizedBox(
-                                          height: Design.px(72),
-                                          width: double.infinity,
-                                          child: GlassSurface(
-                                              key: const ValueKey(
-                                                  'dock-music-frame'),
-                                              radius: s.controlRadius,
-                                              shadow: false,
-                                              // 暗夜下这一块不画表面：胶囊已经是不透明背板，
-                                              // 再叠一层白玻璃会在胶囊里亮出一块方形。
-                                              flat: true,
-                                              tone: SurfaceTone.soft,
-                                              padding: EdgeInsets.zero,
-                                              child:
-                                                  DockMusicProgressBackground(
-                                                      enabled: c.appearance
-                                                          .dockMusicProgressBackground,
-                                                      fluid: c.appearance
-                                                          .dockMusicFluid,
-                                                      media: media,
-                                                      child: Padding(
-                                                          padding: EdgeInsets
-                                                              .symmetric(
-                                                                  horizontal:
-                                                                      Design.px(
-                                                                          12)),
-                                                          child: Row(children: [
-                                                            // 三个播放键与导航共用触控和图标尺寸。
-                                                            Row(
-                                                                mainAxisSize:
-                                                                    MainAxisSize
-                                                                        .min,
-                                                                children: [
-                                                                  action(
-                                                                      'previous',
-                                                                      Icons
-                                                                          .skip_previous_outlined,
-                                                                      '上一首',
-                                                                      canPlay && (mediaDemo || media['canPrevious'] == true)
-                                                                          ? () => c.command(
-                                                                              'previous')
-                                                                          : null,
-                                                                      width: _DockMetrics
-                                                                          .action,
-                                                                      iconScale:
-                                                                          _DockMetrics
-                                                                              .icon),
-                                                                  SizedBox(
-                                                                      width: Design.px(
-                                                                          _DockMetrics
-                                                                              .spacing)),
-                                                                  IconAction(
-                                                                      key: const ValueKey(
-                                                                          'play-pause'),
-                                                                      icon: playing
-                                                                          ? Icons
-                                                                              .pause
-                                                                          : Icons
-                                                                              .play_arrow,
-                                                                      label: playing
-                                                                          ? '暂停'
-                                                                          : '播放',
-                                                                      size: Design.px(
-                                                                          _DockMetrics
-                                                                              .action),
-                                                                      iconSize: Design.px(_DockMetrics
-                                                                              .icon *
-                                                                          dockScale),
-                                                                      framed:
-                                                                          false,
-                                                                      foregroundColor: s
-                                                                          .accent,
-                                                                      onTap: media['available'] ==
-                                                                              true
-                                                                          ? (canToggle
-                                                                              ? () => c.command(
-                                                                                  'toggle-play')
-                                                                              : null)
-                                                                          : () =>
-                                                                              c.command('toggle-play')),
-                                                                  SizedBox(
-                                                                      width: Design.px(
-                                                                          _DockMetrics
-                                                                              .spacing)),
-                                                                  action(
-                                                                      'next',
-                                                                      Icons
-                                                                          .skip_next_outlined,
-                                                                      '下一首',
-                                                                      canPlay && (mediaDemo || media['canNext'] == true)
-                                                                          ? () => c.command(
-                                                                              'next')
-                                                                          : null,
-                                                                      width: _DockMetrics
-                                                                          .action,
-                                                                      iconScale:
-                                                                          _DockMetrics
-                                                                              .icon)
-                                                                ]),
-                                                            SizedBox(
-                                                                width:
-                                                                    Design.px(
-                                                                        16)),
-                                                            showMusicVisual
-                                                                ? Expanded(
-                                                                    child:
-                                                                        musicInfo)
-                                                                : Flexible(
-                                                                    fit: FlexFit
-                                                                        .loose,
-                                                                    child:
-                                                                        musicInfo)
-                                                          ])))))))),
+                          Expanded(
+                              child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                            final totalWidth = constraints.maxWidth;
+                            final shortcutGap =
+                                Design.px(_DockMetrics.groupSpacing);
+                            final minMusicWidth =
+                                Design.px(showMusicVisual ? 520 : 400);
+                            final inlineWidth = dockShortcuts.length *
+                                    Design.px(_DockMetrics.shortcutButton) +
+                                (dockShortcuts.length > 1
+                                    ? (dockShortcuts.length - 1) *
+                                        Design.px(_DockMetrics.shortcutGap)
+                                    : 0);
+                            final availableForShortcuts =
+                                totalWidth - minMusicWidth - shortcutGap;
+                            final foldShortcuts = dockShortcuts.isNotEmpty &&
+                                availableForShortcuts < inlineWidth;
+
+                            final Widget musicBar = TickerMode(
+                                enabled: true,
+                                child: Center(
+                                    child: SizedBox(
+                                        height: Design.px(72),
+                                        width: double.infinity,
+                                        child: GlassSurface(
+                                            key: const ValueKey(
+                                                'dock-music-frame'),
+                                            radius: s.controlRadius,
+                                            shadow: false,
+                                            flat: true,
+                                            tone: SurfaceTone.soft,
+                                            padding: EdgeInsets.zero,
+                                            child: DockMusicProgressBackground(
+                                                enabled: c.appearance
+                                                    .dockMusicProgressBackground,
+                                                fluid:
+                                                    c.appearance.dockMusicFluid,
+                                                media: media,
+                                                child: Padding(
+                                                    padding:
+                                                        EdgeInsets.symmetric(
+                                                            horizontal:
+                                                                Design.px(10)),
+                                                    child: Row(children: [
+                                                      Expanded(
+                                                          child: KeyedSubtree(
+                                                              key: const ValueKey(
+                                                                  'dock-music-info'),
+                                                              child:
+                                                                  musicInfo)),
+                                                      SizedBox(
+                                                          width: Design.px(8)),
+                                                      playbackControls,
+                                                      if (showMusicVisual) ...[
+                                                        SizedBox(
+                                                            width:
+                                                                Design.px(8)),
+                                                        Expanded(
+                                                            child:
+                                                                DockMusicVisual(
+                                                                    media:
+                                                                        media,
+                                                                    demo:
+                                                                        mediaDemo,
+                                                                    height:
+                                                                        42)),
+                                                      ],
+                                                    ])))))));
+
+                            final Widget boundedMusicBar = showMusicVisual
+                                ? musicBar
+                                : Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                            maxWidth: Design.px(
+                                                _DockMetrics.musicMaxWidth)),
+                                        child: musicBar));
+
+                            if (dockShortcuts.isEmpty) {
+                              return boundedMusicBar;
+                            }
+
+                            final guideAnchors =
+                                MinusOneGuideScope.maybeOf(context);
+                            final Widget shortcutsWidget = KeyedSubtree(
+                              key: guideAnchors?.dockShortcutsKey,
+                              child: foldShortcuts
+                                  ? _DockShortcutsFoldButton(
+                                      count: dockShortcuts.length,
+                                      onTap: () =>
+                                          showDockShortcutsMenu(context, c),
+                                      onLongPress: () =>
+                                          showDockShortcutPicker(context, c))
+                                  : _DockShortcutsInlineStrip(
+                                      apps: dockShortcuts,
+                                      controller: c,
+                                      onManage: () =>
+                                          showDockShortcutPicker(context, c)),
+                            );
+
+                            return Row(children: [
+                              Expanded(child: boundedMusicBar),
+                              SizedBox(width: shortcutGap),
+                              shortcutsWidget,
+                            ]);
+                          })),
                           gap(),
-                          IconAction(
-                              key: const ValueKey('uni-menu'),
-                              icon: Icons.apps,
-                              label: 'UNI菜单，包含车辆信息和UNI桌面设置',
-                              size: Design.px(_DockMetrics.action),
-                              framed: false,
-                              onTap: () => showUniDockMenu(context, c),
-                              child: UniAppIcon(
-                                  size:
-                                      Design.px(_DockMetrics.icon * dockScale)))
+                          KeyedSubtree(
+                              key: MinusOneGuideScope.maybeOf(context)
+                                  ?.uniMenuKey,
+                              child: IconAction(
+                                  key: const ValueKey('uni-menu'),
+                                  icon: Icons.apps,
+                                  label: 'UNI菜单，包含车辆信息和UNI桌面设置',
+                                  size: Design.px(_DockMetrics.action),
+                                  framed: false,
+                                  onTap: () => showUniDockMenu(context, c),
+                                  child: UniAppIcon(
+                                      size: Design.px(
+                                          _DockMetrics.icon * dockScale))))
                         ]))));
           }));
 }
 
-class _DockMusicRegion extends StatelessWidget {
-  /// 音乐区**定宽**：字幕/频谱开关只决定里面画不画歌词与频谱，不改这一块的宽度。
-  ///
-  /// 以前关掉开关会换成一个 680 的固定宽（`compactWidth`），于是音乐条当着用户的面
-  /// 缩短一截、右边还空出一段（2026-11-13 用户反馈：长度要跟打开时一样）。
-  final Widget child;
-  const _DockMusicRegion({required this.child});
+class _DockShortcutsInlineStrip extends StatelessWidget {
+  final List<Map<String, dynamic>> apps;
+  final LauncherController controller;
+  final VoidCallback onManage;
+  const _DockShortcutsInlineStrip({
+    required this.apps,
+    required this.controller,
+    required this.onManage,
+  });
 
   @override
-  Widget build(BuildContext context) => Expanded(flex: 8, child: child);
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final btnSize = Design.px(_DockMetrics.shortcutButton);
+    return Row(
+      key: const ValueKey('dock-shortcuts-inline'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (index, app) in apps.indexed) ...[
+          if (index > 0) SizedBox(width: Design.px(_DockMetrics.shortcutGap)),
+          Builder(builder: (context) {
+            final id = app['id'] as String;
+            final name = controller.appName(app);
+            final bytes = app['iconBytes'];
+            final shortcutRadius = BorderRadius.circular(s.controlRadius * .72);
+            return Tooltip(
+              message: '$name（长按管理）',
+              child: LiquidPress(
+                borderRadius: shortcutRadius,
+                child: Semantics(
+                  button: true,
+                  label: name,
+                  child: SizedBox(
+                    width: btnSize,
+                    height: btnSize,
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: shortcutRadius,
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: ValueKey('dock-shortcut-$id'),
+                        onTap: () => controller.command('launch-app', value: id),
+                        onLongPress: onManage,
+                        child: Center(
+                          child: ClipRRect(
+                            borderRadius:
+                                BorderRadius.circular(Design.px(10)),
+                            child: SizedBox.square(
+                              dimension: Design.px(36),
+                              child: bytes is Uint8List
+                                  ? Image.memory(
+                                      bytes,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Icon(
+                                        Icons.apps_rounded,
+                                        size: Design.px(24),
+                                        color: s.text.withValues(alpha: .8),
+                                      ),
+                                    )
+                                  : DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: s.text.withValues(alpha: .1),
+                                      ),
+                                      child: Icon(
+                                        Icons.apps_rounded,
+                                        size: Design.px(22),
+                                        color: s.text.withValues(alpha: .82),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        ],
+      ],
+    );
+  }
+}
+
+class _DockShortcutsFoldButton extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  const _DockShortcutsFoldButton({
+    required this.count,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final size = Design.px(_DockMetrics.shortcutButton);
+    final foldRadius = BorderRadius.circular(s.controlRadius * .72);
+    return Tooltip(
+      message: '快捷应用（$count）',
+      child: LiquidPress(
+        borderRadius: foldRadius,
+        child: Semantics(
+          button: true,
+          label: '快捷应用菜单',
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  child: Material(
+                    color: s.text.withValues(alpha: s.dark ? .08 : .06),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: foldRadius,
+                      side: BorderSide(color: s.edge.withValues(alpha: .72)),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const ValueKey('dock-shortcuts-fold'),
+                      onTap: onTap,
+                      onLongPress: onLongPress,
+                      child: Center(
+                        child: Icon(
+                          Icons.grid_view_rounded,
+                          size: Design.px(24),
+                          color: s.accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: -Design.px(2),
+                  top: -Design.px(2),
+                  child: IgnorePointer(
+                    child: Container(
+                      constraints: BoxConstraints(
+                        minWidth: Design.px(18),
+                        minHeight: Design.px(18),
+                      ),
+                      padding: EdgeInsets.symmetric(horizontal: Design.px(4)),
+                      decoration: BoxDecoration(
+                        color: s.accent,
+                        borderRadius: BorderRadius.circular(Design.px(99)),
+                      ),
+                      child: Center(
+                        child: Text(
+                          '$count',
+                          style: TextStyle(
+                            fontSize: Design.px(11),
+                            fontWeight: FontWeight.w700,
+                            color: s.accentText,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> showDockShortcutsMenu(
+    BuildContext context, LauncherController c) async {
+  if (await c.presentGlobalPanel('dock-shortcuts') || !context.mounted) return;
+  final dock = DockWindowScope.of(context);
+  final route = Navigator.of(context).push(_DockShortcutsPopupRoute(
+      launcher: c,
+      panelWindow: c.native.value['hostMode'] == 'global-panel'));
+  if (dock?.onPresented != null) {
+    await WidgetsBinding.instance.endOfFrame;
+    if (context.mounted) await dock!.onPresented!();
+  }
+  final selection = await route;
+  if (!context.mounted || selection == null) return;
+  if (selection == '__manage__') {
+    await showDockShortcutPicker(context, c);
+  } else {
+    await c.command('launch-app', value: selection);
+  }
+}
+
+class _DockShortcutsPopupRoute extends PopupRoute<String> {
+  final LauncherController launcher;
+  final bool panelWindow;
+  _DockShortcutsPopupRoute(
+      {required this.launcher, required this.panelWindow});
+  @override
+  Color? get barrierColor => panelWindow ? null : const Color(0x6B020304);
+  @override
+  bool get barrierDismissible => true;
+  @override
+  String? get barrierLabel => '关闭快捷应用菜单';
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 260);
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 120);
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation,
+      Animation<double> secondaryAnimation) {
+    final s = SurfaceStyle.of(context);
+    final rawApps = launcher.native.value['apps'];
+    final installed = <String, Map<String, dynamic>>{
+      for (final item in (rawApps is List ? rawApps : const []))
+        if (item is Map && item['id'] is String)
+          item['id'] as String: Map<String, dynamic>.from(item),
+    };
+    final apps = <Map<String, dynamic>>[
+      for (final id in launcher.dockShortcutApps)
+        installed[id] ??
+            <String, dynamic>{
+              'id': id,
+              'label': id.split('/').first.split('.').last,
+            },
+    ];
+    return Stack(children: [
+      Positioned(
+        right: Design.dz(72),
+        bottom: panelWindow ? Design.px(14) : Design.dz(91.67),
+        child: SizedBox(
+          width: Design.dz(283.33),
+          child: GlassSurface(
+            key: const ValueKey('dock-shortcuts-popup'),
+            sheet: true,
+            radius: s.radius,
+            shadow: true,
+            padding: const EdgeInsets.all(8.33),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (index, app) in apps.indexed) ...[
+                  if (index > 0) const SizedBox(height: 5.2),
+                  Builder(builder: (context) {
+                    final id = app['id'] as String;
+                    final bytes = app['iconBytes'];
+                    return _UniPopupItem(
+                      key: ValueKey('dock-shortcut-menu-$id'),
+                      icon: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox.square(
+                          dimension: 30,
+                          child: bytes is Uint8List
+                              ? Image.memory(
+                                  bytes,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Icon(
+                                    Icons.apps_rounded,
+                                    size: 24,
+                                    color: s.accent.withValues(alpha: .9),
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.apps_rounded,
+                                  size: 24,
+                                  color: s.accent.withValues(alpha: .9),
+                                ),
+                        ),
+                      ),
+                      title: launcher.appName(app),
+                      onTap: () => Navigator.pop(context, id),
+                    );
+                  }),
+                ],
+                if (apps.isNotEmpty) const SizedBox(height: 5.2),
+                _UniPopupItem(
+                  key: const ValueKey('dock-shortcuts-manage'),
+                  icon: Icon(
+                    Icons.add_circle_outline_rounded,
+                    size: 26,
+                    color: s.accent.withValues(alpha: .9),
+                  ),
+                  title: '管理快捷应用',
+                  onTap: () => Navigator.pop(context, '__manage__'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  @override
+  Widget buildTransitions(BuildContext context, Animation<double> animation,
+      Animation<double> secondaryAnimation, Widget child) {
+    if (SurfaceStyle.of(context).liquidGlass) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+              alignment: Alignment.bottomRight,
+              scale: animation.drive(Tween(begin: .82, end: 1.0)
+                  .chain(CurveTween(curve: Curves.easeOutBack))),
+              child: child));
+    }
+    final t = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic);
+    return AnimatedBuilder(
+        animation: t,
+        builder: (context, inner) => FadeTransition(
+            opacity: t,
+            child: Transform.translate(
+                offset: Offset(0, Design.dz(6) * (1 - t.value)),
+                child: RepaintBoundary(child: inner))),
+        child: child);
+  }
 }
 
 Future<void> showUniDockMenu(BuildContext context, LauncherController c) async {
@@ -643,6 +1023,8 @@ Future<void> showUniDockMenu(BuildContext context, LauncherController c) async {
     // 直接落到设置里的「垃圾清理」一栏，不再弹独立窗口：
     // 那个窗口和设置页里的是同一份逻辑，两个入口两套壳，用起来像两个功能。
     await c.openSettings(tab: 'cleaner');
+  } else if (selection == 'dock-shortcuts') {
+    await showDockShortcutPicker(context, c);
   } else if (selection == 'settings') {
     await c.openSettings();
   }
@@ -721,6 +1103,13 @@ class _UniDockPopupRoute extends PopupRoute<String> {
                           size: 28, color: s.accent.withValues(alpha: .9)),
                       title: '垃圾清理',
                       onTap: () => Navigator.pop(context, 'cleaner')),
+                  const SizedBox(height: 5.2),
+                  _UniPopupItem(
+                      key: const ValueKey('uni-menu-dock-shortcuts'),
+                      icon: Icon(Icons.grid_view_rounded,
+                          size: 26, color: s.accent.withValues(alpha: .9)),
+                      title: '底栏快捷应用',
+                      onTap: () => Navigator.pop(context, 'dock-shortcuts')),
                   const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-settings'),

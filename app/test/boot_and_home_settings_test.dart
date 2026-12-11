@@ -91,9 +91,13 @@ void main() {
         findsNothing);
     expect(find.descendant(of: block, matching: find.byType(DesignSwitch)),
         findsOneWidget);
-    // HOME 键两颗档位 + 开机页（上次停留 + 当前页数）。
+    // 默认主屏（负一屏 + 各常规页）+ 开机页（上次停留 / 默认主屏 / 负一屏 / 各常规页）+ HOME 键 2 颗。
     expect(find.descendant(of: block, matching: find.byType(ChoiceButton)),
-        findsNWidgets(2 + 1 + controller.pageCount));
+        findsNWidgets((1 + controller.pageCount) + (3 + controller.pageCount) + 2));
+    expect(find.byKey(const ValueKey('dock-default-home-main')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-default-home-minusOne')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('boot-page-minus-1')), findsOneWidget);
 
     final openSettingsFinder =
         find.byKey(const ValueKey('open-home-settings-button'));

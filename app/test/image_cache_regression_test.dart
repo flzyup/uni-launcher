@@ -164,6 +164,32 @@ void main() {
     await gateway.dispose();
   });
 
+  test('label projection keeps an icon already decoded for the same id',
+      () async {
+    final gateway = FakeGateway();
+    final controller = LauncherController(gateway);
+    await controller.initialize();
+    addTearDown(() async {
+      controller.dispose();
+      await gateway.dispose();
+    });
+    gateway.stream.add({
+      'apps': [
+        {'id': 'app.1/.Main', 'package': 'app.1', 'label': '应用', 'icon': pixel}
+      ]
+    });
+    final icon =
+        (controller.native.value['apps'] as List).single['iconBytes'];
+    gateway.stream.add({
+      'apps': [
+        {'id': 'app.1/.Main', 'package': 'app.1', 'label': '应用'}
+      ]
+    });
+    expect((controller.native.value['apps'] as List).single['iconBytes'],
+        same(icon));
+    expect(controller.imageCacheStats['iconCount'], 1);
+  });
+
   test('telemetry-only packets keep the payloads they omit', () async {
     final gateway = FakeGateway();
     final controller = LauncherController(gateway);

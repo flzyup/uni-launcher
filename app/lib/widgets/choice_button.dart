@@ -432,7 +432,7 @@ class DesignSwitch extends StatelessWidget {
             child: s.liquidGlass
                 ? LiquidMaterial(radius: radius, shadow: false, child: track)
                 : track));
-    return LiquidPress(enabled: enabled, child: control);
+    return LiquidPress(enabled: enabled, borderRadius: radius, child: control);
   }
 }
 
@@ -468,9 +468,29 @@ class DesignCircleButton extends StatelessWidget {
             (s.nocturne ? s.text.withValues(alpha: .78) : s.text));
     final inner = Material(
         color: Colors.transparent,
+        shape: borderRadius == null ? const CircleBorder() : null,
+        borderRadius: borderRadius,
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-            borderRadius: radius,
+            customBorder: borderRadius == null ? const CircleBorder() : null,
+            borderRadius: borderRadius,
             onTap: onTap,
+            highlightColor: s.accent.withValues(alpha: .24),
+            hoverColor: s.accent.withValues(alpha: .08),
+            focusColor: s.accent.withValues(alpha: .16),
+            splashColor: s.accent.withValues(alpha: .16),
+            overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+              if (states.contains(WidgetState.pressed)) {
+                return s.accent.withValues(alpha: .24);
+              }
+              if (states.contains(WidgetState.focused)) {
+                return s.accent.withValues(alpha: .16);
+              }
+              if (states.contains(WidgetState.hovered)) {
+                return s.accent.withValues(alpha: .08);
+              }
+              return null;
+            }),
             child: SizedBox(
                 width: size,
                 height: size,
@@ -487,9 +507,199 @@ class DesignCircleButton extends StatelessWidget {
             child: inner);
     final button = LiquidPress(
         enabled: enabled,
+        borderRadius: radius,
         child: Semantics(
             button: true, enabled: enabled, label: label, child: surface));
     return tooltip ? Tooltip(message: label, child: button) : button;
+  }
+}
+
+/// 统一的圆形主播放/暂停键，三套皮肤（暗夜渐变、液态玻璃光学层、经典实色）与
+/// 统一的按下/悬停/涟漪反馈保持一致。
+class DesignPlayButton extends StatelessWidget {
+  final bool playing;
+  final bool enabled;
+  final VoidCallback? onTap;
+  final double size;
+  final double? iconSize;
+  final bool strongGlow;
+  final bool tooltip;
+
+  const DesignPlayButton({
+    super.key,
+    required this.playing,
+    required this.onTap,
+    required this.size,
+    this.enabled = true,
+    this.iconSize,
+    this.strongGlow = false,
+    this.tooltip = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final active = enabled && onTap != null;
+    final label = playing ? '暂停' : '播放';
+    final radius = BorderRadius.circular(size / 2);
+    final ink = Material(
+      type: MaterialType.transparency,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: active ? onTap : null,
+        highlightColor: s.accentText.withValues(alpha: .22),
+        hoverColor: s.accentText.withValues(alpha: .08),
+        focusColor: s.accentText.withValues(alpha: .16),
+        splashColor: s.accentText.withValues(alpha: .16),
+        overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return s.accentText.withValues(alpha: .22);
+          }
+          if (states.contains(WidgetState.focused)) {
+            return s.accentText.withValues(alpha: .16);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return s.accentText.withValues(alpha: .08);
+          }
+          return null;
+        }),
+        child: SizedBox.square(
+          dimension: size,
+          child: Center(
+            child: Icon(
+              playing ? Icons.pause : Icons.play_arrow,
+              size: iconSize ?? size * .52,
+              color: active ? s.accentText : s.disabled,
+            ),
+          ),
+        ),
+      ),
+    );
+    final Widget surface;
+    if (s.liquidGlass) {
+      surface = LiquidMaterial(
+        radius: radius,
+        shadow: false,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: active
+                ? s.accent.withValues(alpha: s.dark ? .84 : .92)
+                : Colors.transparent,
+            border: Border.all(
+              color: Colors.white.withValues(
+                alpha: active ? (s.dark ? .28 : .52) : .16,
+              ),
+            ),
+          ),
+          child: ink,
+        ),
+      );
+    } else if (s.nocturne) {
+      surface = DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: active ? s.accentFill : null,
+          color: active ? null : s.soft,
+          boxShadow: active
+              ? [
+                  if (strongGlow)
+                    BoxShadow(
+                      color: s.accent.withValues(alpha: .10),
+                      spreadRadius: Design.px(5),
+                    ),
+                  BoxShadow(
+                    color: s.accent.withValues(alpha: strongGlow ? .45 : .26),
+                    offset:
+                        strongGlow ? Offset(0, Design.px(16)) : Offset.zero,
+                    blurRadius: strongGlow ? Design.px(38) : size * .34,
+                    spreadRadius: strongGlow ? -Design.px(12) : -size * .1,
+                  ),
+                ]
+              : null,
+        ),
+        child: ink,
+      );
+    } else {
+      surface = DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: active ? s.accent : s.soft,
+        ),
+        child: ink,
+      );
+    }
+    final button = LiquidPress(
+      enabled: active,
+      borderRadius: radius,
+      child: Semantics(
+        button: true,
+        enabled: active,
+        label: label,
+        child: surface,
+      ),
+    );
+    return tooltip ? Tooltip(message: label, child: button) : button;
+  }
+}
+
+/// 桌面卡片底部的统一动作按钮（外层保持 [OutlinedButton]，同时按当前皮肤应用对应样式与按压反馈）。
+class DesignCardActionButton extends StatelessWidget {
+  final Key? buttonKey;
+  final Widget child;
+  final VoidCallback? onPressed;
+  final double height;
+  final EdgeInsetsGeometry padding;
+  final TextStyle? textStyle;
+
+  const DesignCardActionButton({
+    super.key,
+    this.buttonKey,
+    required this.child,
+    required this.onPressed,
+    required this.height,
+    required this.padding,
+    this.textStyle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final enabled = onPressed != null;
+    final button = OutlinedButton(
+      key: buttonKey,
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: Size.zero,
+        padding: padding,
+        textStyle: textStyle,
+        backgroundColor: s.liquidGlass
+            ? Colors.transparent
+            : (s.nocturne ? s.text.withValues(alpha: .05) : null),
+        side: s.liquidGlass
+            ? BorderSide.none
+            : (s.nocturne
+                ? BorderSide(color: s.text.withValues(alpha: .12))
+                : null),
+      ),
+      child: child,
+    );
+    return SizedBox(
+      width: double.infinity,
+      height: height,
+      child: LiquidPress(
+        enabled: enabled,
+        child: s.liquidGlass
+            ? LiquidMaterial(
+                radius: BorderRadius.circular(s.controlRadius),
+                shadow: false,
+                child: button,
+              )
+            : button,
+      ),
+    );
   }
 }
 

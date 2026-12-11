@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import '../controller/launcher_controller.dart';
+import '../theme/contrast.dart';
 import '../theme/launcher_theme.dart';
 import '../theme/design_tokens.dart';
 import 'glass_surface.dart';
@@ -16,7 +18,12 @@ import 'desktop_name_dialog.dart';
 import 'system_status_row.dart';
 import 'file_transfer_popup.dart';
 import '../model/card_layout.dart';
+import '../model/vehicle_data.dart';
 import 'card_content.dart';
+import 'compact_cards.dart';
+import 'launcher_dialog.dart';
+import 'minus_one_guide.dart';
+import 'minus_one_page.dart';
 import 'uni_icon.dart';
 import 'native_slice_builder.dart';
 import 'scene_background.dart';
@@ -54,7 +61,9 @@ class _HeaderState extends State<Header> {
       child: Builder(builder: _content));
 
   Widget _content(BuildContext context) {
-    final s = SurfaceStyle.of(context), d = DateTime.now();
+    final s = SurfaceStyle.of(context),
+        d = DateTime.now(),
+        c = widget.controller;
     return SizedBox(
         height: Design.px(64),
         child: Stack(alignment: Alignment.center, children: [
@@ -66,90 +75,248 @@ class _HeaderState extends State<Header> {
                     style: TextStyle(
                         fontSize: Design.px(23), fontWeight: FontWeight.w500)),
                 const SizedBox(width: 28),
-                GestureDetector(
-                    key: const ValueKey('desktop-name'),
-                    onLongPress: () =>
-                        showDesktopNameDialog(context, widget.controller),
-                    child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: Design.px(480)),
-                        child: Text(widget.controller.appearance.desktopName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                color: s.muted,
-                                fontSize: 15,
-                                letterSpacing: 2)))),
+                KeyedSubtree(
+                  key: MinusOneGuideScope.maybeOf(context)?.vehicleBrandKey,
+                  child: GestureDetector(
+                      key: const ValueKey('desktop-name'),
+                      onLongPress: () =>
+                          showDesktopNameDialog(context, c),
+                      child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: Design.px(480)),
+                          child: NativeSliceBuilder(
+                              valueListenable: c.native,
+                              select: (native) {
+                                final v = mapOf(native['vehicle']);
+                                return [
+                                  v['displayName'],
+                                  v['brand'],
+                                  v['model'],
+                                ];
+                              },
+                              builder: (context, native) => Text(
+                                  resolveDesktopName(c.appearance, native),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: s.muted,
+                                      fontSize: 15,
+                                      letterSpacing: 2))))),
+                ),
                 const Spacer(),
-                NativeSliceBuilder(
-                    valueListenable: widget.controller.native,
-                    select: (native) {
-                      final status = mapOf(native['systemStatus']);
-                      return [
-                        native['demo'],
-                        native['simulationMode'],
-                        native['weather'],
-                        status['bluetooth'],
-                        status['network'],
-                        status['usb'],
-                        status['charging'],
-                        status['dvr'],
-                        native['transfer'] is Map &&
-                            (native['transfer'] as Map)['running'] == true
-                      ];
-                    },
-                    builder: (context, native) =>
-                        Row(mainAxisSize: MainAxisSize.min, children: [
-                          if (native['demo'] == true) ...[
-                            Text(
-                                native['simulationMode'] == 'highFidelity'
-                                    ? '高保真'
-                                    : '演示',
-                                style: TextStyle(
-                                    color: s.muted, fontSize: Design.px(17))),
-                            SizedBox(width: Design.px(20)),
-                          ],
-                          _HeaderWeather(native: native),
-                          SizedBox(width: Design.px(28)),
-                          if (native['transfer'] is Map &&
-                              (native['transfer'] as Map)['running'] ==
-                                  true) ...[
-                            Tooltip(
-                                message: '文件服务运行中，打开传文件',
-                                child: Semantics(
-                                    button: true,
-                                    label: '文件服务运行中，打开传文件',
-                                    child: InkWell(
-                                        key: const ValueKey(
-                                            'status-file-transfer'),
-                                        onTap: () => showFileTransferPopup(
-                                            context, widget.controller),
-                                        borderRadius: BorderRadius.circular(
-                                            s.controlRadius),
-                                        child: Padding(
-                                            padding:
-                                                EdgeInsets.all(Design.px(6)),
-                                            child: Icon(
-                                                Icons.upload_file_outlined,
-                                                size: Design.px(24),
-                                                color: s.accent))))),
-                            SizedBox(width: Design.px(12)),
-                          ],
-                          SystemStatusRow(
-                              status: native['systemStatus'] is Map
-                                  ? Map<String, dynamic>.from(
-                                      native['systemStatus'])
-                                  : const {}),
-                        ])),
+                if (c.editing && !c.settings)
+                  _HeaderEditControls(controller: c)
+                else
+                  NativeSliceBuilder(
+                      valueListenable: c.native,
+                      select: (native) {
+                        final status = mapOf(native['systemStatus']);
+                        return [
+                          native['demo'],
+                          native['simulationMode'],
+                          native['weather'],
+                          status['bluetooth'],
+                          status['network'],
+                          status['usb'],
+                          status['charging'],
+                          status['dvr'],
+                          native['transfer'] is Map &&
+                              (native['transfer'] as Map)['running'] == true
+                        ];
+                      },
+                      builder: (context, native) =>
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (native['demo'] == true) ...[
+                              Text(
+                                  native['simulationMode'] == 'highFidelity'
+                                      ? '高保真'
+                                      : '演示',
+                                  style: TextStyle(
+                                      color: s.muted, fontSize: Design.px(17))),
+                              SizedBox(width: Design.px(20)),
+                            ],
+                            _HeaderWeather(native: native),
+                            SizedBox(width: Design.px(28)),
+                            if (native['transfer'] is Map &&
+                                (native['transfer'] as Map)['running'] ==
+                                    true) ...[
+                              Tooltip(
+                                  message: '文件服务运行中，打开传文件',
+                                  child: Semantics(
+                                      button: true,
+                                      label: '文件服务运行中，打开传文件',
+                                      child: InkWell(
+                                          key: const ValueKey(
+                                              'status-file-transfer'),
+                                          onTap: () => showFileTransferPopup(
+                                              context, c),
+                                          borderRadius: BorderRadius.circular(
+                                              s.controlRadius),
+                                          child: Padding(
+                                              padding:
+                                                  EdgeInsets.all(Design.px(6)),
+                                              child: Icon(
+                                                  Icons.upload_file_outlined,
+                                                  size: Design.px(24),
+                                                  color: s.accent))))),
+                              SizedBox(width: Design.px(12)),
+                            ],
+                            SystemStatusRow(
+                                status: native['systemStatus'] is Map
+                                    ? Map<String, dynamic>.from(
+                                        native['systemStatus'])
+                                    : const {}),
+                          ])),
               ])),
-          if (widget.position != null && !widget.controller.settings)
+          if (widget.position != null && !c.settings)
             _DesktopPageIndicator(
-                controller: widget.controller,
+                controller: c,
                 position: widget.position!,
-                // 页点数 = 可见页数：临时尾页只有编辑态才挂着（2026-11-14 起
-                // 普通浏览不再有那张空白页），所以这里也只在编辑时 +1。
-                pageCount: widget.controller.pageCount +
-                    (widget.controller.editing ? 1 : 0)),
+                // 页点数 = 可见页数（含负一屏）：临时尾页只在编辑态挂着。
+                visibleCount: c.visiblePageCount +
+                    (c.editing && c.pageCount < 20 ? 1 : 0)),
         ]));
+  }
+}
+
+/// Zero-shift in-place edit actions hosted inside the existing 64px top header.
+class _HeaderEditControls extends StatelessWidget {
+  final LauncherController controller;
+  const _HeaderEditControls({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final s = SurfaceStyle.of(context);
+    final gap = Design.px(8);
+    final outerRadius = s.controlRadius;
+    final innerRadius = (outerRadius - Design.px(3)).clamp(0.0, outerRadius);
+    final innerShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(innerRadius),
+    );
+    final compactStyle = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(0, Design.px(38))),
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(
+            horizontal: Design.px(14), vertical: Design.px(6)),
+      ),
+      shape: WidgetStatePropertyAll(innerShape),
+      side: const WidgetStatePropertyAll(BorderSide.none),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      textStyle: WidgetStatePropertyAll(TextStyle(fontSize: Design.px(15))),
+    );
+    return ListenableBuilder(
+      listenable: Listenable.merge([c, c.pageChanged]),
+      builder: (context, _) {
+        final page = c.page;
+        final onMinusOne = page == -1;
+        final canSetDefault = page < c.pageCount;
+        final isDefault = canSetDefault && page == c.defaultPageIndex;
+        final guideAnchors = MinusOneGuideScope.maybeOf(context);
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          if (onMinusOne) ...[
+            Tooltip(
+              message: '负一屏操作引导',
+              child: GlassSurface(
+                radius: outerRadius,
+                padding: EdgeInsets.all(Design.px(4)),
+                child: Material(
+                  color: Colors.transparent,
+                  shape: innerShape,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const ValueKey('minus1-guide-help'),
+                    onTap: () => c.startMinusOneGuide(fromStep: 0),
+                    child: SizedBox(
+                      width: Design.px(38),
+                      height: Design.px(38),
+                      child: Center(
+                        child: Icon(
+                          Icons.help_outline_rounded,
+                          size: Design.px(19),
+                          color: s.text,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: Design.px(10)),
+          ],
+          if (canSetDefault) ...[
+            GlassSurface(
+              key: guideAnchors?.defaultPageButtonKey,
+              radius: outerRadius,
+              padding: EdgeInsets.all(Design.px(4)),
+              borderColor: isDefault ? s.accent.withValues(alpha: .55) : null,
+              child: TextButton.icon(
+                key: const ValueKey('set-default-page'),
+                style: compactStyle.copyWith(
+                  backgroundColor: WidgetStatePropertyAll(
+                    isDefault
+                        ? s.accent.withValues(alpha: .12)
+                        : Colors.transparent,
+                  ),
+                  foregroundColor:
+                      WidgetStatePropertyAll(isDefault ? s.accent : s.text),
+                ),
+                onPressed: isDefault
+                    ? null
+                    : () {
+                        c.setDefaultPage(page);
+                        showLauncherToast(
+                            context, '已将「${c.pageLabel(page)}」设为默认主屏');
+                      },
+                icon: Icon(
+                  isDefault ? Icons.home_rounded : Icons.home_outlined,
+                  size: Design.px(17),
+                ),
+                label: Text(isDefault ? '当前默认屏' : '设为默认屏'),
+              ),
+            ),
+            SizedBox(width: Design.px(10)),
+          ],
+          GlassSurface(
+            radius: outerRadius,
+            padding: EdgeInsets.all(Design.px(4)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              TextButton(
+                key: const ValueKey('cancel-edit'),
+                style: compactStyle.copyWith(
+                  foregroundColor: WidgetStatePropertyAll(s.text),
+                ),
+                onPressed: c.cancelEdit,
+                child: const Text('取消'),
+              ),
+              SizedBox(width: gap),
+              TextButton.icon(
+                key: const ValueKey('add-card'),
+                style: compactStyle.copyWith(
+                  foregroundColor: WidgetStatePropertyAll(s.accent),
+                ),
+                onPressed: () => onMinusOne
+                    ? showCompactWidgetLibrary(context, c)
+                    : showCardLibrary(context, c),
+                icon: Icon(Icons.add, size: Design.px(18)),
+                label: Text(onMinusOne ? '添加紧凑卡片' : '添加卡片'),
+              ),
+              SizedBox(width: gap),
+              FilledButton(
+                key: const ValueKey('finish-edit'),
+                style: compactStyle.copyWith(
+                  backgroundColor: WidgetStatePropertyAll(s.accent),
+                  foregroundColor:
+                      WidgetStatePropertyAll(foregroundOn(s.accent)),
+                ),
+                onPressed: c.finishEdit,
+                child: const Text('完成'),
+              ),
+            ]),
+          ),
+        ]);
+      },
+    );
   }
 }
 
@@ -187,8 +354,8 @@ class Desktop extends StatefulWidget {
 class _DesktopState extends State<Desktop> with _DesktopDrag {
   LauncherController get controller => widget.controller;
   final _pagerKey = GlobalKey<DesktopPageStackState>();
-  late final _pagePosition =
-      widget.position ?? ValueNotifier(controller.page.toDouble());
+  late final _pagePosition = widget.position ??
+      ValueNotifier(controller.stackIndexOf(controller.page).toDouble());
   bool warmed = false;
 
   /// 上一次建好的卡片树，和它的「布局签名」（见 _gridsFor）。
@@ -270,16 +437,23 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
                       displayPageCount: grids.length,
                       grids: [
                         for (int i = 0; i < grids.length; i++)
-                          EmbeddedContentPolicy(
-                              key: ValueKey('desktop-page-$i'),
-                              enabled: EmbeddedContentPolicy.allowed(context),
-                              visible: i == page &&
-                                  !c.settings &&
-                                  c.focusedCard.value == null,
-                              child: Padding(
-                                  padding: EdgeInsets.symmetric(
-                                      horizontal: Design.px(32)),
-                                  child: grids[i]))
+                          Builder(builder: (context) {
+                            final logical = c.logicalPageOf(i);
+                            return EmbeddedContentPolicy(
+                                key: ValueKey(logical == -1
+                                    ? 'desktop-page-minus-1'
+                                    : 'desktop-page-$logical'),
+                                enabled: EmbeddedContentPolicy.allowed(context),
+                                visible: logical == page &&
+                                    !c.settings &&
+                                    c.focusedCard.value == null,
+                                child: logical == -1
+                                    ? grids[i]
+                                    : Padding(
+                                        padding: EdgeInsets.symmetric(
+                                            horizontal: Design.px(32)),
+                                        child: grids[i]));
+                          })
                       ])),
           _dragFeedback(),
         ]));
@@ -295,34 +469,38 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
     final c = controller;
     final target = c.placementTarget;
     final style = SurfaceStyle.of(context);
-    final signature = Object.hash(
-        identityHashCode(c.cards),
-        c.pageCount,
-        c.page,
-        c.editing,
-        identityHashCode(c.placementPreview),
-        c.placementOrigin?.id,
-        target?.page,
-        target?.x,
-        target?.y,
-        target?.w,
-        target?.h,
-        c.placementResizing,
-        c.placementValid,
-        _feedbackId,
-        // 铺满哪张卡会整块换掉这一页的 children，必须进签名，否则命中缓存后
-        // 只 setState 而不重建网格，铺满层根本不会出现。
-        c.focusedCard.value,
-        _focus?.id,
-        // 网格点阵、拖放预览用的都是主题色与圆角，换了皮肤必须重建。
-        style.edge.toARGB32(),
-        style.accent.toARGB32(),
-        style.radius,
-        MediaQuery.disableAnimationsOf(context));
+    final signature = Object.hashAll([
+      identityHashCode(c.cards),
+      c.hasMinusOne,
+      identityHashCode(c.minusOne),
+      c.pageCount,
+      c.page,
+      c.editing,
+      identityHashCode(c.placementPreview),
+      c.placementOrigin?.id,
+      target?.page,
+      target?.x,
+      target?.y,
+      target?.w,
+      target?.h,
+      c.placementResizing,
+      c.placementValid,
+      _feedbackId,
+      // 铺满哪张卡会整块换掉这一页的 children，必须进签名，否则命中缓存后
+      // 只 setState 而不重建网格，铺满层根本不会出现。
+      c.focusedCard.value,
+      _focus?.id,
+      // 网格点阵、拖放预览用的都是主题色与圆角，换了皮肤必须重建。
+      style.edge.toARGB32(),
+      style.accent.toARGB32(),
+      style.radius,
+      MediaQuery.disableAnimationsOf(context),
+    ]);
     final cached = _cachedGrids;
     if (cached != null && signature == _gridsSignature) return cached;
     _gridsSignature = signature;
     return _cachedGrids = <Widget>[
+      if (c.hasMinusOne) MinusOnePage(controller: c),
       for (int page = 0; page < c.pageCount; page++) _grid(context, page),
       // 临时尾页只在编辑态挂着：普通浏览时它会变成一张永远滑得到的空白页
       // （中间一颗「添加一张卡片」按钮），用户 2026-11-14 要求不要这一页。
@@ -587,7 +765,7 @@ class _CardFocusState extends State<_CardFocus>
       });
 }
 
-class _DesktopStaticLayers extends StatelessWidget {
+class _DesktopStaticLayers extends StatefulWidget {
   final LauncherController controller;
   final List<Widget> grids;
   final GlobalKey<DesktopPageStackState> pagerKey;
@@ -599,92 +777,162 @@ class _DesktopStaticLayers extends StatelessWidget {
       required this.pagerKey,
       required this.position,
       required this.displayPageCount});
+
+  @override
+  State<_DesktopStaticLayers> createState() => _DesktopStaticLayersState();
+}
+
+class _DesktopStaticLayersState extends State<_DesktopStaticLayers> {
+  static const _stalePointerDuration = Duration(milliseconds: 600);
+  final Map<int, Duration> _activePointers = <int, Duration>{};
+  bool _multiTouchLock = false;
+  Timer? _watchdog;
+
+  void _cancelLeakedPointers(Iterable<int> pointers) {
+    for (final id in pointers) {
+      GestureBinding.instance.cancelPointer(id);
+    }
+  }
+
+  void _pruneStalePointers(Duration now) {
+    final stale = <int>[
+      for (final entry in _activePointers.entries)
+        if (now - entry.value > _stalePointerDuration) entry.key,
+    ];
+    for (final id in stale) {
+      _activePointers.remove(id);
+    }
+    if (stale.isNotEmpty) {
+      _cancelLeakedPointers(stale);
+    }
+    if (_activePointers.isEmpty && _multiTouchLock) {
+      _multiTouchLock = false;
+      widget.pagerKey.currentState?.dragCancel();
+    }
+  }
+
+  void _armWatchdog() {
+    _watchdog?.cancel();
+    if (!_multiTouchLock && _activePointers.length < 2) {
+      _watchdog = null;
+      return;
+    }
+    _watchdog = Timer(const Duration(milliseconds: 900), () {
+      if (!mounted) return;
+      final leaked = List<int>.of(_activePointers.keys);
+      final hadMultiTouch = _multiTouchLock || leaked.length >= 2;
+      _activePointers.clear();
+      _multiTouchLock = false;
+      _watchdog = null;
+      if (leaked.isNotEmpty) {
+        _cancelLeakedPointers(leaked);
+      }
+      if (hadMultiTouch) {
+        widget.pagerKey.currentState?.dragCancel();
+      }
+    });
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _pruneStalePointers(event.timeStamp);
+    _activePointers[event.pointer] = event.timeStamp;
+    if (_activePointers.length >= 2) {
+      _multiTouchLock = true;
+      widget.pagerKey.currentState?.dragCancel();
+    }
+    _armWatchdog();
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (_activePointers.containsKey(event.pointer)) {
+      _activePointers[event.pointer] = event.timeStamp;
+      _armWatchdog();
+    }
+  }
+
+  void _onPointerEnd(PointerEvent event) {
+    _activePointers.remove(event.pointer);
+    _pruneStalePointers(event.timeStamp);
+    if (_activePointers.isEmpty && _multiTouchLock) {
+      _multiTouchLock = false;
+      widget.pagerKey.currentState?.dragCancel();
+    }
+    _armWatchdog();
+  }
+
+  @override
+  void dispose() {
+    _watchdog?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = widget.controller;
     return BackdropGroup(
-        child: GestureDetector(
-            key: const ValueKey('card-grid'),
+        child: Listener(
             behavior: HitTestBehavior.translucent,
-            onLongPress: c.editing ? null : c.beginEdit,
-            // 铺满一张卡时，卡片左右各有 32 画布的网格边距，那一条缝不在
-            // `_CardFocus` 的覆盖范围里，点下去原本没有任何反应。铺满期间把它也
-            // 当作「点空白收起」；不铺满时这里是 null，不注册手势，不影响桌面。
-            onTap: c.focusedCard.value == null ? null : c.unfocusCard,
-            onHorizontalDragStart: (_) {
-              if (!c.placing) pagerKey.currentState?.dragStart();
-            },
-            onHorizontalDragUpdate: (d) {
-              if (!c.placing)
-                pagerKey.currentState?.dragUpdate(d.primaryDelta ?? 0);
-            },
-            onHorizontalDragEnd: (d) {
-              if (!c.placing)
-                pagerKey.currentState?.dragEnd(d.primaryVelocity ?? 0);
-            },
-            onHorizontalDragCancel: () => pagerKey.currentState?.dragCancel(),
-            child: Padding(
-                padding:
-                    EdgeInsets.fromLTRB(0, Design.px(16), 0, Design.px(24)),
-                child: Column(children: [
-                  if (c.editing)
-                    SizedBox(
-                        height: Design.px(74),
-                        child: Padding(
-                            padding:
-                                EdgeInsets.symmetric(horizontal: Design.px(32)),
-                            child: Row(children: [
-                              const Text('编辑桌面',
-                                  style: TextStyle(fontSize: 28)),
-                              const SizedBox(width: 24),
-                              Text('拖动卡片让位 · 边缘停留换页 · 右下角调整尺寸',
-                                  style: TextStyle(
-                                      color: SurfaceStyle.of(context).muted,
-                                      fontSize: 17)),
-                              const Spacer(),
-                              TextButton(
-                                  key: const ValueKey('cancel-edit'),
-                                  onPressed: c.cancelEdit,
-                                  child: const Text('取消')),
-                              SizedBox(width: Design.px(14)),
-                              TextButton.icon(
-                                  key: const ValueKey('add-card'),
-                                  onPressed: () => showCardLibrary(context, c),
-                                  icon: const Icon(Icons.add),
-                                  label: const Text('添加卡片')),
-                              SizedBox(width: Design.px(14)),
-                              FilledButton(
-                                  key: const ValueKey('finish-edit'),
-                                  onPressed: c.finishEdit,
-                                  child: const Text('完成'))
-                            ]))),
-                  Expanded(
-                      child: DesktopPageStack(
-                          key: pagerKey,
-                          page: c.page,
-                          position: position,
-                          onPageRequested: (page) =>
-                              unawaited(c.switchPage(page)),
-                          effect: c.appearance.pageTransition,
-                          // 首尾环回只在普通浏览时开：编辑态要留给"边缘拖卡换页"，
-                          // 铺满一张卡、设置页、拖拽落位时也不该绕圈。
-                          wrap: !c.editing &&
-                              !c.settings &&
-                              !c.placing &&
-                              c.focusedCard.value == null,
-                          children: grids)),
-                ]))));
+            onPointerDown: _onPointerDown,
+            onPointerMove: _onPointerMove,
+            onPointerUp: _onPointerEnd,
+            onPointerCancel: _onPointerEnd,
+            child: GestureDetector(
+                key: const ValueKey('card-grid'),
+                behavior: HitTestBehavior.translucent,
+                onLongPress: c.editing ? null : c.beginEdit,
+                // 铺满一张卡时，卡片左右各有 32 画布的网格边距，那一条缝不在
+                // `_CardFocus` 的覆盖范围里，点下去原本没有任何反应。铺满期间把它也
+                // 当作「点空白收起」；不铺满时这里是 null，不注册手势，不影响桌面。
+                onTap: c.focusedCard.value == null ? null : c.unfocusCard,
+                onHorizontalDragStart: (_) {
+                  if (!c.placing && !_multiTouchLock) {
+                    widget.pagerKey.currentState?.dragStart();
+                  }
+                },
+                onHorizontalDragUpdate: (d) {
+                  if (!c.placing && !_multiTouchLock) {
+                    widget.pagerKey.currentState
+                        ?.dragUpdate(d.primaryDelta ?? 0);
+                  }
+                },
+                onHorizontalDragEnd: (d) {
+                  if (!c.placing && !_multiTouchLock) {
+                    widget.pagerKey.currentState
+                        ?.dragEnd(d.primaryVelocity ?? 0);
+                  } else {
+                    widget.pagerKey.currentState?.dragCancel();
+                  }
+                },
+                onHorizontalDragCancel: () =>
+                    widget.pagerKey.currentState?.dragCancel(),
+                child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        0, Design.px(16), 0, Design.px(24)),
+                    child: DesktopPageStack(
+                        key: widget.pagerKey,
+                        page: c.stackIndexOf(c.page),
+                        position: widget.position,
+                        onPageRequested: (stackIdx) => unawaited(
+                            c.switchPage(c.logicalPageOf(stackIdx))),
+                        effect: c.appearance.pageTransition,
+                        // 首尾环回只在普通浏览时开：编辑态要留给"边缘拖卡换页"，
+                        // 铺满一张卡、设置页、拖拽落位时也不该绕圈。
+                        wrap: !c.editing &&
+                            !c.settings &&
+                            !c.placing &&
+                            c.focusedCard.value == null,
+                        children: widget.grids)))));
   }
 }
 
 class _DesktopPageIndicator extends StatelessWidget {
   final LauncherController controller;
   final ValueNotifier<double> position;
-  final int pageCount;
+  final int visibleCount;
   const _DesktopPageIndicator(
       {required this.controller,
       required this.position,
-      required this.pageCount});
+      required this.visibleCount});
   @override
   Widget build(BuildContext context) {
     final c = controller,
@@ -699,22 +947,35 @@ class _DesktopPageIndicator extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               SizedBox(
-                  width: slot * pageCount,
+                  width: slot * visibleCount,
                   height: Design.px(16),
                   child: Stack(children: [
-                    for (int i = 0; i < pageCount; i++)
-                      Positioned(
-                          left: slot * i + (slot - dot) / 2,
-                          top: Design.px(4),
-                          width: dot,
-                          height: dot,
-                          child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                  // 页点色走材质表：设计稿是墨色系（深底用白、
-                                  // 浅底用黑），不跟强调色，避免和卡片光晕抢。
-                                  color: s.material.pageDot,
-                                  borderRadius:
-                                      BorderRadius.circular(dot / 2)))),
+                    for (int i = 0; i < visibleCount; i++)
+                      if (c.logicalPageOf(i) == -1)
+                        Positioned(
+                            left: slot * i,
+                            top: 0,
+                            width: slot,
+                            height: Design.px(16),
+                            child: Center(
+                                child: Icon(
+                              Icons.auto_awesome,
+                              size: Design.px(13),
+                              color: s.material.pageDot,
+                            )))
+                      else
+                        Positioned(
+                            left: slot * i + (slot - dot) / 2,
+                            top: Design.px(4),
+                            width: dot,
+                            height: dot,
+                            child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                    // 页点色走材质表：设计稿是墨色系（深底用白、
+                                    // 浅底用黑），不跟强调色，避免和卡片光晕抢。
+                                    color: s.material.pageDot,
+                                    borderRadius:
+                                        BorderRadius.circular(dot / 2)))),
                     Positioned(
                         left: (slot - pill) / 2,
                         top: Design.px(4),
@@ -735,22 +996,29 @@ class _DesktopPageIndicator extends StatelessWidget {
                                         color: s.material.pageDotActive,
                                         borderRadius:
                                             BorderRadius.circular(dot / 2)))))),
-                    for (int i = 0; i < pageCount; i++)
-                      Positioned(
-                          left: slot * i,
-                          width: slot,
-                          top: 0,
-                          bottom: 0,
-                          child: Semantics(
-                              label: '桌面第${i + 1}页',
-                              button: true,
-                              child: GestureDetector(
-                                  key: ValueKey('page-$i'),
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () {
-                                    tapFeedback();
-                                    c.switchPage(i);
-                                  })))
+                    for (int i = 0; i < visibleCount; i++)
+                      Builder(builder: (context) {
+                        final logical = c.logicalPageOf(i);
+                        return Positioned(
+                            left: slot * i,
+                            width: slot,
+                            top: 0,
+                            bottom: 0,
+                            child: Semantics(
+                                label: logical == -1
+                                    ? '负一屏壁纸桌面'
+                                    : '桌面第${logical + 1}页',
+                                button: true,
+                                child: GestureDetector(
+                                    key: ValueKey(logical == -1
+                                        ? 'page-minus-1'
+                                        : 'page-$logical'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      tapFeedback();
+                                      c.switchPage(logical);
+                                    })));
+                      })
                   ])),
               if (c.editing)
                 IconAction(

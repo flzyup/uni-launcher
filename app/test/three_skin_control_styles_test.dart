@@ -10,6 +10,7 @@ import 'package:uni_launcher/widgets/choice_button.dart';
 import 'package:uni_launcher/widgets/climate_panel.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/liquid_material.dart';
+import 'package:uni_launcher/widgets/liquid_press.dart';
 import 'package:uni_launcher/widgets/seat_controls.dart';
 import 'package:uni_launcher/widgets/setting_block.dart';
 import 'package:uni_launcher/widgets/spec_panel.dart';
@@ -96,6 +97,17 @@ void main() {
                   size: Design.dz(36),
                   iconSize: Design.dz(15),
                   onTap: () {}),
+              DesignPlayButton(
+                  key: const ValueKey('shared-play-btn'),
+                  playing: true,
+                  size: Design.dz(44),
+                  onTap: () {}),
+              DesignCardActionButton(
+                  key: const ValueKey('shared-card-action'),
+                  height: Design.dz(44),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  onPressed: () {},
+                  child: const Text('打开')),
               IconAction(
                   key: const ValueKey('soft-icon'),
                   icon: Icons.close,
@@ -134,6 +146,32 @@ void main() {
             reason: '$skin SpecStepButton');
         expect(liquidIn(find.byType(DesignCircleButton)), expectLiquid,
             reason: '$skin DesignCircleButton');
+        expect(liquidIn(find.byKey(const ValueKey('shared-play-btn'))),
+            expectLiquid,
+            reason: '$skin DesignPlayButton');
+        expect(liquidIn(find.byKey(const ValueKey('shared-card-action'))),
+            expectLiquid,
+            reason: '$skin DesignCardActionButton');
+        if (skin == 'nocturne') {
+          final playDeco = t
+              .widget<DecoratedBox>(find
+                  .descendant(
+                      of: find.byKey(const ValueKey('shared-play-btn')),
+                      matching: find.byType(DecoratedBox))
+                  .first)
+              .decoration as BoxDecoration;
+          expect(playDeco.gradient, isNotNull);
+        } else if (skin == 'classic') {
+          final playDeco = t
+              .widget<DecoratedBox>(find
+                  .descendant(
+                      of: find.byKey(const ValueKey('shared-play-btn')),
+                      matching: find.byType(DecoratedBox))
+                  .first)
+              .decoration as BoxDecoration;
+          expect(playDeco.gradient, isNull);
+          expect(playDeco.color, s.accent);
+        }
         expect(liquidIn(find.byKey(const ValueKey('soft-icon'))), expectLiquid,
             reason: '$skin framed soft IconAction');
         expect(liquidIn(find.byKey(const ValueKey('unframed-icon'))), 0,
@@ -155,6 +193,18 @@ void main() {
           expect(btnOptics, isNotEmpty,
               reason: 'Nested Liquid Glass normal button ($mode) must paint optics');
           expect(btnOptics.first.control, isTrue);
+
+          // Circular buttons must pass circular borderRadius to LiquidPress
+          // so the touch light never draws a rectangular border on press.
+          final playPress = t.widget<LiquidPress>(find.descendant(
+              of: find.byKey(const ValueKey('shared-play-btn')),
+              matching: find.byType(LiquidPress)));
+          expect(playPress.borderRadius, BorderRadius.circular(Design.dz(22)));
+          final circlePress = t.widget<LiquidPress>(find.descendant(
+              of: find.byType(DesignCircleButton),
+              matching: find.byType(LiquidPress)));
+          expect(
+              circlePress.borderRadius, BorderRadius.circular(Design.dz(18)));
         }
 
         // Unselected ChoiceKind.nav must never draw a box border in any skin.
@@ -286,18 +336,21 @@ void main() {
       t.view.resetDevicePixelRatio();
     });
 
-    // 首屏只横向铺四张缩略图，其余靠横滑；「查看全部」进壁纸库。两处都读
-    // 同一份 wallpaperPresets，所以八张（7 预设 + 本地图片）一个都不能少。
-    expect(find.text('查看全部'), findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byKey(const ValueKey('wallpaper-rail')),
-            matching: find.byType(Scrollable)),
-        findsWidgets);
+    // 桌面壁纸设置收拢为折叠缩略图入口，点击直接打开壁纸库弹窗编辑全部预设与轮播池。
+    expect(find.byKey(const ValueKey('wallpaper-setting-entry')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallpaper-collapsed-stack')),
+        findsOneWidget);
+    expect(find.text('壁纸库'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('wallpaper-setting-entry')));
+    await t.pumpAndSettle();
     for (final preset in wallpaperPresets) {
-      expect(find.byKey(ValueKey('wallpaper-${preset.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('library-wallpaper-${preset.id}')),
+          findsOneWidget);
     }
-    expect(find.byKey(const ValueKey('wallpaper-custom')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-wallpaper-custom')),
+        findsOneWidget);
+    await t.tap(find.byTooltip('关闭壁纸库'));
+    await t.pumpAndSettle();
 
     // Palette swatches share identical accent color across all 3 skins while
     // adapting material styling (flat-satin classic, optical rim liquidGlass, 3D orb nocturne).
@@ -335,9 +388,10 @@ void main() {
         c.appearance.copyWith(themeStyle: 'blueGlass', mode: 'light'),
         save: false);
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('查看全部'), 200,
+    await t.scrollUntilVisible(
+        find.byKey(const ValueKey('wallpaper-setting-entry')), 200,
         scrollable: find.byType(Scrollable).first);
-    await t.tap(find.text('查看全部'));
+    await t.tap(find.byKey(const ValueKey('wallpaper-setting-entry')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('wallpaper-tab-all')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallpaper-import')), findsOneWidget);

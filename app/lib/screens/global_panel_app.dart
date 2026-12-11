@@ -13,6 +13,8 @@ import '../widgets/dock_window_scope.dart';
 import '../widgets/navigation_app_picker.dart';
 import '../widgets/music_app_picker.dart';
 import '../widgets/recent_tasks_panel.dart';
+import '../widgets/scene_background.dart';
+import '../widgets/shortcut_grid_picker.dart';
 
 /// Separate, reusable window above the dock; never resizes its surface.
 class GlobalPanelApp extends StatefulWidget {
@@ -106,6 +108,10 @@ class _GlobalPanelAppState extends State<GlobalPanelApp> {
         await showMusicPicker(context, widget.controller);
       case 'uni-menu':
         await showUniDockMenu(context, widget.controller);
+      case 'dock-shortcuts':
+        await showDockShortcutsMenu(context, widget.controller);
+      case 'dock-shortcuts-picker':
+        await showDockShortcutPicker(context, widget.controller);
       case 'cleaner':
         // 和 UNI 菜单里那颗一样：落到设置页的「垃圾清理」栏，不另开窗口。
         await widget.controller.openSettings(tab: 'cleaner');
@@ -134,29 +140,39 @@ class _GlobalPanelAppState extends State<GlobalPanelApp> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
       animation: Listenable.merge([widget.controller, AdaptiveQuality.shared]),
-      builder: (context, _) => DockWindowScope(
-          expand: (_) async {},
-          onPresented: () =>
-              widget.controller.command('panel-ready', value: '$revision'),
-          child: MaterialApp(
-              navigatorKey: navigator,
-              debugShowCheckedModeBanner: false,
-              theme: launcherTheme(SurfaceStyle.from(
-                  widget.controller.appearance,
-                  widget.controller.native.value['dark'] == true,
-                  adaptToWallpaper: true,
-                  lowPower: AdaptiveQuality.shared.degraded)),
-              color: Colors.transparent,
-              home: Scaffold(
-                  backgroundColor: Colors.transparent,
-                  resizeToAvoidBottomInset: false,
-                  body: mapOf(widget.controller.native.value['globalDock'])[
-                              'panel'] ==
-                          'recents'
-                      ? RecentTasksPanel(controller: widget.controller)
-                      : backdrop != null
-                          ? SizedBox.expand(
-                              child: Image.memory(backdrop!,
-                                  fit: BoxFit.fill, gaplessPlayback: true))
-                          : null))));
+      builder: (context, _) {
+        final panel =
+            mapOf(widget.controller.native.value['globalDock'])['panel'];
+        final wallpaperPage = panel == 'apps';
+        final hasLiveBackdrop = backdrop != null || wallpaperPage;
+        return DockWindowScope(
+            expand: (_) async {},
+            hasBackdrop: hasLiveBackdrop,
+            onPresented: () =>
+                widget.controller.command('panel-ready', value: '$revision'),
+            child: MaterialApp(
+                navigatorKey: navigator,
+                debugShowCheckedModeBanner: false,
+                theme: launcherTheme(SurfaceStyle.from(
+                    widget.controller.appearance,
+                    widget.controller.native.value['dark'] == true,
+                    adaptToWallpaper: true,
+                    lowPower: AdaptiveQuality.shared.degraded)),
+                color: Colors.transparent,
+                home: Scaffold(
+                    backgroundColor: Colors.transparent,
+                    resizeToAvoidBottomInset: false,
+                    body: panel == 'recents'
+                        ? RecentTasksPanel(controller: widget.controller)
+                        : backdrop != null
+                            ? SizedBox.expand(
+                                child: Image.memory(backdrop!,
+                                    fit: BoxFit.fill, gaplessPlayback: true))
+                            : wallpaperPage
+                                ? SceneBackground(
+                                    appearance: widget.controller.appearance,
+                                    wallpaperCacheWidth: 960,
+                                    child: const SizedBox.expand())
+                                : null)));
+      });
 }

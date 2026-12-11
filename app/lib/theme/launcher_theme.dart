@@ -271,6 +271,8 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
           edge: dark ? const Color(0x45D6EDFF) : const Color(0x381E3448),
           shadow: dark ? const Color(0x50000000) : const Color(0x26364D67));
     }
+    // 经典主题：采用简洁现代的中性半透磨砂卡片风格（深色为通透深板岩、浅色为清透雾白），
+    // 兼顾壁纸呼吸感与高对比度文本可读性。
     return SurfaceStyle(
         lowPower: lowPower,
         dark: dark,
@@ -280,14 +282,14 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
         accent: accent,
         accentText: foregroundOn(accent),
         seed: a.seed(),
-        text: dark ? const Color(0xFFF2F6F5) : const Color(0xFF182D29),
-        muted: dark ? const Color(0xFFB5C3D2) : const Color(0xFF42556B),
-        disabled: dark ? const Color(0xFF8394A6) : const Color(0xFF6D7D90),
-        surface: dark ? const Color(0xF016232B) : const Color(0xF0FFFFFF),
-        strong: dark ? const Color(0xF5192730) : const Color(0xF5FAFFFD),
-        soft: dark ? const Color(0x14B3D9D9) : const Color(0x5CFFFFFF),
-        edge: dark ? const Color(0x2BE0FFFC) : const Color(0xC2FFFFFF),
-        shadow: dark ? const Color(0x2E000D16) : const Color(0x1A365457));
+        text: dark ? const Color(0xFFF4F7FA) : const Color(0xFF101C26),
+        muted: dark ? const Color(0xFFB5C4D4) : const Color(0xFF455768),
+        disabled: dark ? const Color(0xFF7D8E9E) : const Color(0xFF738291),
+        surface: dark ? const Color(0xBA111A26) : const Color(0xD8F8FBFF),
+        strong: dark ? const Color(0xE00C131D) : const Color(0xEEF5F9FD),
+        soft: dark ? const Color(0x14FFFFFF) : const Color(0x66FFFFFF),
+        edge: dark ? const Color(0x2BFFFFFF) : const Color(0x24142230),
+        shadow: dark ? const Color(0x52000000) : const Color(0x1A102030));
   }
   static SurfaceStyle of(BuildContext c) =>
       Theme.of(c).extension<SurfaceStyle>()!;
@@ -356,7 +358,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       ? (dark ? Nocturne.background : Nocturne.backgroundLight)
       : technicalFrame || liquidGlass
           ? (dark ? const Color(0xFF07111F) : const Color(0xFFE8EEF5))
-          : (dark ? const Color(0xFF0E1920) : const Color(0xFFE1ECE7));
+          : (dark ? const Color(0xFF0A1018) : const Color(0xFFEDF2F7));
 
   /// Bottom glow tint for a card type. Only meaningful when [nocturne] is on;
   /// other styles keep one accent for the whole desktop.

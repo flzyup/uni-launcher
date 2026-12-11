@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
 import '../model/appearance.dart';
+import '../model/vehicle_data.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
@@ -16,6 +17,8 @@ import 'tap_feedback.dart';
 /// 后者保留成一个静默文字链（放计数行左侧），不破坏原有能力。
 Future<void> showDesktopNameDialog(
     BuildContext context, LauncherController c) async {
+  final vehicleDefault = vehicleHeaderTitle(c.native.value);
+  final initial = resolveDesktopName(c.appearance, c.native.value);
   final name = await showLauncherSheet<String>(context,
       title: '桌面名称',
       closeLabel: '关闭名称编辑',
@@ -23,13 +26,26 @@ Future<void> showDesktopNameDialog(
       showHeader: false,
       padding: EdgeInsets.symmetric(
           horizontal: Design.dz(38), vertical: Design.dz(34)),
-      builder: (_) => _DesktopNameEditor(initial: c.appearance.desktopName));
-  if (name != null) c.setAppearance(c.appearance.copyWith(desktopName: name));
+      builder: (_) => _DesktopNameEditor(
+            initial: initial,
+            defaultValue: vehicleDefault,
+          ));
+  if (name != null) {
+    final trimmed = name.trim();
+    final stored = trimmed.isEmpty || trimmed == vehicleDefault
+        ? Appearance.defaultDesktopName
+        : trimmed;
+    c.setAppearance(c.appearance.copyWith(desktopName: stored));
+  }
 }
 
 class _DesktopNameEditor extends StatefulWidget {
   final String initial;
-  const _DesktopNameEditor({required this.initial});
+  final String defaultValue;
+  const _DesktopNameEditor({
+    required this.initial,
+    required this.defaultValue,
+  });
   @override
   State<_DesktopNameEditor> createState() => _DesktopNameEditorState();
 }
@@ -110,7 +126,7 @@ class _DesktopNameEditorState extends State<_DesktopNameEditor> {
             onTap: () {
               tapFeedback();
               setState(() {
-                input.text = Appearance.defaultDesktopName;
+                input.text = widget.defaultValue;
                 input.selection =
                     TextSelection.collapsed(offset: input.text.length);
               });

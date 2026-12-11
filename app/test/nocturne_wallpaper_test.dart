@@ -12,7 +12,8 @@ import 'package:uni_launcher/widgets/scene_background.dart';
 void main() {
   const wall =
       Appearance(mode: 'dark', themeStyle: 'nocturne', wallpaper: 'coastal');
-  const plain = Appearance(mode: 'dark', themeStyle: 'nocturne');
+  const plain =
+      Appearance(mode: 'dark', themeStyle: 'nocturne', wallpaper: 'gradient');
 
   test('暗夜 + 壁纸：表层色换成压得住照片的实底，没壁纸时保持原样', () {
     final backed = SurfaceStyle.from(wall, true);

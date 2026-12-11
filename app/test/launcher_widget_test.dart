@@ -24,34 +24,43 @@ void main() {
     return (c, g);
   }
 
-  testWidgets('home uses Flutter cards with zero blur filters by default',
+  testWidgets('home uses Flutter cards with live glass enabled by default',
       (t) async {
-    await launch(t);
-    expect(find.byType(BackdropFilter), findsNothing);
+    final (c, _) = await launch(t);
+    expect(c.appearance.themeStyle, 'blueGlass');
+    expect(c.appearance.glass, true);
+    expect(c.appearance.radius, 24);
+    expect(c.appearance.dockLayout, 'floating');
+    expect(find.byType(BackdropFilter), findsWidgets);
     expect(find.byKey(const ValueKey('nav-1')), findsOneWidget);
     final dock = t.getRect(find.byKey(const ValueKey('bottom-dock')));
     expect(dock.right, greaterThan(1850));
     expect(dock.bottom, greaterThan(1000));
+    c.setAppearance(c.appearance.copyWith(glass: false), save: false);
+    await t.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsNothing);
     expect(t.takeException(), null);
   });
-  testWidgets('home hold opens settings; blur switch adds and removes filters',
+  testWidgets('home hold opens settings; blur switch removes and adds filters',
       (t) async {
     final (c, g) = await launch(t);
     c.setAppearance(c.appearance.copyWith(themeStyle: 'classic'), save: false);
     await t.longPress(find.byKey(const ValueKey('home')));
     await t.pumpAndSettle();
     expect(c.settings, true);
-    await t.scrollUntilVisible(find.byKey(const ValueKey('glass-switch')), 180,
-        scrollable: find.byType(Scrollable).first);
-    await t.tap(find.byKey(const ValueKey('glass-switch')));
-    await t.pumpAndSettle();
     expect(c.appearance.glass, true);
     expect(find.byType(BackdropFilter), findsWidgets);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('glass-switch')), 180,
+        scrollable: find.byType(Scrollable).first);
     await t.tap(find.byKey(const ValueKey('glass-switch')));
     await t.pumpAndSettle();
     expect(c.appearance.glass, false);
     expect(find.byType(BackdropFilter), findsNothing);
     expect(g.saved, contains('"glass":false'));
+    await t.tap(find.byKey(const ValueKey('glass-switch')));
+    await t.pumpAndSettle();
+    expect(c.appearance.glass, true);
+    expect(find.byType(BackdropFilter), findsWidgets);
     expect(t.takeException(), null);
   });
   testWidgets('transient trailing library page only exists while editing',

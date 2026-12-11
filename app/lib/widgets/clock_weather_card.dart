@@ -5,7 +5,6 @@ import '../model/card_layout.dart';
 import '../model/weather_condition.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
-import 'card_glyph.dart';
 import 'uni_icon.dart';
 import 'weather_icon.dart';
 
@@ -64,98 +63,215 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
         label:
             '时钟与天气·${clockWeatherLayouts.firstWhere((e) => e.id == id).label}',
         child: LayoutBuilder(builder: (context, box) {
-          final width = math.max(box.maxWidth, Design.px(340));
-          final height = math.max(box.maxHeight, Design.px(230));
+          final width = math.max(box.maxWidth, Design.px(320));
+          final height = math.max(box.maxHeight, Design.px(180));
+          final padX = Design.px(box.maxHeight < Design.px(230) ? 24 : 28);
+          final padY = Design.px(box.maxHeight < Design.px(230) ? 18 : 24);
+          final body = Padding(
+              padding: EdgeInsets.symmetric(horizontal: padX, vertical: padY),
+              child: switch (id) {
+                'stacked' => _stacked(context),
+                'clock' => _clockOnly(context),
+                'weather' => _weatherOnly(context),
+                _ => _combined(context),
+              });
+          if (width == box.maxWidth && height == box.maxHeight) return body;
           return FittedBox(
               fit: BoxFit.contain,
-              child: SizedBox(
-                  width: width,
-                  height: height,
-                  child: Padding(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: Design.px(30), vertical: Design.px(26)),
-                      child: switch (id) {
-                        'stacked' => _stacked(context),
-                        'clock' => _clockOnly(context),
-                        'weather' => _weatherOnly(context),
-                        _ => _combined(context),
-                      })));
+              child: SizedBox(width: width, height: height, child: body));
         }));
   }
 
-  /// 稿子 f2 的「时间天气」卡：左上两行头、左侧 104 的大时间 + 日期，
-  /// 右下角太阳/云图标 + 温度 + 天气描述。原来是一分为二的「时钟 | 天气」，
-  /// 中间还画了条竖线——那是另一套版式，不是稿子。
+  /// Headerless dual-focus Clock + Weather card:
+  /// - Removes redundant 52px clock glyph and "时间天气" title.
+  /// - Elevates weather icon & temperature to a prominent co-primary focal point
+  ///   beside the clock, with city/date & today's range/humidity cleanly anchored.
   Widget _combined(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final weather = WeatherSnapshot.fromNative(widget.native);
     final d = DateTime.now();
     const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+    final dateText = '${d.month}月${d.day}日  ${weekdays[d.weekday - 1]}';
+    final today = weather.forecasts.isNotEmpty ? weather.forecasts.first : null;
+    final rangeText = today != null &&
+            today.minimum != null &&
+            today.maximum != null
+        ? '${today.minimum!.round()}° / ${today.maximum!.round()}°'
+        : null;
+    final metrics = <String>[
+      if (rangeText != null) rangeText,
+      if (weather.apparentTemperature != null)
+        '体感 ${weather.apparentTemperature!.round()}°',
+      if (weather.humidity != null) '湿度 ${weather.humidity!.round()}%',
+    ];
+
     return LayoutBuilder(builder: (context, box) {
-      // 稿子的卡是 522×360，下面这些比例都按它换算，卡片缩放时版式不变。
+      final w = box.maxWidth;
       final h = box.maxHeight;
-      return Stack(clipBehavior: Clip.none, children: [
-        Positioned(
-            left: 0,
-            top: 0,
-            right: 0,
-            child: _ClockWeatherHeading(city: weather.city)),
-        Positioned(
-            left: 0,
-            top: h * .30,
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      final short = h < Design.px(220);
+      final clockSize = short
+          ? math.min(h * .48, w * .22)
+          : math.min(h * .34, w * .23);
+      final tempSize = short
+          ? math.min(h * .34, w * .14)
+          : math.min(h * .23, w * .15);
+      final iconSize = short
+          ? math.min(h * .36, w * .14)
+          : math.min(h * .24, w * .16);
+
+      final timeWidget = Text.rich(
+          TextSpan(children: [
+            TextSpan(text: d.hour.toString().padLeft(2, '0')),
+            TextSpan(text: ':', style: TextStyle(color: s.accent)),
+            TextSpan(text: d.minute.toString().padLeft(2, '0')),
+          ]),
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+              fontSize: clockSize,
+              height: .95,
+              fontWeight: FontWeight.w200,
+              letterSpacing: -clockSize * .02,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: s.text.withValues(alpha: .96)));
+
+      final weatherBlock = Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            WeatherIcon(
+                condition: weather.condition,
+                night: weather.night,
+                size: iconSize,
+                color: s.accent),
+            SizedBox(width: Design.px(short ? 12 : 16)),
+            Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                      '${d.hour.toString().padLeft(2, '0')}:'
-                      '${d.minute.toString().padLeft(2, '0')}',
+                  Text('${weather.temperature ?? '—'}°',
                       maxLines: 1,
                       style: TextStyle(
-                          fontSize: h * .29,
+                          fontSize: tempSize,
                           height: .95,
-                          fontWeight: FontWeight.w200,
-                          letterSpacing: -h * .004,
+                          fontWeight: FontWeight.w300,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                           color: s.text.withValues(alpha: .95))),
-                  SizedBox(height: h * .038),
-                  Text('${d.month}月${d.day}日  ${weekdays[d.weekday - 1]}',
+                  SizedBox(height: Design.px(short ? 4 : 6)),
+                  Text(
+                      weather.description,
                       maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: h * .042,
-                          letterSpacing: h * .0075,
+                          fontSize: Design.px(short ? 15 : 17),
+                          height: 1.15,
                           color: s.muted)),
+                ]),
+          ]);
+
+      if (short) {
+        return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(
+              flex: 5,
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: timeWidget),
+                    SizedBox(height: Design.px(8)),
+                    Text(dateText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: Design.px(15), color: s.muted)),
+                  ])),
+          SizedBox(width: Design.px(16)),
+          Flexible(
+              flex: 4,
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FittedBox(fit: BoxFit.scaleDown, child: weatherBlock),
+                    SizedBox(height: Design.px(6)),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      UniIcon('pin', size: Design.px(14), color: s.muted),
+                      SizedBox(width: Design.px(4)),
+                      Flexible(
+                          child: Text(weather.city,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: Design.px(14), color: s.muted))),
+                    ]),
+                  ])),
+        ]);
+      }
+
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Subtle single-line meta bar: Date on left, City pin on right
+        Row(children: [
+          Expanded(
+              child: Text(dateText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: Design.px(16),
+                      letterSpacing: Design.px(.6),
+                      color: s.muted))),
+          SizedBox(width: Design.px(12)),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            UniIcon('pin', size: Design.px(16), color: s.muted),
+            SizedBox(width: Design.px(5)),
+            ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: w * .45),
+                child: Text(weather.city,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: Design.px(16), color: s.muted))),
+          ]),
+        ]),
+        Expanded(
+            child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                      flex: 11,
+                      child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: timeWidget))),
+                  SizedBox(width: Design.px(18)),
+                  Flexible(
+                      flex: 9,
+                      child: Align(
+                          alignment: Alignment.centerRight,
+                          child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: weatherBlock))),
                 ])),
-        if (!widget.editing)
-          Positioned(
-              right: 0,
-              bottom: 0,
-              child: Row(children: [
-                WeatherIcon(
-                    condition: weather.condition,
-                    night: weather.night,
-                    // 实车反馈「放太大了」，退回放大前的一档（h×.145）：这一块是
-                    // 卡片的配角，温度数字也比大时间小一号，读起来才不抢。
-                    size: h * .145,
-                    color: s.accent),
-                SizedBox(width: h * .038),
-                Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('${weather.temperature ?? '—'}°',
-                          maxLines: 1,
-                          style: TextStyle(
-                              fontSize: h * .072,
-                              height: 1,
-                              fontWeight: FontWeight.w300,
-                              color: s.text.withValues(alpha: .92))),
-                      SizedBox(height: h * .012),
-                      Text(weather.description,
+        if (metrics.isNotEmpty) ...[
+          Container(height: 1, color: s.edge.withValues(alpha: .65)),
+          SizedBox(height: Design.px(12)),
+          Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final item in metrics)
+                  Flexible(
+                      child: Text(item,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: h * .042, color: s.muted)),
-                    ]),
-              ])),
+                          style: TextStyle(
+                              fontSize: Design.px(15.5),
+                              color: s.text.withValues(alpha: .74)))),
+              ]),
+        ],
       ]);
     });
   }
@@ -163,177 +279,163 @@ class _ClockWeatherCardState extends State<ClockWeatherCard> {
   Widget _stacked(BuildContext context) {
     final s = SurfaceStyle.of(context);
     return Column(children: [
-      Expanded(child: _ClockFace(title: widget.card.title, horizontal: true)),
-      Container(height: 1, color: s.edge),
+      const Expanded(child: _ClockFace(horizontal: true)),
+      Container(height: 1, color: s.edge.withValues(alpha: .7)),
       Expanded(
           child: _WeatherFace(
               weather: WeatherSnapshot.fromNative(widget.native),
-              editing: widget.editing,
               horizontal: true)),
     ]);
   }
 
-  Widget _clockOnly(BuildContext context) =>
-      _ClockFace(title: widget.card.title, large: true);
+  Widget _clockOnly(BuildContext context) => const _ClockFace(large: true);
 
   Widget _weatherOnly(BuildContext context) => _WeatherFace(
-      weather: WeatherSnapshot.fromNative(widget.native),
-      editing: widget.editing,
-      large: true);
+      weather: WeatherSnapshot.fromNative(widget.native), large: true);
 }
 
 class _ClockFace extends StatelessWidget {
-  final String title;
   final bool horizontal, large;
-  const _ClockFace(
-      {required this.title, this.horizontal = false, this.large = false});
+  const _ClockFace({this.horizontal = false, this.large = false});
 
   @override
   Widget build(BuildContext context) {
     final d = DateTime.now(), s = SurfaceStyle.of(context);
     const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
-    final time = Text.rich(
-        TextSpan(children: [
-          TextSpan(text: d.hour.toString().padLeft(2, '0')),
-          TextSpan(text: ':', style: TextStyle(color: s.accent)),
-          TextSpan(text: d.minute.toString().padLeft(2, '0')),
-        ]),
-        maxLines: 1,
-        softWrap: false,
-        style: TextStyle(
-            fontSize: Design.px(large ? 80 : 60),
-            height: 1,
-            fontWeight: FontWeight.w300,
-            letterSpacing: Design.px(3)));
-    final date = Text('${d.month} 月 ${d.day} 日 · ${weekdays[d.weekday - 1]}',
+    final date = Text('${d.month}月${d.day}日 · ${weekdays[d.weekday - 1]}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: Design.px(18), color: s.muted));
-    if (horizontal) {
-      return Row(children: [
-        FittedBox(fit: BoxFit.scaleDown, child: time),
-        SizedBox(width: Design.px(28)),
-        Expanded(child: date),
-      ]);
-    }
-    return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(children: [
-            Expanded(
-                child: Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: Design.px(19), color: s.muted))),
-            UniIcon('clock', size: Design.px(23), color: s.muted),
+    return LayoutBuilder(builder: (context, box) {
+      final size = large
+          ? math.min(box.maxHeight * .54, box.maxWidth * .30)
+          : math.min(box.maxHeight * .62, Design.px(66));
+      final time = Text.rich(
+          TextSpan(children: [
+            TextSpan(text: d.hour.toString().padLeft(2, '0')),
+            TextSpan(text: ':', style: TextStyle(color: s.accent)),
+            TextSpan(text: d.minute.toString().padLeft(2, '0')),
           ]),
-          const Spacer(),
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+              fontSize: size,
+              height: 1,
+              fontWeight: FontWeight.w200,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              letterSpacing: Design.px(2)));
+      if (horizontal) {
+        return Row(children: [
           FittedBox(fit: BoxFit.scaleDown, child: time),
-          SizedBox(height: Design.px(10)),
-          date,
-          const Spacer(),
+          SizedBox(width: Design.px(24)),
+          Expanded(
+              child: Align(alignment: Alignment.centerRight, child: date)),
         ]);
+      }
+      return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: time),
+            SizedBox(height: Design.px(12)),
+            date,
+          ]);
+    });
   }
 }
 
 class _WeatherFace extends StatelessWidget {
   final WeatherSnapshot weather;
-  final bool editing, horizontal, large;
-  const _WeatherFace(
-      {required this.weather,
-      required this.editing,
-      this.horizontal = false,
-      this.large = false});
+  final bool horizontal, large;
+  const _WeatherFace({
+    required this.weather,
+    this.horizontal = false,
+    this.large = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
+    final today = weather.forecasts.isNotEmpty ? weather.forecasts.first : null;
+    final rangeText = today != null &&
+            today.minimum != null &&
+            today.maximum != null
+        ? '${today.minimum!.round()}° / ${today.maximum!.round()}°'
+        : null;
     final icon = WeatherIcon(
         condition: weather.condition,
         night: weather.night,
-        size: Design.px(large ? 104 : 64),
+        size: Design.px(large ? 108 : 66),
         color: s.accent);
     final temp = Text('${weather.temperature ?? '—'}°',
         maxLines: 1,
         style: TextStyle(
-            fontSize: Design.px(large ? 62 : 40),
+            fontSize: Design.px(large ? 76 : 44),
             height: 1,
-            fontWeight: FontWeight.w300));
-    final detail = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(weather.city,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: Design.px(19), color: s.muted)),
-          SizedBox(height: Design.px(5)),
-          temp,
-          SizedBox(height: Design.px(4)),
-          Text(weather.description,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: Design.px(19), color: s.muted)),
-        ]);
+            fontWeight: FontWeight.w200,
+            fontFeatures: const [FontFeature.tabularFigures()]));
     if (horizontal) {
       return Row(children: [
         icon,
-        SizedBox(width: Design.px(20)),
+        SizedBox(width: Design.px(18)),
         temp,
-        SizedBox(width: Design.px(22)),
+        SizedBox(width: Design.px(18)),
         Expanded(
-            child: Text('${weather.city} · ${weather.description}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: Design.px(18), color: s.muted))),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+              Text(weather.description,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: Design.px(19), color: s.text)),
+              SizedBox(height: Design.px(4)),
+              Text(
+                  rangeText != null
+                      ? '${weather.city} · $rangeText'
+                      : weather.city,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: Design.px(15), color: s.muted)),
+            ])),
       ]);
     }
-    if (large) {
-      return Row(children: [
-        Expanded(child: detail),
-        SizedBox(width: Design.px(20)),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        UniIcon('pin', size: Design.px(16), color: s.muted),
+        SizedBox(width: Design.px(6)),
+        Expanded(
+            child: Text(weather.city,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: Design.px(17), color: s.muted))),
+        if (rangeText != null)
+          Text(rangeText,
+              style: TextStyle(fontSize: Design.px(16), color: s.muted)),
+      ]),
+      Expanded(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+              FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: temp),
+              SizedBox(height: Design.px(8)),
+              Text(weather.description,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: Design.px(20), color: s.muted)),
+            ])),
+        SizedBox(width: Design.px(16)),
         icon,
-      ]);
-    }
-    return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      icon,
-      SizedBox(height: Design.px(editing ? 2 : 8)),
-      detail,
-    ]);
-  }
-}
-
-/// 稿子 `.card-hd`：虚线开口环（时间卡用紫）+ `.k-label` 时间天气 + `.k-sub` 城市。
-class _ClockWeatherHeading extends StatelessWidget {
-  final String city;
-  const _ClockWeatherHeading({required this.city});
-  @override
-  Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    return Row(children: [
-      CardGlyph('clock', symbol: 'clock', size: 52.8),
-      SizedBox(width: Design.px(14.4)),
-      Flexible(
-          child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-            Text('时间天气',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: Design.px(13.8),
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: Design.px(2.76),
-                    color: s.muted)),
-            SizedBox(height: Design.px(4.8)),
-            Text(city,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: Design.px(15.6), color: s.muted)),
-          ])),
+      ])),
     ]);
   }
 }

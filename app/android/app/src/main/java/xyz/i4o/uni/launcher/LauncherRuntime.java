@@ -391,9 +391,9 @@ public final class LauncherRuntime {
         return packet;
     }
 
-    /** 上次停留的页（0 起）。 */
+    /** 上次停留的页（默认 -1 负一屏）。 */
     public int lastDesktopPage(){
-        return prefs.getInt("lastDesktopPage",0);
+        return prefs.getInt("lastDesktopPage",-1);
     }
 
     /**
@@ -401,9 +401,21 @@ public final class LauncherRuntime {
      * 而 `saveDesign` 会回灌一整份快照，不能挂在每次翻页上。
      */
     public void rememberDesktopPage(int page){
-        if(page<0||page>19)return;
-        if(prefs.getInt("lastDesktopPage",0)==page)return;
+        if(page<-1||page>19)return;
+        if(prefs.contains("lastDesktopPage")&&prefs.getInt("lastDesktopPage",-1)==page)return;
         prefs.edit().putInt("lastDesktopPage",page).apply();
+    }
+
+    /** 全局底栏是否配置了独立的快捷应用（有配置时给底栏同步应用列表以显示图标）。 */
+    public boolean hasDockShortcutApps(){
+        try{
+            String raw=prefs.getString("savedDesign","");
+            if(raw==null||raw.isEmpty())return false;
+            JSONObject data=new JSONObject(raw);
+            JSONObject p=data.optJSONObject("preferences");
+            JSONArray ds=p==null?null:p.optJSONArray("dockShortcutApps");
+            return ds!=null&&ds.length()>0;
+        }catch(Exception ignored){return false;}
     }
 
     public boolean saveDesign(String raw){return onMain(()->saveDesignOnMain(raw));}
@@ -498,7 +510,7 @@ public final class LauncherRuntime {
             t.design=prefs.getString("savedDesign","");
             trackDesign(t.design,t.appNames);
             trackMedia(t.fullMedia);
-            t.projectedKey=t.fullMedia.optString("source")+"|"+prefs.getString("mediaPackage","auto");
+            t.projectedKey=t.fullMedia.optString("source")+"|"+prefs.getString("mediaPackage","auto")+"|"+dockShortcutKey();
             t.transfer=transfer.snapshot();
             t.quark=quark.snapshot();
             t.cleaner=cleaner.snapshot();
@@ -587,9 +599,9 @@ public final class LauncherRuntime {
             boolean wantSettings=includeSettings&&systemSettings.isWarmed()&&cursor.settings!=settingsRevision;
 
             if(wantApps)state.put("apps",installed);
-            else if(wantLabels){
+            else             if(wantLabels){
                 if(t.projectedApps==null)t.projectedApps=appProjection(installed,
-                    t.fullMedia.optString("source"),prefs.getString("mediaPackage","auto"));
+                    t.fullMedia.optString("source"),prefs.getString("mediaPackage","auto"),dockShortcutIds());
                 state.put("apps",t.projectedApps);
             }
             if(wantDesign){state.put("savedDesign",t.design).put("appNames",t.appNames).put("lastDesktopPage",lastDesktopPage());}
@@ -617,16 +629,48 @@ public final class LauncherRuntime {
         }catch(Exception e){UniLog.e(LogTags.APP,"快照构建失败",e);}return state;
     }
 
-    /** apps 组投影：默认只给 package/label/id；正在播放（或用户指定）的播放器
-     *  额外保留整行，好让底栏那条来源徽标还能画出它的图标。 */
-    private static JSONArray appProjection(JSONArray apps,String source,String preferred){
+    /** 底栏快捷应用的组件 id。投影包也要带上这几张图标，否则底栏和快捷列表只能画占位块。 */
+    private java.util.Set<String> dockShortcutIds(){
+        java.util.Set<String> ids=new java.util.HashSet<>();
+        try{
+            String raw=prefs.getString("savedDesign","");
+            if(raw==null||raw.isEmpty())return ids;
+            JSONObject preferences=new JSONObject(raw).optJSONObject("preferences");
+            JSONArray shortcuts=preferences==null?null:preferences.optJSONArray("dockShortcutApps");
+            if(shortcuts==null)return ids;
+            for(int i=0;i<shortcuts.length();i++){
+                String id=shortcuts.optString(i,"");
+                if(!id.isEmpty())ids.add(id);
+            }
+        }catch(Exception ignored){}
+        return ids;
+    }
+
+    private String dockShortcutKey(){
+        try{
+            String raw=prefs.getString("savedDesign","");
+            if(raw==null||raw.isEmpty())return "";
+            JSONObject preferences=new JSONObject(raw).optJSONObject("preferences");
+            JSONArray shortcuts=preferences==null?null:preferences.optJSONArray("dockShortcutApps");
+            if(shortcuts==null)return "";
+            StringBuilder key=new StringBuilder();
+            for(int i=0;i<shortcuts.length();i++)key.append(shortcuts.optString(i,"")).append(',');
+            return key.toString();
+        }catch(Exception ignored){return "";}
+    }
+
+    /** apps 组投影：默认只给 package/label/id；正在播放（或用户指定）的播放器，
+     *  以及底栏快捷应用，额外保留整行，好让图标不用等整份目录。 */
+    private static JSONArray appProjection(JSONArray apps,String source,String preferred,java.util.Set<String> shortcutIds){
         JSONArray out=new JSONArray();
         if(apps==null)return out;
         for(int i=0;i<apps.length();i++){
             JSONObject app=apps.optJSONObject(i);
             if(app==null)continue;
             String pkg=app.optString("package");
-            if(pkg!=null&&(pkg.equals(source)||pkg.equals(preferred))){out.put(app);continue;}
+            String id=app.optString("id");
+            if((pkg!=null&&(pkg.equals(source)||pkg.equals(preferred)))
+                ||(shortcutIds!=null&&shortcutIds.contains(id))){out.put(app);continue;}
             JSONObject row=new JSONObject();
             try{
                 row.put("package",pkg).put("label",app.optString("label"));
@@ -675,7 +719,7 @@ public final class LauncherRuntime {
                 if(!"none".equals(effect)&&!"fade".equals(effect)&&!"slide".equals(effect)&&!"zoom".equals(effect)&&!"depth".equals(effect))return false;
                 if(!"smart".equals(mode)&&!"system".equals(mode)&&!"dark".equals(mode)&&!"light".equals(mode))return false;
                 String wallpaper=p.optString("wallpaper","gradient");
-                if(!"gradient".equals(wallpaper)&&!"coastal".equals(wallpaper)&&!"graphite".equals(wallpaper)&&!"dawn".equals(wallpaper)&&!"neon".equals(wallpaper)&&!"precision".equals(wallpaper)&&!"terrain".equals(wallpaper)&&!"custom".equals(wallpaper))return false;
+                if(!"gradient".equals(wallpaper)&&!"coastal".equals(wallpaper)&&!"graphite".equals(wallpaper)&&!"dawn".equals(wallpaper)&&!"neon".equals(wallpaper)&&!"precision".equals(wallpaper)&&!"terrain".equals(wallpaper)&&!"aurora".equals(wallpaper)&&!"cyber".equals(wallpaper)&&!"nebula".equals(wallpaper)&&!"alpine".equals(wallpaper)&&!"custom".equals(wallpaper))return false;
                 if(p.optString("wallpaperPath","").length()>1024)return false;
                 if(p.has("wallpaperLuminance")){
                     double luminance=p.optDouble("wallpaperLuminance",Double.NaN);
@@ -690,11 +734,20 @@ public final class LauncherRuntime {
                     int mins=p.optInt("wallpaperCarouselMinutes",30);
                     if(mins<1||mins>1440)return false;
                 }
+                if(p.has("wallpaperCarouselSeconds")){
+                    int secs=p.optInt("wallpaperCarouselSeconds",30);
+                    if(secs<15||secs>86400)return false;
+                }
                 if(p.has("carouselWallpapers")){
                     JSONArray cw=p.optJSONArray("carouselWallpapers");
                     if(cw==null||cw.length()>24)return false;
                 }
                 if(p.has("dockMusicProgressBackground")&&!(p.get("dockMusicProgressBackground") instanceof Boolean))return false;
+                if(p.has("dockMusicLyrics")&&!(p.get("dockMusicLyrics") instanceof Boolean))return false;
+                if(p.has("dockShortcutApps")){
+                    JSONArray ds=p.optJSONArray("dockShortcutApps");
+                    if(ds==null||ds.length()>6)return false;
+                }
                 if(p.has("wallpaperOverlay")&&!(p.get("wallpaperOverlay") instanceof Boolean))return false;
                 if(!"small".equals(p.optString("dockSize","large"))&&!"medium".equals(p.optString("dockSize"))&&!"large".equals(p.optString("dockSize"))&&!"extraLarge".equals(p.optString("dockSize")))return false;
                 if(!"mint".equals(palette)&&!"blue".equals(palette)&&!"violet".equals(palette)&&!"amber".equals(palette)&&!"rose".equals(palette)&&!"custom".equals(palette))return false;
@@ -771,7 +824,8 @@ public final class LauncherRuntime {
             return true;
         }
         if("select-player".equals(action)||"select-navigation".equals(action)){
-            if(!"auto".equals(value)&&context.getPackageManager().getLaunchIntentForPackage(value)==null){toast("所选应用未安装或不可启动");return true;}
+            boolean allowHeadlessBt="select-player".equals(action)&&xyz.i4o.uni.launcher.core.MediaSourcePolicy.isBluetoothSource(value);
+            if(!"auto".equals(value)&&!allowHeadlessBt&&context.getPackageManager().getLaunchIntentForPackage(value)==null){toast("所选应用未安装或不可启动");return true;}
             String key="select-player".equals(action)?"mediaPackage":"navigationPackage";
             prefs.edit().putString(key,value).apply();
             if("select-player".equals(action)&&!listeners.isEmpty())media.setPreferredPackage(value);

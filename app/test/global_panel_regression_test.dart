@@ -159,7 +159,9 @@ void main() {
           expect(control.center.dy, closeTo(controls.first.center.dy, .1));
         }
         expect(find.byKey(const ValueKey('dock-sep')), findsNothing);
-        expect(t.getSize(find.byKey(const ValueKey('home'))),
+        expect(t.getSize(find.byKey(const ValueKey('previous'))),
+            t.getSize(find.byKey(const ValueKey('play-pause'))));
+        expect(t.getSize(find.byKey(const ValueKey('next'))),
             t.getSize(find.byKey(const ValueKey('play-pause'))));
       }
     }
@@ -310,11 +312,12 @@ void main() {
     expect(t.takeException(), isNull);
   });
   testWidgets(
-      'dock button order, recents command and centered current lyric with two-line limit',
+      'dock button order, recents command and wrapped current lyric without ellipsis',
       (t) async {
     final (c, g) = await setup(t);
-    // 字幕 / 频谱区域 2026-12-07 起默认关闭，这条测的是它开着时底栏的排布。
-    c.appearance = c.appearance.copyWith(dockMusicVisual: true);
+    // 底栏歌词与频谱默认关闭，这条测的是两者都开启时底栏的完整排布顺序。
+    c.appearance = c.appearance
+        .copyWith(dockMusicLyrics: true, dockMusicVisual: true);
     await t.pumpWidget(MaterialApp(
         theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
         home: Scaffold(
@@ -329,10 +332,12 @@ void main() {
       'recents',
       'camera',
       'climate',
+      'dock-music-artwork',
+      'dock-track-title',
       'previous',
       'play-pause',
       'next',
-      'music-info',
+      'dock-music-spectrum',
       'uni-menu'
     ];
     for (var i = 1; i < order.length; i++) {
@@ -347,24 +352,22 @@ void main() {
             of: find.byKey(const ValueKey('camera')),
             matching: find.byType(NavCamera360Icon)),
         findsOneWidget);
-    final title = t.getCenter(find.byKey(const ValueKey('dock-track-title')));
     expect(find.byKey(const ValueKey('dock-lyrics')).hitTestable(),
         findsOneWidget);
-    // 底栏元数据槽也显示当前一句歌词，歌词页内的断言收窄到该子树。
     expect(
         find.descendant(
             of: find.byKey(const ValueKey('dock-lyrics')),
             matching: find.text('当前句')),
         findsOneWidget);
-    final lyrics = t.widget<LyricsView>(find.byType(LyricsView));
-    expect(lyrics.visibleLines, 1);
-    expect(lyrics.currentLineMaxLines, 2);
+    final lyricText = t.widget<Text>(find.descendant(
+        of: find.byKey(const ValueKey('dock-lyrics')),
+        matching: find.byType(Text)));
+    expect(lyricText.softWrap, isTrue);
+    expect(lyricText.overflow, isNot(TextOverflow.ellipsis));
     final lyric = t.getCenter(find.byKey(const ValueKey('dock-lyrics')));
-    expect(lyric.dx, greaterThan(title.dx));
-    expect(lyric.dy, closeTo(title.dy, .1));
-    await t.drag(find.byKey(const ValueKey('dock-music-visual-pages')),
-        const Offset(-400, 0));
-    await t.pumpAndSettle();
+    final marquee =
+        t.getCenter(find.byKey(const ValueKey('dock-track-marquee')));
+    expect(lyric.dy, lessThan(marquee.dy));
     expect(find.byKey(const ValueKey('audio-spectrum-paint')).hitTestable(),
         findsOneWidget);
     expect(t.takeException(), isNull);
@@ -1233,6 +1236,7 @@ void main() {
   testWidgets('focused music card fills the page without a backdrop filter',
       (t) async {
     final (c, _) = await setup(t);
+    c.setAppearance(c.appearance.copyWith(glass: false), save: false);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     // 稿子 f5：底栏音乐块点进去把那张音乐卡铺满整页（头部与底栏仍在）。
@@ -1287,6 +1291,72 @@ void main() {
     expect(paragraph.maxLines, isNull);
     expect(paragraph.overflow, isNot(TextOverflow.ellipsis));
     expect(paragraph.size.height, greaterThan(44));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('dock shortcut picker loads icons instead of the placeholder',
+      (t) async {
+    const pixel =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
+    final (c, g) = await setup(t, host: 'global-panel', global: true);
+    g.state['apps'] = [
+      {
+        'id': 'app.1/.Main',
+        'package': 'app.1',
+        'label': '应用一',
+        'enabled': true,
+        'launchable': true,
+      }
+    ];
+    g.state['globalDock'] = {
+      'enabled': true,
+      'running': true,
+      'visible': true,
+      'allowed': true,
+      'panel': 'uni-menu',
+      'panelRevision': 1,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpWidget(GlobalPanelApp(controller: c));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('uni-menu-dock-shortcuts')), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('uni-menu-dock-shortcuts')));
+    await t.pumpAndSettle();
+    expect(
+        g.commands.any((entry) =>
+            entry['action'] == 'show-dock-panel' &&
+            entry['value'] == 'dock-shortcuts-picker'),
+        isTrue);
+    expect(find.byKey(const ValueKey('dock-shortcut-picker-save')), findsNothing);
+
+    g.state['globalDock'] = {
+      'enabled': true,
+      'running': true,
+      'visible': true,
+      'allowed': true,
+      'panel': 'dock-shortcuts-picker',
+      'panelRevision': 2,
+    };
+    g.state['apps'] = [
+      {
+        'id': 'app.1/.Main',
+        'package': 'app.1',
+        'label': '应用一',
+        'enabled': true,
+        'launchable': true,
+        'icon': pixel,
+      }
+    ];
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+
+    final option = find.byKey(const ValueKey('dock-shortcut-option-app.1/.Main'));
+    expect(option, findsOneWidget);
+    expect(find.descendant(of: option, matching: find.byType(Image)),
+        findsOneWidget);
+    expect(find.descendant(of: option, matching: find.byIcon(Icons.apps)),
+        findsNothing);
     expect(t.takeException(), isNull);
   });
 }

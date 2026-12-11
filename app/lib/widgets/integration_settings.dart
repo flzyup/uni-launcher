@@ -76,8 +76,10 @@ class IntegrationSettings extends StatelessWidget {
                               SizedBox(height: Design.dz(4)),
                               SettingRow(
                                   label: '在地图卡片中显示导航',
-                                  note:
-                                      '${nav['reason'] ?? '需要 Android 9 与车机嵌入权限'}',
+                                  note: nav['reason'] is String &&
+                                          (nav['reason'] as String).isNotEmpty
+                                      ? '${nav['reason']}'
+                                      : null,
                                   trailing: DesignSwitch(
                                       key: const ValueKey('embed-navigation'),
                                       value: nav['enabled'] != false,
@@ -85,8 +87,8 @@ class IntegrationSettings extends StatelessWidget {
                                           'embed-navigation',
                                           enabled: v))),
                               SettingRow(
-                                  label: '嵌入地图缩放（优化帧率 但会模糊）',
-                                  note: '地图卡片降分辨率渲染，翻页更跟手，导航画面略软',
+                                  label: '地图降分辨率渲染',
+                                  note: '提升翻页流畅度，画面略柔',
                                   trailing: DesignSwitch(
                                       key: const ValueKey('map-texture-scale'),
                                       value: prefs['mapTextureScale'] == true,
@@ -95,7 +97,6 @@ class IntegrationSettings extends StatelessWidget {
                                           enabled: v))),
                               SettingRow(
                                   label: '隐藏导航卡片标题栏',
-                                  note: '关闭后显示导航应用、切换和全屏按钮',
                                   divider: false,
                                   trailing: DesignSwitch(
                                       key: const ValueKey(
@@ -114,7 +115,7 @@ class IntegrationSettings extends StatelessWidget {
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const DesignFieldLabel('关联的音乐播放器'),
+                              const DesignFieldLabel('音乐应用'),
                               SizedBox(height: Design.dz(6)),
                               _picker(context, s,
                                   key: 'media-source',
@@ -131,9 +132,6 @@ class IntegrationSettings extends StatelessWidget {
                               SizedBox(height: Design.dz(4)),
                               SettingRow(
                                   label: '开机自动播放音乐',
-                                  note:
-                                      '选择网易云、QQ 音乐或原车音乐后，歌曲、封面、歌词和播放控制均跟随该应用。请先在播放器中播放一首歌曲并授权媒体访问。',
-                                  noteLines: 3,
                                   divider: false,
                                   trailing: DesignSwitch(
                                       key: const ValueKey(
@@ -151,21 +149,15 @@ class IntegrationSettings extends StatelessWidget {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 「导航播报时压低音乐」整行先不显示（用户 2026-12-07）：
-                    // 原车 setNaviVoiceMixMode 是空实现、也没有压低语义，开关只能
-                    // 常年置灰。原生 NavigationAudioAdapter 与
-                    // navigation-audio-mode 命令保留，等原车补上语义再把这一行加回来。
                     SettingRow(
                         key: const ValueKey('word-lyric-fill'),
                         label: '词级歌词 · 逐字填充',
-                        note: wordTimed
-                            ? '当前音源带逐字时间轴 · 音乐卡与仪表投屏共用'
-                            : '当前音源只有整句时间戳，逐字填充退回按句高亮',
+                        note: wordTimed ? '当前音源支持逐字' : '当前音源按句高亮',
                         onTap: () => showLauncherToast(
                             context,
                             wordTimed
-                                ? '当前音源带逐字时间轴，这一项跟随音源自动点亮'
-                                : '当前音源只有整句时间戳；换用带逐字时间轴的音源后自动可用'),
+                                ? '当前音源支持逐字时间轴'
+                                : '当前音源仅提供整句时间轴'),
                         trailing:
                             Row(mainAxisSize: MainAxisSize.min, children: [
                           DesignTextAction('时间轴',
@@ -179,7 +171,6 @@ class IntegrationSettings extends StatelessWidget {
                     SettingRow(
                         key: const ValueKey('steering-keys'),
                         label: '方向盘按键接管',
-                        note: '切歌、音量与语音键交由本桌面处理；关掉后这些键交回原车',
                         trailing:
                             Row(mainAxisSize: MainAxisSize.min, children: [
                           DesignTextAction('接管明细',
@@ -195,18 +186,14 @@ class IntegrationSettings extends StatelessWidget {
                     SettingRow(
                         key: const ValueKey('instrument-sync'),
                         label: '仪表显示桌面音乐',
-                        note: '把当前曲目、封面与进度同步到仪表；关掉后仪表跟回原车播放器',
                         trailing: DesignSwitch(
                             key: const ValueKey('instrument-sync-switch'),
                             value: prefs['instrumentSyncEnabled'] != false,
                             onChanged: (v) => controller
                                 .command('instrument-sync', enabled: v))),
-                    // 仪表自带的媒体控件是第三条链路：和原车媒体中心并行，所以单独一个开关。
                     SettingRow(
                         key: const ValueKey('dim-cluster'),
                         label: '仪表自带媒体控件',
-                        note: '把播放状态同步到仪表原生媒体控件，仪表上按播放/上一首也会收回桌面；'
-                            '仪表界面没反应或出现两套控件时保持关闭',
                         divider: false,
                         trailing: DesignSwitch(
                             key: const ValueKey('dim-cluster-switch'),

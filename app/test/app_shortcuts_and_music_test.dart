@@ -214,24 +214,24 @@ void main() {
     expect(find.text('快捷应用'), findsNothing);
     expect(find.byKey(add), findsNothing);
 
-    // 一个都没选的 2 格卡保留卡头：纯一颗加号认不出这张卡是干什么的。
+    // 所有尺寸的快捷应用均去卡头，由图标网格与单颗虚线加号直接表达。
     await showCard(4, 2, []);
-    expect(find.text('快捷应用'), findsOneWidget);
+    expect(find.text('快捷应用'), findsNothing);
     expect(find.byKey(add), findsOneWidget);
 
-    // 4×2 选 3 个：同样不要卡头，加号也只补一颗（不把整行摊满）。
+    // 4×2 选 3 个：无卡头，加号只补一颗（不把整行摊满）。
     await showCard(4, 2, [p0, p1, p2]);
     expect(find.text('快捷应用'), findsNothing);
     expect(find.byKey(add), findsOneWidget);
 
-    // 4×2 选满 4 个：卡头回来。
+    // 4×2 选满 4 个：无卡头，加号收掉。
     await showCard(4, 2, [p0, p1, p2, p3]);
-    expect(find.text('快捷应用'), findsOneWidget);
+    expect(find.text('快捷应用'), findsNothing);
     expect(find.byKey(add), findsNothing);
 
-    // 4×3 起有两行，卡头 + 一行字都回来。
+    // 4×3 起有两行，同样无卡头但显示应用名与添加文字。
     await showCard(4, 3, [p0, p1, p2, p3]);
-    expect(find.text('快捷应用'), findsOneWidget);
+    expect(find.text('快捷应用'), findsNothing);
     expect(find.text('应用0'), findsOneWidget);
     expect(find.text('添加'), findsOneWidget);
 

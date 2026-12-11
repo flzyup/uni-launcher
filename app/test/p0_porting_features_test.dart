@@ -17,6 +17,7 @@ void main() {
       nightWallpaper: 'graphite',
       wallpaperCarousel: true,
       wallpaperCarouselMinutes: 15,
+      wallpaperTransition: 'reveal',
       carouselWallpapers: ['coastal', 'dawn', 'graphite'],
     );
     expect(base.effectiveWallpaper(false), 'coastal');
@@ -27,7 +28,12 @@ void main() {
     expect(restored.nightWallpaper, 'graphite');
     expect(restored.wallpaperCarousel, isTrue);
     expect(restored.wallpaperCarouselMinutes, 15);
+    expect(restored.wallpaperTransition, 'reveal');
     expect(restored.carouselWallpapers, ['coastal', 'dawn', 'graphite']);
+    expect(
+      Appearance.fromJson({'wallpaperTransition': 'invalid'}).wallpaperTransition,
+      'fade',
+    );
   });
 
   testWidgets('P0 sheets dispatch dayNight, homeDoubleTap, keyEnh and automation commands',
@@ -180,6 +186,120 @@ void main() {
             c['enabled'] == true),
         isTrue);
     Navigator.of(ctx).pop();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+      'Wallpaper carousel supports selecting single/multiple wallpapers and switching transition animations',
+      (tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    final gateway = FakeGateway();
+    final controller = LauncherController(gateway);
+    await controller.initialize();
+    await tester.pumpWidget(LauncherApp(controller: controller));
+    await tester.pumpAndSettle();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+      await gateway.dispose();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    // Open Settings -> Appearance -> tap collapsed wallpaper entry to open WallpaperLibrary
+    await controller.openSettings(tab: 'appearance');
+    await tester.pumpAndSettle();
+    final wallpaperEntry = find.byKey(const ValueKey('wallpaper-setting-entry'));
+    await tester.ensureVisible(wallpaperEntry);
+    await tester.tap(wallpaperEntry);
+    await tester.pumpAndSettle();
+
+    // Fresh-install defaults: carousel enabled with all dark wallpapers at 30s
+    expect(controller.appearance.wallpaperCarousel, isTrue);
+    expect(controller.appearance.effectiveCarouselSeconds, 30);
+    expect(controller.appearance.carouselWallpapers,
+        Appearance.defaultDarkWallpapers);
+
+    // Toggle carousel off then back on, verify 15s/30s intervals & transition inside WallpaperLibrary
+    await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-switch')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.wallpaperCarousel, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-switch')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.wallpaperCarousel, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-15s')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.effectiveCarouselSeconds, 15);
+    expect(Appearance.formatCarouselDuration(15), '15秒');
+
+    await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-30s')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.effectiveCarouselSeconds, 30);
+    expect(Appearance.formatCarouselDuration(30), '30秒');
+
+    await tester
+        .tap(find.byKey(const ValueKey('wallpaper-transition-zoom')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.wallpaperTransition, 'zoom');
+
+    // Clear default dark pool and enter multi-select carousel mode inside WallpaperLibrary
+    await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-clear')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.carouselWallpapers, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-pick-mode')));
+    await tester.pumpAndSettle();
+
+    // Select 1 wallpaper first -> advanceWallpaperCarousel applies it cleanly
+    await tester.tap(find.byKey(const ValueKey('library-wallpaper-dawn')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.carouselWallpapers, ['dawn']);
+    controller.advanceWallpaperCarousel();
+    await tester.pumpAndSettle();
+    expect(controller.appearance.wallpaper, 'dawn');
+    controller.advanceWallpaperCarousel();
+    await tester.pumpAndSettle();
+    expect(controller.appearance.wallpaper, 'dawn');
+
+    // Add 2 more wallpapers -> multi-wallpaper pool cycles in order with each transition style
+    await tester.tap(find.byKey(const ValueKey('library-wallpaper-coastal')));
+    await tester.tap(find.byKey(const ValueKey('library-wallpaper-neon')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.carouselWallpapers, ['dawn', 'coastal', 'neon']);
+
+    for (final style in Appearance.wallpaperTransitions) {
+      await tester.tap(find.byKey(ValueKey('wallpaper-transition-$style')));
+      await tester.pumpAndSettle();
+      expect(controller.appearance.wallpaperTransition, style);
+      await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-next')));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const ValueKey('wallpaper-animated-switcher')),
+        findsWidgets);
+
+    // Close WallpaperLibrary -> Settings collapsed stack reflects the 3 selected carousel wallpapers
+    await tester.tap(find.byTooltip('关闭壁纸库'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('wallpaper-collapsed-stack')),
+        findsOneWidget);
+    expect(find.text('壁纸轮播 · 已选 3 张'), findsOneWidget);
+
+    // Re-open WallpaperLibrary & clear selected pool cleanly
+    await tester.tap(find.byKey(const ValueKey('wallpaper-setting-entry')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-clear')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.carouselWallpapers, isEmpty);
+    expect(tester.takeException(), isNull);
+
+    // Cancel periodic carousel timer before Flutter's end-of-test timer check.
+    controller.setAppearance(
+      controller.appearance.copyWith(wallpaperCarousel: false),
+      save: false,
+    );
     await tester.pumpAndSettle();
   });
 }

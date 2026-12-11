@@ -7,6 +7,8 @@ import '../model/appearance.dart';
 import '../model/ambient_light.dart';
 import '../model/card_layout.dart';
 import '../model/card_reorder.dart';
+import '../model/minus_one_layout.dart';
+import '../model/vehicle_data.dart';
 import '../platform/native_gateway.dart';
 import '../platform/ambient_light.dart';
 import '../platform/ui_routes.dart';
@@ -17,13 +19,28 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   final native = ValueNotifier<Map<String, dynamic>>({});
   Appearance appearance = const Appearance();
   AmbientLightSettings ambientLight = const AmbientLightSettings();
+  static const int maxSharedShortcuts = 12;
   Map<String, String> appNames = {};
+  List<String> sharedShortcutApps = const [];
   List<LauncherCard> cards = defaultCards();
+  MinusOneConfig minusOne = MinusOneConfig.defaults();
+  static const int minusOneGuideStepCount = 8;
+  static const int minusOneGuideFirstEditStep = 5;
+  bool minusOneGuideVisible = false;
+  int minusOneGuideStep = 0;
+  bool _guideEnteredEdit = false;
+  bool autoShowMinusOneGuide = false;
+  bool minusOneOverlaysHidden = false;
   LauncherCard? placementOrigin, placementTarget;
   List<LauncherCard>? placementPreview;
   bool placementResizing = false;
+  bool _compactDragging = false;
   bool get placementValid => placementPreview != null;
-  bool get placing => placementOrigin != null;
+  bool get placing => placementOrigin != null || _compactDragging;
+
+  void setCompactDragging(bool active) {
+    _compactDragging = active;
+  }
 
   /// Preview coordinates never enter cards, serialization or edit backups.
   bool beginPlacement(String id, {bool resizing = false}) {
@@ -64,6 +81,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     placementOrigin = placementTarget = null;
     placementPreview = null;
     placementResizing = false;
+    _compactDragging = false;
     notifyListeners();
     return target;
   }
@@ -74,6 +92,21 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       list.fold<int>(1, (n, c) => max(n, c.page + 1)).clamp(1, 20);
   int page = 0, pageCount = pagesOf(defaultCards());
   final pageChanged = ValueNotifier<int>(0);
+
+  /// 负一屏（壁纸专属屏）位于逻辑页码 -1，紧邻主屏 0 的左侧。
+  bool get hasMinusOne => appearance.minusOneEnabled;
+  int get minPage => hasMinusOne ? -1 : 0;
+  int get defaultPageIndex => appearance.resolveDefaultPageIndex(
+        minusOneEnabled: hasMinusOne,
+        pageCount: pageCount,
+      );
+  String pageLabel(int logicalPage) =>
+      logicalPage < 0 ? '负一屏' : '第 ${logicalPage + 1} 页';
+  int get visiblePageCount => pageCount + (hasMinusOne ? 1 : 0);
+  int stackIndexOf(int logicalPage) =>
+      hasMinusOne ? logicalPage + 1 : logicalPage;
+  int logicalPageOf(int stackIndex) =>
+      hasMinusOne ? stackIndex - 1 : stackIndex;
 
   /// 原生记着的「上次停在第几页」（走 `desktopPage` 这条轻量通道顺手落盘，
   /// 不写整份设计 JSON，也就不会在每次翻页时触发一次完整快照回灌）。
@@ -149,6 +182,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   int hostEpoch = 0;
   Future<void> Function()? beforeExternalLaunch;
   String _overlayDesign = '';
+  String _lastSyncedDesign = '';
+  int _pendingOverlaySaves = 0;
   bool get isGlobalDock =>
       {'global-dock', 'global-panel'}.contains(native.value['hostMode']);
 
@@ -168,6 +203,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   String settingsTab = 'appearance', message = '';
   List<LauncherCard>? _backup, _undo;
+  MinusOneConfig? _backupMinusOne;
+  List<String>? _backupShortcutApps;
   int _backupPages = 2;
   StreamSubscription<Map<String, dynamic>>? _subscription;
   Future<void> _saveTail = Future.value();
@@ -213,14 +250,42 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     _carouselTimer?.cancel();
     _carouselTimer = null;
     if (_disposed || !_appForeground || !appearance.wallpaperCarousel) return;
-    final mins = appearance.wallpaperCarouselMinutes.clamp(1, 1440);
-    _carouselTimer = Timer.periodic(Duration(minutes: mins), (_) {
+    final secs = appearance.effectiveCarouselSeconds;
+    _carouselTimer = Timer.periodic(Duration(seconds: secs), (_) {
       if (_disposed || !_appForeground || !appearance.wallpaperCarousel) return;
       advanceWallpaperCarousel();
     });
   }
 
-  /// 切换到下一张轮播壁纸（若用户未自定义池，则从内置预设照片轮播）。
+  /// 切换轮播壁纸池中的单张或多张壁纸（支持系统预设 ID 或本地壁纸路径）。
+  void toggleCarouselWallpaper(String entry) {
+    final trimmed = entry.trim();
+    if (trimmed.isEmpty || trimmed == 'gradient' || trimmed.length > 1024) {
+      return;
+    }
+    final next = List<String>.of(appearance.carouselWallpapers);
+    if (next.contains(trimmed)) {
+      next.remove(trimmed);
+    } else if (next.length < 24) {
+      next.add(trimmed);
+    }
+    setAppearance(appearance.copyWith(carouselWallpapers: next));
+  }
+
+  /// 清空自定义轮播壁纸池（恢复默认轮播全部内置预设壁纸）。
+  void clearCarouselWallpapers() {
+    if (appearance.carouselWallpapers.isEmpty) return;
+    setAppearance(appearance.copyWith(carouselWallpapers: const []));
+  }
+
+  /// 设置壁纸轮播切换动画效果。
+  void setWallpaperTransition(String transition) {
+    final normalized = Appearance.normalizeWallpaperTransition(transition);
+    if (appearance.wallpaperTransition == normalized) return;
+    setAppearance(appearance.copyWith(wallpaperTransition: normalized));
+  }
+
+  /// 切换到下一张轮播壁纸（若用户未自定义池，则从内置预设照片轮播；仅选 1 张时保持该壁纸生效）。
   void advanceWallpaperCarousel() {
     final pool = appearance.carouselWallpapers.isNotEmpty
         ? appearance.carouselWallpapers
@@ -234,21 +299,27 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
         ? appearance.effectiveWallpaperPath(dark)
         : appearance.effectiveWallpaper(dark);
     final idx = pool.indexOf(currentKey);
-    final nextEntry = pool[(idx + 1) % pool.length];
+    final nextEntry = pool.length == 1
+        ? pool.first
+        : pool[(idx + 1) % pool.length];
+    if (nextEntry == currentKey) return;
     final isPreset = Appearance.presetById(nextEntry) != null;
     final nextId = isPreset ? nextEntry : 'custom';
     final nextPath = isPreset ? '' : nextEntry;
     if (appearance.dualWallpaper && dark) {
       setAppearance(appearance.copyWith(
           nightWallpaper: nextId,
-          nightWallpaperPath: isPreset ? appearance.nightWallpaperPath : nextPath));
+          nightWallpaperPath:
+              isPreset ? appearance.nightWallpaperPath : nextPath));
     } else {
       setAppearance(appearance.copyWith(
           wallpaper: nextId,
           wallpaperPath: isPreset ? appearance.wallpaperPath : nextPath));
     }
   }
-  LauncherController(this.gateway);
+  LauncherController(this.gateway) {
+    autoShowMinusOneGuide = gateway is AndroidGateway;
+  }
   Future<void> initialize() async {
     await initializePrelude();
     await initializeRest();
@@ -312,6 +383,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     ready = true;
     if (!designReady) designReady = true;
     _syncAmbientLight();
+    if (gateway is AndroidGateway) _syncWallpaperCarousel();
     notifyListeners();
   }
 
@@ -344,15 +416,19 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 原生顺手带上的应用显示名，优先于布局里存的那一份。
   void _applyDesign(Object? raw, Object? names, [Object? lastPage]) {
     if (lastPage is num) {
-      lastDesktopPage = lastPage.toInt().clamp(0, 19);
+      lastDesktopPage = lastPage.toInt().clamp(-1, 19);
     }
-    if (raw is! String || raw.isEmpty) return;
+    if (raw is! String || raw.isEmpty) {
+      if (lastPage is num) _settleBootPage();
+      return;
+    }
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       appearance = Appearance.fromJson(
           Map<String, dynamic>.from(data['preferences'] ?? {}));
       ambientLight = AmbientLightSettings.fromJson(
           Map<String, dynamic>.from(data['ambientLight'] ?? {}));
+      minusOne = MinusOneConfig.fromJson(data['minusOne']);
       appNames = _decodeAppNames(names ?? data['appNames']);
       final parsed = (data['cards'] as List)
           .map((c) => LauncherCard.fromJson(Map<String, dynamic>.from(c)))
@@ -369,6 +445,23 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
         pageCount =
             cards.fold<int>(1, (n, c) => max(n, c.page + 1)).clamp(1, 20);
       }
+      final List<String> resolvedShortcuts;
+      if (data['shortcutApps'] is List) {
+        resolvedShortcuts =
+            _normalizeShortcutApps(data['shortcutApps'] as List);
+      } else {
+        final fromCards = cards
+            .where((c) => c.type == 'shortcuts' && c.shortcutApps.isNotEmpty)
+            .firstOrNull
+            ?.shortcutApps;
+        final fromMinusOne = minusOne.items
+            .where((i) => i.type == 'shortcuts' && i.shortcutApps.isNotEmpty)
+            .firstOrNull
+            ?.shortcutApps;
+        resolvedShortcuts =
+            _normalizeShortcutApps(fromCards ?? fromMinusOne ?? const []);
+      }
+      _syncSharedShortcuts(resolvedShortcuts);
     } catch (_) {
       message = '旧布局无法读取，已恢复默认卡片';
       UniLog.w(UniLogTags.app, '旧布局无法读取，已恢复默认卡片');
@@ -385,24 +478,258 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void _settleBootPage() {
     if (_bootPageSettled) return;
     _bootPageSettled = true;
-    final wanted =
-        appearance.bootPage >= 0 ? appearance.bootPage : lastDesktopPage;
-    final target = wanted.clamp(0, pageCount - 1);
-    if (target == page) return;
-    page = target;
-    pageChanged.value = target;
-    // 原生侧靠这一条决定「桌面内容要不要盖在地图上」（page == 0 才接管），
-    // 启动时不同步会让它一直以为停在第 1 页。
-    unawaited(gateway.setDesktopPage(target).catchError((Object _) {}));
+    final bp = appearance.bootPage;
+    final wanted = switch (bp) {
+      Appearance.bootPageDefault => defaultPageIndex,
+      Appearance.bootPageMinusOne => hasMinusOne ? -1 : 0,
+      Appearance.bootPageLast => lastDesktopPage,
+      _ => bp >= 0 ? bp : defaultPageIndex,
+    };
+    final target = wanted.clamp(minPage, pageCount - 1);
+    if (target != page) {
+      page = target;
+      pageChanged.value = target;
+      // 原生侧靠这一条决定「桌面内容要不要盖在地图上」（page == 0 才接管），
+      // 启动时不同步会让它一直以为停在第 1 页。
+      unawaited(gateway.setDesktopPage(target).catchError((Object _) {}));
+    }
+    if (page == -1) maybeAutoShowMinusOneGuide();
   }
 
-  /// 设置里的「开机进入」：`-1` = 上次停留，其余是 0 起的页索引。
+  /// 设置里的「开机进入」：`-3` = 跟随默认主屏，`-2` = 负一屏，`-1` = 上次停留，其余是 0 起的页索引。
   Future<void> setBootPage(int value) async {
-    final next = value.clamp(-1, pageCount - 1);
+    final next = value.clamp(Appearance.bootPageDefault, pageCount - 1);
     if (next == appearance.bootPage) return;
     appearance = appearance.copyWith(bootPage: next);
     notifyListeners();
     await persist();
+  }
+
+  /// 设置默认主屏（HOME 键落点）：`'minusOne'`（负一屏）、`'main'`（第 1 页）或 `'page-N'`（任意屏）。
+  Future<void> setDefaultHomePage(String target) async {
+    final normalized = Appearance.normalizeDefaultHomePage(target);
+    final next = appearance.copyWith(
+      defaultHomePage: normalized,
+      minusOneEnabled: normalized == 'minusOne' ? true : appearance.minusOneEnabled,
+    );
+    appearance = next;
+    notifyListeners();
+    await persist();
+  }
+
+  /// 将指定逻辑页设为默认主屏（供编辑态一键切换任意屏为默认主屏）。
+  Future<void> setDefaultPage(int logicalPage) =>
+      setDefaultHomePage(Appearance.defaultHomePageId(
+          logicalPage.clamp(minPage, pageCount - 1)));
+
+  /// 开关负一屏（壁纸专属屏）。关闭时若当前正停在负一屏，平滑退回主屏 0。
+  Future<void> setMinusOneEnabled(bool enabled) async {
+    if (appearance.minusOneEnabled == enabled) return;
+    appearance = appearance.copyWith(
+      minusOneEnabled: enabled,
+      defaultHomePage: !enabled && appearance.defaultHomePage == 'minusOne'
+          ? 'main'
+          : appearance.defaultHomePage,
+      bootPage: !enabled && appearance.bootPage == Appearance.bootPageMinusOne
+          ? Appearance.bootPageLast
+          : appearance.bootPage,
+    );
+    if (!enabled && page < 0) {
+      _setPage(0);
+      unawaited(gateway.setDesktopPage(0).catchError((Object _) {}));
+    }
+    notifyListeners();
+    await persist();
+  }
+
+  void setMinusOneCenterMode(MinusOneCenterMode mode, {bool persistNow = false}) {
+    if (minusOne.centerMode == mode) return;
+    minusOne = minusOne.copyWith(centerMode: mode);
+    notifyListeners();
+    if (persistNow || !editing) persist();
+  }
+
+  static List<String> _normalizeShortcutApps(Iterable<Object?> raw) => raw
+      .whereType<String>()
+      .where((id) => id.isNotEmpty && id.length <= 512)
+      .toSet()
+      .take(maxSharedShortcuts)
+      .toList(growable: false);
+
+  void _syncSharedShortcuts(List<String> apps) {
+    sharedShortcutApps = _normalizeShortcutApps(apps);
+    cards = cards
+        .map((c) => c.type == 'shortcuts'
+            ? c.copyWith(shortcutApps: sharedShortcutApps)
+            : c)
+        .toList();
+    minusOne = minusOne.updateAllShortcutApps(sharedShortcutApps);
+  }
+
+  /// 更新桌面普通版与负一屏紧凑版共享的快捷应用列表。
+  Future<void> setSharedShortcutApps(List<String> apps) async {
+    _syncSharedShortcuts(apps);
+    notifyListeners();
+    if (!editing) await persist();
+  }
+
+  /// 底栏音乐控制条右侧独立的快捷应用列表（最多 6 个，与桌面/负一屏快捷卡片数据隔离）。
+  List<String> get dockShortcutApps => appearance.dockShortcutApps;
+
+  /// 更新底栏独立快捷应用列表并持久化。
+  Future<void> setDockShortcutApps(List<String> apps) async {
+    final normalized = Appearance.normalizeDockShortcutApps(apps);
+    setAppearance(appearance.copyWith(dockShortcutApps: normalized));
+  }
+
+  bool addCompactWidget(String type, {int? targetSlot}) {
+    final next = minusOne.addWidget(
+      type,
+      targetSlot: targetSlot,
+      shortcutApps: type == 'shortcuts' ? sharedShortcutApps : const [],
+    );
+    if (next == null) return false;
+    minusOne = next;
+    notifyListeners();
+    if (!editing) persist();
+    return true;
+  }
+
+  void removeCompactWidget(String id) {
+    final next = minusOne.removeWidget(id);
+    if (next.items.length == minusOne.items.length) return;
+    minusOne = next;
+    notifyListeners();
+    if (!editing) persist();
+  }
+
+  void moveCompactWidgetToSlot(String id, int targetSlot) {
+    final next = minusOne.moveToSlot(id, targetSlot);
+    if (identical(next, minusOne)) return;
+    minusOne = next;
+    notifyListeners();
+    if (!editing) persist();
+  }
+
+  void reorderCompactWidgets(int oldIndex, int newIndex) {
+    final next = minusOne.reorder(oldIndex, newIndex);
+    if (identical(next, minusOne)) return;
+    minusOne = next;
+    notifyListeners();
+    if (!editing) persist();
+  }
+
+  Future<void> setCompactShortcutApps(String id, List<String> apps) async {
+    if (!minusOne.items.any((i) => i.id == id && i.type == 'shortcuts')) {
+      return;
+    }
+    await setSharedShortcutApps(apps);
+  }
+
+  /// 从设置页跳转至负一屏并直接进入无侵入编辑态。
+  Future<void> openMinusOneEditor() async {
+    if (!hasMinusOne) await setMinusOneEnabled(true);
+    settings = false;
+    if (!editing) beginEdit();
+    await switchPage(-1);
+    notifyListeners();
+  }
+
+  /// 显隐负一屏中间歌词/频谱区与底部紧凑卡片区（支持四指弹开/抓拢与双击切换）。
+  void setMinusOneOverlaysHidden(bool hidden) {
+    if (editing && hidden) return;
+    if (minusOneOverlaysHidden == hidden) return;
+    minusOneOverlaysHidden = hidden;
+    notifyListeners();
+  }
+
+  void toggleMinusOneOverlays() {
+    if (editing) return;
+    setMinusOneOverlaysHidden(!minusOneOverlaysHidden);
+  }
+
+  /// 首次进入负一屏时自动拉起蒙版操作引导教程。
+  void maybeAutoShowMinusOneGuide({bool force = false}) {
+    if (!force && !autoShowMinusOneGuide) return;
+    if (!force && appearance.minusOneGuideSeen) return;
+    if (minusOneGuideVisible || editing || settings || !hasMinusOne || page != -1) {
+      return;
+    }
+    startMinusOneGuide(fromStep: 0);
+  }
+
+  /// 启动或重播负一屏蒙版操作引导。
+  void startMinusOneGuide({int fromStep = 0}) {
+    if (!hasMinusOne || settings) return;
+    minusOneOverlaysHidden = false;
+    minusOneGuideVisible = true;
+    minusOneGuideStep = fromStep.clamp(0, minusOneGuideStepCount - 1);
+    _guideEnteredEdit = false;
+    _syncEditForGuideStep();
+    notifyListeners();
+  }
+
+  /// 从设置页跳转至负一屏并完整重播蒙版操作引导。
+  Future<void> openMinusOneGuide() async {
+    if (!hasMinusOne) await setMinusOneEnabled(true);
+    settings = false;
+    minusOneOverlaysHidden = false;
+    await switchPage(-1);
+    startMinusOneGuide(fromStep: 0);
+  }
+
+  void nextMinusOneGuideStep() {
+    if (!minusOneGuideVisible) return;
+    if (minusOneGuideStep + 1 >= minusOneGuideStepCount) {
+      unawaited(dismissMinusOneGuide(markSeen: true));
+      return;
+    }
+    minusOneGuideStep++;
+    _syncEditForGuideStep();
+    notifyListeners();
+  }
+
+  void previousMinusOneGuideStep() {
+    if (!minusOneGuideVisible || minusOneGuideStep <= 0) return;
+    minusOneGuideStep--;
+    _syncEditForGuideStep();
+    notifyListeners();
+  }
+
+  void _syncEditForGuideStep() {
+    if (minusOneGuideStep >= minusOneGuideFirstEditStep) {
+      if (!editing) {
+        _guideEnteredEdit = true;
+        beginEdit();
+      }
+    } else if (_guideEnteredEdit && editing) {
+      _guideEnteredEdit = false;
+      cancelEdit();
+    }
+  }
+
+  Future<void> dismissMinusOneGuide({bool markSeen = true}) async {
+    if (!minusOneGuideVisible) return;
+    minusOneGuideVisible = false;
+    minusOneGuideStep = 0;
+    final shouldExitEdit = _guideEnteredEdit;
+    _guideEnteredEdit = false;
+    if (shouldExitEdit && editing) {
+      cancelEdit();
+    }
+    if (markSeen && !appearance.minusOneGuideSeen) {
+      appearance = appearance.copyWith(minusOneGuideSeen: true);
+      notifyListeners();
+      await persist();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// 在引导最后一步直接将负一屏设为默认桌面并结束引导。
+  Future<void> setMinusOneDefaultAndFinishGuide() async {
+    await setDefaultPage(-1);
+    await dismissMinusOneGuide(markSeen: true);
   }
 
   /// Payloads that Android sends on bootstrap and on change, never with every
@@ -507,11 +834,29 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final apps = state['apps'];
     if (keepIcons && apps is List) {
+      // A label-only projection (dock / UNI menu) has no `icon`. Keep the
+      // bytes already decoded for that id, otherwise the shortcut grid falls
+      // back to the 9-block placeholder until the next full catalog.
+      final previousIcons = <String, String>{};
+      final previousApps = previous['apps'];
+      if (previousApps is List) {
+        for (final item in previousApps) {
+          if (item is Map &&
+              item['id'] is String &&
+              item['icon'] is String &&
+              (item['icon'] as String).isNotEmpty) {
+            previousIcons[item['id'] as String] = item['icon'] as String;
+          }
+        }
+      }
       state = {
         ...state,
         'apps': [
           for (final app in apps)
-            if (app is Map) _decodeImages(app, const ['icon'], _icons) else app,
+            if (app is Map)
+              _decodeAppIcon(app, previousIcons)
+            else
+              app,
         ]
       };
     }
@@ -539,6 +884,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     if (keepRecents) _recentImages.finish();
     bool overlayThemeChanged = false;
     if ({'global-dock', 'global-panel'}.contains(state['hostMode']) &&
+        _pendingOverlaySaves == 0 &&
         state['savedDesign'] is String &&
         state['savedDesign'] != _overlayDesign) {
       _overlayDesign = state['savedDesign'];
@@ -550,6 +896,26 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
         }
         overlayThemeChanged = true;
       } catch (_) {}
+    } else if (!{'global-dock', 'global-panel'}.contains(state['hostMode']) &&
+        _pendingOverlaySaves == 0 &&
+        state['savedDesign'] is String &&
+        state['savedDesign'] != _lastSyncedDesign) {
+      final isInitialSync = _lastSyncedDesign.isEmpty;
+      _lastSyncedDesign = state['savedDesign'] as String;
+      if (!isInitialSync) {
+        try {
+          final prefs = jsonDecode(_lastSyncedDesign)['preferences'];
+          if (prefs is Map && prefs['dockShortcutApps'] is List) {
+            final nextShortcuts = Appearance.normalizeDockShortcutApps(
+                prefs['dockShortcutApps'] as List);
+            if (!listEquals(nextShortcuts, appearance.dockShortcutApps)) {
+              appearance =
+                  appearance.copyWith(dockShortcutApps: nextShortcuts);
+              overlayThemeChanged = true;
+            }
+          }
+        } catch (_) {}
+      }
     }
     if (state['appNames'] is Map) {
       final nextNames = _decodeAppNames(state['appNames']);
@@ -615,6 +981,21 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  Map<String, dynamic> _decodeAppIcon(
+      Map app, Map<String, String> previousIcons) {
+    final decoded = _decodeImages(app, const ['icon'], _icons);
+    if (decoded['iconBytes'] is Uint8List) return decoded;
+    final raw = app['icon'];
+    if (raw is String && raw.isNotEmpty) return decoded;
+    final id = app['id'];
+    if (id is! String) return decoded;
+    final previousIcon = previousIcons[id];
+    if (previousIcon == null) return decoded;
+    final bytes = _icons.decode(previousIcon);
+    if (bytes != null) decoded['iconBytes'] = bytes;
+    return decoded;
+  }
+
   Map<String, dynamic> _decodeImages(
       Map source, List<String> fields, _SnapshotImages cache) {
     final result = Map<String, dynamic>.from(source);
@@ -631,6 +1012,16 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> command(String action,
       {String? value, String? zone, bool? enabled}) async {
+    if (native.value['demo'] != true &&
+        isClimateCommandAction(action) &&
+        vehicleCommandPending(native.value)) {
+      UniLog.i(UniLogTags.ui, '等待上条车辆命令确认，跳过重叠指令', fields: {
+        'action': action,
+        if (value != null) 'value': value,
+        if (zone != null) 'zone': zone,
+      });
+      return;
+    }
     // Every user action funnels through here, so this is the one place that
     // can say "the tap never reached the native side" versus "the native side
     // rejected it".
@@ -671,6 +1062,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
         'preferences': appearance.toJson(),
         'ambientLight': ambientLight.toJson(),
         'cards': cards.map((c) => c.toJson()).toList(),
+        'minusOne': minusOne.toJson(),
+        'shortcutApps': sharedShortcutApps,
         'pageCount': pageCount,
         'appNames': appNames
       });
@@ -721,12 +1114,19 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> persist() {
     final payload = serialize();
+    _pendingOverlaySaves++;
     _saveTail = _saveTail
         .catchError((_) {})
         .then((_) => gateway.save(payload))
         .catchError((Object e) {
       message = '保存失败，请重试';
       notifyListeners();
+    }).whenComplete(() {
+      if (_pendingOverlaySaves > 0) _pendingOverlaySaves--;
+      if (_pendingOverlaySaves == 0) {
+        _overlayDesign = payload;
+        _lastSyncedDesign = payload;
+      }
     });
     return _saveTail;
   }
@@ -734,8 +1134,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void setAppearance(Appearance next, {bool save = true}) {
     final carouselChanged =
         next.wallpaperCarousel != appearance.wallpaperCarousel ||
-            next.wallpaperCarouselMinutes !=
-                appearance.wallpaperCarouselMinutes;
+            next.effectiveCarouselSeconds !=
+                appearance.effectiveCarouselSeconds;
     appearance = next;
     if (carouselChanged) _syncWallpaperCarousel();
     notifyListeners();
@@ -835,7 +1235,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       // 底栏面板窗口一并收起（底栏没在跑时这条是空操作）。
       popToLauncherRoot();
       unawaited(command('dismiss-dock-panel'));
-      _setPage(0);
+      _setPage(defaultPageIndex);
     } else {
       // 保留用户离开时那一页，但**必须取消在途的切页请求**：延迟返回的平台
       // 回复不允许在回桌面之后再改一次页码。只递增请求号，不额外下发
@@ -862,6 +1262,9 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       await command('show-desktop-settings', value: tab);
       return;
     }
+    if (minusOneGuideVisible) {
+      await dismissMinusOneGuide(markSeen: false);
+    }
     if (editing) return;
     settings = true;
     if (tab != null) settingsTab = tab == 'sources' ? 'system' : tab;
@@ -873,6 +1276,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 铺满的音乐卡最先收（用户 2026-11-15 反馈「只能点右上角箭头才退得出来」）：
   /// 它压在桌面上，是视觉上最外的一层。
   void back() {
+    if (minusOneGuideVisible) {
+      unawaited(dismissMinusOneGuide(markSeen: true));
+      return;
+    }
     if (focusedCard.value != null) {
       unfocusCard();
       notifyListeners();
@@ -895,7 +1302,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     // of pageCount until a card is actually placed there —— 而且**只有编辑态**
     // 才挂着它（普通浏览时那页不存在，见 desktop.dart 的 _gridsFor）。
     final last = editing ? pageCount : (pageCount - 1).clamp(0, 20);
-    final target = value.clamp(0, last).toInt(), request = ++_pageRequest;
+    final target = value.clamp(minPage, last).toInt(), request = ++_pageRequest;
     if (target == page) return;
     unfocusCard();
     // Page selection is intentionally a small one-way platform call. Sending
@@ -918,14 +1325,27 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _setPage(int value) {
     _pageRequest++;
+    if (value != -1 && minusOneGuideVisible) {
+      minusOneGuideVisible = false;
+      minusOneGuideStep = 0;
+      if (_guideEnteredEdit && editing) {
+        _guideEnteredEdit = false;
+        cancelEdit();
+      }
+      notifyListeners();
+    }
     page = value;
     if (pageChanged.value != value) pageChanged.value = value;
+    if (value == -1) maybeAutoShowMinusOneGuide();
   }
 
   void beginEdit() {
     if (editing) return;
     unfocusCard();
+    minusOneOverlaysHidden = false;
     _backup = List.of(cards);
+    _backupMinusOne = minusOne;
+    _backupShortcutApps = List.of(sharedShortcutApps);
     _backupPages = pageCount;
     editing = true;
     settings = false;
@@ -941,9 +1361,11 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void finishEdit() {
     finishPlacement(cancel: true);
     pageCount = cards.fold<int>(1, (n, c) => max(n, c.page + 1));
-    _setPage(page.clamp(0, pageCount - 1));
+    _setPage(page.clamp(minPage, pageCount - 1));
     editing = false;
     _backup = null;
+    _backupMinusOne = null;
+    _backupShortcutApps = null;
     persist();
     notifyListeners();
   }
@@ -951,10 +1373,14 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void cancelEdit() {
     finishPlacement(cancel: true);
     cards = _backup ?? cards;
+    minusOne = _backupMinusOne ?? minusOne;
+    sharedShortcutApps = _backupShortcutApps ?? sharedShortcutApps;
     pageCount = _backupPages;
-    _setPage(page.clamp(0, pageCount - 1));
+    _setPage(page.clamp(minPage, pageCount - 1));
     editing = false;
     _backup = null;
+    _backupMinusOne = null;
+    _backupShortcutApps = null;
     notifyListeners();
   }
 
@@ -984,16 +1410,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setShortcutApps(String id, List<String> apps) async {
     if (editing || !cards.any((c) => c.id == id && c.type == 'shortcuts'))
       return;
-    final selected = apps
-        .where((id) => id.isNotEmpty && id.length <= 512)
-        .toSet()
-        .take(12)
-        .toList();
-    cards = cards
-        .map((c) => c.id == id ? c.copyWith(shortcutApps: selected) : c)
-        .toList();
-    notifyListeners();
-    await persist();
+    await setSharedShortcutApps(apps);
   }
 
   /// Move a card to another desktop and select the nearest free cell to the
@@ -1034,11 +1451,14 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   bool add(String type) {
     final spec = specFor(type);
+    final initialShortcuts =
+        type == 'shortcuts' ? sharedShortcutApps : const <String>[];
     LauncherCard? next;
     for (int y = 0; y <= 6 - spec.h; y++) {
       for (int x = 0; x <= 12 - spec.w; x++) {
         final c = LauncherCard('card-${DateTime.now().microsecondsSinceEpoch}',
-            type, spec.label, x, y, spec.w, spec.h, page);
+            type, spec.label, x, y, spec.w, spec.h, page,
+            shortcutApps: initialShortcuts);
         if (!cards.any((old) => old.overlaps(c))) {
           next = c;
           break;
@@ -1050,7 +1470,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       if (pageCount >= 20) return false;
       _setPage(pageCount++);
       next = LauncherCard('card-${DateTime.now().microsecondsSinceEpoch}', type,
-          spec.label, 0, 0, spec.w, spec.h, page);
+          spec.label, 0, 0, spec.w, spec.h, page,
+          shortcutApps: initialShortcuts);
     }
     cards = [...cards, next];
     notifyListeners();
@@ -1066,8 +1487,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   void resetLayout() {
     cards = defaultCards();
+    minusOne = MinusOneConfig.defaults();
+    _syncSharedShortcuts(sharedShortcutApps);
     pageCount = pagesOf(cards);
-    _setPage(0);
+    _setPage(defaultPageIndex);
     persist();
     notifyListeners();
   }

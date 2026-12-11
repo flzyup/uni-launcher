@@ -10,7 +10,6 @@ import '../theme/launcher_theme.dart';
 import 'clock_card.dart';
 import 'clock_weather_card.dart';
 import 'account_details_sheet.dart';
-import 'card_glyph.dart';
 import 'choice_button.dart';
 import 'glass_surface.dart';
 import 'launcher_dialog.dart';
@@ -41,6 +40,7 @@ import '../model/vehicle_data.dart';
 import '../model/traffic_light.dart';
 import '../model/simulation_mode.dart';
 import 'traffic_light_card.dart';
+import 'shortcut_grid_picker.dart';
 import 'tap_feedback.dart';
 
 export 'vehicle_visuals.dart' show CardRing, TireDiagram, VehicleDoorSnapshot;
@@ -208,14 +208,20 @@ class _ClockWeatherCardEntry extends StatelessWidget {
       {required this.card, required this.controller, required this.native});
   @override
   Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
     final enabled =
         !controller.editing && clockWeatherLayoutId(card.layout) != 'clock';
     return Material(
         type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(s.radius),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
             key: const ValueKey('clock-weather-card-open'),
-            borderRadius:
-                BorderRadius.circular(SurfaceStyle.of(context).radius),
+            borderRadius: BorderRadius.circular(s.radius),
+            highlightColor: s.accent.withValues(alpha: .12),
+            hoverColor: s.accent.withValues(alpha: .05),
+            focusColor: s.accent.withValues(alpha: .08),
+            splashColor: s.accent.withValues(alpha: .10),
             onTap:
                 enabled ? () => showWeatherDetails(context, controller) : null,
             child: ClockWeatherCard(
@@ -229,24 +235,19 @@ class _CardCanvas extends StatelessWidget {
   final Widget child;
   final double minWidth, minHeight;
   final bool padded;
-  final double? topPadding;
   const _CardCanvas(
       {required this.child,
       this.minWidth = 340,
       this.minHeight = 240,
-      this.padded = true,
-      this.topPadding});
+      this.padded = true});
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final width = math.max(box.maxWidth, Design.px(minWidth));
         final height = math.max(box.maxHeight, Design.px(minHeight));
         final content = padded
             ? Padding(
-                padding: EdgeInsets.fromLTRB(
-                    Design.px(30),
-                    topPadding ?? Design.px(28),
-                    Design.px(30),
-                    Design.px(28)),
+                padding: EdgeInsets.symmetric(
+                    horizontal: Design.px(30), vertical: Design.px(26)),
                 child: child)
             : child;
         if (width == box.maxWidth && height == box.maxHeight) return content;
@@ -258,59 +259,21 @@ class _CardCanvas extends StatelessWidget {
 }
 
 class _Heading extends StatelessWidget {
-  final String title, source, symbol;
-
-  /// 稿子 `.card-hd` 的第二行（`.k-sub`）。不传就把 [source] 当副标题——
-  /// '原车/官方' 那类来源标注是给维护者看的，不该占副标题位置。
-  final String? sub;
-
-  /// 稿子卡片头的图形名（[CardGlyph]）。不传按 [symbol] 推：同一张图在稿子里
-  /// 有两种画法的（车况与胎压 vs 行车信息都用 car.svg）要显式传。
-  final String? kind;
-  const _Heading(this.title, this.source, this.symbol, {this.sub, this.kind});
+  final String title;
+  const _Heading(this.title);
 
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final fallback =
-        !source.contains('原车') && !source.contains('官方') ? source : '';
-    final secondary = (sub ?? fallback).trim();
-    // 稿子 `.card-hd`：44 图标 + 两行（`.k-label` 11.5/600/字距 .2em + `.k-sub` 13），
-    // gap 12。原来是「图标 + 一行标题 + 右侧来源」，副标题这一行整个缺失。
-    return Row(children: [
-      // 稿子 `.card-hd .ic`：44 见方的虚线开口环 + 环内渐变线描，不是一张
-      // 通用线性图标。中心对齐，行高由这块 44 决定（文字块只有 33.4）。
-      SizedBox(
-          width: Design.px(52.8),
-          height: Design.px(52.8),
-          child: Center(
-              child: CardGlyph(kind ?? glyphKindForSymbol(symbol),
-                  symbol: symbol, size: 52.8))),
-      SizedBox(width: Design.px(14.4)),
-      Expanded(
-          child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-            Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: Design.px(13.8),
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: Design.px(2.76),
-                    color: s.muted)),
-            if (secondary.isNotEmpty) ...[
-              SizedBox(height: Design.px(4.8)),
-              Text(secondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: Design.px(15.6), height: 1.2, color: s.muted)),
-            ],
-          ])),
-    ]);
+    return Text(title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+            fontSize: Design.px(14.5),
+            height: 1.2,
+            fontWeight: FontWeight.w500,
+            letterSpacing: Design.px(1.6),
+            color: s.muted));
   }
 }
 
@@ -324,21 +287,16 @@ class _OpenCardButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final arrow = UniIcon('arrow-right', size: Design.px(22), color: s.text);
-    return SizedBox(
-        width: double.infinity,
+    return DesignCardActionButton(
         height: Design.px(compact ? 45 : 56),
-        child: OutlinedButton(
-            onPressed: onTap,
-            style: OutlinedButton.styleFrom(
-                minimumSize: Size.zero,
-                padding: EdgeInsets.symmetric(horizontal: Design.px(12)),
-                textStyle: TextStyle(fontSize: Design.px(compact ? 18 : 20))),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Flexible(
-                  child: Text(label,
-                      maxLines: 1, overflow: TextOverflow.ellipsis)),
-              SizedBox(width: Design.px(10)),
-              arrow,
-            ])));
+        padding: EdgeInsets.symmetric(horizontal: Design.px(12)),
+        textStyle: TextStyle(fontSize: Design.px(compact ? 18 : 20)),
+        onPressed: onTap,
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          SizedBox(width: Design.px(10)),
+          arrow,
+        ]));
   }
 }

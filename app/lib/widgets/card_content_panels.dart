@@ -81,20 +81,24 @@ class _AppsPage extends StatelessWidget {
     // 玻璃必须能采样后面的场景；旧实色页面底板会抹掉壁纸细节。
     // 暗夜同属玻璃一路：它也要看见桌面，只是靠自己那套近黑薄雾 + 高斯。
     final glassy = s.liquidGlass || s.nocturne;
-    return Scaffold(
-        backgroundColor: glassy ? Colors.transparent : s.strong,
-        body: Padding(
-            padding: EdgeInsets.all(Design.px(32)),
-            child: glassy
-                ? GlassSurface(
-                    key: const ValueKey('apps-page-material'),
-                    // 整页压的是桌面，不是别的卡片：给实底就等于把桌面盖住。
-                    sheet: s.liquidGlass,
-                    page: s.nocturne,
-                    padding: EdgeInsets.fromLTRB(Design.px(32), Design.px(24),
-                        Design.px(32), Design.px(24)),
-                    child: content)
-                : content));
+    return CanvasScope(
+        child: Scaffold(
+            backgroundColor: glassy ? Colors.transparent : s.background,
+            body: Padding(
+                padding: EdgeInsets.all(Design.px(28)),
+                child: glassy
+                    ? GlassSurface(
+                        key: const ValueKey('apps-page-material'),
+                        // 整页压的是桌面，不是别的卡片：给实底就等于把桌面盖住。
+                        sheet: s.liquidGlass,
+                        page: s.nocturne,
+                        padding: EdgeInsets.fromLTRB(
+                            Design.px(32),
+                            Design.px(20),
+                            Design.px(32),
+                            Design.px(20)),
+                        child: content)
+                    : content)));
   }
 }
 
@@ -132,7 +136,7 @@ class _AppPanelState extends State<AppPanel> {
         // 稿子 `.ap-panel`：20.83 圆角、20/30/30 内边距——筛选和网格同住一张卡，
         // 不再有左侧那条独立筛选列。
         final innerPadding = EdgeInsets.fromLTRB(
-            Design.px(36), Design.px(24), Design.px(36), Design.px(36));
+            Design.px(32), Design.px(22), Design.px(32), Design.px(22));
         final inner = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -146,11 +150,11 @@ class _AppPanelState extends State<AppPanel> {
                 // `.ap-tools .tip`
                 Text('长按图标可编辑',
                     style: TextStyle(
-                        fontSize: Design.px(15.6),
+                        fontSize: Design.px(16),
                         letterSpacing: Design.px(.24),
                         color: s.muted)),
               ]),
-              SizedBox(height: Design.px(24)),
+              SizedBox(height: Design.px(18)),
               Expanded(
                   child: apps.isEmpty
                       ? Center(
@@ -161,19 +165,22 @@ class _AppPanelState extends State<AppPanel> {
                           if (box.maxWidth <= 1) {
                             return const SizedBox.shrink();
                           }
+                          final columns = (box.maxWidth / Design.px(200))
+                              .floor()
+                              .clamp(4, 8);
                           return GridView.builder(
                               key: ValueKey(enabled
                                   ? 'apps-enabled-grid'
                                   : 'apps-disabled-grid'),
-                              padding: EdgeInsets.zero,
+                              padding: EdgeInsets.symmetric(
+                                  vertical: Design.px(6)),
                               itemCount: apps.length,
-                              // 稿子 `.ap-grid`：7 列，行距 20 / 列距 8。
                               gridDelegate:
                                   SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: 7,
-                                      mainAxisSpacing: Design.px(24),
-                                      crossAxisSpacing: Design.px(9.6),
-                                      mainAxisExtent: Design.px(152)),
+                                      crossAxisCount: columns,
+                                      mainAxisSpacing: Design.px(26),
+                                      crossAxisSpacing: Design.px(16),
+                                      mainAxisExtent: Design.px(146)),
                               itemBuilder: (_, i) => _AppTile(
                                   app: mapOf(apps[i]),
                                   controller: widget.controller,
@@ -206,7 +213,7 @@ class _AppPanelState extends State<AppPanel> {
         if (!widget.fullPage) return panel;
         return Column(children: [
           _header(context, s),
-          SizedBox(height: Design.px(20)),
+          SizedBox(height: Design.px(16)),
           Expanded(child: panel),
         ]);
       });
@@ -216,20 +223,20 @@ class _AppPanelState extends State<AppPanel> {
   /// 原来用 IconButton + Material 默认内边距，命中区和图标位置都跟稿子对不上，
   /// 这里按 `.ap-hd .back` 的 53.33 / 圆角 16 / 5% 底 + 9% 描边自绘。
   Widget _header(BuildContext context, SurfaceStyle s) => SizedBox(
-      height: Design.px(64),
+      height: Design.px(58),
       child: Row(children: [
         DesignCircleButton(
             icon: Icons.arrow_back_ios_new,
             label: '返回',
             onTap: () => Navigator.pop(context),
-            size: Design.px(64),
-            iconSize: Design.px(28.8),
+            size: Design.px(58),
+            iconSize: Design.px(26),
             borderRadius: BorderRadius.circular(s.controlRadius),
             iconColor: s.nocturne ? s.text.withValues(alpha: .92) : s.text),
-        SizedBox(width: Design.px(19.2)),
+        SizedBox(width: Design.px(18)),
         Text('全部应用',
             style: TextStyle(
-                fontSize: Design.px(36),
+                fontSize: Design.px(32),
                 fontWeight: FontWeight.w500,
                 letterSpacing: Design.px(.36))),
         const Spacer(),
@@ -341,8 +348,8 @@ class _FilterPills extends StatelessWidget {
 /// Keeps the pressed material, clipping path and visible icon frame on the
 /// same bounds. Previously the InkWell filled the complete grid cell while
 /// the frame was only 104px, which made the highlight visibly jump in size.
-/// 图标半径：96 画布的 23%，和安卓自适应图标同一档。
-final BorderRadius _appIconRadius = BorderRadius.circular(Design.px(22));
+final BorderRadius _appHitRadius = BorderRadius.circular(Design.px(24));
+final BorderRadius _appIconRadius = BorderRadius.circular(Design.px(21));
 
 class _AppTile extends StatelessWidget {
   final Map<String, dynamic> app;
@@ -371,37 +378,42 @@ class _AppTile extends StatelessWidget {
                         controller.openSettings();
                       }
                     : () => controller.command('launch-app', value: id);
-    // 2026-11-29 实车反馈：原来是一圈 115 的底板里放 54 的图标，像「按钮里贴了
-    // 张图」。启动器网格的惯例是图标本体即命中区、名称挂在下面，这里去掉底板
-    // （连同液态玻璃那层 LiquidMaterial 磨砂），96 画布的图标直接当格子。
+    final iconSize = Design.px(98);
     final icon = bytes is Uint8List
         ? Image.memory(bytes,
-            width: Design.px(115.2),
-            height: Design.px(115.2),
+            width: iconSize,
+            height: iconSize,
             fit: BoxFit.contain,
             gaplessPlayback: true,
-            filterQuality: FilterQuality.low,
+            filterQuality: FilterQuality.medium,
             errorBuilder: (context, error, stack) =>
-                UniIcon('apps', size: Design.px(64), color: s.accent))
-        : UniIcon('apps', size: Design.px(64), color: s.accent);
+                UniIcon('apps', size: Design.px(60), color: s.accent))
+        : UniIcon('apps', size: Design.px(60), color: s.accent);
     final frame = Material(
         key: ValueKey('app-icon-frame-$keyId'),
         color: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: _appIconRadius),
+        shape: RoundedRectangleBorder(borderRadius: _appHitRadius),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
             key: ValueKey('app-icon-ink-$keyId'),
-            borderRadius: _appIconRadius,
+            borderRadius: _appHitRadius,
+            highlightColor: s.accent.withValues(alpha: .18),
+            hoverColor: s.accent.withValues(alpha: .08),
+            focusColor: s.accent.withValues(alpha: .12),
+            splashColor: s.accent.withValues(alpha: .14),
             onLongPress: () => showAppMenu(context, controller, app),
             onTap: tap,
             child: SizedBox.square(
-                dimension: Design.px(115.2),
+                dimension: Design.px(110),
                 // 禁用 / 不可启动的项压暗一点，否则没有底板就分不出能不能点。
                 child: Opacity(
                     opacity: tap == null ? .45 : 1,
-                    child: ClipRRect(
-                        borderRadius: _appIconRadius,
-                        child: Center(child: icon))))));
+                    child: Center(
+                        child: SizedBox.square(
+                            dimension: iconSize,
+                            child: ClipRRect(
+                                borderRadius: _appIconRadius,
+                                child: Center(child: icon))))))));
     return RepaintBoundary(
         child: Column(children: [
       Semantics(
@@ -411,28 +423,34 @@ class _AppTile extends StatelessWidget {
           child: Tooltip(
               message: label,
               child: LiquidPress(enabled: tap != null, child: frame))),
-      SizedBox(height: Design.px(10.8)),
+      SizedBox(height: Design.px(9)),
       // 名称行给死高度：中英混排的字体度量会差出 1px，交给 Column 自适应就会
       // 顶破 gridDelegate 的 mainAxisExtent（0.667 的溢出条，实测见过）。
       SizedBox(
-          height: Design.px(24),
+          height: Design.px(26),
           child: Center(
-              child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: tap == null
-                      ? null
-                      : () {
-                          tapFeedback();
-                          tap();
-                        },
-                  onLongPress: () => showAppMenu(context, controller, app),
-                  child: Text(label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: Design.px(18),
-                          height: 1.2,
-                          color: s.muted))))),
+              child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: Design.px(4)),
+                  child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: tap == null
+                          ? null
+                          : () {
+                              tapFeedback();
+                              tap();
+                            },
+                      onLongPress: () => showAppMenu(context, controller, app),
+                      child: Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: Design.px(19),
+                              height: 1.25,
+                              letterSpacing: Design.px(.2),
+                              color: tap == null
+                                  ? s.muted
+                                  : s.text.withValues(alpha: .88))))))),
     ]));
   }
 }

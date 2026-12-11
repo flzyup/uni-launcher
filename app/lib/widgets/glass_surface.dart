@@ -110,9 +110,29 @@ class GlassSurface extends StatelessWidget {
                 SurfaceTone.strong => s.strong,
                 SurfaceTone.soft => s.soft,
               });
+    final bool classicCardOrDock = !s.technicalFrame && (card || dock) && !flat;
+    final Gradient? classicGradient = classicCardOrDock
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: s.dark
+                ? [
+                    Color.alphaBlend(
+                        Colors.white.withValues(alpha: dock ? .04 : .055),
+                        color),
+                    Color.alphaBlend(
+                        Colors.black.withValues(alpha: dock ? .14 : .12),
+                        color),
+                  ]
+                : [
+                    Color.alphaBlend(
+                        Colors.white.withValues(alpha: .36), color),
+                    color,
+                  ])
+        : null;
     final bgBox = DecoratedBox(
         decoration: BoxDecoration(
-            color: color,
+            color: classicGradient == null ? color : null,
             gradient: s.technicalFrame && s.glass
                 ? LinearGradient(
                     begin: Alignment.topLeft,
@@ -123,13 +143,15 @@ class GlassSurface extends StatelessWidget {
                             color),
                         color
                       ])
-                : null,
+                : classicGradient,
             borderRadius: shape,
             border: s.technicalFrame
                 ? (dock && !dockFramed
                     ? Border(top: BorderSide(color: s.edge))
                     : null)
-                : Border.all(color: borderColor ?? s.edge)));
+                : Border.all(
+                    color: borderColor ?? s.edge,
+                    width: borderColor != null ? 1.5 : 1)));
     // 卡底压暗带：锁在材质表里，三套皮肤各取各的值。
     // classic 浅底给 0（压暗会变脏），所以这里不能写死颜色。
     final decorated = !card
@@ -532,7 +554,9 @@ class IconAction extends StatelessWidget {
                 ? (s.liquidGlass ? s.selectedText : s.accent)
                 : s.text;
     final effectiveColor = enabled ? (foregroundColor ?? fg) : fg;
-    final radius = BorderRadius.circular(s.controlRadius);
+    final radius = framed
+        ? BorderRadius.circular(s.controlRadius)
+        : BorderRadius.circular(size / 2);
     final showSurface = framed && (solid || soft || (active && enabled));
     final Color materialColor;
     if (!showSurface) {
@@ -558,19 +582,21 @@ class IconAction extends StatelessWidget {
               ? s.accent.withValues(alpha: .10)
               : (soft ? s.soft : Colors.transparent);
     }
+    final overlayBase = solid ? s.accentText : s.accent;
     final ink = Material(
         color: materialColor,
         borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
             borderRadius: radius,
             onTap: onTap,
             onLongPress: onLongPress,
-            highlightColor: s.accent.withValues(alpha: .24),
-            hoverColor: s.accent.withValues(alpha: .08),
-            focusColor: s.accent.withValues(alpha: .16),
-            splashColor: s.accent.withValues(alpha: .16),
+            highlightColor: overlayBase.withValues(alpha: .24),
+            hoverColor: overlayBase.withValues(alpha: .08),
+            focusColor: overlayBase.withValues(alpha: .16),
+            splashColor: overlayBase.withValues(alpha: .16),
             overlayColor: WidgetStateProperty.resolveWith<Color>((states) =>
-                s.accent.withValues(
+                overlayBase.withValues(
                     alpha: states.contains(WidgetState.pressed) ? .24 : .08)),
             child: Center(
                 child: child ??
@@ -611,6 +637,7 @@ class IconAction extends StatelessWidget {
         message: label,
         child: LiquidPress(
             enabled: enabled,
+            borderRadius: radius,
             child: Semantics(
                 button: true,
                 label: label,

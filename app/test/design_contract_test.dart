@@ -230,27 +230,52 @@ void main() {
     final (c, g) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
+    expect(find.text('更改自动保存'), findsNothing);
+    // Settings wallpaper section collapses into a clickable stacked-thumbnail entry
+    // that opens WallpaperLibrary (which also hosts 叠加主题渐变).
+    final entry = find.byKey(const ValueKey('wallpaper-setting-entry'));
+    await t.ensureVisible(entry);
+    await t.pumpAndSettle();
+    await t.tap(entry);
+    await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('wallpaper-overlay')), findsOneWidget);
     expect(find.text('叠加主题渐变'), findsOneWidget);
-    expect(find.text('更改自动保存'), findsNothing);
-    final dawn = find.byKey(const ValueKey('wallpaper-dawn'));
-    await t.ensureVisible(dawn);
+    // Disable default dark-wallpaper carousel to inspect single-wallpaper preview in Settings.
+    await t.tap(find.byKey(const ValueKey('wallpaper-carousel-switch')));
     await t.pumpAndSettle();
+    expect(c.appearance.wallpaperCarousel, isFalse);
+    final dawn = find.byKey(const ValueKey('library-wallpaper-dawn'));
+    await t.ensureVisible(dawn);
     await t.tap(dawn);
     await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('library-wallpaper-neon')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-wallpaper-precision')),
+        findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('library-wallpaper-terrain')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-wallpaper-aurora')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('library-wallpaper-cyber')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('library-wallpaper-nebula')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('library-wallpaper-alpine')),
+        findsOneWidget);
     expect(c.appearance.wallpaper, 'dawn');
     expect(c.appearance.mode, 'smart');
     expect(c.appearance.wallpaperOverlay, isFalse);
     expect(jsonDecode(g.saved!)['preferences']['wallpaperOverlay'], false);
-    await t.tap(find.byKey(const ValueKey('wallpaper-overlay')));
+    final overlayToggle = find.byKey(const ValueKey('wallpaper-overlay'));
+    await t.ensureVisible(overlayToggle);
+    await t.tap(overlayToggle);
     await t.pumpAndSettle();
     expect(c.appearance.wallpaperOverlay, isTrue);
     expect(jsonDecode(g.saved!)['preferences']['wallpaperOverlay'], true);
     expect(jsonDecode(g.saved!)['preferences']['wallpaper'], 'dawn');
     expect(jsonDecode(g.saved!)['preferences'], contains('wallpaperOverlay'));
-    expect(find.byKey(const ValueKey('wallpaper-neon')), findsOneWidget);
-    expect(find.byKey(const ValueKey('wallpaper-precision')), findsOneWidget);
-    expect(find.byKey(const ValueKey('wallpaper-terrain')), findsOneWidget);
+    // Close WallpaperLibrary back to Settings
+    await t.tap(find.byTooltip('关闭壁纸库'));
+    await t.pumpAndSettle();
     final preview =
         t.getSize(find.byKey(const ValueKey('wallpaper-preview-dawn')));
     expect(preview.width / preview.height, closeTo(16 / 9, .01));
@@ -284,11 +309,17 @@ void main() {
     c.openSettings();
     g.wallpaper = const PickedWallpaper('/tmp/dark-wallpaper.jpg', .16);
     await t.pumpAndSettle();
-    final custom = find.byKey(const ValueKey('wallpaper-custom'));
-    // 全部壁纸已平铺展示，若纵向超出视口则滚动外层外观页让本地图片露出。
+    final entry = find.byKey(const ValueKey('wallpaper-setting-entry'));
+    await t.ensureVisible(entry);
+    await t.pumpAndSettle();
+    await t.tap(entry);
+    await t.pumpAndSettle();
+    final custom = find.byKey(const ValueKey('library-wallpaper-custom'));
     await t.ensureVisible(custom);
     await t.pumpAndSettle();
     await t.tap(custom);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('关闭壁纸库'));
     await t.pumpAndSettle();
     expect(c.appearance.wallpaper, 'custom');
     expect(c.appearance.mode, 'smart');

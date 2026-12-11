@@ -251,8 +251,8 @@ class _TrafficLightCardState extends State<TrafficLightCard>
       final pad = bare
           ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
           : short
-              ? const EdgeInsets.fromLTRB(20, 12, 20, 12)
-              : const EdgeInsets.fromLTRB(26, 18, 26, 16);
+              ? const EdgeInsets.fromLTRB(18, 10, 18, 10)
+              : const EdgeInsets.fromLTRB(24, 14, 24, 14);
       final body = live
           ? _content(s, short, box.maxWidth - pad.horizontal)
           : _waiting(s, data.reason == 'expired' || data.available);
@@ -278,26 +278,33 @@ class _TrafficLightCardState extends State<TrafficLightCard>
   /// 卡片内的小标签，字号只有正文的一半。
   Widget _heading(SurfaceStyle s, {bool small = false}) {
     final color = _lampColor(s, _primaryLamp());
+    final radius = BorderRadius.circular(s.controlRadius);
     return Material(
         type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
             key: const ValueKey('traffic-light-open-map'),
             onTap: widget.editing ? null : widget.onOpenMap,
-            borderRadius: BorderRadius.circular(s.controlRadius),
+            borderRadius: radius,
+            highlightColor: s.accent.withValues(alpha: .16),
+            hoverColor: s.accent.withValues(alpha: .06),
+            focusColor: s.accent.withValues(alpha: .10),
+            splashColor: s.accent.withValues(alpha: .12),
             child: Padding(
                 padding: EdgeInsets.symmetric(vertical: Design.dz(2)),
                 child: Row(children: [
                   _TrafficLightGlyph(
-                      size: Design.dz(small ? 19 : 21), lit: color),
-                  SizedBox(width: Design.dz(10)),
+                      size: Design.dz(small ? 16 : 18), lit: color),
+                  SizedBox(width: Design.dz(8)),
                   Flexible(
                       child: Text(widget.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: Design.dz(small ? 14 : 15.5),
+                              fontSize: Design.dz(small ? 13 : 14),
                               fontWeight: FontWeight.w500,
-                              letterSpacing: Design.dz(2.6),
+                              letterSpacing: Design.dz(1.8),
                               color: s.muted))),
                   // 右侧不再写来源（原来的「高德地图」）：卡片只有这一处竖向信号，
                   // 来源对开车的人没有信息量，稿子的这一行也只有灯 + 标题

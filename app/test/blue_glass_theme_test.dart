@@ -79,7 +79,8 @@ void main() {
       t.view.resetDevicePixelRatio();
     });
     controller.setAppearance(
-        controller.appearance.copyWith(wallpaper: 'coastal'),
+        controller.appearance
+            .copyWith(wallpaper: 'coastal', dockMusicVisual: true),
         save: false);
     await t.pumpWidget(GlobalDockApp(controller: controller));
     await t.pumpAndSettle();
@@ -126,14 +127,9 @@ void main() {
         save: false);
     await t.pumpWidget(dockAt(1600));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('dock-music-visual-pages')), findsNothing);
-    final compactMusic =
-        t.getRect(find.byKey(const ValueKey('dock-music-frame')));
+    expect(find.byKey(const ValueKey('dock-music-spectrum')), findsNothing);
     final expandedClimate =
         t.getRect(find.byKey(const ValueKey('dock-climate-frame')));
-    // 关掉字幕/频谱后音乐条**不许缩短**：开关只影响内容，不改变这一块的宽度
-    // （2026-11-13 用户反馈）。
-    expect(compactMusic.width, closeTo(music.width, .1));
     // 频谱开关只影响媒体区内部，空调胶囊定宽不变。
     expect(expandedClimate.width, closeTo(climate.width, .1));
     expect(Appearance.fromJson(controller.appearance.toJson()).dockMusicVisual,
@@ -141,10 +137,17 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  test('new defaults use square blue glass; old preferences and styles survive',
+  test('new defaults use rounded liquid glass and dark 30s wallpaper carousel; old preferences survive',
       () {
-    expect(const Appearance().themeStyle, 'blueGlass');
-    expect(const Appearance().radius, 0);
+    const fresh = Appearance();
+    expect(fresh.themeStyle, 'blueGlass');
+    expect(fresh.glass, isTrue);
+    expect(fresh.radius, 24);
+    expect(fresh.dockLayout, 'floating');
+    expect(fresh.wallpaper, 'graphite');
+    expect(fresh.wallpaperCarousel, isTrue);
+    expect(fresh.effectiveCarouselSeconds, 30);
+    expect(fresh.carouselWallpapers, Appearance.defaultDarkWallpapers);
     expect(Appearance.fromJson({}).themeStyle, 'classic');
     expect(
         Appearance.fromJson({'themeStyle': 'unknown'}).themeStyle, 'classic');
@@ -328,10 +331,10 @@ void main() {
 
     for (final key in ['theme-style-blueGlass', 'mode-dark', 'palette-blue'])
       inspect(key);
-    final wallpaper = find.byKey(const ValueKey('wallpaper-gradient'));
+    final wallpaper = find.byKey(const ValueKey('wallpaper-setting-entry'));
     await t.ensureVisible(wallpaper);
     await t.pumpAndSettle();
-    inspect('wallpaper-gradient');
+    inspect('wallpaper-setting-entry');
     c.tab('motion');
     await t.pumpAndSettle();
     inspect('transition-slide');

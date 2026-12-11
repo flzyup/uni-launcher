@@ -73,6 +73,56 @@ void main() {
     t.view.resetPhysicalSize();
     t.view.resetDevicePixelRatio();
   });
+
+  testWidgets('header reads brand and vehicle model from native vehicle info',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final g = FakeGateway();
+    g.state['vehicle'] = {
+      'connected': true,
+      'brand': 'LYNK & CO',
+      'model': '01',
+      'displayName': 'LYNK & CO / 01',
+    };
+    final c = LauncherController(g);
+    await c.initialize();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    expect(find.text('LYNK & CO / 01'), findsOneWidget);
+
+    // Updating vehicle info live updates header title when not customized
+    g.state['vehicle'] = {
+      'connected': true,
+      'brand': 'GEELY',
+      'model': '星越L',
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.text('GEELY / 星越L'), findsOneWidget);
+
+    // Custom long-press name overrides vehicle title, reset restores vehicle title
+    await t.longPress(find.byKey(const ValueKey('desktop-name')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('desktop-name-input')), '自定义车名');
+    await t.tap(find.byKey(const ValueKey('desktop-name-save')));
+    await t.pumpAndSettle();
+    expect(find.text('自定义车名'), findsOneWidget);
+
+    await t.longPress(find.byKey(const ValueKey('desktop-name')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('desktop-name-reset')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('desktop-name-save')));
+    await t.pumpAndSettle();
+    expect(find.text('GEELY / 星越L'), findsOneWidget);
+
+    await t.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await g.dispose();
+    t.view.resetPhysicalSize();
+    t.view.resetDevicePixelRatio();
+  });
   testWidgets('member card reuses the same live account as the header',
       (t) async {
     final g = FakeGateway();

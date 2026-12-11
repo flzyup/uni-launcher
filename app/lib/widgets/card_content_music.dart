@@ -190,82 +190,6 @@ class _MusicMetadata extends StatelessWidget {
   }
 }
 
-/// 两行档（`h <= 2`）右侧那颗圆形播放/暂停键。
-///
-/// 稿子这两行版式只给了封面 + 标题/歌手/专辑，没有可点的传输键——缩到两行时
-/// 想暂停得点整张卡进播放器弹层，多一步。这里补一颗 `.mu-act` 那种圆键：
-/// 外圈细环 + 实心圆底，跟随皮肤 accent（暗夜薄荷 / 经典墨绿 / 蓝玻璃靛蓝）。
-/// 状态取自原生媒体会话的 `playing`，点击走 `toggle-play` 通道，和底栏、弹层一致。
-class _CompactPlayButton extends StatelessWidget {
-  final bool playing, enabled;
-  final VoidCallback onTap;
-
-  /// 直径；不传用 62（稿子 `.mu-act` 是 64，收 2 是为了跟红绿灯环的 60 齐平）。
-  /// 一格档按卡高算，传一个更小的值。
-  final double? size;
-  const _CompactPlayButton(
-      {super.key,
-      required this.playing,
-      required this.enabled,
-      required this.onTap,
-      this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    // 62 是照着红绿灯那颗环（`.tlg-c` 外径 60）定的：这颗键减掉 5 内衬与
-    // 1.6 描边后，实心圆约 51，比环内实心区（60-11=49）略大，两块并排才齐。
-    // 原来 4×2 档写的是 px(64)=53.3，实心圆只有 43，比旁边那颗环小一圈。
-    final side = size ?? Design.dz(62), ring = Design.px(1.6);
-    final fill = enabled ? s.accent : s.soft;
-    final icon = enabled ? s.accentText : s.disabled;
-    return Tooltip(
-        message: playing ? '暂停' : '播放',
-        child: Semantics(
-            button: true,
-            enabled: enabled,
-            label: playing ? '暂停' : '播放',
-            child: SizedBox(
-                width: side,
-                height: side,
-                child: Material(
-                    color: Colors.transparent,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: enabled ? onTap : null,
-                        child: Container(
-                            padding: EdgeInsets.all(Design.px(5)),
-                            decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                    color: fill.withValues(
-                                        alpha: enabled ? .3 : .16),
-                                    width: ring)),
-                            child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: fill,
-                                    boxShadow: enabled && playing
-                                        ? [
-                                            BoxShadow(
-                                                color: s.accent
-                                                    .withValues(alpha: .34),
-                                                blurRadius: Design.px(18))
-                                          ]
-                                        : null),
-                                child: Center(
-                                    child: Icon(
-                                        playing
-                                            ? Icons.pause
-                                            : Icons.play_arrow,
-                                        // 稿子 30 / 64 = .47，按直径走，
-                                        // 一格档缩小时图标跟着缩。
-                                        size: side * .47,
-                                        color: icon)))))))));
-  }
-}
-
 /// 两行档（`h == 2`）右侧底部的控制行：收藏（若有）+ 上一首 + 播放/暂停 + 下一首。
 ///
 /// 按钮之间留宽一点的水平间距，窄卡（如 3×2 或编辑态）下整体等比缩进右列。
@@ -291,38 +215,21 @@ class _CompactControlsRow extends StatelessWidget {
             ? null
             : () => controller.command(action);
     final side = Design.dz(38), playSize = Design.dz(52);
+    final roundIconColor = s.nocturne ? s.text.withValues(alpha: .82) : s.text;
     Widget round(
-        {required String key,
-        required IconData icon,
-        required String label,
-        required VoidCallback? onTap}) {
-      final enabled = onTap != null;
-      return Semantics(
-          button: true,
-          enabled: enabled,
-          label: label,
-          child: GestureDetector(
-              key: ValueKey(key),
-              onTap: onTap == null
-                  ? null
-                  : () {
-                      tapFeedback();
-                      onTap();
-                    },
-              child: Container(
-                  width: side,
-                  height: side,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: s.text.withValues(alpha: .055),
-                      border:
-                          Border.all(color: s.text.withValues(alpha: .09))),
-                  child: Icon(icon,
-                      size: side * .5,
-                      color: enabled
-                          ? s.text.withValues(alpha: .82)
-                          : s.disabled))));
-    }
+            {required String key,
+            required IconData icon,
+            required String label,
+            required VoidCallback? onTap}) =>
+        DesignCircleButton(
+            key: ValueKey(key),
+            icon: icon,
+            label: label,
+            size: side,
+            iconSize: side * .5,
+            iconColor: roundIconColor,
+            tooltip: true,
+            onTap: onTap);
 
     return FittedBox(
         fit: BoxFit.scaleDown,
@@ -342,9 +249,10 @@ class _CompactControlsRow extends StatelessWidget {
               label: '上一首',
               onTap: send('previous', 'canPrevious')),
           SizedBox(width: Design.dz(22)),
-          _CompactPlayButton(
+          DesignPlayButton(
               key: const ValueKey('music-card-compact-play'),
               size: playSize,
+              iconSize: playSize * .48,
               playing: !demo && media['playing'] == true,
               enabled: available && can('canToggle'),
               onTap: () => controller.command('toggle-play')),
@@ -394,76 +302,29 @@ class _TransportRow extends StatelessWidget {
     // 侧键 36 / 主键 44（稿面单位）：draft 档的频谱是 34k 高，键再大就把
     // 底行撑高、从歌词窗里扣行数。
     final side = Design.dz(36) * scale, main = Design.dz(44) * scale;
+    final roundIconColor = s.nocturne ? s.text.withValues(alpha: .82) : s.text;
 
     Widget round(
             {required String key,
             required IconData icon,
             required String label,
-            required VoidCallback? onTap}) {
-      final enabled = onTap != null;
-      return Semantics(
-          button: true,
-          enabled: enabled,
-          label: label,
-          child: GestureDetector(
-              key: ValueKey(key),
-              onTap: onTap == null
-                  ? null
-                  : () {
-                      tapFeedback();
-                      onTap();
-                    },
-              child: Container(
-                  width: side,
-                  height: side,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: s.text.withValues(alpha: .055),
-                      border:
-                          Border.all(color: s.text.withValues(alpha: .09))),
-                  child: Icon(icon,
-                      size: side * .5,
-                      color: enabled
-                          ? s.text.withValues(alpha: .82)
-                          : s.disabled))));
-    }
+            required VoidCallback? onTap}) =>
+        DesignCircleButton(
+            key: ValueKey(key),
+            icon: icon,
+            label: label,
+            size: side,
+            iconSize: side * .5,
+            iconColor: roundIconColor,
+            tooltip: true,
+            onTap: onTap);
 
-    final play = () {
-      final onTap = send('toggle-play', 'canToggle');
-      final enabled = onTap != null;
-      return Semantics(
-          button: true,
-          enabled: enabled,
-          label: playing ? '暂停' : '播放',
-          child: GestureDetector(
-              key: const ValueKey('music-card-transport-play'),
-              onTap: onTap == null
-                  ? null
-                  : () {
-                      tapFeedback();
-                      onTap();
-                    },
-              child: Container(
-                  width: main,
-                  height: main,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [s.accentHi, s.accentLo]),
-                      boxShadow: enabled
-                          ? [
-                              BoxShadow(
-                                  color: s.accent.withValues(alpha: .26),
-                                  blurRadius: main * .34,
-                                  spreadRadius: -main * .1)
-                            ]
-                          : null),
-                  child: Icon(playing ? Icons.pause : Icons.play_arrow,
-                      size: main * .52,
-                      color: enabled ? s.accentText : s.disabled))));
-    }();
+    final play = DesignPlayButton(
+        key: const ValueKey('music-card-transport-play'),
+        size: main,
+        iconSize: main * .52,
+        playing: playing,
+        onTap: send('toggle-play', 'canToggle'));
 
     if (playOnly) return play;
     // 键距跟铺满页同一比例：铺满页侧键 54、键距 44（比值 .815），这里按
@@ -1107,9 +968,10 @@ class _MusicCard extends StatelessWidget {
           // 播放键用 FittedBox 兜一层：卡再被压矮时跟着缩，不会顶出边界。
           FittedBox(
               fit: BoxFit.scaleDown,
-              child: _CompactPlayButton(
+              child: DesignPlayButton(
                   key: const ValueKey('music-card-compact-play'),
                   size: play,
+                  iconSize: play * .47,
                   playing: !demo && media['playing'] == true,
                   enabled: demo || (media['available'] == true && canToggle),
                   onTap: () => controller.command('toggle-play'))),
@@ -1241,18 +1103,19 @@ class _MusicCard extends StatelessWidget {
       ]);
     }
 
-    return _CardCanvas(
-        // 一格档按真实尺寸排版：minHeight 190 是「卡头 + 一行内容」的基准，
-        // 卡高只有 ~100 px 时走 FittedBox 会被整体缩到一半，封面和字反而更小。
-        // minWidth 同理——这个尺寸的卡不需要等比兜底。
-        minWidth: spec.minWidth,
-        minHeight: spec.minHeight,
-        padded: !spec.bare,
-        // 编辑态外层 EditableCard 已经在卡顶让出了 64px 拖动条，内容区不再重复加 28px 顶边距。
-        topPadding: controller.editing ? 0.0 : null,
-        child: GestureDetector(
+    final s = SurfaceStyle.of(context);
+    return Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(s.radius),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
             key: const ValueKey('music-card-open-panel'),
-            behavior: HitTestBehavior.opaque,
+            borderRadius: BorderRadius.circular(s.radius),
+            enableFeedback: false,
+            highlightColor: s.accent.withValues(alpha: .12),
+            hoverColor: s.accent.withValues(alpha: .05),
+            focusColor: s.accent.withValues(alpha: .08),
+            splashColor: s.accent.withValues(alpha: .10),
             onTap: controller.editing
                 ? null
                 : () {
@@ -1260,28 +1123,35 @@ class _MusicCard extends StatelessWidget {
                     // 不是按键，响了反而像误触。
                     showMusicPlayer(context, controller, cardId: card.id);
                   },
-            child: spec.bare
-                ? Padding(
-                    // 一格高的卡只有 ~100 px：28 的上下留白会吃掉一半，
-                    // 水平也收到 14，让封面和标题占满整行。
-                    padding: EdgeInsets.symmetric(
-                        horizontal: Design.px(14), vertical: Design.px(6)),
-                    child: LayoutBuilder(builder: (context, box) => body(box)))
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                        Expanded(
-                            child: LayoutBuilder(
-                                builder: (context, box) => body(box))),
-                        if (spec.outerProgress) ...[
-                          SizedBox(height: Design.px(6)),
-                          RepaintBoundary(
-                              child: MediaProgress(
-                                  media: media,
-                                  onSeek: (v) =>
-                                      controller.command('seek', value: '$v'))),
-                        ],
-                      ])));
+            child: _CardCanvas(
+                // 一格档按真实尺寸排版：minHeight 190 是「卡头 + 一行内容」的基准，
+                // 卡高只有 ~100 px 时走 FittedBox 会被整体缩到一半，封面和字反而更小。
+                // minWidth 同理——这个尺寸的卡不需要等比兜底。
+                minWidth: spec.minWidth,
+                minHeight: spec.minHeight,
+                padded: !spec.bare,
+                child: spec.bare
+                    ? Padding(
+                        // 一格高的卡只有 ~100 px：28 的上下留白会吃掉一半，
+                        // 水平也收到 14，让封面和标题占满整行。
+                        padding: EdgeInsets.symmetric(
+                            horizontal: Design.px(14), vertical: Design.px(6)),
+                        child: LayoutBuilder(builder: (context, box) => body(box)))
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                            Expanded(
+                                child: LayoutBuilder(
+                                    builder: (context, box) => body(box))),
+                            if (spec.outerProgress) ...[
+                              SizedBox(height: Design.px(6)),
+                              RepaintBoundary(
+                                  child: MediaProgress(
+                                      media: media,
+                                      onSeek: (v) =>
+                                          controller.command('seek', value: '$v'))),
+                            ],
+                          ]))));
   }
 }
 

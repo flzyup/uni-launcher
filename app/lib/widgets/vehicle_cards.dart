@@ -6,7 +6,7 @@ import '../model/vehicle_card_data.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'vehicle_visuals.dart';
-import 'card_glyph.dart';
+import 'card_glyph.dart' show CardTint;
 
 typedef VehicleCardClock = int Function();
 
@@ -35,14 +35,13 @@ class BatteryCard extends StatelessWidget {
           final percentValue = percent.value;
           final mode = vehicleStatusLabel(native, 'driveMode', nowMs: now);
           final energy = vehicleStatusLabel(native, 'energyFlow', nowMs: now);
-          // 稿子 f2：左边 198 环形表（SOC），右列续航 / 能量流 / 驾驶模式 / 总里程。
           return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _VehicleHeading(title, '电量', 'battery', compact,
-                    // 稿子副标题「插混 · 混动舒适」= 能量流 · 驾驶模式
-                    sub: [if (energy != '待同步') energy, if (mode != '待同步') mode]
-                        .join(' · ')),
+                if (!compact) ...[
+                  _VehicleHeading(title),
+                  SizedBox(height: Design.px(8)),
+                ],
                 Expanded(child: LayoutBuilder(builder: (context, box) {
                   final side = math.min(
                       box.maxHeight, box.maxWidth * (compact ? .92 : .46));
@@ -143,21 +142,20 @@ class FuelCard extends StatelessWidget {
             range = readings[2],
             odo = readings[3];
         final s = SurfaceStyle.of(context);
-        final now = nowMs?.call();
         final vehicle =
             native['vehicle'] is Map ? native['vehicle'] as Map : const {};
         final capacity = vehicle['fuelCapacity'];
         final capacityText = capacity is num && capacity > 0
             ? '${capacity.toStringAsFixed(0)} L'
             : '待同步';
-        final mode = vehicleStatusLabel(native, 'driveMode', nowMs: now);
         final percentValue = percent.value;
-        // 燃油模式这一版按用户给的截图：左环形表（油量 %）+ 右列续航与三行明细。
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _VehicleHeading(title, '油量', 'fuel', compact,
-                  sub: ['燃油模式', if (mode != '待同步') mode].join(' · ')),
+              if (!compact) ...[
+                _VehicleHeading(title),
+                SizedBox(height: Design.px(8)),
+              ],
               Expanded(child: LayoutBuilder(builder: (context, box) {
                 final side = math.min(
                     box.maxHeight, box.maxWidth * (compact ? .92 : .46));
@@ -266,8 +264,10 @@ class AirQualityCard extends StatelessWidget {
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _VehicleHeading(title, '车内', 'air', compact,
-                  sub: level.isEmpty ? '' : '$level · 可深呼吸'),
+              if (!compact) ...[
+                _VehicleHeading(title, badge: level.isEmpty ? null : level),
+                SizedBox(height: Design.px(8)),
+              ],
               Expanded(child: LayoutBuilder(builder: (context, box) {
                 final side = math.min(
                     box.maxHeight, box.maxWidth * (compact ? .92 : .46));
@@ -342,46 +342,23 @@ class DrivingInfoCard extends StatelessWidget {
             odo = readings[1],
             range = readings[2],
             maintenance = readings[3];
-        final s = SurfaceStyle.of(context);
-        // 稿子 f2：88 的大车速 + 下面两行；原车没有小计里程与能耗，
-        // 就用现有的总里程 / 续航 / 距保养补位。
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _VehicleHeading(title, '', 'car', compact,
-                  sub: '本次行程', kind: 'gauge'),
-              // 大车速：整块（数字 + 单位 + 下面那行「当前车速」）在
-              // 「卡头」和「下方三行数据」之间垂直居中——Expanded + Center，
-              // 不再用一个固定空档把数字顶在标题下面。
-              // 字号按用户反馈放大一档（88 → 112 画布）；卡片被压小的紧凑档
-              // 同步往上提一档（44 → 52），FittedBox 兜住极端情况。
+              if (!compact) _VehicleHeading(title),
               Expanded(
-                  // 水平居中：这张卡下面三行是「标签贴左、数值贴右」，中间本来
-                  // 就空；速度再贴左就只剩右侧一大片黑。整块居中后卡面才平衡。
                   child: Center(
                       child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              // 副标题跟着数字居中，否则居中的块下面挂一行贴左的字。
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                _BigNumber(
-                                    text: speed.value == null
-                                        ? '—'
-                                        : speed.display,
-                                    unit: 'km/h',
-                                    size: compact ? 52 : 112,
-                                    unitSize: compact ? 16 : 28),
-                                if (!compact) ...[
-                                  SizedBox(height: Design.px(14)),
-                                  Text('当前车速',
-                                      style: TextStyle(
-                                          fontSize: Design.px(17),
-                                          color: s.muted)),
-                                ],
-                              ])))),
-              if (!compact) ...[
+                          child: _BigNumber(
+                              text: speed.value == null ? '—' : speed.display,
+                              unit: 'km/h',
+                              size: compact ? 58 : 116,
+                              unitSize: compact ? 18 : 28)))),
+              if (compact)
+                _CardRow(
+                    '续航', range.value == null ? '待同步' : '${range.display} km')
+              else ...[
                 _CardRow(
                     '总里程', odo.value == null ? '待同步' : '${odo.display} km'),
                 _CardRow(
@@ -581,61 +558,43 @@ String _aqiLevel(double value) {
   return '重度污染';
 }
 
+/// Minimal single-line metric card heading: drops the bulky 48px circular glyph
+/// and redundant subtitle lines so gauges and values own the card area.
 class _VehicleHeading extends StatelessWidget {
-  final String title, source, icon;
-  final bool compact;
-
-  /// 稿子 `.card-hd` 的第二行；不传就用 [source]。
-  final String? sub;
-
-  /// 稿子卡片头图形名；不传按 [icon] 推（行车信息用 car.svg，但稿子画的是
-  /// 仪表盘，所以那张要显式传 'gauge'）。
-  final String? kind;
-  const _VehicleHeading(this.title, this.source, this.icon, this.compact,
-      {this.sub, this.kind});
+  final String title;
+  final String? badge;
+  const _VehicleHeading(this.title, {this.badge});
 
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final fallback =
-        !source.contains('原车') && !source.contains('官方') ? source : '';
-    // 紧凑档（卡片被编辑态压小、或 2 行高）不放副标题：两行头会顶破内容区，
-    // 实测在 2 行卡片上溢出 8.8 画布。
-    final secondary = compact ? '' : (sub ?? fallback).trim();
-    // 与 card_content.dart 的 _Heading 同一套 `.card-hd` 规格：这张卡原来也是
-    // 「图标 + 一行标题」，与同一页其它卡的头不一致。
     return Row(children: [
-      // 高度取 34 画布 = 两行文字的实际高度（11.5×1.2 + 4 + 13×1.2 ≈ 33.4）；
-      // 再高就把编辑态的内容区顶破（52.8 实测溢 8.8，36 还差 0.8）。
-      // 紧凑档按需求只留一行标题，压到 24。
-      CardGlyph(kind ?? glyphKindForSymbol(icon),
-          symbol: icon, size: compact ? 46 : 48),
-      SizedBox(width: Design.px(compact ? 11 : 14.4)),
       Expanded(
-          child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-            Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+          child: Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: Design.px(14.5),
+                  height: 1.2,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: Design.px(1.6),
+                  color: s.muted))),
+      if (badge != null && badge!.isNotEmpty) ...[
+        SizedBox(width: Design.px(8)),
+        Container(
+            padding: EdgeInsets.symmetric(
+                horizontal: Design.px(10), vertical: Design.px(3)),
+            decoration: BoxDecoration(
+                color: s.accent.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(Design.px(999)),
+                border: Border.all(color: s.accent.withValues(alpha: .32))),
+            child: Text(badge!,
                 style: TextStyle(
-                    fontSize: Design.px(compact ? 13.2 : 13.8),
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: Design.px(compact ? 2.2 : 2.76),
-                    color: s.muted)),
-            if (secondary.isNotEmpty) ...[
-              SizedBox(height: Design.px(compact ? 3.6 : 4.8)),
-              Text(secondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: Design.px(compact ? 13.2 : 15.6),
-                      height: 1.2,
-                      color: s.muted)),
-            ],
-          ])),
+                    fontSize: Design.px(12.5),
+                    height: 1.15,
+                    fontWeight: FontWeight.w500,
+                    color: s.accent))),
+      ],
     ]);
   }
 }
