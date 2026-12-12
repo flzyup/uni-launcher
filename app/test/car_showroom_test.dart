@@ -47,22 +47,14 @@ void main() {
     await t.tap(find.byKey(const ValueKey('showroom-model-01')));
     await t.pumpAndSettle();
     expect(find.text('LYNK & CO 01'), findsOneWidget);
-    for (final name in const ['领克灰', '珍珠白', '极夜黑', '旷野绿']) {
+    for (final name in const ['领克灰', '珍珠白', '极夜黑']) {
       expect(find.byKey(ValueKey('paint-$name')), findsOneWidget);
     }
-    await t.tap(find.byKey(const ValueKey('paint-旷野绿')));
+    expect(find.byKey(const ValueKey('paint-旷野绿')), findsNothing);
     await t.tap(find.byKey(const ValueKey('showroom-model-05')));
     await t.pumpAndSettle();
     expect(find.text('LYNK & CO 05'), findsOneWidget);
 
-    // 领克灰基准色：参照官方 CarPaint_Grey 金属银灰（带微妙冷蓝调，不发暗成黑炭也不发白）
-    final argb = kShowroomGreyPaint.toARGB32();
-    final red = (argb >> 16) & 0xff,
-        green = (argb >> 8) & 0xff,
-        blue = argb & 0xff;
-    expect(red, inInclusiveRange(0x60, 0x88));
-    expect(green, greaterThanOrEqualTo(red));
-    expect(blue, greaterThanOrEqualTo(green));
     await t.tap(find.byKey(const ValueKey('paint-珍珠白')));
     await t.tap(find.byKey(const ValueKey('paint-探索绿')));
     await t.pumpAndSettle();

@@ -12,7 +12,7 @@ import 'glass_surface.dart';
 import 'native_slice_builder.dart';
 import 'vehicle_visuals.dart';
 
-/// 领克 01 车漆色板（黑 / 白 / 灰 / 绿），全部通过着色器程序化车漆参数实时切换，
+/// 车漆色板通过着色器程序化车漆参数实时切换，
 /// 无需多套贴图。
 ///
 /// 灰漆对应 2021 款实车官方色「天空灰」：中深银灰/水泥灰，不是蓝灰，也不偏绿。
@@ -26,9 +26,7 @@ class _PaintOption {
   const _PaintOption(this.name, this.color);
 }
 
-/// 领克灰（参照领克官方展厅 CarPaint_Grey 暮云灰/金属银灰，带微妙冷蓝金属调）。
-const Color kShowroomGreyPaint = Color(0xFF6B737C);
-// 01 参考图中的中性金属灰，与 05 原有偏蓝的灰分开配置。
+// 两款车型共用的灰色，参考 01 车漆图校准。
 const Color kShowroom01GreyPaint = Color(0xFF404146);
 
 class _ModelOption {
@@ -43,21 +41,22 @@ const _modelOptions = [
   _ModelOption('01', '01', 'LYNK & CO 01'),
 ];
 
-/// 领克 05+ 官方标志色「探索绿」（高饱和鲜亮探索绿，区别于 01 的深暗蓝调「旷野绿」）。
-const Color kShowroom05ExplorerGreen = Color(0xFF488B28);
+/// 领克 05+ 探索绿。
+const Color kShowroom05ExplorerGreen = Color(0xFF365B2B);
+const Color _showroomWhite = Color(0xFFE7E7E3);
+const Color _showroomBlack = Color(0xFF060707);
 
 const _paintOptions05 = [
   _PaintOption('探索绿', kShowroom05ExplorerGreen),
-  _PaintOption('领克灰', kShowroomGreyPaint),
-  _PaintOption('珍珠白', Color(0xFFE6ECF2)),
-  _PaintOption('极夜黑', Color(0xFF0A0C10)),
+  _PaintOption('领克灰', kShowroom01GreyPaint),
+  _PaintOption('珍珠白', _showroomWhite),
+  _PaintOption('极夜黑', _showroomBlack),
 ];
 
 const _paintOptions01 = [
   _PaintOption('领克灰', kShowroom01GreyPaint),
-  _PaintOption('珍珠白', Color(0xFFE6ECF2)),
-  _PaintOption('极夜黑', Color(0xFF0A0C10)),
-  _PaintOption('旷野绿', Color(0xFF2F4A3B)),
+  _PaintOption('珍珠白', _showroomWhite),
+  _PaintOption('极夜黑', _showroomBlack),
 ];
 
 enum _HeadlightMode {
@@ -275,7 +274,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
           : _selectedModel;
       final options =
           effectiveModel == '01' ? _paintOptions01 : _paintOptions05;
-      final savedPaint = (result?['paint'] as num?)?.toInt() ?? 0;
+      final savedPaint = ((result?['paint'] as num?)?.toInt() ?? 0) & 0xFFFFFFFF;
       int? matchedPaint;
       if (savedPaint != 0) {
         for (int i = 0; i < options.length; i++) {
@@ -285,6 +284,19 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
           }
         }
       }
+      // 旧版本保存的是颜色值；调色后保留对应选项并写回新值。
+      final legacyPaint = switch ((effectiveModel, savedPaint)) {
+        ('05', 0xFF488B28) => 0,
+        ('05', 0xFF268323) => 0,
+        ('05', 0xFF3B652F) => 0,
+        ('05', 0xFF6B737C) => 1,
+        ('05', 0xFFE6ECF2) => 2,
+        ('05', 0xFF0A0C10) => 3,
+        ('01', 0xFFE6ECF2) => 1,
+        ('01', 0xFF0A0C10) => 2,
+        _ => null,
+      };
+      matchedPaint ??= legacyPaint;
       _log('create ok model=$effectiveModel textureId=$id tris=${result?['triangles']} savedPaint=0x${savedPaint.toRadixString(16)} matched=$matchedPaint');
       setState(() {
         _textureId = id;
@@ -299,7 +311,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       );
       // 仅在原生端无已保存车漆（或色板未命中）时，把 Dart 默认选中色推给 GL 线程，
       // 避免重建纹理/冷启动时覆盖用户在 SharedPreferences 里选过的颜色。
-      if (matchedPaint == null) {
+      if (matchedPaint == null || legacyPaint != null) {
         _pushPaint();
       }
       _pushDoors(_currentDoors(widget.controller.native.value), force: true);
