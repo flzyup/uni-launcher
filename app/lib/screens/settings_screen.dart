@@ -1779,8 +1779,10 @@ class DesktopPreview extends StatelessWidget {
                     value: a.glass,
                     onChanged: (v) => c.setAppearance(a.copyWith(glass: v)))
             ])),
-        SizedBox(height: Design.dz(8)),
-        _MinusOnePreviewSettings(controller: c),
+        if (c.hasMinusOne) ...[
+          SizedBox(height: Design.dz(8)),
+          _MinusOnePreviewSettings(controller: c),
+        ],
       ];
 }
 

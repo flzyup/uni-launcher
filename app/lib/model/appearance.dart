@@ -197,8 +197,8 @@ class Appearance {
       this.borderBeam = false,
       this.artworkBackdrop = true,
       this.bootPage = -1,
-      this.minusOneEnabled = true,
-      this.defaultHomePage = 'minusOne',
+      this.minusOneEnabled = false,
+      this.defaultHomePage = 'main',
       this.minusOneGuideSeen = false,
       this.pageTransition = 'slide',
       this.spectrumStyle = 'segments',
@@ -234,7 +234,7 @@ class Appearance {
       final idx = int.tryParse(text.substring(5));
       if (idx != null && idx >= 1 && idx < 20) return 'page-$idx';
     }
-    return 'minusOne';
+    return 'main';
   }
 
   static String defaultHomePageId(int logicalPage) {
@@ -302,7 +302,7 @@ class Appearance {
             : bootPageLast,
         minusOneEnabled: json['minusOneEnabled'] is bool
             ? json['minusOneEnabled'] as bool
-            : true,
+            : false,
         defaultHomePage: normalizeDefaultHomePage(json['defaultHomePage']),
         minusOneGuideSeen: json['minusOneGuideSeen'] == true,
         pageTransition: normalizePageEffect(json['pageTransition']),

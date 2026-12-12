@@ -96,8 +96,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   int page = showroomPage, pageCount = pagesOf(defaultCards());
   final pageChanged = ValueNotifier<int>(showroomPage);
 
-  /// 负一屏（壁纸专属屏）位于逻辑页码 -1，紧邻主屏 0 的左侧。
-  bool get hasMinusOne => appearance.minusOneEnabled;
+  /// 01 分支已移除 -1 负一屏，3D 车模展厅（-2）直接衔接第 1 页卡片桌面（0）。
+  bool get hasMinusOne => false;
   int get minPage => showroomPage;
   int get defaultPageIndex => appearance.resolveDefaultPageIndex(
         minusOneEnabled: hasMinusOne,
