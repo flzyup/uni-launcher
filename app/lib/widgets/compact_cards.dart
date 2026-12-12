@@ -953,12 +953,18 @@ class _CompactVehicle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final range = VehicleCardReading.fromNative(native, 'range');
-    final battery = VehicleCardReading.fromNative(native, 'batteryPercent');
-    final fuel = VehicleCardReading.fromNative(native, 'fuelPercent');
-    final odo = VehicleCardReading.fromNative(native, 'odometer');
-    final energy = battery.available ? battery : fuel;
-    final energyLabel = battery.available ? '电量' : '油量';
+    // Vehicle demo modes publish simulated telemetry under the same keys.
+    final live = native['demo'] == true ? <String, dynamic>{} : native;
+    final range = VehicleCardReading.fromNative(live, 'range');
+    final battery = VehicleCardReading.fromNative(live, 'batteryPercent');
+    final fuel = VehicleCardReading.fromNative(live, 'fuelPercent');
+    final odo = VehicleCardReading.fromNative(live, 'odometer');
+    final powertrain = detectPowertrain(native);
+    final readings = switch (powertrain) {
+      PowertrainType.phev => [('电量', battery), ('油量', fuel)],
+      PowertrainType.ev => [('电量', battery)],
+      PowertrainType.ice => [('油量', fuel)],
+    };
 
     return Padding(
       padding: EdgeInsets.symmetric(
@@ -1009,22 +1015,25 @@ class _CompactVehicle extends StatelessWidget {
             borderRadius: BorderRadius.circular(Design.px(14)),
             border: Border.all(color: s.accent.withValues(alpha: .3)),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(energyLabel,
-                  style: TextStyle(fontSize: Design.px(12), color: s.muted)),
-              SizedBox(height: Design.px(2)),
-              Text(
-                energy.available ? '${energy.display}%' : '—',
-                style: TextStyle(
-                  fontSize: Design.px(22),
-                  fontWeight: FontWeight.w600,
-                  color: s.accent,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < readings.length; i++) ...[
+              if (i > 0) SizedBox(width: Design.px(16)),
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(readings[i].$1,
+                    style: TextStyle(fontSize: Design.px(12), color: s.muted)),
+                SizedBox(height: Design.px(2)),
+                Text(
+                  readings[i].$2.available ? '${readings[i].$2.display}%' : '—',
+                  key: ValueKey('compact-vehicle-${readings[i].$1}'),
+                  style: TextStyle(
+                    fontSize: Design.px(22),
+                    fontWeight: FontWeight.w600,
+                    color: s.accent,
+                  ),
                 ),
-              ),
+              ]),
             ],
-          ),
+          ]),
         ),
       ]),
     );

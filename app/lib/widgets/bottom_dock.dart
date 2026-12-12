@@ -679,7 +679,7 @@ class BottomDock extends StatelessWidget {
                               child: IconAction(
                                   key: const ValueKey('uni-menu'),
                                   icon: Icons.apps,
-                                  label: 'UNI菜单，包含车辆信息和UNI桌面设置',
+                                  label: 'UNI菜单，包含UNI桌面设置',
                                   size: Design.px(_DockMetrics.action),
                                   framed: false,
                                   onTap: () => showUniDockMenu(context, c),
@@ -1015,9 +1015,7 @@ Future<void> showUniDockMenu(BuildContext context, LauncherController c) async {
   if (await c.presentGlobalPanel('uni-menu') || !context.mounted) return;
   final selection = await _showUniDockPopup(context, c);
   if (!context.mounted) return;
-  if (selection == 'vehicle') {
-    await showVehiclePanel(context, c);
-  } else if (selection == 'transfer') {
+  if (selection == 'transfer') {
     await showFileTransferPopup(context, c);
   } else if (selection == 'cleaner') {
     // 直接落到设置里的「垃圾清理」一栏，不再弹独立窗口：
@@ -1083,13 +1081,6 @@ class _UniDockPopupRoute extends PopupRoute<String> {
                 shadow: true,
                 padding: const EdgeInsets.all(8.33),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  _UniPopupItem(
-                      key: const ValueKey('uni-menu-vehicle'),
-                      icon: UniIcon('uni-vehicle',
-                          size: 28, color: s.accent.withValues(alpha: .9)),
-                      title: '车辆信息',
-                      onTap: () => Navigator.pop(context, 'vehicle')),
-                  const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-transfer'),
                       icon: UniIcon('uni-transfer',

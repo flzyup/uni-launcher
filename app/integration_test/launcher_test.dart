@@ -224,7 +224,11 @@ void main() {
     await settle();
     await tester.tap(find.byKey(const ValueKey('uni-menu')));
     await settle();
-    await tester.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
+    verify('UNI menu has no vehicle entry',
+        find.byKey(const ValueKey('uni-menu-vehicle')).evaluate().isEmpty);
+    await tester.tapAt(const Offset(20, 100));
+    await settle();
+    await tester.tap(find.byKey(const ValueKey('showroom-energy-button')));
     await settle();
     await binding.takeScreenshot('flutter-vehicle');
     await tester.tap(find.byTooltip('关闭车辆信息'));

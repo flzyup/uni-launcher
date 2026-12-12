@@ -8,12 +8,77 @@ import 'package:uni_launcher/model/minus_one_layout.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/audio_spectrum.dart';
 import 'package:uni_launcher/widgets/card_content.dart';
+import 'package:uni_launcher/widgets/compact_cards.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/minus_one_page.dart';
 import 'package:uni_launcher/widgets/spectrum_painter.dart';
 import 'fake_gateway.dart';
 
 void main() {
+  testWidgets('compact vehicle shows live hybrid battery and fuel separately',
+      (t) async {
+    final gateway = FakeGateway();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    Map<String, dynamic> field(int value, {bool valid = true}) => {
+          'value': value,
+          'valid': valid,
+          'unit': '%',
+          'updatedAtMs': now,
+        };
+    gateway.state['demo'] = false;
+    gateway.state['vehicle'] = {
+      'connected': true,
+      'powertrainType': 'PHEV',
+      'fields': {'batteryPercent': field(76), 'fuelPercent': field(62)},
+    };
+    final c = LauncherController(gateway);
+    await c.initialize();
+    await t.pumpWidget(MaterialApp(
+      theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 400,
+            height: 150,
+            child: CompactWidgetCard(
+              controller: c,
+              item: const CompactWidgetItem(id: 'test', type: 'vehicle', span: 3),
+            ),
+          ),
+        ),
+      ),
+    ));
+    expect(find.text('76%'), findsOneWidget);
+    expect(find.text('62%'), findsOneWidget);
+    gateway.state['vehicle'] = {
+      'connected': true,
+      'powertrainType': 'PHEV',
+      'fields': {'batteryPercent': field(34), 'fuelPercent': field(62, valid: false)},
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    expect(find.text('34%'), findsOneWidget);
+    expect(find.text('62%'), findsNothing);
+    expect(t.widget<Text>(find.byKey(const ValueKey('compact-vehicle-油量'))).data,
+        '—');
+    gateway.state['demo'] = true;
+    gateway.state['vehicle'] = {
+      'connected': true,
+      'powertrainType': 'PHEV',
+      'fields': {'batteryPercent': field(76), 'fuelPercent': field(62)},
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    expect(find.text('76%'), findsNothing);
+    expect(find.text('62%'), findsNothing);
+    expect(t.widget<Text>(find.byKey(const ValueKey('compact-vehicle-电量'))).data,
+        '—');
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await gateway.dispose();
+  });
+
   test('MinusOneConfig serializes cleanly and preserves backward compatibility',
       () {
     final defaults = MinusOneConfig.defaults();

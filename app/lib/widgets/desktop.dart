@@ -29,6 +29,7 @@ import 'native_slice_builder.dart';
 import 'scene_background.dart';
 import 'tap_feedback.dart';
 import 'car_showroom_page.dart';
+import 'bottom_dock.dart' show showVehiclePanel;
 
 part 'desktop_drag.dart';
 
@@ -80,7 +81,9 @@ class _HeaderState extends State<Header> {
                   key: MinusOneGuideScope.maybeOf(context)?.vehicleBrandKey,
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: Design.px(660)),
-                    child: ShowroomClusterBar(controller: c),
+                    child: ShowroomClusterBar(
+                        controller: c,
+                        onEnergyTap: () => showVehiclePanel(context, c)),
                   ),
                 ),
                 const Spacer(),

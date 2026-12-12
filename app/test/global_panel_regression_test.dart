@@ -23,6 +23,7 @@ import 'fake_gateway.dart';
 import 'package:uni_launcher/widgets/recent_tasks_panel.dart';
 import 'package:uni_launcher/widgets/desktop.dart';
 import 'package:uni_launcher/widgets/editable_card.dart';
+import 'package:uni_launcher/widgets/vehicle_readout.dart';
 
 void main() {
   Future<(LauncherController, FakeGateway)> setup(WidgetTester t,
@@ -373,7 +374,70 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('UNI dock menu opens vehicle details and desktop settings',
+  testWidgets('vehicle readout shows live values and scrolls to seat status',
+      (t) async {
+    final (c, _) = await setup(t);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    Map<String, Object> field(num value, String unit) => {
+      'valid': true, 'value': value, 'unit': unit,
+      'unitVerified': true, 'updatedAtMs': now,
+    };
+    final native = <String, dynamic>{
+      'demo': false,
+      'vehicle': {
+        'connected': true,
+        'powertrainType': 'PHEV',
+        'fields': {
+          'pressureFrontLeft': field(2.1, 'bar'),
+          'pressureFrontRight': field(2.2, 'bar'),
+          'pressureRearLeft': field(2.3, 'bar'),
+          'pressureRearRight': field(2.4, 'bar'),
+          'batteryPercent': field(76, '%'),
+          'fuelPercent': field(62, '%'),
+          'driverVent': field(2, '档'),
+          'passengerVent': field(1, '档'),
+          'driverHeat': field(3, '档'),
+        },
+      },
+    };
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+      child: SizedBox(width: 1466, height: 700,
+          child: VehicleReadout(controller: c, native: native)),
+    ))));
+    await t.pumpAndSettle();
+    String value(String label) => t.widget<Text>(
+        find.byKey(ValueKey('vehicle-readout-$label'))).data!;
+    expect(value('电量'), '76 %');
+    expect(value('油量'), '62 %');
+    expect(value('最高胎压'), '2.40 bar');
+    expect(value('最低胎压'), '2.10 bar');
+    expect(value('小计里程'), '—');
+    expect(find.text('副驾加热强度'), findsNothing);
+    await t.drag(find.byKey(const ValueKey('vehicle-readout-scroll')),
+        const Offset(0, -650));
+    await t.pumpAndSettle();
+    expect(value('主驾通风强度'), '2 档');
+    expect(value('副驾通风强度'), '1 档');
+    expect(value('主驾加热强度'), '3 档');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('header energy gauges open vehicle details', (t) async {
+    final (c, _) = await setup(t);
+    await t.pumpWidget(MaterialApp(
+      theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+      home: Scaffold(body: Header(controller: c)),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('showroom-energy-button')));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('关闭车辆信息'), findsOneWidget);
+    await t.tap(find.byTooltip('关闭车辆信息'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('UNI dock menu excludes vehicle details and opens settings',
       (t) async {
     final (c, g) = await setup(t);
     await t.pumpWidget(MaterialApp(
@@ -389,7 +453,7 @@ void main() {
     // 设计稿 sim 的四行是「标题 + 说明」两行；实车菜单把说明整行去掉了，标题
     // 从 17.6 抬到 20（行高仍是稿子的 58.5，不随 dock 档位缩放）。文案和副标题
     // 以前全跑偏过，所以两边都钉住。
-    for (final title in ['车辆信息', '传文件 / 通网盘', '垃圾清理', 'UNI 桌面设置']) {
+    for (final title in ['传文件 / 通网盘', '垃圾清理', 'UNI 桌面设置']) {
       expect(find.text(title), findsOneWidget, reason: '$title 标题文案');
     }
     expect(find.text('只读 · 胎压 / 座舱 / 能量'), findsNothing,
@@ -397,16 +461,10 @@ void main() {
     expect(find.text('扫码上传 · 夸克网盘'), findsNothing, reason: '说明行已去掉');
     expect(find.text('缓存 · 日志 · 残留'), findsNothing, reason: '说明行已去掉');
     expect(find.text('外观 · 应用 · 动画'), findsNothing, reason: '说明行已去掉');
-    expect(t.getRect(find.byKey(const ValueKey('uni-menu-vehicle'))).height,
+    expect(find.byKey(const ValueKey('uni-menu-vehicle')), findsNothing);
+    expect(t.getRect(find.byKey(const ValueKey('uni-menu-transfer'))).height,
         closeTo(58.5, .5),
         reason: '行高应为设计稿的 58.5 画布，不随 dock 档位缩放');
-    await t.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
-    await t.pumpAndSettle();
-    expect(find.byTooltip('关闭车辆信息'), findsOneWidget);
-    await t.tap(find.byTooltip('关闭车辆信息'));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('uni-menu')));
-    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
     await t.pumpAndSettle();
     expect(c.settings, isTrue);
@@ -525,7 +583,7 @@ void main() {
     g.stream.add(Map.of(g.state));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('uni-popup-panel')), findsOneWidget);
-    expect(find.byKey(const ValueKey('uni-menu-vehicle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uni-menu-vehicle')), findsNothing);
     expect(find.byKey(const ValueKey('uni-menu-settings')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
     await t.pumpAndSettle();
@@ -1230,7 +1288,7 @@ void main() {
     final popup =
         t.widget<GlassSurface>(find.byKey(const ValueKey('uni-popup-panel')));
     expect(popup.sheet, isTrue);
-    expect(find.text('车辆信息'), findsWidgets);
+    expect(find.text('传文件 / 通网盘'), findsWidgets);
     expect(t.takeException(), isNull);
   });
 

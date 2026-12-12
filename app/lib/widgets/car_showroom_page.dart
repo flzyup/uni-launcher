@@ -1172,7 +1172,9 @@ class _ShowroomPlaceholder extends StatelessWidget {
 /// 纯油单块 / PHEV 油电双块 + `P R N D` 挡位 + 驻车/近光/远光/安全带指示灯。
 class ShowroomClusterBar extends StatelessWidget {
   final LauncherController controller;
-  const ShowroomClusterBar({super.key, required this.controller});
+  final VoidCallback onEnergyTap;
+  const ShowroomClusterBar(
+      {super.key, required this.controller, required this.onEnergyTap});
 
   String? _readGear(Map<String, dynamic> native, bool demo, bool demoDriving) {
     final vehicle = native['vehicle'];
@@ -1360,6 +1362,14 @@ class ShowroomClusterBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                Semantics(
+                  button: true,
+                  label: '车辆信息',
+                  child: GestureDetector(
+                    key: const ValueKey('showroom-energy-button'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onEnergyTap,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (isPhev) ...[
                   energyGauge(
                     key: const ValueKey('showroom-energy-ev'),
@@ -1387,6 +1397,9 @@ class ShowroomClusterBar extends StatelessWidget {
                     barColor: activeGreen,
                     barWidth: 84,
                   ),
+                    ]),
+                  ),
+                ),
                 if (gear != null) ...[
                   SizedBox(width: Design.px(16)),
                   Row(
