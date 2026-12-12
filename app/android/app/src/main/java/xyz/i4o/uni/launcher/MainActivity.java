@@ -128,6 +128,7 @@ public final class MainActivity extends FlutterActivity {
     private xyz.i4o.uni.launcher.ambient.AmbientLightBridge ambientBridge;
     private NavigationChrome chrome;
     private LiveNavigationHost mapHost;
+    private xyz.i4o.uni.launcher.showroom.ShowroomHost showroomHost;
     private int reservedBottomPx;
     private boolean initialSettings;
     private EventChannel events;
@@ -222,22 +223,26 @@ public final class MainActivity extends FlutterActivity {
 
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
+        TestFileLogger.w("UniLifecycle", "onTrimMemory level=" + level);
         if(mapHost!=null)mapHost.trimMemory(level);
     }
 
     @Override public void onLowMemory(){
         super.onLowMemory();
+        TestFileLogger.w("UniLifecycle", "onLowMemory");
         if(mapHost!=null)mapHost.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);
     }
 
     @Override public void configureFlutterEngine(FlutterEngine engine){
         super.configureFlutterEngine(engine);
+        TestFileLogger.init(this);
         spectrumBridge=xyz.i4o.uni.launcher.audio.SpectrumBridge.attach(this,engine);
         ambientBridge=xyz.i4o.uni.launcher.ambient.AmbientLightBridge.attach(this,engine);
         // 日志通道：让 Dart 侧的日志与原生侧落进同一个文件。
         xyz.i4o.uni.launcher.log.LogBridge.attach(this,engine);
         if(rt==null)rt=LauncherRuntime.get(this);
         mapHost=new LiveNavigationHost(this,engine.getDartExecutor().getBinaryMessenger(),engine.getRenderer());
+        showroomHost=new xyz.i4o.uni.launcher.showroom.ShowroomHost(this,engine.getDartExecutor().getBinaryMessenger(),engine.getRenderer());
         channel=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/platform");
         otaEvents=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/ota-events");
         channel.setMethodCallHandler((call,result)->{
@@ -295,15 +300,17 @@ public final class MainActivity extends FlutterActivity {
                 }
                 else if("desktopPage".equals(call.method)){
                     int page=call.arguments instanceof Number?((Number)call.arguments).intValue():0;
+                    TestFileLogger.i("UniLifecycle", "desktopPage -> " + page);
                     if(mapHost!=null)mapHost.preparePageChange();
                     engineState.flutterViewport.put("page",page);
                     // 顺手记下停留页（prefs.apply，不触发快照回灌）：设置里
                     // 「开机进入：上次停留」下次启动要读它。
                     rt.rememberDesktopPage(page);
-                    rt.setDesktopContentSilently(page==0);result.success(null);
+                    // page -1 是首页车模展厅，与第 0 页同属「桌面首页」
+                    rt.setDesktopContentSilently(page<=0);result.success(null);
                 }
                 else if("viewport".equals(call.method)){engineState.flutterViewport=new JSONObject((String)call.arguments);
-                    rt.setDesktopContent(!engineState.flutterViewport.optBoolean("settings")&&engineState.flutterViewport.optInt("page")==0);result.success(null);}
+                    rt.setDesktopContent(!engineState.flutterViewport.optBoolean("settings")&&engineState.flutterViewport.optInt("page")<=0);result.success(null);}
                 else if("action".equals(call.method)){
                     String raw=(String)call.arguments;
                     if(raw==null||raw.length()>8192){result.error("invalid","Invalid request",null);return;}
@@ -844,6 +851,8 @@ public final class MainActivity extends FlutterActivity {
         GlobalDockService.resumeDockForExternalHome();
         rt.setHomeVisible(true);rt.addListener(this,this::publish);
         if(mapHost!=null)mapHost.setVisible(true);
+        TestFileLogger.i("UniLifecycle", "MainActivity onStart");
+        if(showroomHost!=null)showroomHost.setHostVisible(true);
         // 这里不再显式 publish()：addListener / setHomeVisible 已经在同一轮主线程
         // 消息里排好了快照，onResume 紧接着还会再排一次。多打一次包只是把同一份
         // JSON 在主线程上再组装一遍。
@@ -879,6 +888,8 @@ public final class MainActivity extends FlutterActivity {
             rt.removeListener(this);
         }
         if(mapHost!=null)mapHost.setVisible(false);
+        TestFileLogger.i("UniLifecycle", "MainActivity onStop");
+        if(showroomHost!=null)showroomHost.setHostVisible(false);
         if(getFlutterEngine()!=null){
             getFlutterEngine().getRenderer().removeIsDisplayingFlutterUiListener(resumeUiShown);
             // 切去高德等第三方应用时主动通知渲染层整理非必要纹理缓存，把 4G 内存让给前台导航。
@@ -1339,6 +1350,7 @@ public final class MainActivity extends FlutterActivity {
         if(wallpaperResult!=null){wallpaperResult.success(null);wallpaperResult=null;}
         if(rt!=null)rt.removeListener(this);
         if(mapHost!=null)mapHost.close();
+        if(showroomHost!=null){showroomHost.close();showroomHost=null;}
         if(spectrumBridge!=null){spectrumBridge.close();spectrumBridge=null;}
         if(ambientBridge!=null){ambientBridge.close();ambientBridge=null;}
         // 共享引擎这一侧：通道、事件流和游标都属于引擎（Dart isolate 还在跑），

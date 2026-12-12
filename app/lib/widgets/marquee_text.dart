@@ -24,9 +24,15 @@ class MarqueeText extends StatefulWidget {
 
 class _MarqueeTextState extends State<MarqueeText>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(vsync: this);
+  late final AnimationController _controller;
   bool _running = false;
   bool _tickerEnabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this);
+  }
   TextPainter? _cachedPainter;
   String? _cachedData;
   TextStyle? _cachedStyle;

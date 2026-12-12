@@ -82,6 +82,9 @@ void main() {
       t.view.resetDevicePixelRatio();
     });
 
+    await c.switchPage(0);
+    await t.pumpAndSettle();
+
     final gridBefore = t.getRect(find.byKey(const ValueKey('grid-bounds')));
     final contentBefore = t.getRect(find.byType(CardContent).first);
 

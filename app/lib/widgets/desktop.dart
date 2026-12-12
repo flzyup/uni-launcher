@@ -28,6 +28,7 @@ import 'uni_icon.dart';
 import 'native_slice_builder.dart';
 import 'scene_background.dart';
 import 'tap_feedback.dart';
+import 'car_showroom_page.dart';
 
 part 'desktop_drag.dart';
 
@@ -171,7 +172,7 @@ class _HeaderState extends State<Header> {
             _DesktopPageIndicator(
                 controller: c,
                 position: widget.position!,
-                // 页点数 = 可见页数（含负一屏）：临时尾页只在编辑态挂着。
+                // 页点数 = 可见页数（含 3D 展厅与负一屏）：临时尾页只在编辑态挂着。
                 visibleCount: c.visiblePageCount +
                     (c.editing && c.pageCount < 20 ? 1 : 0)),
         ]));
@@ -439,15 +440,20 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
                         for (int i = 0; i < grids.length; i++)
                           Builder(builder: (context) {
                             final logical = c.logicalPageOf(i);
+                            final isShowroom =
+                                logical == LauncherController.showroomPage;
+                            final isMinusOne = logical == -1;
                             return EmbeddedContentPolicy(
-                                key: ValueKey(logical == -1
-                                    ? 'desktop-page-minus-1'
-                                    : 'desktop-page-$logical'),
+                                key: ValueKey(isShowroom
+                                    ? 'desktop-page-showroom'
+                                    : isMinusOne
+                                        ? 'desktop-page-minus-1'
+                                        : 'desktop-page-$logical'),
                                 enabled: EmbeddedContentPolicy.allowed(context),
                                 visible: logical == page &&
                                     !c.settings &&
                                     c.focusedCard.value == null,
-                                child: logical == -1
+                                child: (isMinusOne || isShowroom)
                                     ? grids[i]
                                     : Padding(
                                         padding: EdgeInsets.symmetric(
@@ -499,7 +505,9 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
     final cached = _cachedGrids;
     if (cached != null && signature == _gridsSignature) return cached;
     _gridsSignature = signature;
+    // 槽位 0 为 3D 车模展厅（showroomPage == -2），若开启负一屏则槽位 1 为负一屏（-1），之后为卡片页。
     return _cachedGrids = <Widget>[
+      CarShowroomPage(controller: c),
       if (c.hasMinusOne) MinusOnePage(controller: c),
       for (int page = 0; page < c.pageCount; page++) _grid(context, page),
       // 临时尾页只在编辑态挂着：普通浏览时它会变成一张永远滑得到的空白页
@@ -538,10 +546,14 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
           key: ValueKey('desktop-grid-$page'),
           clipBehavior: Clip.none,
           children: [
-            if (page == c.page)
-              const Positioned.fill(
-                  child: IgnorePointer(
-                      child: SizedBox.expand(key: ValueKey('grid-bounds')))),
+            Positioned.fill(
+                child: IgnorePointer(
+                    child: ValueListenableBuilder<int>(
+                        valueListenable: c.pageChanged,
+                        builder: (_, current, __) => current == page
+                            ? const SizedBox.expand(
+                                key: ValueKey('grid-bounds'))
+                            : const SizedBox.shrink()))),
             if (c.editing)
               Positioned.fill(
                   child: IgnorePointer(
@@ -999,20 +1011,27 @@ class _DesktopPageIndicator extends StatelessWidget {
                     for (int i = 0; i < visibleCount; i++)
                       Builder(builder: (context) {
                         final logical = c.logicalPageOf(i);
+                        final isShowroom =
+                            logical == LauncherController.showroomPage;
+                        final isMinusOne = logical == -1;
                         return Positioned(
                             left: slot * i,
                             width: slot,
                             top: 0,
                             bottom: 0,
                             child: Semantics(
-                                label: logical == -1
-                                    ? '负一屏壁纸桌面'
-                                    : '桌面第${logical + 1}页',
+                                label: isShowroom
+                                    ? '3D 车模展厅'
+                                    : isMinusOne
+                                        ? '负一屏壁纸桌面'
+                                        : '桌面第${logical + 1}页',
                                 button: true,
                                 child: GestureDetector(
-                                    key: ValueKey(logical == -1
-                                        ? 'page-minus-1'
-                                        : 'page-$logical'),
+                                    key: ValueKey(isShowroom
+                                        ? 'page-showroom'
+                                        : isMinusOne
+                                            ? 'page-minus-1'
+                                            : 'page-$logical'),
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () {
                                       tapFeedback();

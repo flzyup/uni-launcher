@@ -90,27 +90,38 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 日历），写死 2 会让首启的页点少一个、尾部草稿页错位。
   static int pagesOf(List<LauncherCard> list) =>
       list.fold<int>(1, (n, c) => max(n, c.page + 1)).clamp(1, 20);
-  int page = 0, pageCount = pagesOf(defaultCards());
-  final pageChanged = ValueNotifier<int>(0);
+  /// 领克 3D 车模展厅页，位于最左侧逻辑页码 -2，与负一屏 (-1) 及用户卡片页 (0..pageCount-1) 分离。
+  static const int showroomPage = -2;
+
+  int page = showroomPage, pageCount = pagesOf(defaultCards());
+  final pageChanged = ValueNotifier<int>(showroomPage);
 
   /// 负一屏（壁纸专属屏）位于逻辑页码 -1，紧邻主屏 0 的左侧。
   bool get hasMinusOne => appearance.minusOneEnabled;
-  int get minPage => hasMinusOne ? -1 : 0;
+  int get minPage => showroomPage;
   int get defaultPageIndex => appearance.resolveDefaultPageIndex(
         minusOneEnabled: hasMinusOne,
         pageCount: pageCount,
       );
-  String pageLabel(int logicalPage) =>
-      logicalPage < 0 ? '负一屏' : '第 ${logicalPage + 1} 页';
-  int get visiblePageCount => pageCount + (hasMinusOne ? 1 : 0);
-  int stackIndexOf(int logicalPage) =>
-      hasMinusOne ? logicalPage + 1 : logicalPage;
-  int logicalPageOf(int stackIndex) =>
-      hasMinusOne ? stackIndex - 1 : stackIndex;
+  String pageLabel(int logicalPage) => switch (logicalPage) {
+        showroomPage => '3D 车模展厅',
+        -1 => '负一屏',
+        _ => '第 ${logicalPage + 1} 页',
+      };
+  int get visiblePageCount => pageCount + 1 + (hasMinusOne ? 1 : 0);
+  int stackIndexOf(int logicalPage) {
+    if (logicalPage == showroomPage) return 0;
+    return hasMinusOne ? logicalPage + 2 : logicalPage + 1;
+  }
+
+  int logicalPageOf(int stackIndex) {
+    if (stackIndex <= 0) return showroomPage;
+    return hasMinusOne ? stackIndex - 2 : stackIndex - 1;
+  }
 
   /// 原生记着的「上次停在第几页」（走 `desktopPage` 这条轻量通道顺手落盘，
   /// 不写整份设计 JSON，也就不会在每次翻页时触发一次完整快照回灌）。
-  int lastDesktopPage = 0;
+  int lastDesktopPage = showroomPage;
 
   /// 开机页只结算一次：prelude 与 bootstrap 都会调 `_applyDesign`，而用户可能
   /// 在 bootstrap 到达之前就已经翻过页了，第二次不能再把页码拽回去。
@@ -416,7 +427,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 原生顺手带上的应用显示名，优先于布局里存的那一份。
   void _applyDesign(Object? raw, Object? names, [Object? lastPage]) {
     if (lastPage is num) {
-      lastDesktopPage = lastPage.toInt().clamp(-1, 19);
+      lastDesktopPage = lastPage.toInt().clamp(showroomPage, 19);
     }
     if (raw is! String || raw.isEmpty) {
       if (lastPage is num) _settleBootPage();
@@ -485,11 +496,12 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       Appearance.bootPageLast => lastDesktopPage,
       _ => bp >= 0 ? bp : defaultPageIndex,
     };
-    final target = wanted.clamp(minPage, pageCount - 1);
+    var target = wanted.clamp(minPage, pageCount - 1);
+    if (!hasMinusOne && target == -1) target = 0;
     if (target != page) {
       page = target;
       pageChanged.value = target;
-      // 原生侧靠这一条决定「桌面内容要不要盖在地图上」（page == 0 才接管），
+      // 原生侧靠这一条决定「桌面内容要不要盖在地图上」（page <= 0 才接管），
       // 启动时不同步会让它一直以为停在第 1 页。
       unawaited(gateway.setDesktopPage(target).catchError((Object _) {}));
     }
@@ -1301,8 +1313,12 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     // pageCount itself is the transient trailing library page. It is not part
     // of pageCount until a card is actually placed there —— 而且**只有编辑态**
     // 才挂着它（普通浏览时那页不存在，见 desktop.dart 的 _gridsFor）。
+    // showroomPage (-2) 是 3D 车模展厅页，不可进入编辑态；负一屏 (-1) 在启用时支持编辑。
+    final low = editing ? (hasMinusOne ? -1 : 0) : showroomPage;
     final last = editing ? pageCount : (pageCount - 1).clamp(0, 20);
-    final target = value.clamp(minPage, last).toInt(), request = ++_pageRequest;
+    var target = value.clamp(low, last).toInt();
+    if (!hasMinusOne && target == -1) target = 0;
+    final request = ++_pageRequest;
     if (target == page) return;
     unfocusCard();
     // Page selection is intentionally a small one-way platform call. Sending
@@ -1349,6 +1365,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     _backupPages = pageCount;
     editing = true;
     settings = false;
+    if (page == showroomPage) _setPage(0);
     notifyListeners();
   }
 
