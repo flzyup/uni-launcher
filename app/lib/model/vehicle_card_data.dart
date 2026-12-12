@@ -115,7 +115,8 @@ class VehicleCardReading {
       'pm25' => const ['µg/m³'],
       'aqi' => const [''],
       'speed' => const ['km/h', 'mph', 'm/s'],
-      'odometer' || 'range' || 'maintenanceMileage' => const ['km', 'mi'],
+      'odometer' || 'range' || 'electricRange' || 'maintenanceMileage' =>
+        const ['km', 'mi'],
       _ => const <String>[],
     };
     final driving = const ['speed', 'odometer', 'range', 'maintenanceMileage']

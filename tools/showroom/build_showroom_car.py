@@ -136,7 +136,7 @@ def map_official_material(mat_name: str, part_name: str) -> int:
     return INTERIOR
 
 
-def map_2021_material(mat_name: str, part_name: str) -> int:
+def map_2021_material(mat_name: str, part_name: str, node_name: str = "") -> int:
     """2021 款（Lynkco01_*）材质名 -> CarMesh 材质号。
 
     老款用的是完全不同的另一套命名（69 个材质名），与焕新款的 124 个不通用：
@@ -146,13 +146,21 @@ def map_2021_material(mat_name: str, part_name: str) -> int:
     m = (mat_name or "").strip()
     if not m:
         return INTERIOR
+    # 仅将格栅大灯内部透镜反光碗（Ext_Flight1）归入 HEADLIGHT；
+    # Ext_Flight0 是外层透明灯罩，保持 LENS 避免整块灯罩泛白成纸片。
+    if part_name in ("EXT", "Ext") and node_name == "Ext_Flight1":
+        return HEADLIGHT
     if m.startswith("Paint"):
         return PAINT
     # 2021 款老款 01 中灯罩叫 FlightGlass/FlightGlass2/BlightGlass；
     # Glass_WW(前挡/前门)、Glass_SR(天窗)、Glass_FL(后门窗)、Glass_BL(后挡风) 全是车窗玻璃。
     if m.startswith("Glass_"):
         return GLASS
-    if m in ("FlightGlass", "FlightGlass2", "BlightGlass"):
+    # FlightGlass2 是车头最上方标志性「北极之光」LED 日行灯导光条（2410 面），
+    # 归入 HEADLIGHT 使其在近光/远光时亮起；FlightGlass / BlightGlass 为外层透明灯罩。
+    if m == "FlightGlass2":
+        return HEADLIGHT
+    if m in ("FlightGlass", "BlightGlass"):
         return LENS
     if m == "Tire":
         return TIRE
@@ -353,6 +361,8 @@ def build(models_dir: str, out_path: str, grade: str = None,
             if variant == "Lynkco05":
                 z_center = float(0.5 * (p[:, 2].min() + p[:, 2].max()))
                 mat_id = map_func(raw_mat, part_name, z_center)
+            elif variant == "Lynkco01":
+                mat_id = map_func(raw_mat, part_name, node_name)
             else:
                 mat_id = map_func(raw_mat, part_name)
             buckets[(group_id, mat_id)].append((p, n, idx))

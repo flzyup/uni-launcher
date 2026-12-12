@@ -127,6 +127,93 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 在 bootstrap 到达之前就已经翻过页了，第二次不能再把页码拽回去。
   bool _bootPageSettled = false;
 
+  /// 3D 车模动力显示偏好：`'auto'` 自动识别，`'ice'` 纯燃油，`'phev'` 插电混动。
+  final showroomPowertrain = ValueNotifier<String>('auto');
+
+  /// 演示模式下的远/近光灯模拟档位（0=关, 1=近光, 2=远光），供顶栏仪表灯同步。
+  final showroomDebugLights = ValueNotifier<int>(0);
+
+  /// 演示模式下的模拟 D 档行驶状态（true = D 档起步/行驶中，false = 静止停稳）。
+  final demoDriving = ValueNotifier<bool>(false);
+  bool _wasMoving = false;
+  Timer? _stopSettleTimer;
+
+  /// 演示模式：模拟 D 档起步（若当前在 3D 车模页，立即自动切到第 1 页）。
+  void simulateDriveStart() {
+    _stopSettleTimer?.cancel();
+    _stopSettleTimer = null;
+    demoDriving.value = true;
+    _applyDrivingTransition(isMoving: true, isDGear: true);
+  }
+
+  /// 演示模式：模拟 D 档停稳（防抖 2 秒后若不在 3D 车模页，自动切回 3D 车模页）。
+  void simulateDriveStop() {
+    demoDriving.value = false;
+    _applyDrivingTransition(isMoving: false, isDGear: true);
+  }
+
+  void _handleLiveDrivingState(Map<String, dynamic> state) {
+    if (state['demo'] == true) return;
+    final vehicle = state['vehicle'];
+    if (vehicle is! Map || vehicle['connected'] != true) return;
+    final fields = vehicle['fields'];
+    if (fields is! Map) return;
+
+    final speedField = fields['speed'];
+    if (speedField is! Map || speedField['valid'] != true) return;
+    final rawSpeed = speedField['value'];
+    if (rawSpeed is! num || !rawSpeed.isFinite) return;
+    final speedKmh = rawSpeed.toDouble();
+
+    // 优先使用真实档位；若实车暂未上报 gear 字段，则以车速变化等效触发。
+    bool isDGear = true;
+    final gearField = fields['gear'];
+    if (gearField is Map && gearField['valid'] == true) {
+      isDGear = gearField['value']?.toString().toUpperCase() == 'D';
+    }
+
+    final isMoving = speedKmh >= 2.0;
+    final isStopped = speedKmh <= 0.3;
+    if (isMoving) {
+      _applyDrivingTransition(isMoving: true, isDGear: isDGear);
+    } else if (isStopped) {
+      _applyDrivingTransition(isMoving: false, isDGear: isDGear);
+    }
+  }
+
+  void _applyDrivingTransition({
+    required bool isMoving,
+    required bool isDGear,
+  }) {
+    if (isMoving) {
+      _stopSettleTimer?.cancel();
+      _stopSettleTimer = null;
+      final started = !_wasMoving;
+      _wasMoving = true;
+      if (started &&
+          isDGear &&
+          !editing &&
+          !settings &&
+          focusedCard.value == null &&
+          page == showroomPage) {
+        unawaited(switchPage(0));
+      }
+      return;
+    }
+
+    final stoppedFromMove = _wasMoving;
+    _wasMoving = false;
+    if (!stoppedFromMove || !isDGear) return;
+    _stopSettleTimer?.cancel();
+    _stopSettleTimer = Timer(const Duration(seconds: 2), () {
+      if (_disposed || _wasMoving) return;
+      if (editing || settings || focusedCard.value != null) return;
+      if (page != showroomPage) {
+        unawaited(switchPage(showroomPage));
+      }
+    });
+  }
+
   /// 被点开铺满整页的那张卡（卡片 id，null = 正常网格）。
   ///
   /// 铺满不是另开一页：网格里只渲染这一张卡、铺到整块桌面区域，顶部栏与底栏
@@ -942,6 +1029,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     final oldEmbed = (native.value['navigation'] as Map?)?['canEmbed'];
     final oldHeight = native.value['viewportHeightPx'];
     native.value = state;
+    _handleLiveDrivingState(state);
     _logTransitions(state);
     if (state['message'] is String && (state['message'] as String).isNotEmpty) {
       message = state['message'];
@@ -1517,6 +1605,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     _disposed = true;
     _radiusSyncTimer?.cancel();
     _carouselTimer?.cancel();
+    _stopSettleTimer?.cancel();
     if (_observingMemory) WidgetsBinding.instance.removeObserver(this);
     _icons.clear();
     _recentImages.clear();
@@ -1525,6 +1614,9 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     _subscription?.cancel();
     pageChanged.dispose();
     focusedCard.dispose();
+    showroomPowertrain.dispose();
+    showroomDebugLights.dispose();
+    demoDriving.dispose();
     native.dispose();
     super.dispose();
   }

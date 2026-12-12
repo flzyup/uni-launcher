@@ -37,7 +37,15 @@ void main() {
     expect(c.page, LauncherController.showroomPage);
     expect(find.byKey(const ValueKey('car-showroom-page')), findsOneWidget);
     expect(find.byKey(const ValueKey('page-showroom')), findsOneWidget);
-    expect(find.text('LYNK & CO 05'), findsOneWidget);
+    // 日期下已移除车型铭牌，默认也不常驻显示车型/车漆配置浮层
+    expect(find.text('LYNK & CO 05'), findsNothing);
+    expect(find.text('LYNK & CO 01'), findsNothing);
+    expect(find.byKey(const ValueKey('showroom-config-sheet')), findsNothing);
+
+    // 长按 3D 车模原地呼出「爱车配置」浮层
+    await t.longPress(find.byKey(const ValueKey('car-showroom-stage')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-config-sheet')), findsOneWidget);
 
     // 默认 05+ 色板：探索绿 / 领克灰 / 珍珠白 / 极夜黑
     for (final name in const ['探索绿', '领克灰', '珍珠白', '极夜黑']) {
@@ -46,23 +54,35 @@ void main() {
     // 支持在 05（默认）与 01 车型之间切换，且色板随车型切换
     await t.tap(find.byKey(const ValueKey('showroom-model-01')));
     await t.pumpAndSettle();
-    expect(find.text('LYNK & CO 01'), findsOneWidget);
     for (final name in const ['领克灰', '珍珠白', '极夜黑']) {
       expect(find.byKey(ValueKey('paint-$name')), findsOneWidget);
     }
     expect(find.byKey(const ValueKey('paint-旷野绿')), findsNothing);
+    // 支持手动切换动力版本（纯油 / PHEV）并实时同步到顶栏状态条
+    await t.tap(find.byKey(const ValueKey('showroom-powertrain-ice')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-energy-ev')), findsNothing);
+    expect(find.byKey(const ValueKey('showroom-energy-fuel')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('showroom-powertrain-phev')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-energy-ev')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('showroom-powertrain-auto')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('showroom-model-05')));
     await t.pumpAndSettle();
-    expect(find.text('LYNK & CO 05'), findsOneWidget);
 
     await t.tap(find.byKey(const ValueKey('paint-珍珠白')));
     await t.tap(find.byKey(const ValueKey('paint-探索绿')));
+    await t.tap(find.byKey(const ValueKey('showroom-config-close')));
     await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-config-sheet')), findsNothing);
 
     await t.tap(find.byKey(const ValueKey('showroom-to-cards')));
     await t.pumpAndSettle();
     expect(c.page, 0);
     expect(g.pages.last, 0);
+    // 切到卡片页后，顶栏依然常驻显示车况仪表条
+    expect(find.byKey(const ValueKey('showroom-cluster-icons')), findsOneWidget);
 
     c.homeFirst();
     await t.pumpAndSettle();
@@ -95,25 +115,23 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('未关：左前门'), findsOneWidget);
 
-    // 大灯远/近光状态模拟切换
-    expect(find.byKey(const ValueKey('showroom-lights-indicator')), findsNothing);
+    // 大灯远/近光状态模拟切换（顶部车机仪表指示灯图标联动）
+    expect(find.byKey(const ValueKey('showroom-lights-low-off')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-lights-high-off')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('showroom-door-近光')));
     await t.pumpAndSettle();
-    expect(
-        find.byKey(const ValueKey('showroom-lights-indicator')), findsOneWidget);
-    expect(find.descendant(
-        of: find.byKey(const ValueKey('showroom-lights-indicator')),
-        matching: find.text('近光')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-lights-low-on')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-lights-high-off')), findsOneWidget);
 
     await t.tap(find.byKey(const ValueKey('showroom-door-远光')));
     await t.pumpAndSettle();
-    expect(find.descendant(
-        of: find.byKey(const ValueKey('showroom-lights-indicator')),
-        matching: find.text('远光')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-lights-low-on')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-lights-high-on')), findsOneWidget);
 
     await t.tap(find.byKey(const ValueKey('showroom-door-远光')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('showroom-lights-indicator')), findsNothing);
+    expect(find.byKey(const ValueKey('showroom-lights-low-off')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-lights-high-off')), findsOneWidget);
 
     // 功能 2：长按 700ms 后备箱按钮打开尾门
     final trunkFinder = find.byKey(const ValueKey('showroom-hold-trunk'));
@@ -204,5 +222,95 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('showroom-door-alert')), findsNothing);
     expect(find.text('长按开尾门'), findsOneWidget);
+  });
+
+  testWidgets('top-left HUD adapts between ICE single gauge and PHEV dual gauges',
+      (t) async {
+    final (_, g) = await boot(t);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    Map<String, dynamic> numField(double v, String unit) => {
+          'valid': true,
+          'value': v,
+          'unit': unit,
+          'unitVerified': true,
+          'updatedAtMs': now,
+        };
+
+    // 纯油车：仅 fuelPercent + range 有效 → 单油量区块
+    g.stream.add({
+      ...g.state,
+      'demo': false,
+      'vehicle': {
+        'connected': true,
+        'fields': {
+          'range': numField(418, 'km'),
+          'fuelPercent': numField(65, '%'),
+        },
+      },
+    });
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-energy-ev')), findsNothing);
+    expect(find.byKey(const ValueKey('showroom-energy-fuel')), findsOneWidget);
+    expect(find.text('418 km'), findsOneWidget);
+
+    // PHEV 插混：batteryPercent + electricRange + fuelPercent + range → 电/油双小块并排
+    g.stream.add({
+      ...g.state,
+      'demo': false,
+      'vehicle': {
+        'connected': true,
+        'fields': {
+          'range': numField(556, 'km'),
+          'electricRange': numField(68, 'km'),
+          'batteryPercent': numField(76, '%'),
+          'fuelPercent': numField(62, '%'),
+        },
+      },
+    });
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-energy-ev')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-energy-fuel')), findsOneWidget);
+    expect(find.text('68 km'), findsOneWidget);
+    expect(find.text('488 km'), findsOneWidget);
+
+    // 左下角 2×2 四轮胎压显示与低胎压 (< 1.85 bar) 告警
+    g.stream.add({
+      ...g.state,
+      'demo': false,
+      'vehicle': {
+        'connected': true,
+        'fields': {
+          'pressureFrontLeft': numField(2.41, 'bar'),
+          'pressureFrontRight': numField(1.78, 'bar'),
+          'pressureRearLeft': numField(2.44, 'bar'),
+          'pressureRearRight': numField(2.46, 'bar'),
+        },
+      },
+    });
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-tpms-grid')), findsOneWidget);
+    expect(find.text('2.41'), findsOneWidget);
+    expect(find.text('1.78'), findsOneWidget);
+    expect(find.text('胎压异常'), findsOneWidget);
+  });
+
+  testWidgets('demo D-drive start switches to page 0 and stop returns to showroom',
+      (t) async {
+    final (c, _) = await boot(t);
+    expect(c.page, LauncherController.showroomPage);
+
+    // 点「D档起步」自动滑到第 1 页，并出现顶栏「模拟停稳」按钮
+    await t.tap(find.byKey(const ValueKey('showroom-door-D档起步')));
+    await t.pumpAndSettle();
+    expect(c.page, 0);
+    expect(find.byKey(const ValueKey('showroom-demo-stop')), findsOneWidget);
+
+    // 点「模拟停稳」2 秒防抖后自动滑回 3D 车模页
+    await t.tap(find.byKey(const ValueKey('showroom-demo-stop')));
+    await t.pump(const Duration(seconds: 1));
+    expect(c.page, 0);
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(c.page, LauncherController.showroomPage);
   });
 }

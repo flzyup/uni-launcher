@@ -30,10 +30,10 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     private static final String TAG = "UniShowroom";
     private static final float TAU = (float) (Math.PI * 2);
     private static final float DEFAULT_YAW = -0.64f;
-    private static final float DEFAULT_PITCH = 0.088f;
-    private static final float DEFAULT_ZOOM = 1.32f;
-    private static final float DEFAULT_PAN_X = -0.48f;
-    private static final float DEFAULT_PAN_Y = 0.0f;
+    private static final float DEFAULT_PITCH = 0.21f;
+    private static final float DEFAULT_ZOOM = 1.38f;
+    private static final float DEFAULT_PAN_X = -0.44f;
+    private static final float DEFAULT_PAN_Y = 0.15f;
     private static final long FRAME_NS = 1_000_000_000L / 30;
 
     private static final int IBL_SHARP_W = 512, IBL_SHARP_H = 256;
@@ -200,9 +200,8 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
                 lightCurrent = next;
             }
             if (changed && focusCamera) {
-                // 大灯远/近光状态变化：平滑推进到车头前 3/4 特写（远光稍拉宽视野展示长光束）
-                float z = next > 1.5f ? 1.56f : 1.70f;
-                setCameraTarget(-0.36f, 0.085f, z, -0.24f, -0.02f);
+                // 大灯远/近光状态变化：保持与默认一致的车体大小（DEFAULT_ZOOM），仅柔和转向车头
+                setCameraTarget(-0.38f, 0.17f, DEFAULT_ZOOM, -0.34f, 0.14f);
                 lightHoldRemaining = 2.6f;
             }
             schedule();
@@ -592,13 +591,25 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
         setupCamera();
 
-        // 1. 纯粹的车底自然接地阴影
+        // 1. 柔和地面倒影（让车轮实打实踩在反光展台地坪上，消除悬浮贴图感）
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL);
+        GLES20.glDepthMask(false);
+        GLES20.glDisable(GLES20.GL_CULL_FACE);
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        Matrix.setIdentityM(mirror, 0);
+        Matrix.scaleM(mirror, 0, 1f, -1f, 1f);
+        Matrix.multiplyMM(tmp, 0, mirror, 0, model, 0);
+        drawCar(tmp, true, false);
+
+        // 2. 纯粹的车底自然接地阴影（叠加在倒影之上，牢牢压实四个轮胎接地点）
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         drawFloor();
 
-        // 2. 车身不透明部件
+        // 3. 车身不透明部件
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glDepthFunc(GLES20.GL_LEQUAL);
         GLES20.glDepthMask(true);
@@ -606,7 +617,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         GLES20.glDisable(GLES20.GL_BLEND);
         drawCar(model, false, false);
 
-        // 3. 半透明车窗与前/后灯罩玻璃（最后叠加，透出车内桶椅与北极之光日行灯/尾灯）
+        // 4. 半透明车窗与前/后灯罩玻璃（最后叠加，透出车内桶椅与北极之光日行灯/尾灯）
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glDepthMask(false);
@@ -689,9 +700,9 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         float lx = -0.45f, ly = 0.8f, lz = 0.4f, ll = (float) Math.sqrt(lx * lx + ly * ly + lz * lz);
         GLES20.glUniform3f(loc(p, "uLight"), lx / ll, ly / ll, lz / ll);
         GLES20.glUniform1f(loc(p, "uMirror"), reflection ? 1f : 0f);
-        GLES20.glUniform1f(loc(p, "uExposure"), 1.10f);
+        GLES20.glUniform1f(loc(p, "uExposure"), dark ? 1.02f : 1.10f);
         GLES20.glUniform1f(loc(p, "uAlpha"), glassPass ? 0.30f : 1.0f);
-        GLES20.glUniform1f(loc(p, "uEnvGain"), dark ? 0.94f : 1.08f);
+        GLES20.glUniform1f(loc(p, "uEnvGain"), dark ? 0.78f : 1.05f);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, envSharpTex);
         GLES20.glUniform1i(loc(p, "uEnvSharp"), 0);
@@ -723,7 +734,8 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         int aPos = GLES20.glGetAttribLocation(p, "aPos"), aNrm = GLES20.glGetAttribLocation(p, "aNrm");
         GLES20.glEnableVertexAttribArray(aPos);
         GLES20.glEnableVertexAttribArray(aNrm);
-        int uBase = loc(p, "uBase"), uMat = loc(p, "uMat"), uEmit = loc(p, "uEmit"), uAlpha = loc(p, "uAlpha");
+        int uBase = loc(p, "uBase"), uMat = loc(p, "uMat"), uEmit = loc(p, "uEmit"), uAlpha = loc(p, "uAlpha"),
+                uHeadlightMode = loc(p, "uHeadlightMode");
         int lastGroup = -1;
         for (int i = 0; i < mesh.parts.length; i++) {
             CarMesh.Part part = mesh.parts[i];
@@ -738,6 +750,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
                 // 车窗采用官网同款深熏黑隐私玻璃 (0.70)，柔和隐藏内饰低模；灯罩采用清澈透明 (0.20)
                 GLES20.glUniform1f(uAlpha, part.material == CarMesh.LENS ? 0.20f : 0.70f);
             }
+            GLES20.glUniform1f(uHeadlightMode, part.material == CarMesh.HEADLIGHT ? lightCurrent : 0f);
             material(part.material, uBase, uMat, uEmit);
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo[i]);
             GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_SHORT, true, CarMesh.STRIDE, 0);
