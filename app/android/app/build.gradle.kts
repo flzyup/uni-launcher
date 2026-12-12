@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -123,6 +124,18 @@ flutter {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+// The Flutter SDK's integration_test plugin still declares
+// `androidx.test.espresso:espresso-core:3.2+`. Under AGP 9 that old artifact
+// shares the `androidx.test.espresso` manifest namespace with
+// espresso-idling-resource and breaks manifest merging, so pin both to the
+// first versions that declare distinct namespaces.
+configurations.all {
+    resolutionStrategy {
+        force("androidx.test.espresso:espresso-core:3.6.1")
+        force("androidx.test.espresso:espresso-idling-resource:3.6.1")
+    }
 }
 
 val syncOfficialCatalog by tasks.registering(Copy::class) {

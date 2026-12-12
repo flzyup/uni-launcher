@@ -1148,6 +1148,7 @@ void main() {
       'navigation binding uses discovered maps and excludes unrelated apps',
       (t) async {
     final (c, g) = await setup(t);
+    await c.switchPage(0);
     (g.state['apps'] as List).add({
       'id': 'only.map/.MainActivity',
       'package': 'only.map',

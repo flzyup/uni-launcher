@@ -238,7 +238,7 @@ void main() {
       g.state['savedDesign'] = jsonEncode(legacy);
       final c = await boot(g);
       expect(c.appearance.bootPage, -1);
-      expect(c.page, 0);
+      expect(c.page, LauncherController.showroomPage);
     });
 
     test('选择会落进设计 JSON 并 clamp 到现有页数', () async {

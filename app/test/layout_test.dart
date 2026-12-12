@@ -123,7 +123,7 @@ void main() {
     final g = _DelayedPageGateway(), c = LauncherController(g);
     await c.initialize();
     final first = c.switchPage(1);
-    expect(c.page, 0,
+    expect(c.page, LauncherController.showroomPage,
         reason: 'native map must be hidden before Flutter paints another page');
     g.pending.single.complete();
     await first;

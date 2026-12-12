@@ -36,10 +36,15 @@ class LiquidPress extends StatefulWidget {
 
 class _LiquidPressState extends State<LiquidPress>
     with SingleTickerProviderStateMixin {
-  late final AnimationController motion =
-      AnimationController.unbounded(vsync: this);
+  late final AnimationController motion;
   Offset point = const Offset(.25, .1);
   int? pointer;
+
+  @override
+  void initState() {
+    super.initState();
+    motion = AnimationController.unbounded(vsync: this);
+  }
   bool get reduced => MediaQuery.disableAnimationsOf(context);
   void locate(Offset local) {
     final box = context.findRenderObject();

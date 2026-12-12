@@ -27,6 +27,8 @@ void main() {
   testWidgets('home uses Flutter cards with live glass enabled by default',
       (t) async {
     final (c, _) = await launch(t);
+    await c.switchPage(0);
+    await t.pumpAndSettle();
     expect(c.appearance.themeStyle, 'blueGlass');
     expect(c.appearance.glass, true);
     expect(c.appearance.radius, 24);
@@ -132,6 +134,8 @@ void main() {
   testWidgets('card library adds card and completes persistent layout',
       (t) async {
     final (c, g) = await launch(t);
+    await c.switchPage(0);
+    await t.pumpAndSettle();
     await t.longPress(find.byKey(const ValueKey('music-1')));
     await t.pumpAndSettle();
     expect(c.editing, true);
