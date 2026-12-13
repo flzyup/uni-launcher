@@ -75,33 +75,17 @@ class _HeaderState extends State<Header> {
                     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}',
                     style: TextStyle(
                         fontSize: Design.px(23), fontWeight: FontWeight.w500)),
-                const SizedBox(width: 28),
+                const SizedBox(width: 24),
                 KeyedSubtree(
                   key: MinusOneGuideScope.maybeOf(context)?.vehicleBrandKey,
-                  child: GestureDetector(
-                      key: const ValueKey('desktop-name'),
-                      onLongPress: () =>
-                          showDesktopNameDialog(context, c),
-                      child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: Design.px(480)),
-                          child: NativeSliceBuilder(
-                              valueListenable: c.native,
-                              select: (native) {
-                                final v = mapOf(native['vehicle']);
-                                return [
-                                  v['displayName'],
-                                  v['brand'],
-                                  v['model'],
-                                ];
-                              },
-                              builder: (context, native) => Text(
-                                  resolveDesktopName(c.appearance, native),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      color: s.muted,
-                                      fontSize: 15,
-                                      letterSpacing: 2))))),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: Design.px(660)),
+                    child: ShowroomClusterBar(
+                        controller: c,
+                        onEnergyTap: () {
+                          c.showroomInfoMode.value = !c.showroomInfoMode.value;
+                        }),
+                  ),
                 ),
                 const Spacer(),
                 if (c.editing && !c.settings)
