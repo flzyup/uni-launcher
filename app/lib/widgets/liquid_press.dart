@@ -44,6 +44,7 @@ class _LiquidPressState extends State<LiquidPress>
       _motion ??= AnimationController.unbounded(vsync: this);
   Offset point = const Offset(.25, .1);
   int? pointer;
+
   bool get reduced => MediaQuery.disableAnimationsOf(context);
   void locate(Offset local) {
     final box = context.findRenderObject();

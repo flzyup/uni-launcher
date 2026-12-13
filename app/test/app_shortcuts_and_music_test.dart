@@ -36,6 +36,7 @@ void main() {
     ];
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [const LauncherCard('music-1', 'music', '音乐', 0, 0, 4, 3, 0)];
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
@@ -72,6 +73,7 @@ void main() {
     ];
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     for (final height in [2, 3, 4]) {
       c.cards = [
         LauncherCard('short-1', 'shortcuts', '快捷应用', 0, 0, 4, height, 0,
@@ -100,6 +102,7 @@ void main() {
     ];
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [
       const LauncherCard('short-1', 'shortcuts', '快捷应用', 0, 0, 4, 3, 0)
     ];
@@ -149,6 +152,7 @@ void main() {
     ];
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
 
     Future<void> showCard(int w, int h, List<String> apps) async {
       c.cards = [
@@ -264,6 +268,7 @@ void main() {
     ];
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     c.cards = [
       LauncherCard('short-1', 'shortcuts', '快捷应用', 0, 0, 4, 3, 0,
           shortcutApps: ['p0/.Main', 'p1/.Main', 'p2/.Main'])

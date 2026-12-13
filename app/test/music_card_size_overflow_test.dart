@@ -30,6 +30,7 @@ Future<LauncherController> pumpMusicCard(
   };
   final c = LauncherController(g);
   await c.initialize();
+  await c.switchPage(0);
   c.cards = [LauncherCard('m', 'music', '音乐', 0, 0, w, h, 0)];
   await t.pumpWidget(LauncherApp(controller: c));
   await t.pump(const Duration(milliseconds: 300));

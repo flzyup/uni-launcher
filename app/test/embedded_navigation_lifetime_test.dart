@@ -154,6 +154,7 @@ void main() {
       'canEmbed': true
     };
     await h.controller.initialize();
+    await h.controller.switchPage(0);
     h.controller
         .setAppearance(const Appearance(mode: 'dark', wallpaper: 'graphite'));
     await t.pumpWidget(LauncherApp(controller: h.controller));

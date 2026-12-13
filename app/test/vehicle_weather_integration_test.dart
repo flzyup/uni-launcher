@@ -275,6 +275,7 @@ void main() {
     };
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     expect(find.byType(EmbeddedNavigationCard), findsOneWidget);
@@ -332,6 +333,7 @@ void main() {
     });
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     final original = t.state(find.byType(EmbeddedNavigationCard));
