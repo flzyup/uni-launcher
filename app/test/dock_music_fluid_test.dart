@@ -153,8 +153,18 @@ void main() {
             body: Center(
                 child: SizedBox(
                     width: 480,
-                    child: DockMusicProgressPreview(
-                        progressStyle: 'gradient'))))));
+                    height: 46,
+                    child: DockMusicProgressBackground(
+                        enabled: true,
+                        progressStyle: 'gradient',
+                        explicitStyle: true,
+                        previewMode: true,
+                        media: {
+                          'playing': true,
+                          'positionMs': 142000,
+                          'durationMs': 245000,
+                        },
+                        child: SizedBox.expand()))))));
 
     double readProgress() {
       final paint = t.widget<CustomPaint>(

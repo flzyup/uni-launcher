@@ -73,19 +73,31 @@ Future<void> showAppsPanel(BuildContext context, LauncherController c) async {
 /// `presentGlobalPanel('media')` 于是总是成立，点卡片出来的是另一套 1040 宽的旧弹层，
 /// 而且它是压在桌面之上的独立 overlay —— 关掉后桌面还会僵住。桌面这一侧自己就能把
 /// 卡片铺满，不需要那个窗口。
+final _activeMusicDialogRoutes =
+    Expando<ModalRoute<void>>('activeMusicDialogRoutes');
+
 Future<void> showMusicPlayer(BuildContext context, LauncherController c,
-    {String? cardId}) async {
+    {String? cardId, bool toggle = false}) async {
   // 底栏窗口的引擎里没有桌面，只能请主窗口代开（原生死转发 focus-music-card）。
   if (c.isGlobalDock) {
     await c.command('focus-music-card');
     return;
   }
-  if (c.focusMusicCard(cardId: cardId, allowCloseSettings: true)) return;
+  final nav = Navigator.of(context);
+  final existing = _activeMusicDialogRoutes[nav];
+  if (existing != null && existing.isActive) {
+    if (toggle) {
+      _closeAppsRoute(nav, existing);
+    }
+    return;
+  }
+  if (c.focusMusicCard(
+      cardId: cardId, allowCloseSettings: true, toggle: toggle)) {
+    return;
+  }
   // 桌面上删光了音乐卡片时，也以新版黑胶全屏播放器弹窗呈现（编辑态不弹窗）。
   if (!context.mounted || c.editing) return;
-  await showDialog<void>(
-    context: context,
-    barrierColor: Colors.black.withValues(alpha: .35),
+  final route = _MusicDialogRoute(
     builder: (dialogContext) => Dialog.fullscreen(
       backgroundColor: Colors.transparent,
       child: Padding(
@@ -110,6 +122,60 @@ Future<void> showMusicPlayer(BuildContext context, LauncherController c,
       ),
     ),
   );
+  _activeMusicDialogRoutes[nav] = route;
+  await nav.push(route);
+  if (identical(_activeMusicDialogRoutes[nav], route)) {
+    _activeMusicDialogRoutes[nav] = null;
+  }
+}
+
+class _MusicDialogRoute extends PopupRoute<void> {
+  final WidgetBuilder builder;
+  _MusicDialogRoute({required this.builder});
+
+  @override
+  Color? get barrierColor => Colors.black.withValues(alpha: .35);
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 180);
+
+  @override
+  Widget buildModalBarrier() {
+    return LayoutBuilder(builder: (context, constraints) {
+      final dock = constraints.maxWidth * 96 / 1920;
+      return Column(children: [
+        Expanded(child: super.buildModalBarrier()),
+        SizedBox(height: dock),
+      ]);
+    });
+  }
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation,
+      Animation<double> secondaryAnimation) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: Design.px(96)),
+      child: builder(context),
+    );
+  }
+
+  @override
+  Widget buildTransitions(BuildContext context, Animation<double> animation,
+      Animation<double> secondaryAnimation, Widget child) {
+    return FadeTransition(
+      opacity: CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic),
+      child: child,
+    );
+  }
 }
 
 class _AppsPageRoute extends PageRouteBuilder<void> {

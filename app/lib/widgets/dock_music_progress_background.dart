@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import '../model/appearance.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'border_beam.dart';
@@ -86,15 +85,14 @@ class _DockMusicProgressBackgroundState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final life = WidgetsBinding.instance.lifecycleState;
-    _resumed = life == null || life == AppLifecycleState.resumed;
+    _resumed = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     _ingestMedia();
     _updateTarget();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final resumed = state == AppLifecycleState.resumed;
+    final resumed = isLifecycleVisible(state);
     if (resumed == _resumed) return;
     _resumed = resumed;
     _syncAnimation();
@@ -855,96 +853,4 @@ class _DockMusicProgressPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DockMusicProgressPainter oldDelegate) =>
       oldDelegate.style != style || oldDelegate.drive != drive;
-}
-
-/// Live animated preview capsule displaying ONLY the currently selected dock
-/// progress style (`progressStyle`). Used in Settings to avoid instantiating
-/// multiple concurrent shader previews at once.
-class DockMusicProgressPreview extends StatelessWidget {
-  final String progressStyle;
-  final String? badgeLabel;
-  const DockMusicProgressPreview({
-    super.key,
-    required this.progressStyle,
-    this.badgeLabel,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    final radius = BorderRadius.circular(Design.dz(14));
-    final isFluid = progressStyle == 'fluid';
-    final bgColor = isFluid
-        ? const Color(0xFF121517)
-        : (s.dark
-            ? Colors.white.withValues(alpha: .06)
-            : Colors.white.withValues(alpha: .65));
-    final borderColor = isFluid
-        ? Colors.white.withValues(alpha: .14)
-        : (s.liquidGlass
-            ? Colors.white.withValues(alpha: s.dark ? .22 : .72)
-            : s.edge.withValues(alpha: .75));
-    final textColor = isFluid ? Colors.white : s.text;
-    final subColor =
-        isFluid ? Colors.white.withValues(alpha: .62) : s.muted;
-
-    return Container(
-      key: const ValueKey('dock-music-progress-preview'),
-      height: Design.dz(46),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: radius,
-        border: Border.all(color: borderColor, width: 1),
-      ),
-      child: DockMusicProgressBackground(
-        enabled: true,
-        progressStyle: progressStyle,
-        explicitStyle: true,
-        previewMode: true,
-        media: const {'playing': true, 'positionMs': 142000, 'durationMs': 245000},
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: Design.dz(12)),
-          child: Row(
-            children: [
-              Container(
-                width: Design.dz(26),
-                height: Design.dz(26),
-                decoration: BoxDecoration(
-                  color: s.accent.withValues(alpha: .22),
-                  borderRadius: BorderRadius.circular(Design.dz(7)),
-                ),
-                child: Icon(
-                  Icons.music_note_rounded,
-                  size: Design.dz(15),
-                  color: isFluid ? const Color(0xFF3BE2C0) : s.accent,
-                ),
-              ),
-              SizedBox(width: Design.dz(10)),
-              Expanded(
-                child: Text(
-                  Appearance.dockMusicProgressStyleLabel(progressStyle),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: Design.dz(13.5),
-                    fontWeight: FontWeight.w500,
-                    color: textColor,
-                  ),
-                ),
-              ),
-              if (badgeLabel != null)
-                Text(
-                  badgeLabel!,
-                  style: TextStyle(
-                    fontSize: Design.dz(11.5),
-                    color: subColor,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

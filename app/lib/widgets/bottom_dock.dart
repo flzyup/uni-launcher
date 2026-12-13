@@ -428,7 +428,7 @@ class BottomDock extends StatelessWidget {
                                                               : (!powerOff &&
                                                                       ac ==
                                                                           true)
-                                                                  ? s.tintedText
+                                                                  ? s.accent
                                                                   : s.muted))))),
                                       capsuleItem(
                                           'dock-temperature-left',
@@ -451,7 +451,7 @@ class BottomDock extends StatelessWidget {
                                                   ? s.disabled
                                                   : powerOff
                                                       ? s.muted
-                                                      : s.tintedText)),
+                                                      : s.accent)),
                                       DockFanCluster(
                                           controller: c,
                                           native: native,
@@ -471,7 +471,7 @@ class BottomDock extends StatelessWidget {
                                                   ? s.disabled
                                                   : (powerOff || recirc == null)
                                                       ? s.muted
-                                                      : s.tintedText,
+                                                      : s.accent,
                                               size: Design.px(23 * dockScale))),
                                       capsuleItem(
                                           'dock-temperature-right',
@@ -494,7 +494,7 @@ class BottomDock extends StatelessWidget {
                                                           (powerFlag == true ||
                                                               climate['power'] ==
                                                                   true))
-                                                      ? s.tintedText
+                                                      ? s.accent
                                                       : s.muted))
                                     ]
                                         .map((item) => Expanded(child: item))
@@ -615,8 +615,9 @@ class BottomDock extends StatelessWidget {
                                                                   .pressed)
                                                           ? .24
                                                           : .08)),
-                                          onTap: () =>
-                                              showMusicPlayer(context, c),
+                                          onTap: () => showMusicPlayer(
+                                              context, c,
+                                              toggle: true),
                                           child: Row(
                                               mainAxisSize: textWidth == null
                                                   ? MainAxisSize.max
@@ -693,7 +694,7 @@ class BottomDock extends StatelessWidget {
                                               Design.px(musicIcon * dockScale),
                                           framed: false,
                                           borderRadius: buttonRadius,
-                                          foregroundColor: s.tintedText,
+                                          foregroundColor: s.accent,
                                           onTap: media['available'] == true
                                               ? (canToggle
                                                   ? () =>

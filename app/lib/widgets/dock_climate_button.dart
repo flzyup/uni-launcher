@@ -67,7 +67,7 @@ class FanBars extends StatelessWidget {
                       borderRadius:
                           BorderRadius.circular(Design.px(1.5 * scale)),
                       color: lit
-                          ? s.tintedText.withValues(alpha: .9)
+                          ? s.accent.withValues(alpha: .9)
                           : s.text.withValues(alpha: .16))))));
     }
     return Tooltip(
@@ -178,7 +178,7 @@ class DockFanCluster extends StatelessWidget {
                                       key: const ValueKey('dock-fan-flower'),
                                       size: Design.px(25.2 * scale),
                                       color: !powerOff && (automatic || fanKnown)
-                                          ? s.tintedText
+                                          ? s.accent
                                           : s.muted)),
                               SizedBox(height: Design.px(3.6)),
                               FittedBox(
@@ -216,7 +216,7 @@ class DockFanCluster extends StatelessWidget {
                                                               FontWeight.w700,
                                                           letterSpacing: 1.0,
                                                           height: 1.0,
-                                                          color: s.tintedText))))
+                                                          color: s.accent))))
                                           : FanBars(
                                               controller: controller,
                                               native: native,

@@ -485,7 +485,7 @@ void main() {
           reason: '$a 应位于 $b 上方');
     }
     expect(find.byKey(const ValueKey('dock-music-progress-preview')),
-        findsOneWidget);
+        findsNothing);
     final ids = [for (final o in Appearance.dockMusicProgressStyleOptions) o.$1];
     expect(ids, [
       'meniscusLens',
@@ -501,14 +501,6 @@ void main() {
           find.byKey(ValueKey('dock-music-progress-style-${option.$1}')),
           findsOneWidget);
     }
-    // 切换 tab 位于预览胶囊上方。
-    final tabBottom = t
-        .getRect(find.byKey(const ValueKey('dock-music-progress-style-prismWave')))
-        .bottom;
-    final previewTop = t
-        .getRect(find.byKey(const ValueKey('dock-music-progress-preview')))
-        .top;
-    expect(tabBottom, lessThan(previewTop));
     expect(c.appearance.effectiveDockMusicProgressStyle, 'meniscusLens');
 
     // 未显式指定时，切换主题跟随主题默认。
@@ -516,7 +508,7 @@ void main() {
     await t.pumpAndSettle();
     expect(c.appearance.effectiveDockMusicProgressStyle, 'fluid');
 
-    // 用户显式选中任意样式后，切换主题不会覆盖已选样式，且仅预览当前选中样式。
+    // 用户显式选中任意样式后，切换主题不会覆盖已选样式，且不渲染多余预览条。
     final prismBtn =
         find.byKey(const ValueKey('dock-music-progress-style-prismWave'));
     await t.ensureVisible(prismBtn);
@@ -524,13 +516,10 @@ void main() {
     await t.tap(prismBtn);
     await t.pumpAndSettle();
     expect(c.appearance.dockMusicProgressStyle, 'prismWave');
-    expect(
-        find.descendant(
-            of: find.byKey(const ValueKey('dock-music-progress-preview')),
-            matching: find.text('棱镜水波')),
+    expect(find.byKey(const ValueKey('dock-music-progress-style-auto')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('dock-music-progress-preview')),
-        findsOneWidget);
+        findsNothing);
     c.setAppearance(c.appearance.withThemeStyle('classic'), save: false);
     await t.pumpAndSettle();
     expect(c.appearance.effectiveDockMusicProgressStyle, 'prismWave');

@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
+import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
+import 'package:uni_launcher/widgets/bottom_dock.dart';
 import 'package:uni_launcher/widgets/circulation_icon.dart';
+import 'package:uni_launcher/widgets/climate_airflow.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/liquid_press.dart';
 import 'package:uni_launcher/widgets/oem_climate_icon.dart';
+import 'package:uni_launcher/widgets/uni_icon.dart';
 import 'fake_gateway.dart';
 
 void main() {
@@ -313,5 +317,88 @@ void main() {
     final bar = t.getRect(find.byKey(const ValueKey('dock-music-frame')));
     final controls = t.getRect(find.byKey(const ValueKey('dock-music-controls')));
     expect(controls.center.dy, closeTo(bar.center.dy, 1));
+  });
+
+  testWidgets('light mode dock climate highlights retain theme accent color',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final gateway = FakeGateway();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    gateway.state['demo'] = false;
+    gateway.state['connected'] = true;
+    gateway.state['climate'] = {
+      'power': true,
+      'ac': true,
+      'recirc': true,
+      'auto': false,
+      'fan': 4,
+      'blowing': 'face',
+      'left': 22.5,
+      'right': 23.0,
+    };
+    gateway.state['vehicle'] = {
+      'writable': true,
+      'connected': true,
+      'climateCapabilities': {
+        for (final key in ['power', 'ac', 'recirc', 'auto', 'fan', 'blowing'])
+          key: {'supported': true, 'writable': true},
+      },
+      'fields': {
+        'power': {'valid': true, 'value': true, 'updatedAtMs': now},
+        'ac': {'valid': true, 'value': true, 'updatedAtMs': now},
+        'recirc': {'valid': true, 'value': true, 'updatedAtMs': now},
+        'auto': {'valid': true, 'value': false, 'updatedAtMs': now},
+        'fan': {'valid': true, 'value': 4, 'updatedAtMs': now},
+        'blowing': {'valid': true, 'value': 'face', 'updatedAtMs': now},
+      },
+    };
+    final c = LauncherController(gateway);
+    await c.initialize();
+    c.setAppearance(
+        const Appearance(themeStyle: 'nocturne', mode: 'light', glass: true),
+        save: false);
+    final s = SurfaceStyle.from(c.appearance, false);
+    await t.pumpWidget(MaterialApp(
+      theme: launcherTheme(s),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: BottomDock(controller: c),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    final acText = t.widget<Text>(find.descendant(
+        of: find.byKey(const ValueKey('dock-ac-indicator')),
+        matching: find.text('A/C')));
+    expect(acText.style?.color, s.accent);
+    final airflow = t.widget<AirflowIcon>(find.descendant(
+        of: find.byKey(const ValueKey('dock-airflow')),
+        matching: find.byType(AirflowIcon)));
+    expect(airflow.color, s.accent);
+    final recirc = t.widget<CirculationIcon>(find.descendant(
+        of: find.byKey(const ValueKey('dock-circulation-indicator')),
+        matching: find.byType(CirculationIcon)));
+    expect(recirc.color, s.accent);
+    final power = t.widget<DesignIcon>(find.descendant(
+        of: find.byKey(const ValueKey('climate-power')),
+        matching: find.byType(DesignIcon)));
+    expect(power.color, s.accent);
+    final flower = t.widget<OemClimateIcon>(
+        find.byKey(const ValueKey('dock-fan-flower')));
+    expect(flower.color, s.accent);
+    final litFanBar = (t
+            .widget<Container>(find.byKey(const ValueKey('dock-fan-segment-1')))
+            .decoration! as BoxDecoration)
+        .color;
+    expect(litFanBar, s.accent.withValues(alpha: .9));
+
+    await t.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await gateway.dispose();
+    t.view.resetPhysicalSize();
+    t.view.resetDevicePixelRatio();
   });
 }

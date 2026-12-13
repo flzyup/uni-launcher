@@ -518,12 +518,16 @@ void main() {
             host(DockMusicToolbarBlock(controller: c), a: c.appearance)));
     expect(find.text('进度动效'), findsOneWidget);
     expect(find.text('动效样式'), findsOneWidget);
-    expect(find.byKey(const ValueKey('dock-music-progress-preview')),
+    expect(find.byKey(const ValueKey('dock-music-progress-style-meniscusLens')),
         findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-music-progress-preview')),
+        findsNothing);
     await t.tap(find.byKey(const ValueKey('dock-music-progress-switch')));
     await t.pumpAndSettle();
     expect(c.appearance.dockMusicProgressBackground, isFalse);
     expect(find.text('动效样式'), findsNothing);
+    expect(find.byKey(const ValueKey('dock-music-progress-style-meniscusLens')),
+        findsNothing);
     expect(find.byKey(const ValueKey('dock-music-progress-preview')),
         findsNothing);
     await c.persist();
@@ -808,6 +812,21 @@ void main() {
     expect(c.focusedCard.value, isNotNull);
     expect(find.byKey(const ValueKey('music-player-vinyl')), findsOneWidget);
     expect(find.byKey(const ValueKey('media-panel-content')), findsNothing);
+
+    // Tapping the dock music info again toggles the music dialog closed.
+    await t.tap(find.byKey(const ValueKey('dock-music-artwork')));
+    await t.pumpAndSettle();
+    expect(c.focusedCard.value, isNull);
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsNothing);
+
+    // Even with no music card on the desktop, tapping toggles the fullscreen dialog.
+    c.cards = c.cards.where((card) => card.type != 'music').toList();
+    await t.tap(find.byKey(const ValueKey('dock-music-artwork')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('dock-music-artwork')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsNothing);
     expect(t.takeException(), isNull);
   });
 }

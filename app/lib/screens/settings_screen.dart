@@ -12,7 +12,6 @@ import '../theme/launcher_theme.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/liquid_press.dart';
 import '../widgets/liquid_material.dart';
-import '../widgets/dock_music_progress_background.dart';
 import '../widgets/scene_background.dart';
 import '../widgets/uni_icon.dart';
 import '../widgets/launcher_dialog.dart';
@@ -391,7 +390,7 @@ class _DockLayoutBlock extends StatelessWidget {
   }
 }
 
-/// 底栏音乐控件：底栏歌词、底栏频谱、进度动效开关，以及开启后的动效样式与预览。
+/// 底栏音乐控件：底栏歌词、底栏频谱、进度动效开关，以及开启后的动效样式。
 class DockMusicToolbarBlock extends StatelessWidget {
   final LauncherController controller;
   const DockMusicToolbarBlock({super.key, required this.controller});
@@ -403,8 +402,6 @@ class DockMusicToolbarBlock extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     final effectiveStyle = a.effectiveDockMusicProgressStyle;
     final autoStyle = a.dockMusicProgressStyleIsAuto;
-    final themeDefault =
-        Appearance.defaultDockMusicProgressStyleForTheme(a.themeStyle);
     final showProgressStyle = a.dockMusicProgressBackground;
     Widget pairDivider() => Container(
         width: 0.75,
@@ -538,15 +535,6 @@ class DockMusicToolbarBlock extends StatelessWidget {
                 ),
               ],
             ]),
-            SizedBox(height: Design.dz(10)),
-            DockMusicProgressPreview(
-              progressStyle: effectiveStyle,
-              badgeLabel: autoStyle
-                  ? '跟随主题默认'
-                  : (effectiveStyle == themeDefault
-                      ? '已选（同默认）'
-                      : '已固定不随主题变'),
-            ),
           ],
         ]));
   }
