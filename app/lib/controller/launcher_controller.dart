@@ -121,6 +121,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 铺满不是另开一页：网格里只渲染这一张卡、铺到整块桌面区域，顶部栏与底栏
   /// 照常显示；退出就回到原来的页面，卡位一个都不动。
   final focusedCard = ValueNotifier<String?>(null);
+  int? _focusReturnPage;
 
   void focusCard(String id) {
     if (settings || editing) return;
@@ -129,20 +130,32 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void unfocusCard() {
-    if (focusedCard.value == null) return;
-    focusedCard.value = null;
+    final returnPage = _focusReturnPage;
+    _focusReturnPage = null;
+    if (focusedCard.value != null) {
+      focusedCard.value = null;
+    }
+    if (returnPage != null && returnPage != page) {
+      final last = editing ? pageCount : (pageCount - 1).clamp(0, 20);
+      final target = returnPage.clamp(minPage, last).toInt();
+      if (target != page) {
+        _setPage(target);
+        unawaited(gateway.setDesktopPage(target).catchError((Object _) {}));
+        notifyListeners();
+      }
+    }
   }
 
-  /// 把音乐卡铺满（卡片被点、或底栏请桌面代开都走这里）。
+  /// 把音乐卡铺满当前屏幕（卡片被点、负一屏歌词被点、或底栏音乐区被点都走这里）。
   ///
-  /// 卡片不在当前页时先翻过去：铺满层是画在那一页的网格里的，页不对就什么都看不到。
-  /// 没有音乐卡时返回 false，调用方自己决定退到什么（桌面退到老的媒体面板）。
-  ///
-  /// [cardId] 必须是**被点的那一张**（2026-11-15 实车反馈）：以前这里固定取
-  /// `cards` 里第一张音乐卡，桌面上有两张时点第 2 页那张会先把桌面翻回第 1 页
-  /// 那张，收起后就停在第一屏 —— 用户说的「每次返回都回首页」。底栏没有具体卡片，
-  /// 才按「当前页的音乐卡 → 第一张」兜底。
-  bool focusMusicCard({String? cardId}) {
+  /// 当用户位于负一屏（`-1`）或没有音乐卡的页面时，保持当前所在页面不动，
+  /// 直接在当前屏上方以叠层方式弹出全屏音乐播放器，避免「先滑回第一屏、返回又回不到原屏」。
+  bool focusMusicCard({String? cardId, bool allowCloseSettings = false}) {
+    if (editing) return false;
+    if (settings) {
+      if (!allowCloseSettings) return false;
+      settings = false;
+    }
     final card = (cardId == null
             ? null
             : cards.where((item) => item.id == cardId).firstOrNull) ??
@@ -151,10 +164,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
             .firstOrNull ??
         cards.where((item) => item.type == 'music').firstOrNull;
     if (card == null) return false;
-    if (card.page != page) {
-      _setPage(card.page);
-      notifyListeners();
-    }
+    _focusReturnPage = null;
     focusCard(card.id);
     return true;
   }
@@ -257,19 +267,103 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  /// 轮播开着时，主题渐变不在轮播池里，点其他壁纸只会改池子、不会换掉当前壁纸。
+  /// 再点一次已经选中的主题渐变，就改用轮播池里的第一张，否则它会一直停在渐变上。
+  void deselectThemeGradient({required bool night, bool clearOverlay = false}) {
+    final current = night ? appearance.nightWallpaper : appearance.wallpaper;
+    if (current != 'gradient') {
+      if (clearOverlay && appearance.wallpaperOverlay) {
+        setAppearance(appearance.copyWith(wallpaperOverlay: false));
+      }
+      return;
+    }
+    final pool = appearance.carouselWallpapers.isNotEmpty
+        ? appearance.carouselWallpapers
+        : wallpaperPresets
+            .where((p) => p.id != 'gradient')
+            .map((p) => p.id)
+            .toList(growable: false);
+    String? nextEntry;
+    for (final entry in pool) {
+      if (entry != 'gradient' && entry.isNotEmpty) {
+        nextEntry = entry;
+        break;
+      }
+    }
+    if (nextEntry == null) return;
+    final isPreset = Appearance.presetById(nextEntry) != null;
+    final nextId = isPreset ? nextEntry : 'custom';
+    final nextPath = isPreset ? '' : nextEntry;
+    if (night) {
+      setAppearance(appearance.copyWith(
+        nightWallpaper: nextId,
+        nightWallpaperPath:
+            isPreset ? appearance.nightWallpaperPath : nextPath,
+        wallpaperOverlay: clearOverlay ? false : null,
+      ));
+    } else {
+      setAppearance(appearance.copyWith(
+        wallpaper: nextId,
+        wallpaperPath: isPreset ? appearance.wallpaperPath : nextPath,
+        wallpaperOverlay: clearOverlay ? false : null,
+      ));
+    }
+  }
+
   /// 切换轮播壁纸池中的单张或多张壁纸（支持系统预设 ID 或本地壁纸路径）。
-  void toggleCarouselWallpaper(String entry) {
+  /// 加入新壁纸时立即生效该壁纸并重置轮播计时；移除当前正在显示的壁纸时切到池内下一张。
+  void toggleCarouselWallpaper(String entry, {bool? night}) {
     final trimmed = entry.trim();
     if (trimmed.isEmpty || trimmed == 'gradient' || trimmed.length > 1024) {
       return;
     }
+    final editNight = night ??
+        (appearance.dualWallpaper &&
+            appearance.isDark(native.value['dark'] == true));
+    final slotId = editNight ? appearance.nightWallpaper : appearance.wallpaper;
+    final slotPath =
+        editNight ? appearance.nightWallpaperPath : appearance.wallpaperPath;
+    final currentKey = slotId == 'custom' ? slotPath : slotId;
+
     final next = List<String>.of(appearance.carouselWallpapers);
+    String? applyEntry;
     if (next.contains(trimmed)) {
       next.remove(trimmed);
+      if (currentKey == trimmed) {
+        if (next.isNotEmpty) {
+          applyEntry = next.first;
+        } else {
+          applyEntry = wallpaperPresets
+              .where((p) => p.id != 'gradient' && p.id != trimmed)
+              .map((p) => p.id)
+              .firstOrNull;
+        }
+      }
     } else if (next.length < 24) {
       next.add(trimmed);
+      applyEntry = trimmed;
     }
-    setAppearance(appearance.copyWith(carouselWallpapers: next));
+
+    var updated = appearance.copyWith(carouselWallpapers: next);
+    if (applyEntry != null) {
+      final isPreset = Appearance.presetById(applyEntry) != null;
+      final nextId = isPreset ? applyEntry : 'custom';
+      final nextPath = isPreset ? '' : applyEntry;
+      updated = editNight
+          ? updated.copyWith(
+              nightWallpaper: nextId,
+              nightWallpaperPath:
+                  isPreset ? updated.nightWallpaperPath : nextPath,
+            )
+          : updated.copyWith(
+              wallpaper: nextId,
+              wallpaperPath: isPreset ? updated.wallpaperPath : nextPath,
+            );
+    }
+    setAppearance(updated);
+    if (applyEntry != null) {
+      _syncWallpaperCarousel();
+    }
   }
 
   /// 清空自定义轮播壁纸池（恢复默认轮播全部内置预设壁纸）。
@@ -348,7 +442,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
           .onOpenSettings((tab) => openSettings(tab: tab));
       (gateway as AndroidGateway).onHostRebound(_hostRebound);
       // 底栏引擎没有桌面，点音乐只能请这一侧代开：原生转一条 focus-music-card 过来。
-      (gateway as AndroidGateway).onFocusMusicCard(focusMusicCard);
+      (gateway as AndroidGateway)
+          .onFocusMusicCard(() => focusMusicCard(allowCloseSettings: true));
       (gateway as AndroidGateway)
           .onOpenRecents(() => onOpenRecentsRequested?.call());
     }
@@ -424,8 +519,21 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     }
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      appearance = Appearance.fromJson(
+      final keptGuideSeen = appearance.minusOneGuideSeen;
+      final loaded = Appearance.fromJson(
           Map<String, dynamic>.from(data['preferences'] ?? {}));
+      // bootstrap 可能带着跳过引导之前的那份设计。内存里已经看过，不能被旧包清掉。
+      final restoredSeen = keptGuideSeen && !loaded.minusOneGuideSeen;
+      appearance = restoredSeen
+          ? loaded.copyWith(minusOneGuideSeen: true)
+          : loaded;
+      if (appearance.minusOneGuideSeen && minusOneGuideVisible) {
+        minusOneGuideVisible = false;
+        minusOneGuideStep = 0;
+        final shouldExitEdit = _guideEnteredEdit;
+        _guideEnteredEdit = false;
+        if (shouldExitEdit && editing) cancelEdit();
+      }
       ambientLight = AmbientLightSettings.fromJson(
           Map<String, dynamic>.from(data['ambientLight'] ?? {}));
       minusOne = MinusOneConfig.fromJson(data['minusOne']);
@@ -462,6 +570,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
             _normalizeShortcutApps(fromCards ?? fromMinusOne ?? const []);
       }
       _syncSharedShortcuts(resolvedShortcuts);
+      if (restoredSeen) unawaited(persist());
     } catch (_) {
       message = '旧布局无法读取，已恢复默认卡片';
       UniLog.w(UniLogTags.app, '旧布局无法读取，已恢复默认卡片');
@@ -545,6 +654,22 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void setMinusOneCenterMode(MinusOneCenterMode mode, {bool persistNow = false}) {
     if (minusOne.centerMode == mode) return;
     minusOne = minusOne.copyWith(centerMode: mode);
+    notifyListeners();
+    if (persistNow || !editing) persist();
+  }
+
+  void setMinusOneLyricStyle(MinusOneLyricStyle style,
+      {bool persistNow = false}) {
+    if (minusOne.lyricStyle == style) return;
+    minusOne = minusOne.copyWith(lyricStyle: style);
+    notifyListeners();
+    if (persistNow || !editing) persist();
+  }
+
+  void setMinusOneLyricSpectrumBackdrop(bool enabled,
+      {bool persistNow = false}) {
+    if (minusOne.lyricSpectrumBackdrop == enabled) return;
+    minusOne = minusOne.copyWith(lyricSpectrumBackdrop: enabled);
     notifyListeners();
     if (persistNow || !editing) persist();
   }
@@ -1174,6 +1299,22 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Live slider preview: applies settings to the head unit without triggering
+  /// full-app rebuilds or disk writes on every drag tick.
+  void previewAmbientLight(AmbientLightSettings next) {
+    if (next == ambientLight) return;
+    ambientLight = next;
+    if (drivesAmbientLight) {
+      unawaited(AmbientLightService.shared.applySettings(next));
+    }
+  }
+
+  /// Persists and broadcasts the final ambient light settings once slider drag ends.
+  void finishAmbientLightChange() {
+    notifyListeners();
+    persist();
+  }
+
   /// Pushes the stored settings to the head unit channel and reads its
   /// capability back.
   void _syncAmbientLight() {
@@ -1228,6 +1369,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     settings = false;
     // 铺满的音乐卡也是压在桌面上的一层：HOME 是「回桌面」，它必须一起收掉，
     // 否则回到第一屏还盖着那张卡（`settings` 的 setter 只在进设置时清）。
+    if (resetPage) _focusReturnPage = null;
     unfocusCard();
     if (resetPage) {
       // 全部应用页、最近任务、媒体/空调这类面板是压在桌面上的路由或全局底栏的
@@ -1304,6 +1446,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     final last = editing ? pageCount : (pageCount - 1).clamp(0, 20);
     final target = value.clamp(minPage, last).toInt(), request = ++_pageRequest;
     if (target == page) return;
+    _focusReturnPage = null;
     unfocusCard();
     // Page selection is intentionally a small one-way platform call. Sending
     // it through the general action channel publishes a complete vehicle
@@ -1341,6 +1484,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   void beginEdit() {
     if (editing) return;
+    _focusReturnPage = null;
     unfocusCard();
     minusOneOverlaysHidden = false;
     _backup = List.of(cards);

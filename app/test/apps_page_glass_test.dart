@@ -77,10 +77,9 @@ void main() {
           findsNothing,
           reason: '整页不做磨砂，壁纸要看得清');
 
-      // 内层面板不再画第二张玻璃卡（否则两层实底叠加，桌面又没了），
-      // 只留和设置页 `SettingBlock` 同一档的淡块：网格区要浮在整页底上。
+      // 外层整页玻璃已经带边框。内层不再画第二张面板，筛选和网格直接铺在外层里。
       expect(t.widget(find.byKey(const ValueKey('apps-panel'))),
-          isNot(isA<GlassSurface>()));
+          isA<Padding>());
 
       // 页面底板也不能是实色。
       final page = t.widget<Scaffold>(find
@@ -93,7 +92,26 @@ void main() {
     });
   }
 
-  testWidgets('经典皮肤保持原样：不套整页玻璃，route 仍不透明', (t) async {
+  testWidgets('液态玻璃全部应用只有外层一块面板', (t) async {
+    final (c, _) = await setup(
+        t,
+        const Appearance(
+            mode: 'dark', themeStyle: 'blueGlass', wallpaper: 'coastal'));
+    await openApps(t, c);
+
+    final material = t.widget<GlassSurface>(
+        find.byKey(const ValueKey('apps-page-material')));
+    expect(material.sheet, isTrue);
+    expect(t.widget(find.byKey(const ValueKey('apps-panel'))), isA<Padding>());
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('apps-panel')),
+            matching: find.byType(GlassSurface)),
+        findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('经典皮肤不套整页玻璃，底栏仍留在页面下面', (t) async {
     final (c, _) = await setup(
         t, const Appearance(mode: 'dark', themeStyle: 'classic'));
     await openApps(t, c);
@@ -101,7 +119,10 @@ void main() {
     expect(find.byKey(const ValueKey('apps-page-material')), findsNothing);
     final route =
         ModalRoute.of(t.element(find.byKey(const ValueKey('apps-panel'))))!;
-    expect(route.opaque, isTrue);
+    // 内容区自己铺实色底；route 必须透出底栏那一截，否则底栏被整页盖住。
+    expect(route.opaque, isFalse);
+    expect(find.byKey(const ValueKey('bottom-dock')).hitTestable(),
+        findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

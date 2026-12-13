@@ -21,6 +21,7 @@ import 'package:uni_launcher/widgets/lyrics_view.dart';
 import 'package:uni_launcher/widgets/liquid_material.dart';
 import 'fake_gateway.dart';
 import 'package:uni_launcher/widgets/recent_tasks_panel.dart';
+import 'package:uni_launcher/widgets/scene_background.dart';
 import 'package:uni_launcher/widgets/desktop.dart';
 import 'package:uni_launcher/widgets/editable_card.dart';
 
@@ -217,6 +218,11 @@ void main() {
                 height: 984,
                 child: RecentTasksPanel(controller: c)))));
     await t.pumpAndSettle();
+    final page = t.widget<GlassSurface>(
+        find.byKey(const ValueKey('recents-page-material')));
+    expect(page.sheet, isTrue, reason: '最近任务与全部应用同为整页玻璃');
+    expect(page.page, isFalse);
+    expect(find.byType(SceneBackground), findsOneWidget);
     expect(find.text('已用 2.00 GB / 4.00 GB'), findsOneWidget);
     expect(find.text('测试播放器'), findsOneWidget);
     expect(find.text('自选导航'), findsOneWidget);
@@ -403,6 +409,14 @@ void main() {
     await t.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
     await t.pumpAndSettle();
     expect(find.byTooltip('关闭车辆信息'), findsOneWidget);
+    final closeBottom = t.getRect(find.byTooltip('关闭车辆信息')).bottom;
+    expect(find.text('同步中'), findsNothing);
+    for (final e in find.text('未连接').evaluate()) {
+      expect(t.getRect(find.byWidget(e.widget)).top, greaterThan(closeBottom));
+    }
+    g.stream.add({'vehicle': {'connected': true}});
+    await t.pump();
+    expect(find.text('同步中'), findsNothing);
     await t.tap(find.byTooltip('关闭车辆信息'));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('uni-menu')));
@@ -1011,7 +1025,7 @@ void main() {
   });
 
   testWidgets(
-      'applications page filters system apps and puts filters above grid',
+      'applications page lists system apps and keeps filters above the grid',
       (t) async {
     final (c, g) = await setup(t);
     (g.state['apps'] as List).addAll(<Map<String, dynamic>>[
@@ -1042,34 +1056,30 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('all-apps')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('apps-show-system')), findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byKey(const ValueKey('apps-show-system')),
-            matching: find.byType(DesignToggle)),
-        findsOneWidget);
+    expect(find.byKey(const ValueKey('apps-show-system')), findsNothing);
+    expect(find.text('显示系统应用'), findsNothing);
     expect(find.text('系统应用'), findsOneWidget);
     expect(find.text('com.ecars.mycar.inter'), findsNothing);
-    // 稿子 f6 把筛选从左侧竖列收进面板顶部一行（.ap-tools），网格吃满宽度。
+    // 已启用 / 已禁用在标题栏最右，网格在标题下方并与标题同属整页面板。
     final pills = t.getRect(find.byKey(const ValueKey('apps-enabled')));
     final grid = t.getRect(find.byKey(const ValueKey('apps-enabled-grid')));
+    final title = t.getRect(find.text('全部应用'));
+    expect(pills.left, greaterThan(title.right), reason: '已启用放在标题栏右侧');
+    expect(pills.center.dy, closeTo(title.center.dy, 8));
     expect(pills.bottom, lessThan(grid.top), reason: '筛选条应在网格上方');
-    final panel = t.getRect(find.byKey(const ValueKey('apps-panel')));
-    expect(panel.contains(pills.topLeft), isTrue, reason: '筛选与网格同住一张面板卡');
-    expect(panel.contains(grid.topLeft), isTrue);
-    expect(find.text('长按图标可编辑'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('apps-show-system')));
-    await t.pumpAndSettle();
-    expect(find.text('系统应用'), findsNothing);
-    expect(find.text('com.ecars.mycar.inter'), findsNothing);
-    await t.tap(find.byKey(const ValueKey('apps-show-system')));
-    await t.pumpAndSettle();
+    final page = t.getRect(find.byKey(const ValueKey('apps-page-material')));
+    expect(page.contains(pills.center), isTrue);
+    expect(page.contains(grid.topLeft), isTrue);
+    expect(find.text('长按图标可编辑'), findsNothing);
+    final dock = t.getRect(find.byKey(const ValueKey('bottom-dock')));
+    final sheet = t.getRect(find.byType(Scaffold).last);
+    expect(sheet.bottom, lessThanOrEqualTo(dock.top + 1),
+        reason: '全部应用停在底栏上沿');
+    expect(find.byKey(const ValueKey('bottom-dock')).hitTestable(),
+        findsOneWidget);
     await t.tap(find.byKey(const ValueKey('apps-disabled')));
     await t.pumpAndSettle();
     expect(find.text('已禁用系统应用'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('apps-show-system')));
-    await t.pumpAndSettle();
-    expect(find.text('已禁用系统应用'), findsNothing);
     expect(t.takeException(), isNull);
   });
 
@@ -1100,7 +1110,7 @@ void main() {
       'global panel replacement, close revision, source badge and glass setting',
       (t) async {
     final (c, g) = await setup(t, host: 'global-panel', global: true);
-    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic', glass: true),
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass', glass: true),
         save: false);
     await t.pumpWidget(GlobalPanelApp(controller: c));
     await t.pumpAndSettle();
@@ -1117,26 +1127,15 @@ void main() {
     panel('climate', 1);
     await t.pumpAndSettle();
     expect(find.text('空调与座椅'), findsOneWidget);
-    panel('media', 2);
+    panel('vehicle', 2);
     await t.pumpAndSettle();
     expect(find.text('空调与座椅'), findsNothing);
-    expect(find.text('正在播放'), findsOneWidget);
-    expect(find.text('打开关联播放器'), findsNothing);
-    expect(find.text('测试播放器'), findsOneWidget);
-    expect(t.getCenter(find.byKey(const ValueKey('media-source-entry'))).dy,
-        lessThan(t.getCenter(find.text('曲名')).dy));
-    expect(
-        t.getCenter(find.byKey(const ValueKey('media-transport-controls'))).dx,
-        closeTo(
-            t.getCenter(find.byKey(const ValueKey('media-panel-content'))).dx,
-            .1));
+    expect(find.text('车辆信息'), findsOneWidget);
     expect(find.byType(BackdropFilter), findsWidgets);
     expect(
         g.commands.where((a) => a['action'] == 'dismiss-dock-panel'), isEmpty,
         reason: 'the old route must not close the new panel');
-    await t.tap(find.byKey(const ValueKey('media-source-entry')));
-    expect(g.commands.last['action'], 'launch-player');
-    await t.tap(find.byTooltip('关闭音乐详情'));
+    await t.tap(find.byTooltip('关闭车辆信息'));
     await t.pumpAndSettle();
     expect(g.commands.last['action'], 'dismiss-dock-panel');
     expect(g.commands.last['value'], '2');
@@ -1254,7 +1253,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('card-focus-close')));
     await t.pumpAndSettle();
     expect(c.focusedCard.value, isNull);
-    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic', glass: true),
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass', glass: true),
         save: false);
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('music-info')));

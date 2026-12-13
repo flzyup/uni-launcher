@@ -6,6 +6,7 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 import 'picker_row.dart';
 
 /// Only packages with an installed media capability or an active session.
@@ -28,15 +29,20 @@ List<Map<String, dynamic>> musicAppOptions(Map<String, dynamic> state) {
   ];
 }
 
-Future<void> showMusicPicker(BuildContext context, LauncherController c) async {
-  if (await c.presentGlobalPanel('music-picker') || !context.mounted) return;
+Future<void> showMusicPicker(BuildContext context, LauncherController c,
+    {bool quickSwitch = false}) async {
+  if (!quickSwitch && await c.presentGlobalPanel('music-picker')) return;
+  if (!context.mounted) return;
   final selected = await showLauncherSheet<String>(context,
       title: '选择音乐应用',
       // 与导航选择器同构，取稿子的 600（见 navigation_app_picker.dart 注释）。
       width: Design.px(720),
       compact: true,
       builder: (_) => MusicAppPicker(controller: c));
-  if (selected != null) await c.command('select-player', value: selected);
+  if (selected != null) {
+    await c.command(quickSwitch ? 'switch-online-media-source' : 'select-player',
+        value: selected);
+  }
 }
 
 class MusicAppPicker extends StatefulWidget {
@@ -50,10 +56,19 @@ class _MusicAppPickerState extends State<MusicAppPicker> {
   bool _showAll = false;
 
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<Map<String, dynamic>>(
-          valueListenable: widget.controller.native,
-          builder: (context, state, _) {
+  Widget build(BuildContext context) => NativeSliceBuilder(
+      valueListenable: widget.controller.native,
+      select: (state) {
+        final prefs = state['integrationPreferences'];
+        final media = state['media'];
+        return [
+          prefs is Map ? prefs['mediaPackage'] : null,
+          media is Map ? media['sessions'] : null,
+          state['apps'],
+          state['appNames'],
+        ];
+      },
+      builder: (context, state) {
             final accent = SurfaceStyle.of(context).accent;
             final prefs = state['integrationPreferences'] is Map
                 ? state['integrationPreferences'] as Map
@@ -132,8 +147,8 @@ class _MusicAppPickerState extends State<MusicAppPicker> {
                         onTap: () => setState(() => _showAll = true)),
                   if (apps.isEmpty && !_showAll)
                     const PickerEmpty('未识别到音乐应用；可先打开播放器并授权媒体访问'),
-                  const PickerFoot('切换后音乐卡片与控制同步跟随；'
-                      '默认应用在「设置 · 导航与媒体」修改。')
+                  const PickerFoot('切换后音乐卡片及控制同步跟随；'
+                      '默认应用在「设置 · 应用设置」修改。')
                 ]);
           });
 }

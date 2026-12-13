@@ -13,17 +13,12 @@ import 'uni_icon.dart';
 /// 壁纸库（eclipse 设计稿 f28）：独立网格屏，替代「外观与壁纸」里那条内联横排。
 ///
 /// 数据全部走源码既有链路：`Appearance.wallpaper` / `wallpaperPresets` /
-/// `gateway.pickWallpaper()`，点一下就应用（与内联横排同一行为，不做二次确认）。
-///
-/// 设计稿里有、源码暂时接不上的三处，一律按「看得见但不假装能用」处理：
-///   · 动态壁纸开关 —— 原车没有动态壁纸接口，置灰并写明原因；
-///   · 「动态」分类 —— 0 张，空态提示；
-///   · 长按删除本地图片 —— 无删除接口，不做手势，只在页脚注明。
+/// `gateway.pickWallpaper()`。轮播关闭时点一下就设为当前壁纸；轮播开启时
+/// 点一下加入或移出轮播池。长按删除本地图片没有接口，不做这个手势。
 Future<void> showWallpaperLibrary(
   BuildContext context,
-  LauncherController controller, {
-  bool initialCarouselPick = false,
-}) =>
+  LauncherController controller,
+) =>
     showLauncherSheet<void>(
       context,
       title: '壁纸库',
@@ -32,10 +27,7 @@ Future<void> showWallpaperLibrary(
       width: Design.px(1440),
       glowType: 'clockWeather',
       titleWidget: _LibraryHeader(controller: controller),
-      builder: (context) => _WallpaperLibrary(
-        controller: controller,
-        initialCarouselPick: initialCarouselPick,
-      ),
+      builder: (context) => _WallpaperLibrary(controller: controller),
     );
 
 class _LibraryHeader extends StatelessWidget {
@@ -66,7 +58,7 @@ class _LibraryHeader extends StatelessWidget {
   }
 }
 
-/// 壁纸库的条目清单：主题渐变 + 六个系统预设 + 本地图片入口。
+/// 壁纸库的条目清单：矢量动态预设在最前，静态预设居中，主题渐变紧邻本地图片之前。
 List<_WallpaperItem> _buildItems(Appearance a) {
   final customPaths = <String>{
     for (final entry in a.carouselWallpapers)
@@ -81,8 +73,9 @@ List<_WallpaperItem> _buildItems(Appearance a) {
         name: preset.name,
         category: preset.id == 'gradient'
             ? _Category.gradient
-            : _Category.system,
+            : (preset.dynamic ? _Category.dynamic : _Category.system),
         carouselEntry: preset.id == 'gradient' ? null : preset.id,
+        isDynamic: preset.dynamic,
       ),
     for (var i = 0; i < customPaths.length; i++)
       _WallpaperItem(
@@ -105,29 +98,27 @@ String _basenameOf(String path, int index) {
   return clean.length > 14 ? '${clean.substring(0, 14)}…' : clean;
 }
 
-enum _Category { gradient, system, local, dynamic }
+enum _Category { gradient, system, dynamic, local }
 
 class _WallpaperItem {
   final String id, name;
   final _Category category;
   final String? customPath;
   final String? carouselEntry;
+  final bool isDynamic;
   const _WallpaperItem({
     required this.id,
     required this.name,
     required this.category,
     this.customPath,
     this.carouselEntry,
+    this.isDynamic = false,
   });
 }
 
 class _WallpaperLibrary extends StatefulWidget {
   final LauncherController controller;
-  final bool initialCarouselPick;
-  const _WallpaperLibrary({
-    required this.controller,
-    this.initialCarouselPick = false,
-  });
+  const _WallpaperLibrary({required this.controller});
   @override
   State<_WallpaperLibrary> createState() => _WallpaperLibraryState();
 }
@@ -135,16 +126,13 @@ class _WallpaperLibrary extends StatefulWidget {
 class _WallpaperLibraryState extends State<_WallpaperLibrary> {
   _Category? _filter;
   bool _editingNight = false;
-  late bool _carouselPickMode = widget.initialCarouselPick;
 
   List<_WallpaperItem> _allFor(Appearance a) => _buildItems(a);
 
-  List<_WallpaperItem> _visibleFor(Appearance a) {
-    final all = _allFor(a);
-    return _filter == null
-        ? all
-        : all.where((item) => item.category == _filter).toList();
-  }
+  List<_WallpaperItem> _visibleFrom(List<_WallpaperItem> all) =>
+      _filter == null
+          ? all
+          : all.where((item) => item.category == _filter).toList();
 
   Future<void> _pickLocal() async {
     final c = widget.controller;
@@ -186,7 +174,8 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
         listenable: widget.controller,
         builder: (context, _) {
           final a = widget.controller.appearance;
-          final items = _visibleFor(a);
+          final all = _allFor(a);
+          final items = _visibleFrom(all);
           return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -196,10 +185,8 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _dualAndCarouselRow(s),
-                        SizedBox(height: Design.px(14)),
-                        _dynamicRow(s),
                         SizedBox(height: Design.px(16)),
-                        _tabs(s, a),
+                        _tabs(s, all),
                         SizedBox(height: Design.px(20)),
                         if (items.isEmpty)
                           _emptyState(s)
@@ -275,17 +262,26 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
             Text('叠加主题渐变',
                 style: TextStyle(
                     fontSize: Design.px(17),
-                    color: a.wallpaper == 'gradient'
-                        ? s.muted
-                        : s.text.withValues(alpha: .85))),
+                    color: s.text.withValues(alpha: .85))),
             SizedBox(width: Design.px(10)),
             DesignSwitch(
                 key: const ValueKey('wallpaper-overlay'),
-                value: a.wallpaper == 'gradient' ? true : a.wallpaperOverlay,
-                onChanged: a.wallpaper == 'gradient'
-                    ? null
-                    : (value) =>
-                        c.setAppearance(a.copyWith(wallpaperOverlay: value))),
+                value: (a.dualWallpaper && _editingNight
+                        ? a.nightWallpaper
+                        : a.wallpaper) ==
+                    'gradient'
+                    ? true
+                    : a.wallpaperOverlay,
+                onChanged: (value) {
+                  final night = a.dualWallpaper && _editingNight;
+                  final slot =
+                      night ? a.nightWallpaper : a.wallpaper;
+                  if (!value && slot == 'gradient') {
+                    c.deselectThemeGradient(night: night, clearOverlay: true);
+                    return;
+                  }
+                  c.setAppearance(a.copyWith(wallpaperOverlay: value));
+                }),
           ]),
           SizedBox(height: Design.px(12)),
           Row(children: [
@@ -352,23 +348,12 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
               ),
             ],
             const Spacer(),
-            ChoiceButton(
-              key: const ValueKey('wallpaper-carousel-pick-mode'),
-              kind: ChoiceKind.tinted,
-              height: 34,
-              shrink: true,
-              selected: _carouselPickMode,
-              onPressed: () =>
-                  setState(() => _carouselPickMode = !_carouselPickMode),
-              child: Text(
-                _carouselPickMode
-                    ? '完成轮播选图（已选 $selectedCount 张）'
-                    : (selectedCount > 0
-                        ? '选择轮播壁纸（已选 $selectedCount 张）'
-                        : '选择轮播壁纸（默认全部）'),
-                style: TextStyle(fontSize: Design.px(14)),
+            if (a.wallpaperCarousel)
+              Text(
+                selectedCount > 0 ? '已选 $selectedCount 张' : '点按壁纸加入轮播',
+                key: const ValueKey('wallpaper-carousel-count'),
+                style: TextStyle(fontSize: Design.px(14), color: s.muted),
               ),
-            ),
             if (selectedCount > 0) ...[
               SizedBox(width: Design.px(10)),
               DesignTextAction(
@@ -384,23 +369,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
     );
   }
 
-  Widget _dynamicRow(SurfaceStyle s) => Row(children: [
-        Text('动态壁纸',
-            style: TextStyle(fontSize: Design.px(20), color: s.text)),
-        SizedBox(width: Design.px(14)),
-        // 原车没有动态壁纸订阅接口，开关置灰但不隐藏：让人知道这一版没有。
-        DesignSwitch(
-            key: const ValueKey('wallpaper-dynamic-switch'),
-            value: false,
-            onChanged: null),
-        SizedBox(width: Design.px(10)),
-        Expanded(
-            child: Text('待接入 · 原车未提供动态壁纸接口',
-                style: TextStyle(fontSize: Design.px(16), color: s.muted))),
-      ]);
-
-  Widget _tabs(SurfaceStyle s, Appearance a) {
-    final all = _allFor(a);
+  Widget _tabs(SurfaceStyle s, List<_WallpaperItem> all) {
     Widget tab(String label, _Category? filter, int count) {
       final selected = _filter == filter;
       final fg = ChoiceButton.foregroundOf(s, ChoiceKind.tinted, selected);
@@ -426,10 +395,9 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
         : all.where((i) => i.category == filter).length;
     return Wrap(spacing: Design.px(10), runSpacing: Design.px(10), children: [
       tab('全部', null, countOf(null)),
-      tab('系统', _Category.system, countOf(_Category.system)),
+      tab('静态', _Category.system, countOf(_Category.system)),
+      tab('动态', _Category.dynamic, countOf(_Category.dynamic)),
       tab('我的图片', _Category.local, countOf(_Category.local)),
-      // 动态壁纸暂无数据源，入口保留但计数为 0。
-      tab('动态', _Category.dynamic, 0),
     ]);
   }
 
@@ -442,10 +410,8 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         UniIcon('camera', size: Design.px(38), color: s.muted),
         SizedBox(height: Design.px(14)),
-        Text('动态壁纸待接入', style: TextStyle(fontSize: Design.px(20), color: s.text)),
-        SizedBox(height: Design.px(8)),
-        Text('原车没有动态壁纸数据源，这一分类暂时为空',
-            style: TextStyle(fontSize: Design.px(16), color: s.muted)),
+        Text('这一分类暂时没有壁纸',
+            style: TextStyle(fontSize: Design.px(20), color: s.text)),
       ]));
 
   Widget _tile(_WallpaperItem item, SurfaceStyle s) {
@@ -467,9 +433,9 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
         ? -1
         : a.carouselWallpapers.indexOf(carouselEntry);
     final inCarousel = carouselIndex >= 0;
-    final showCarouselBadge = carouselEntry != null &&
-        (_carouselPickMode || a.wallpaperCarousel || inCarousel);
-    final highlighted = _carouselPickMode ? inCarousel : selected;
+    final pickingCarousel = a.wallpaperCarousel && carouselEntry != null;
+    final showCarouselBadge = pickingCarousel && inCarousel;
+    final highlighted = pickingCarousel ? inCarousel : selected;
 
     void applyTile() {
       if (isImportEntry) {
@@ -509,17 +475,29 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                 width: highlighted ? Design.px(2) : 1)),
         child: InkWell(
             key: ValueKey('library-wallpaper-${item.id}'),
-            onTap: _carouselPickMode && carouselEntry != null
-                ? () => c.toggleCarouselWallpaper(carouselEntry)
-                : applyTile,
+            onTap: () {
+              final entry = carouselEntry;
+              if (item.id == 'gradient' &&
+                  a.wallpaperCarousel &&
+                  slotId == 'gradient') {
+                c.deselectThemeGradient(night: editNight);
+                return;
+              }
+              if (a.wallpaperCarousel && entry != null) {
+                c.toggleCarouselWallpaper(entry, night: editNight);
+              } else {
+                applyTile();
+              }
+            },
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               AspectRatio(
                   aspectRatio: 16 / 9,
                   child: Stack(fit: StackFit.expand, children: [
                     if (!isImportEntry || hasCustom)
                       SceneBackground(
-                          wallpaperCacheWidth: 360,
+                          wallpaperCacheWidth: 280,
                           animateWallpaper: false,
+                          measureBrightness: false,
                           appearance: customPath != null
                               ? a.copyWith(
                                   dualWallpaper: false,
@@ -542,47 +520,29 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                         alignment: Alignment.topLeft,
                         child: Padding(
                           padding: EdgeInsets.all(Design.px(7)),
-                          child: GestureDetector(
-                            key: ValueKey('carousel-toggle-${item.id}'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => c.toggleCarouselWallpaper(carouselEntry),
-                            child: Container(
-                              width: Design.px(26),
-                              height: Design.px(26),
-                              decoration: BoxDecoration(
-                                color: inCarousel
-                                    ? s.accent
-                                    : const Color(0x990A121E),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: inCarousel
-                                      ? s.accent
-                                      : Colors.white.withValues(alpha: .65),
-                                  width: 1.5,
+                          child: Container(
+                            key: ValueKey('carousel-order-${item.id}'),
+                            width: Design.px(26),
+                            height: Design.px(26),
+                            decoration: BoxDecoration(
+                              color: s.accent,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Center(
+                              child: Text(
+                                '${carouselIndex + 1}',
+                                style: TextStyle(
+                                  fontSize: Design.px(12.5),
+                                  fontWeight: FontWeight.w700,
+                                  color: s.accentText,
+                                  height: 1,
                                 ),
-                              ),
-                              child: Center(
-                                child: inCarousel
-                                    ? Text(
-                                        '${carouselIndex + 1}',
-                                        style: TextStyle(
-                                          fontSize: Design.px(12.5),
-                                          fontWeight: FontWeight.w700,
-                                          color: s.accentText,
-                                          height: 1,
-                                        ),
-                                      )
-                                    : Icon(
-                                        Icons.add,
-                                        size: Design.px(15),
-                                        color: Colors.white,
-                                      ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    if (selected && !_carouselPickMode)
+                    if (selected && !a.wallpaperCarousel)
                       Align(
                           alignment: Alignment.topRight,
                           child: Padding(
@@ -595,7 +555,32 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                                   child: Center(
                                       child: UniIcon('check',
                                           size: Design.px(15),
-                                          color: s.accentText)))))
+                                          color: s.accentText))))),
+                    if (item.isDynamic)
+                      Align(
+                          alignment: Alignment.bottomRight,
+                          child: Padding(
+                              padding: EdgeInsets.all(Design.px(7)),
+                              child: Container(
+                                  key: ValueKey(
+                                      'wallpaper-dynamic-badge-${item.id}'),
+                                  width: Design.px(26),
+                                  height: Design.px(26),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xA609101C),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color:
+                                          Colors.white.withValues(alpha: .36),
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Center(
+                                      child: Icon(
+                                    Icons.motion_photos_on_rounded,
+                                    size: Design.px(15),
+                                    color: Colors.white,
+                                  )))))
                   ])),
               SizedBox(
                   height: Design.px(38),
@@ -617,7 +602,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
         SizedBox(width: Design.px(16)),
         Expanded(
             child: Text(
-                '支持选择单张或多张壁纸加入轮播，导入的本地图片会自动加入轮播池',
+                '支持静态与动态壁纸自由加入轮播，导入的本地图片会自动加入轮播池',
                 style: TextStyle(fontSize: Design.px(16), color: s.muted))),
       ]);
 }

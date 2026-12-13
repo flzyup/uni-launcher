@@ -3,6 +3,7 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
+import 'native_slice_builder.dart';
 
 /// Raw candidate values are read only and intentionally do not imply door state.
 class BodyDiagnostics extends StatelessWidget {
@@ -17,10 +18,14 @@ class BodyDiagnostics extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<Map<String, dynamic>>(
+  Widget build(BuildContext context) => NativeSliceBuilder(
           valueListenable: controller.native,
-          builder: (context, native, _) {
+          select: (native) {
+            final veh = native['vehicle'];
+            final vMap = veh is Map ? veh : null;
+            return [vMap?['connected'], vMap?['bodyProbe']];
+          },
+          builder: (context, native) {
             final s = SurfaceStyle.of(context);
             final vehicle =
                 native['vehicle'] is Map ? native['vehicle'] as Map : const {};

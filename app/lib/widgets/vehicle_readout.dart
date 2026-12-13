@@ -4,6 +4,7 @@ import '../model/vehicle_data.dart';
 import '../model/vehicle_card_data.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import 'glass_surface.dart';
 import 'tap_feedback.dart';
 
 /// 设计稿 `#f29`（`theme-styles/eclipse/simulator.html`）：1466×760 的只读
@@ -26,7 +27,6 @@ class VehicleReadout extends StatelessWidget {
     final s = SurfaceStyle.of(context), ink = s.text;
     final vehicle =
         native['vehicle'] is Map ? native['vehicle'] as Map : const {};
-    final connected = vehicle['connected'] == true;
     final powertrain = detectPowertrain(native);
     final isIce = powertrain == PowertrainType.ice;
 
@@ -204,45 +204,16 @@ class VehicleReadout extends StatelessWidget {
               ])
             ]),
             const Spacer(),
-            Container(
-                height: Design.dz(30),
-                padding: EdgeInsets.symmetric(horizontal: Design.dz(13)),
-                decoration: BoxDecoration(
-                    color: ink.withValues(alpha: .04),
-                    border: Border.all(color: ink.withValues(alpha: .07)),
-                    borderRadius: BorderRadius.circular(Design.dz(9))),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  dot(s.accent.withValues(alpha: .9), size: 5),
-                  SizedBox(width: Design.dz(7)),
-                  Text(connected ? '同步中' : '未连接',
-                      style: TextStyle(
-                          fontSize: Design.dz(11.5),
-                          color: ink.withValues(alpha: .5)))
-                ])),
-            SizedBox(width: Design.dz(14)),
-            Tooltip(
-                message: '关闭车辆信息',
-                child: Semantics(
-                    button: true,
-                    label: '关闭车辆信息',
-                    child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          tapFeedback();
-                          Navigator.pop(context);
-                        },
-                        child: Container(
-                            width: Design.dz(44),
-                            height: Design.dz(44),
-                            decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: ink.withValues(alpha: .06),
-                                border: Border.all(
-                                    color: ink.withValues(alpha: .09))),
-                            child: Center(
-                                child: Icon(Icons.close,
-                                    size: Design.dz(17),
-                                    color: ink.withValues(alpha: .70)))))))
+            IconAction(
+                icon: Icons.close,
+                label: '关闭车辆信息',
+                size: Design.dz(44),
+                iconSize: Design.dz(20.5),
+                soft: true,
+                onTap: () {
+                  tapFeedback();
+                  Navigator.pop(context);
+                }),
           ])),
 
       // ── 主体 ───────────────────────────────────────────────
@@ -362,10 +333,10 @@ class VehicleReadout extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
-                                child: group(isIce ? '燃油' : '能量', s.accent, [
+                                child: group(isIce ? '燃油' : '能量', s.tintedText, [
                               if (isIce) ...[
                                 row('剩余油量', read('fuelLiters', decimals: 1),
-                                    unit: 'L', color: s.accent),
+                                    unit: 'L', color: s.tintedText),
                                 row('油箱容积', vehicle['fuelCapacity'] is num
                                     ? '${(vehicle['fuelCapacity'] as num).toStringAsFixed(0)}'
                                     : read('fuelPercent', decimals: 0),
@@ -376,7 +347,7 @@ class VehicleReadout extends StatelessWidget {
                                     unit: 'µg/m³')
                               ] else ...[
                                 row('动力电池', read('batteryPercent', decimals: 0),
-                                    unit: '%', color: s.accent),
+                                    unit: '%', color: s.tintedText),
                                 row('电池温度', read('batteryTemp', decimals: 0),
                                     unit: '°C'),
                                 row('剩余续航', read('range', decimals: 0),

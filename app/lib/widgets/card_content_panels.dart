@@ -1,30 +1,66 @@
 part of 'card_content.dart';
 
+final _activeAppsRoutes = Expando<ModalRoute<void>>('activeAppsRoutes');
+bool _openingAppsPanel = false;
+
+void _closeAppsRoute(NavigatorState nav, ModalRoute<void> route) {
+  if (!route.isActive) return;
+  if (route.isCurrent) {
+    nav.pop();
+    return;
+  }
+  nav.popUntil((r) => r == route);
+  if (route.isCurrent) nav.pop();
+}
+
+/// Closes any in-app `_AppsPageRoute` currently active on [nav].
+void dismissAppsPanel(NavigatorState nav) {
+  final active = _activeAppsRoutes[nav];
+  if (active != null && active.isActive) {
+    _closeAppsRoute(nav, active);
+  }
+}
+
 Future<void> showAppsPanel(BuildContext context, LauncherController c) async {
-  if (await c.presentGlobalPanel('apps') || !context.mounted) return;
-  final dock = DockWindowScope.of(context);
-  final s = SurfaceStyle.of(context);
-  // 玻璃皮肤和暗夜都靠「采样下层」出效果：route 一旦不透明，桌面就整片不绘制，
-  // 玻璃没有东西可采，只剩一块实色底（暗夜之前就是这样变成灰板的）。
-  // 整页一律透：外观里的「玻璃」开关管的是模糊强度，不该把桌面重新挡住。
-  final glassy = s.liquidGlass || s.nocturne;
-  final route = Navigator.of(context).push(PageRouteBuilder<void>(
-      opaque: !glassy,
-      pageBuilder: (_, __, ___) =>
-          RepaintBoundary(child: _AppsPage(controller: c)),
-      transitionDuration: const Duration(milliseconds: 150),
-      reverseTransitionDuration: const Duration(milliseconds: 130),
-      transitionsBuilder: (_, animation, __, child) => FadeTransition(
-          opacity: CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-              reverseCurve: Curves.easeInCubic),
-          child: child)));
+  final nav = Navigator.of(context);
+  final active = _activeAppsRoutes[nav];
+  if (active != null && active.isActive) {
+    _closeAppsRoute(nav, active);
+    return;
+  }
+  if (_openingAppsPanel) return;
+  _openingAppsPanel = true;
+  NavigatorState? pushedNav;
+  _AppsPageRoute? pageRoute;
+  Future<void>? routeFuture;
+  DockWindowScope? dock;
+  try {
+    if (await c.presentGlobalPanel('apps') || !context.mounted) return;
+    pushedNav = Navigator.of(context);
+    final existing = _activeAppsRoutes[pushedNav];
+    if (existing != null && existing.isActive) {
+      _closeAppsRoute(pushedNav, existing);
+      return;
+    }
+    dismissFallbackRecents(pushedNav);
+    dock = DockWindowScope.of(context);
+    // 底栏要留在这一页下面：route 不透明的话，底下那一截底栏根本不会画出来。
+    // 模态遮罩默认铺满整屏，会把让出来的底栏点击吃掉，所以遮罩也要挖掉同一截。
+    pageRoute =
+        _AppsPageRoute(child: RepaintBoundary(child: _AppsPage(controller: c)));
+    _activeAppsRoutes[pushedNav] = pageRoute;
+    routeFuture = pushedNav.push(pageRoute);
+  } finally {
+    _openingAppsPanel = false;
+  }
   if (dock?.onPresented != null) {
     await WidgetsBinding.instance.endOfFrame;
     if (context.mounted) await dock!.onPresented!();
   }
-  await route;
+  await routeFuture;
+  if (identical(_activeAppsRoutes[pushedNav], pageRoute)) {
+    _activeAppsRoutes[pushedNav] = null;
+  }
 }
 
 /// 卡片 / 底栏点进来：把这张音乐卡铺满整页（网格里只剩它一张，顶部栏与底栏照常
@@ -44,31 +80,62 @@ Future<void> showMusicPlayer(BuildContext context, LauncherController c,
     await c.command('focus-music-card');
     return;
   }
-  if (c.focusMusicCard(cardId: cardId)) return;
-  // 一张音乐卡都没有：退回老的媒体面板，至少还能换音源。
-  if (!context.mounted) return;
-  await showMediaPanel(context, c);
+  if (c.focusMusicCard(cardId: cardId, allowCloseSettings: true)) return;
+  // 桌面上删光了音乐卡片时，也以新版黑胶全屏播放器弹窗呈现（编辑态不弹窗）。
+  if (!context.mounted || c.editing) return;
+  await showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: .35),
+    builder: (dialogContext) => Dialog.fullscreen(
+      backgroundColor: Colors.transparent,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          Design.px(32),
+          Design.px(16),
+          Design.px(32),
+          Design.px(24),
+        ),
+        child: GlassSurface(
+          padding: EdgeInsets.zero,
+          card: true,
+          sampleBackdrop: false,
+          glow: SurfaceStyle.of(dialogContext).cardGlow('music'),
+          child: ClipRect(
+            child: _MusicCardFull(
+              controller: c,
+              onClose: () => Navigator.of(dialogContext).pop(),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
-Future<void> showMediaPanel(BuildContext context, LauncherController c) async {
-  if (await c.presentGlobalPanel('media') || !context.mounted) return;
-  await showLauncherSheet<void>(context,
-      title: '正在播放',
-      titleWidget: MediaSourceBadge(controller: c, titleBar: true),
-      closeLabel: '关闭音乐详情',
-      width: Design.px(1040),
-      glowType: 'music',
-      // 稿子 f5 的 `.v2-src`：换音源在播放器里换，桌面卡片上不再放这颗键。
-      actions: Builder(
-          builder: (sheet) => IconAction(
-              key: const ValueKey('media-app-picker'),
-              icon: Icons.swap_horiz,
-              label: '选择音乐应用',
-              size: Design.px(54),
-              iconSize: Design.px(25),
-              soft: true,
-              onTap: () => showMusicPicker(sheet, c))),
-      builder: (context) => MediaPanel(controller: c));
+class _AppsPageRoute extends PageRouteBuilder<void> {
+  _AppsPageRoute({required Widget child})
+      : super(
+            opaque: false,
+            pageBuilder: (_, __, ___) => child,
+            transitionDuration: const Duration(milliseconds: 150),
+            reverseTransitionDuration: const Duration(milliseconds: 130),
+            transitionsBuilder: (_, animation, __, page) => FadeTransition(
+                opacity: CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.easeOutCubic,
+                    reverseCurve: Curves.easeInCubic),
+                child: page));
+
+  @override
+  Widget buildModalBarrier() {
+    return LayoutBuilder(builder: (context, constraints) {
+      final dock = constraints.maxWidth * 96 / 1920;
+      return Column(children: [
+        Expanded(child: super.buildModalBarrier()),
+        SizedBox(height: dock),
+      ]);
+    });
+  }
 }
 
 class _AppsPage extends StatelessWidget {
@@ -81,24 +148,29 @@ class _AppsPage extends StatelessWidget {
     // 玻璃必须能采样后面的场景；旧实色页面底板会抹掉壁纸细节。
     // 暗夜同属玻璃一路：它也要看见桌面，只是靠自己那套近黑薄雾 + 高斯。
     final glassy = s.liquidGlass || s.nocturne;
+    // 全局面板窗口本身就停在底栏上沿；主窗口这条路由要自己把底栏那一截让出来。
+    final dockHole = controller.isGlobalDock ? 0.0 : Design.px(96);
+    final page = Scaffold(
+        backgroundColor: glassy ? Colors.transparent : s.background,
+        body: Padding(
+            padding: EdgeInsets.fromLTRB(
+                Design.px(28), Design.px(28), Design.px(28), Design.px(12)),
+            child: glassy
+                ? GlassSurface(
+                    key: const ValueKey('apps-page-material'),
+                    // 整页压的是桌面，不是别的卡片：给实底就等于把桌面盖住。
+                    sheet: s.liquidGlass,
+                    page: s.nocturne,
+                    padding: EdgeInsets.fromLTRB(Design.px(32), Design.px(20),
+                        Design.px(32), Design.px(20)),
+                    child: content)
+                : content));
     return CanvasScope(
-        child: Scaffold(
-            backgroundColor: glassy ? Colors.transparent : s.background,
-            body: Padding(
-                padding: EdgeInsets.all(Design.px(28)),
-                child: glassy
-                    ? GlassSurface(
-                        key: const ValueKey('apps-page-material'),
-                        // 整页压的是桌面，不是别的卡片：给实底就等于把桌面盖住。
-                        sheet: s.liquidGlass,
-                        page: s.nocturne,
-                        padding: EdgeInsets.fromLTRB(
-                            Design.px(32),
-                            Design.px(20),
-                            Design.px(32),
-                            Design.px(20)),
-                        child: content)
-                    : content)));
+        child: Column(children: [
+          Expanded(child: page),
+          if (dockHole > 0)
+            IgnorePointer(child: SizedBox(height: dockHole)),
+        ]));
   }
 }
 
@@ -112,7 +184,6 @@ class AppPanel extends StatefulWidget {
 
 class _AppPanelState extends State<AppPanel> {
   bool enabled = true;
-  bool showSystem = true;
 
   @override
   Widget build(BuildContext context) => NativeSliceBuilder(
@@ -120,11 +191,9 @@ class _AppPanelState extends State<AppPanel> {
       select: (state) => [state['apps'], state['appNames']],
       builder: (context, state) {
         final s = SurfaceStyle.of(context);
-        // 「显示系统应用」与「可启动」先落一层底表，两颗胶囊的计数和网格用同一份，
-        // 数字才对得上格子。
+        // 系统应用默认都在。不可启动的内部组件仍然不进网格。
         final base = (state['apps'] is List ? state['apps'] as List : const [])
             .whereType<Map>()
-            .where((app) => showSystem || app['isSystem'] != true)
             .where((app) => app['launchable'] != false)
             .toList();
         final enabledApps =
@@ -133,76 +202,69 @@ class _AppPanelState extends State<AppPanel> {
             base.where((app) => app['enabled'] == false).toList();
         final apps = enabled ? enabledApps : disabledApps;
 
-        // 稿子 `.ap-panel`：20.83 圆角、20/30/30 内边距——筛选和网格同住一张卡，
-        // 不再有左侧那条独立筛选列。
-        final innerPadding = EdgeInsets.fromLTRB(
-            Design.px(32), Design.px(22), Design.px(32), Design.px(22));
+        final pills = _FilterPills(
+            enabled: enabled,
+            enabledCount: enabledApps.length,
+            disabledCount: disabledApps.length,
+            onPick: (value) => setState(() => enabled = value));
+        // 整页把「已启用 / 已禁用」放进标题栏右侧，网格与标题左缘对齐。
+        // 非整页（没有标题栏）仍把筛选留在网格上方。
+        final innerPadding = widget.fullPage
+            ? EdgeInsets.only(top: Design.px(8))
+            : EdgeInsets.fromLTRB(
+                Design.px(32), Design.px(22), Design.px(32), Design.px(22));
+        final grid = Expanded(
+            child: apps.isEmpty
+                ? Center(
+                    child: Text(enabled ? '暂无已启用应用' : '暂无已禁用应用',
+                        style:
+                            TextStyle(color: s.muted, fontSize: Design.px(24))))
+                : LayoutBuilder(builder: (context, box) {
+                    if (box.maxWidth <= 1) return const SizedBox.shrink();
+                    final columns = (box.maxWidth / Design.px(200))
+                        .floor()
+                        .clamp(4, 8);
+                    return GridView.builder(
+                        key: ValueKey(enabled
+                            ? 'apps-enabled-grid'
+                            : 'apps-disabled-grid'),
+                        padding:
+                            EdgeInsets.symmetric(vertical: Design.px(6)),
+                        itemCount: apps.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: columns,
+                            mainAxisSpacing: Design.px(26),
+                            crossAxisSpacing: Design.px(16),
+                            mainAxisExtent: Design.px(146)),
+                        itemBuilder: (_, i) {
+                          final raw = apps[i];
+                          return _AppTile(
+                              app: raw is Map<String, dynamic>
+                                  ? raw
+                                  : mapOf(raw),
+                              controller: widget.controller,
+                              index: i);
+                        });
+                  }));
         final inner = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(children: [
-                _FilterPills(
-                    enabled: enabled,
-                    enabledCount: enabledApps.length,
-                    disabledCount: disabledApps.length,
-                    onPick: (value) => setState(() => enabled = value)),
-                const Spacer(),
-                // `.ap-tools .tip`
-                Text('长按图标可编辑',
-                    style: TextStyle(
-                        fontSize: Design.px(16),
-                        letterSpacing: Design.px(.24),
-                        color: s.muted)),
-              ]),
-              SizedBox(height: Design.px(18)),
-              Expanded(
-                  child: apps.isEmpty
-                      ? Center(
-                          child: Text(enabled ? '暂无已启用应用' : '暂无已禁用应用',
-                              style: TextStyle(
-                                  color: s.muted, fontSize: Design.px(24))))
-                      : LayoutBuilder(builder: (context, box) {
-                          if (box.maxWidth <= 1) {
-                            return const SizedBox.shrink();
-                          }
-                          final columns = (box.maxWidth / Design.px(200))
-                              .floor()
-                              .clamp(4, 8);
-                          return GridView.builder(
-                              key: ValueKey(enabled
-                                  ? 'apps-enabled-grid'
-                                  : 'apps-disabled-grid'),
-                              padding: EdgeInsets.symmetric(
-                                  vertical: Design.px(6)),
-                              itemCount: apps.length,
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: columns,
-                                      mainAxisSpacing: Design.px(26),
-                                      crossAxisSpacing: Design.px(16),
-                                      mainAxisExtent: Design.px(146)),
-                              itemBuilder: (_, i) => _AppTile(
-                                  app: mapOf(apps[i]),
-                                  controller: widget.controller,
-                                  index: i));
-                        })),
+              if (!widget.fullPage) ...[
+                Row(children: [pills]),
+                SizedBox(height: Design.px(18)),
+              ],
+              grid,
             ]);
 
-        // 整页 + 暗夜：底与边都由外层那张整页玻璃给。这里再画一层 70% 的
-        // 面板卡就是第二块板子，两层叠起来桌面又没了（而且内层还会再压一次
-        // 顶部高光，边界更硬）。
-        // 整页 + 暗夜：底与边由外层那张整页玻璃给。这里再铺一层和设置页
-        // `SettingBlock` 同一档的淡块（文字色 2% + 7% 描边）—— 不是为了挡光，
-        // 是让网格区从整页底上「浮」出来一层。没有这层，整页是一整块平面，
-        // 一眼看过去就只剩「透不透」（2026-11-19 实车反馈）。
-        final panel = widget.fullPage && s.nocturne
-            ? DecoratedBox(
+        // 整页玻璃（液态玻璃 / 暗夜）外层已经是一张带边框的面板。筛选和网格
+        // 直接铺在这张面板里，不再套第二张带边框的内卡。
+        // 经典没有外层玻璃，这一张面板就是唯一的边框。
+        final glassyPage = widget.fullPage && (s.liquidGlass || s.nocturne);
+        final panel = glassyPage
+            ? Padding(
                 key: const ValueKey('apps-panel'),
-                decoration: BoxDecoration(
-                    color: s.text.withValues(alpha: .02),
-                    borderRadius: BorderRadius.circular(s.radius),
-                    border: Border.all(color: s.text.withValues(alpha: .07))),
-                child: Padding(padding: innerPadding, child: inner))
+                padding: innerPadding,
+                child: inner)
             : GlassSurface(
                 key: const ValueKey('apps-panel'),
                 sheet: s.liquidGlass,
@@ -212,44 +274,35 @@ class _AppPanelState extends State<AppPanel> {
 
         if (!widget.fullPage) return panel;
         return Column(children: [
-          _header(context, s),
-          SizedBox(height: Design.px(16)),
+          _header(context, s, trailing: pills),
+          SizedBox(height: Design.px(12)),
           Expanded(child: panel),
         ]);
       });
 
-  /// `.ap-hd`：53.33 的返回方框 + 30 标题 + 右侧「显示系统应用」与开关。
-  ///
-  /// 原来用 IconButton + Material 默认内边距，命中区和图标位置都跟稿子对不上，
-  /// 这里按 `.ap-hd .back` 的 53.33 / 圆角 16 / 5% 底 + 9% 描边自绘。
-  Widget _header(BuildContext context, SurfaceStyle s) => SizedBox(
-      height: Design.px(58),
-      child: Row(children: [
-        DesignCircleButton(
-            icon: Icons.arrow_back_ios_new,
-            label: '返回',
-            onTap: () => Navigator.pop(context),
-            size: Design.px(58),
-            iconSize: Design.px(26),
-            borderRadius: BorderRadius.circular(s.controlRadius),
-            iconColor: s.nocturne ? s.text.withValues(alpha: .92) : s.text),
-        SizedBox(width: Design.px(18)),
-        Text('全部应用',
-            style: TextStyle(
-                fontSize: Design.px(32),
-                fontWeight: FontWeight.w500,
-                letterSpacing: Design.px(.36))),
-        const Spacer(),
-        Text('显示系统应用',
-            style: TextStyle(fontSize: Design.px(20), color: s.muted)),
-        SizedBox(width: Design.px(16)),
-        KeyedSubtree(
-            key: const ValueKey('apps-show-system'),
-            child: DesignToggle(
-                label: '显示系统应用',
-                value: showSystem,
-                onChanged: (value) => setState(() => showSystem = value))),
-      ]));
+  /// `.ap-hd`：标题在左，已启用 / 已禁用与右上角关闭键在最右。
+  Widget _header(BuildContext context, SurfaceStyle s,
+          {required Widget trailing}) =>
+      SizedBox(
+          height: Design.px(58),
+          child: Row(children: [
+            Text('全部应用',
+                style: TextStyle(
+                    fontSize: Design.px(32),
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: Design.px(.36))),
+            const Spacer(),
+            trailing,
+            SizedBox(width: Design.px(16)),
+            IconAction(
+                key: const ValueKey('apps-close'),
+                icon: Icons.close,
+                label: '关闭全部应用',
+                size: Design.px(54),
+                iconSize: Design.px(25),
+                soft: true,
+                onTap: () => Navigator.pop(context)),
+          ]));
 }
 
 /// `.apf`：已启用 / 已禁用两颗胶囊，按当前主题着色。
@@ -290,31 +343,32 @@ class _FilterPills extends StatelessWidget {
     final innerRadius = BorderRadius.circular(
         (s.controlRadius - Design.px(4)).clamp(0.0, s.controlRadius));
     final fg = on
-        ? (s.liquidGlass ? s.selectedText : s.accentText)
+        ? ChoiceButton.foregroundOf(s, ChoiceKind.filled, true)
         : (s.nocturne ? s.muted : s.text);
     final countColor = on
-        ? fg.withValues(alpha: .65)
-        : (s.nocturne ? s.text.withValues(alpha: .45) : s.muted);
+        ? fg.withValues(alpha: .72)
+        : (s.nocturne ? s.text.withValues(alpha: .52) : s.muted);
     final BoxDecoration deco;
     if (!on) {
       deco = BoxDecoration(borderRadius: innerRadius);
     } else if (s.nocturne) {
       deco = BoxDecoration(
-          gradient: s.accentFill,
+          gradient: s.nocturneFilledGradient,
+          border: Border.fromBorderSide(s.nocturneFilledSide()),
           borderRadius: innerRadius,
-          boxShadow: [
-            BoxShadow(
-                color: s.accent.withValues(alpha: .40),
-                offset: Offset(0, Design.px(8)),
-                blurRadius: Design.px(20),
-                spreadRadius: -Design.px(10))
-          ]);
+          boxShadow: s.nocturneFilledShadows);
     } else if (s.liquidGlass) {
       deco = BoxDecoration(
-          color: s.accent.withValues(alpha: s.selectionTintOpacity),
+          color: s.accent.withValues(alpha: s.dark ? .24 : .18),
+          border: Border.all(
+              color: s.accent.withValues(alpha: s.dark ? .76 : .70),
+              width: 1.2),
           borderRadius: innerRadius);
     } else {
-      deco = BoxDecoration(color: s.accent, borderRadius: innerRadius);
+      deco = BoxDecoration(
+          color: s.accent,
+          border: Border.all(color: s.controlSelectedBorder),
+          borderRadius: innerRadius);
     }
     return LiquidPress(
         child: GestureDetector(
@@ -379,16 +433,21 @@ class _AppTile extends StatelessWidget {
                       }
                     : () => controller.command('launch-app', value: id);
     final iconSize = Design.px(98);
+    final dimmed = tap == null;
+    final fallbackIconColor =
+        dimmed ? s.accent.withValues(alpha: s.accent.a * .45) : s.accent;
     final icon = bytes is Uint8List
         ? Image.memory(bytes,
+            cacheWidth: 128,
             width: iconSize,
             height: iconSize,
             fit: BoxFit.contain,
             gaplessPlayback: true,
+            opacity: dimmed ? const AlwaysStoppedAnimation(.45) : null,
             filterQuality: FilterQuality.medium,
             errorBuilder: (context, error, stack) =>
-                UniIcon('apps', size: Design.px(60), color: s.accent))
-        : UniIcon('apps', size: Design.px(60), color: s.accent);
+                UniIcon('apps', size: Design.px(60), color: fallbackIconColor))
+        : UniIcon('apps', size: Design.px(60), color: fallbackIconColor);
     final frame = Material(
         key: ValueKey('app-icon-frame-$keyId'),
         color: Colors.transparent,
@@ -405,15 +464,12 @@ class _AppTile extends StatelessWidget {
             onTap: tap,
             child: SizedBox.square(
                 dimension: Design.px(110),
-                // 禁用 / 不可启动的项压暗一点，否则没有底板就分不出能不能点。
-                child: Opacity(
-                    opacity: tap == null ? .45 : 1,
-                    child: Center(
-                        child: SizedBox.square(
-                            dimension: iconSize,
-                            child: ClipRRect(
-                                borderRadius: _appIconRadius,
-                                child: Center(child: icon))))))));
+                child: Center(
+                    child: SizedBox.square(
+                        dimension: iconSize,
+                        child: ClipRRect(
+                            borderRadius: _appIconRadius,
+                            child: Center(child: icon)))))));
     return RepaintBoundary(
         child: Column(children: [
       Semantics(

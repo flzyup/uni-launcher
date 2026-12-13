@@ -144,6 +144,9 @@ class _MinusOneGuideOverlayState extends State<MinusOneGuideOverlay>
   double _targetRadius = 28;
   int _lastMeasuredStep = -1;
   bool _lastMeasuredEditing = false;
+  int _pendingStep = -1;
+  bool _pendingEditing = false;
+  bool _measureScheduled = false;
   Timer? _settleTimer;
 
   @override
@@ -160,20 +163,24 @@ class _MinusOneGuideOverlayState extends State<MinusOneGuideOverlay>
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
     }
-    final step = widget.controller.minusOneGuideStep;
-    final editing = widget.controller.editing;
-    if (step != _lastMeasuredStep || editing != _lastMeasuredEditing) {
-      _scheduleMeasure(animate: true);
-    }
+    _maybeScheduleForCurrentState();
   }
 
   void _onControllerChanged() {
     if (!mounted) return;
+    _maybeScheduleForCurrentState();
+  }
+
+  void _maybeScheduleForCurrentState() {
     final step = widget.controller.minusOneGuideStep;
     final editing = widget.controller.editing;
-    if (step != _lastMeasuredStep || editing != _lastMeasuredEditing) {
-      _scheduleMeasure(animate: true);
+    if (step == _lastMeasuredStep && editing == _lastMeasuredEditing) return;
+    if (_measureScheduled &&
+        step == _pendingStep &&
+        editing == _pendingEditing) {
+      return;
     }
+    _scheduleMeasure(animate: true);
   }
 
   @override
@@ -185,8 +192,12 @@ class _MinusOneGuideOverlayState extends State<MinusOneGuideOverlay>
   }
 
   void _scheduleMeasure({required bool animate}) {
+    _pendingStep = widget.controller.minusOneGuideStep;
+    _pendingEditing = widget.controller.editing;
+    _measureScheduled = true;
     _settleTimer?.cancel();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureScheduled = false;
       if (!mounted) return;
       _measureTarget(animate: animate);
       // Newly mounted edit-mode controls (mode switcher, default page pill)
@@ -506,7 +517,21 @@ class _MinusOneGuideOverlayState extends State<MinusOneGuideOverlay>
       key: _overlayKey,
       builder: (context, constraints) {
         final canvas = Size(constraints.maxWidth, constraints.maxHeight);
-        final fallback = _computeSpotlight(canvas, s);
+        final fallback =
+            _targetRect == null ? _computeSpotlight(canvas, s) : null;
+        final badge = step == 0
+            ? IgnorePointer(
+                child: RepaintBoundary(
+                  child: _LongPressHintBadge(accent: s.accent),
+                ),
+              )
+            : step == 1
+                ? IgnorePointer(
+                    child: RepaintBoundary(
+                      child: _ImmersiveGestureHintBadge(accent: s.accent),
+                    ),
+                  )
+                : null;
         return GestureDetector(
           key: const ValueKey('minus1-guide-overlay'),
           behavior: HitTestBehavior.opaque,
@@ -515,9 +540,10 @@ class _MinusOneGuideOverlayState extends State<MinusOneGuideOverlay>
           child: AnimatedBuilder(
             animation: _transition,
             builder: (context, _) {
-              final cutout = _targetRect != null ? _currentRect() : fallback.$1;
+              final cutout =
+                  _targetRect != null ? _currentRect() : fallback!.$1;
               final radius =
-                  _targetRect != null ? _currentRadius() : fallback.$2;
+                  _targetRect != null ? _currentRadius() : fallback!.$2;
               final clampedRadius = math.min(
                 radius,
                 math.min(cutout.width, cutout.height) / 2,
@@ -534,39 +560,31 @@ class _MinusOneGuideOverlayState extends State<MinusOneGuideOverlay>
                   .clamp(Design.px(44), cardWidth - Design.px(44))
                   .toDouble();
 
-              final card = _GuideCalloutCard(
-                controller: c,
-                step: step,
-                spec: spec,
-                width: cardWidth,
-                arrowX: arrowX,
-                arrowAtBottom: spec.calloutAbove,
+              final card = RepaintBoundary(
+                child: _GuideCalloutCard(
+                  controller: c,
+                  step: step,
+                  spec: spec,
+                  width: cardWidth,
+                  arrowX: arrowX,
+                  arrowAtBottom: spec.calloutAbove,
+                ),
               );
 
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  CustomPaint(
-                    painter: _SpotlightMaskPainter(
-                      cutout: cutout,
-                      radius: clampedRadius,
-                      accent: s.accent,
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _SpotlightMaskPainter(
+                        cutout: cutout,
+                        radius: clampedRadius,
+                        accent: s.accent,
+                      ),
                     ),
                   ),
-                  if (step == 0)
-                    Positioned.fromRect(
-                      rect: cutout,
-                      child: IgnorePointer(
-                        child: _LongPressHintBadge(accent: s.accent),
-                      ),
-                    ),
-                  if (step == 1)
-                    Positioned.fromRect(
-                      rect: cutout,
-                      child: IgnorePointer(
-                        child: _ImmersiveGestureHintBadge(accent: s.accent),
-                      ),
-                    ),
+                  if (badge != null)
+                    Positioned.fromRect(rect: cutout, child: badge),
                   Positioned(
                     left: cardLeft,
                     top: spec.calloutAbove ? null : cutout.bottom + gap,

@@ -14,6 +14,7 @@ import 'glass_surface.dart';
 import 'lyrics_view.dart';
 import 'minus_one_guide.dart';
 import 'native_slice_builder.dart';
+import 'spatial_lyrics_view.dart';
 import 'uni_icon.dart';
 import 'wallpaper_library_sheet.dart';
 
@@ -40,15 +41,53 @@ class _MinusOnePageState extends State<MinusOnePage> {
   bool _fourFingerTriggered = false;
   int _gestureEpoch = 0;
   Timer? _pointerWatchdog;
+  Duration? _lastWatchdogArm;
+  Object? _controllerSlice;
+
+  Object _sliceOf(LauncherController c) => (
+        c.editing,
+        identityHashCode(c.minusOne),
+        c.minusOneOverlaysHidden,
+        c.minusOneGuideVisible,
+        identityHashCode(c.sharedShortcutApps),
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _controllerSlice = _sliceOf(widget.controller);
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant MinusOnePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _controllerSlice = _sliceOf(widget.controller);
+    }
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final next = _sliceOf(widget.controller);
+    if (next == _controllerSlice) return;
+    setState(() => _controllerSlice = next);
+  }
 
   void _pruneStalePointers(Duration now) {
-    final stale = <int>[
-      for (final entry in _pointerTimes.entries)
-        if (now - entry.value > _stalePointerDuration) entry.key,
-    ];
-    for (final id in stale) {
-      _pointerTimes.remove(id);
-      _activePointers.remove(id);
+    List<int>? stale;
+    for (final entry in _pointerTimes.entries) {
+      if (now - entry.value > _stalePointerDuration) {
+        (stale ??= <int>[]).add(entry.key);
+      }
+    }
+    if (stale != null) {
+      for (final id in stale) {
+        _pointerTimes.remove(id);
+        _activePointers.remove(id);
+      }
     }
     if (_activePointers.length < 4) {
       _fourFingerBaseSpread = null;
@@ -56,12 +95,22 @@ class _MinusOnePageState extends State<MinusOnePage> {
     }
   }
 
-  void _armPointerWatchdog() {
-    _pointerWatchdog?.cancel();
+  void _armPointerWatchdog({Duration? eventTime}) {
     if (_activePointers.isEmpty) {
+      _pointerWatchdog?.cancel();
       _pointerWatchdog = null;
+      _lastWatchdogArm = null;
       return;
     }
+    // Coalesce watchdog re-arming during 60-120 Hz pointer moves.
+    if (eventTime != null &&
+        _pointerWatchdog != null &&
+        _lastWatchdogArm != null &&
+        eventTime - _lastWatchdogArm! < const Duration(milliseconds: 400)) {
+      return;
+    }
+    _lastWatchdogArm = eventTime;
+    _pointerWatchdog?.cancel();
     _pointerWatchdog = Timer(const Duration(milliseconds: 1200), () {
       if (!mounted) return;
       final hadLeaked = _activePointers.isNotEmpty;
@@ -70,6 +119,7 @@ class _MinusOnePageState extends State<MinusOnePage> {
       _fourFingerBaseSpread = null;
       _fourFingerTriggered = false;
       _pointerWatchdog = null;
+      _lastWatchdogArm = null;
       if (hadLeaked) {
         // Recreate the surface GestureDetector so any dropped multi-touch
         // pointer cannot permanently poison DoubleTapGestureRecognizer.
@@ -80,6 +130,7 @@ class _MinusOnePageState extends State<MinusOnePage> {
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _pointerWatchdog?.cancel();
     super.dispose();
   }
@@ -118,7 +169,7 @@ class _MinusOnePageState extends State<MinusOnePage> {
     if (!_activePointers.containsKey(event.pointer)) return;
     _activePointers[event.pointer] = event.position;
     _pointerTimes[event.pointer] = event.timeStamp;
-    _armPointerWatchdog();
+    _armPointerWatchdog(eventTime: event.timeStamp);
     final c = widget.controller;
     if (c.editing || c.minusOneGuideVisible) return;
     if (_activePointers.length < 4 || _fourFingerTriggered) return;
@@ -151,124 +202,129 @@ class _MinusOnePageState extends State<MinusOnePage> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    return ListenableBuilder(
-      listenable: c,
-      builder: (context, _) {
-        final editing = c.editing;
-        final config = c.minusOne;
-        final showStrip = config.items.isNotEmpty || editing;
-        final hidden = !editing && c.minusOneOverlaysHidden;
-        final guideAnchors = MinusOneGuideScope.maybeOf(context);
-        final reducedMotion = MediaQuery.disableAnimationsOf(context);
-        final slideDuration =
-            reducedMotion ? Duration.zero : const Duration(milliseconds: 340);
-        final opacityDuration =
-            reducedMotion ? Duration.zero : const Duration(milliseconds: 260);
-        final motionCurve = hidden ? Curves.easeInCubic : Curves.easeOutCubic;
+    _controllerSlice = _sliceOf(c);
+    final editing = c.editing;
+    final config = c.minusOne;
+    final showStrip = config.items.isNotEmpty || editing;
+    final hidden = !editing && c.minusOneOverlaysHidden;
+    final parentTicker = TickerMode.valuesOf(context).enabled;
+    final guideAnchors = MinusOneGuideScope.maybeOf(context);
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final slideDuration =
+        reducedMotion ? Duration.zero : const Duration(milliseconds: 340);
+    final opacityDuration =
+        reducedMotion ? Duration.zero : const Duration(milliseconds: 260);
+    final motionCurve = hidden ? Curves.easeInCubic : Curves.easeOutCubic;
 
-        return Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: _handlePointerDown,
-          onPointerMove: _handlePointerMove,
-          onPointerUp: _handlePointerEnd,
-          onPointerCancel: _handlePointerEnd,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Wallpaper backdrop gesture layer sits behind interactive cards
-              // so double-tap & long-press on empty wallpaper work seamlessly
-              // without adding double-tap disambiguation delay to buttons.
-              Positioned.fill(
-                child: KeyedSubtree(
-                  key: ValueKey('minus1-surface-epoch-$_gestureEpoch'),
-                  child: GestureDetector(
-                    key: const ValueKey('minus1-surface'),
-                    behavior: HitTestBehavior.opaque,
-                    onLongPress: editing ? null : c.beginEdit,
-                    onDoubleTap: editing || c.minusOneGuideVisible
-                        ? null
-                        : c.toggleMinusOneOverlays,
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _handlePointerDown,
+      onPointerMove: _handlePointerMove,
+      onPointerUp: _handlePointerEnd,
+      onPointerCancel: _handlePointerEnd,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Wallpaper backdrop gesture layer sits behind interactive cards
+          // so double-tap & long-press on empty wallpaper work seamlessly
+          // without adding double-tap disambiguation delay to buttons.
+          Positioned.fill(
+            child: KeyedSubtree(
+              key: ValueKey('minus1-surface-epoch-$_gestureEpoch'),
+              child: GestureDetector(
+                key: const ValueKey('minus1-surface'),
+                behavior: HitTestBehavior.opaque,
+                onLongPress: editing ? null : c.beginEdit,
+                onDoubleTap: editing || c.minusOneGuideVisible
+                    ? null
+                    : c.toggleMinusOneOverlays,
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              Design.px(32),
+              Design.px(8),
+              Design.px(32),
+              Design.px(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: IgnorePointer(
+                    ignoring: hidden,
+                    child: AnimatedSlide(
+                      key: const ValueKey('minus1-center-visibility'),
+                      duration: slideDuration,
+                      curve: motionCurve,
+                      offset: hidden ? const Offset(0, -0.06) : Offset.zero,
+                      child: AnimatedScale(
+                        duration: slideDuration,
+                        curve: motionCurve,
+                        scale: hidden ? 0.90 : 1.0,
+                        child: AnimatedOpacity(
+                          duration: opacityDuration,
+                          curve: Curves.easeOutCubic,
+                          opacity: hidden ? 0.0 : 1.0,
+                          child: TickerMode(
+                            enabled: parentTicker && !hidden,
+                            child: _CenterHeroStage(
+                              key: guideAnchors?.heroStageKey,
+                              controller: c,
+                              mode: config.centerMode,
+                              lyricStyle: config.lyricStyle,
+                              lyricSpectrumBackdrop:
+                                  config.lyricSpectrumBackdrop,
+                              editing: editing,
+                              modeSwitcherKey: guideAnchors?.modeSwitcherKey,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  Design.px(32),
-                  Design.px(8),
-                  Design.px(32),
-                  Design.px(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: IgnorePointer(
-                        ignoring: hidden,
-                        child: AnimatedSlide(
-                          key: const ValueKey('minus1-center-visibility'),
-                          duration: slideDuration,
-                          curve: motionCurve,
-                          offset:
-                              hidden ? const Offset(0, -0.06) : Offset.zero,
-                          child: AnimatedScale(
-                            duration: slideDuration,
-                            curve: motionCurve,
-                            scale: hidden ? 0.90 : 1.0,
-                            child: AnimatedOpacity(
-                              duration: opacityDuration,
-                              curve: Curves.easeOutCubic,
-                              opacity: hidden ? 0.0 : 1.0,
-                              child: _CenterHeroStage(
-                                key: guideAnchors?.heroStageKey,
+                if (showStrip) ...[
+                  SizedBox(height: Design.px(12)),
+                  IgnorePointer(
+                    ignoring: hidden,
+                    child: AnimatedSlide(
+                      key: const ValueKey('minus1-strip-visibility'),
+                      duration: slideDuration,
+                      curve: motionCurve,
+                      offset: hidden ? const Offset(0, 0.42) : Offset.zero,
+                      child: AnimatedScale(
+                        duration: slideDuration,
+                        curve: motionCurve,
+                        scale: hidden ? 0.94 : 1.0,
+                        alignment: Alignment.bottomCenter,
+                        child: AnimatedOpacity(
+                          duration: opacityDuration,
+                          curve: Curves.easeOutCubic,
+                          opacity: hidden ? 0.0 : 1.0,
+                          child: TickerMode(
+                            enabled: parentTicker && !hidden,
+                            child: SizedBox(
+                              key: guideAnchors?.compactStripKey,
+                              height: Design.px(158),
+                              child: _CompactStrip(
                                 controller: c,
-                                mode: config.centerMode,
+                                config: config,
                                 editing: editing,
-                                modeSwitcherKey: guideAnchors?.modeSwitcherKey,
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    if (showStrip) ...[
-                      SizedBox(height: Design.px(12)),
-                      IgnorePointer(
-                        ignoring: hidden,
-                        child: AnimatedSlide(
-                          key: const ValueKey('minus1-strip-visibility'),
-                          duration: slideDuration,
-                          curve: motionCurve,
-                          offset: hidden ? const Offset(0, 0.42) : Offset.zero,
-                          child: AnimatedScale(
-                            duration: slideDuration,
-                            curve: motionCurve,
-                            scale: hidden ? 0.94 : 1.0,
-                            alignment: Alignment.bottomCenter,
-                            child: AnimatedOpacity(
-                              duration: opacityDuration,
-                              curve: Curves.easeOutCubic,
-                              opacity: hidden ? 0.0 : 1.0,
-                              child: SizedBox(
-                                key: guideAnchors?.compactStripKey,
-                                height: Design.px(158),
-                                child: _CompactStrip(
-                                  controller: c,
-                                  config: config,
-                                  editing: editing,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                ],
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
@@ -276,65 +332,138 @@ class _MinusOnePageState extends State<MinusOnePage> {
 class _CenterHeroStage extends StatelessWidget {
   final LauncherController controller;
   final MinusOneCenterMode mode;
+  final MinusOneLyricStyle lyricStyle;
+  final bool lyricSpectrumBackdrop;
   final bool editing;
   final GlobalKey? modeSwitcherKey;
   const _CenterHeroStage({
     super.key,
     required this.controller,
     required this.mode,
+    required this.lyricStyle,
+    required this.lyricSpectrumBackdrop,
     required this.editing,
     this.modeSwitcherKey,
   });
+
+  static bool _isPlaying(Map<String, dynamic> native) {
+    final m = native['media'];
+    return (m is Map && m['playing'] == true) || mediaIsDemo(native);
+  }
 
   @override
   Widget build(BuildContext context) {
     return Stack(
       alignment: Alignment.center,
       children: [
-        if (mode != MinusOneCenterMode.none)
+        if (mode == MinusOneCenterMode.spectrum)
           NativeSliceBuilder(
             valueListenable: controller.native,
-            select: (native) => [native['media'], native['mediaDemo']],
-            builder: (context, native) {
-              final media = mapOf(native['media']);
-              final demo = mediaIsDemo(native);
-              final playing = media['playing'] == true || demo;
-              return switch (mode) {
-                MinusOneCenterMode.lyrics => _HeroLyrics(
-                    controller: controller,
-                    media: media,
-                    playing: playing,
-                    editing: editing,
+            select: _isPlaying,
+            builder: (context, native) => _HeroSpectrum(
+              controller: controller,
+              playing: _isPlaying(native),
+              editing: editing,
+            ),
+          )
+        else if (mode == MinusOneCenterMode.lyrics)
+          Positioned.fill(
+            child: Stack(
+              fit: StackFit.expand,
+              alignment: Alignment.center,
+              children: [
+                if (lyricSpectrumBackdrop)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: NativeSliceBuilder(
+                      valueListenable: controller.native,
+                      select: _isPlaying,
+                      builder: (context, native) {
+                        final playing = _isPlaying(native);
+                        if (!playing && !editing) {
+                          return const SizedBox.shrink();
+                        }
+                        return _WeakSpectrumBackdrop(playing: playing);
+                      },
+                    ),
                   ),
-                MinusOneCenterMode.spectrum => _HeroSpectrum(
-                    controller: controller,
-                    media: media,
-                    playing: playing,
-                    editing: editing,
-                  ),
-                MinusOneCenterMode.none => const SizedBox.shrink(),
-              };
-            },
+                NativeSliceBuilder(
+                  valueListenable: controller.native,
+                  select: (native) {
+                    final m = native['media'];
+                    final map = m is Map ? m : null;
+                    return [
+                      native['mediaDemo'],
+                      map?['playing'],
+                      map?['title'],
+                      map?['artist'],
+                      map?['lyrics'],
+                      map?['lyricLine'],
+                      map?['lyricPrevious'],
+                      map?['lyricNext'],
+                      map?['lyricTimeline'],
+                      map?['lyricTimelineWords'],
+                      map?['positionMs'],
+                      map?['durationMs'],
+                      map?['positionKnown'],
+                      map?['positionUpdatedAtMs'],
+                      map?['sampledAtMs'],
+                      map?['playbackRate'],
+                    ];
+                  },
+                  builder: (context, native) {
+                    final media = mapOf(native['media']);
+                    final playing = _isPlaying(native);
+                    return _HeroLyrics(
+                      controller: controller,
+                      media: media,
+                      lyricStyle: lyricStyle,
+                      playing: playing,
+                      editing: editing,
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         if (editing)
           Align(
             alignment: Alignment.topCenter,
             child: Padding(
               padding: EdgeInsets.only(top: Design.px(10)),
-              child: Row(
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  KeyedSubtree(
-                    key: modeSwitcherKey,
-                    child: _CenterModeSwitcher(
-                      mode: mode,
-                      onSelect: controller.setMinusOneCenterMode,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      KeyedSubtree(
+                        key: modeSwitcherKey,
+                        child: _CenterModeSwitcher(
+                          mode: mode,
+                          onSelect: controller.setMinusOneCenterMode,
+                        ),
+                      ),
+                      SizedBox(width: Design.px(12)),
+                      _WallpaperLibraryPill(
+                        onTap: () => showWallpaperLibrary(context, controller),
+                      ),
+                    ],
+                  ),
+                  if (mode == MinusOneCenterMode.lyrics) ...[
+                    SizedBox(height: Design.px(8)),
+                    _LyricOptionsPill(
+                      style: lyricStyle,
+                      spectrumBackdrop: lyricSpectrumBackdrop,
+                      onSelectStyle: controller.setMinusOneLyricStyle,
+                      onToggleSpectrum: () =>
+                          controller.setMinusOneLyricSpectrumBackdrop(
+                        !lyricSpectrumBackdrop,
+                      ),
                     ),
-                  ),
-                  SizedBox(width: Design.px(12)),
-                  _WallpaperLibraryPill(
-                    onTap: () => showWallpaperLibrary(context, controller),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -347,11 +476,13 @@ class _CenterHeroStage extends StatelessWidget {
 class _HeroLyrics extends StatelessWidget {
   final LauncherController controller;
   final Map<String, dynamic> media;
+  final MinusOneLyricStyle lyricStyle;
   final bool playing;
   final bool editing;
   const _HeroLyrics({
     required this.controller,
     required this.media,
+    required this.lyricStyle,
     required this.playing,
     required this.editing,
   });
@@ -369,28 +500,43 @@ class _HeroLyrics extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasLyrics = _hasLyrics();
-    final title = media['title']?.toString().trim() ?? '';
-    final artist = media['artist']?.toString().trim() ?? '';
 
     if (!playing && !editing) return const SizedBox.shrink();
 
     if (!hasLyrics) {
-      // Never show noisy error placeholder text over wallpaper. In edit mode,
-      // show a gentle translucent preview hint so the user knows lyrics are enabled.
-      if (!editing && title.isEmpty) return const SizedBox.shrink();
-      return _HeroSongPill(
-        title: title.isNotEmpty ? title : '悬浮歌词区域',
-        artist: artist.isNotEmpty ? artist : '播放有歌词歌曲时将自动呈现',
-        onTap: editing ? null : () => showMusicPlayer(context, controller),
+      // Do not display a song-info capsule when a track has no lyrics. In edit
+      // mode, show only the neutral layout guide pill centered in the stage.
+      if (!editing) return const SizedBox.shrink();
+      return const Center(
+        child: _HeroSongPill(
+          title: '悬浮歌词区域',
+          artist: '播放有歌词歌曲时将自动呈现',
+          onTap: null,
+        ),
+      );
+    }
+
+    if (lyricStyle != MinusOneLyricStyle.standard) {
+      return RepaintBoundary(
+        child: SizedBox.expand(
+          child: SpatialLyricsView(
+            key: ValueKey('minus1-hero-${lyricStyle.name}'),
+            media: media,
+            style: lyricStyle,
+            editing: editing,
+            onTapLyric:
+                editing ? null : () => showMusicPlayer(context, controller),
+          ),
+        ),
       );
     }
 
     return Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: Design.px(1360)),
+        constraints: BoxConstraints(maxWidth: Design.px(1760)),
         child: LayoutBuilder(builder: (context, box) {
-          final normalHeight = Design.px(46);
-          final activeHeight = Design.px(76);
+          final normalHeight = Design.px(78);
+          final activeHeight = Design.px(122);
           final lines = editing ? 3 : 5;
           final lyricWindowHeight = normalHeight * (lines - 1) + activeHeight;
           final maxLyricHeight = box.hasBoundedHeight
@@ -399,7 +545,7 @@ class _HeroLyrics extends StatelessWidget {
                   .toDouble()
               : lyricWindowHeight;
           final lyricWidth =
-              box.hasBoundedWidth ? box.maxWidth : Design.px(1360);
+              box.hasBoundedWidth ? box.maxWidth : Design.px(1760);
           return GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: editing ? null : () => showMusicPlayer(context, controller),
@@ -409,7 +555,7 @@ class _HeroLyrics extends StatelessWidget {
                 blendMode: BlendMode.dstIn,
                 shaderCallback: (bounds) {
                   final edge = bounds.height > 0
-                      ? (Design.px(32) / bounds.height).clamp(0.0, .20)
+                      ? (Design.px(48) / bounds.height).clamp(0.0, .20)
                       : 0.0;
                   return LinearGradient(
                     begin: Alignment.topCenter,
@@ -438,8 +584,8 @@ class _HeroLyrics extends StatelessWidget {
                         mini: true,
                         wallpaperHero: true,
                         visibleLines: lines,
-                        fontSize: Design.px(25),
-                        activeFontSize: Design.px(46),
+                        fontSize: Design.px(30),
+                        activeFontSize: Design.px(54),
                         lineHeight: normalHeight,
                         activeLineHeight: activeHeight,
                       ),
@@ -457,12 +603,10 @@ class _HeroLyrics extends StatelessWidget {
 
 class _HeroSpectrum extends StatelessWidget {
   final LauncherController controller;
-  final Map<String, dynamic> media;
   final bool playing;
   final bool editing;
   const _HeroSpectrum({
     required this.controller,
-    required this.media,
     required this.playing,
     required this.editing,
   });
@@ -486,43 +630,32 @@ class _HeroSpectrum extends StatelessWidget {
                   // Soft atmospheric bloom tying the spectrum into the wallpaper
                   Positioned.fill(
                     child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            radius: .78,
-                            colors: [
-                              s.accent.withValues(alpha: .15),
-                              s.accent.withValues(alpha: .04),
-                              Colors.transparent,
-                            ],
-                            stops: const [0.0, 0.52, 1.0],
+                      child: RepaintBoundary(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              radius: .78,
+                              colors: [
+                                s.accent.withValues(alpha: .15),
+                                s.accent.withValues(alpha: .04),
+                                Colors.transparent,
+                              ],
+                              stops: const [0.0, 0.52, 1.0],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                  RepaintBoundary(
-                    child: ShaderMask(
-                      key: const ValueKey('minus1-hero-spectrum-fade'),
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (bounds) => const LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        colors: [
-                          Colors.transparent,
-                          Colors.white,
-                          Colors.white,
-                          Colors.transparent,
-                        ],
-                        stops: [0.0, 0.14, 0.86, 1.0],
-                      ).createShader(bounds),
-                      child: AudioSpectrum(
-                        key: const ValueKey('minus1-hero-spectrum'),
-                        playing: playing,
-                        height: 172,
-                        autoBars: true,
-                        ambientHero: true,
-                      ),
+                  KeyedSubtree(
+                    key: const ValueKey('minus1-hero-spectrum-fade'),
+                    child: AudioSpectrum(
+                      key: const ValueKey('minus1-hero-spectrum'),
+                      playing: playing,
+                      height: 172,
+                      autoBars: true,
+                      ambientHero: true,
+                      fadeX: 0.14,
                     ),
                   ),
                 ],
@@ -678,6 +811,160 @@ class _CenterModeSwitcher extends StatelessWidget {
   }
 }
 
+/// 悬浮歌词样式（标准居中 / 整句 3D / 逐字 3D / 粒子聚散）与弱化背景频谱切换胶囊。
+class _LyricOptionsPill extends StatelessWidget {
+  final MinusOneLyricStyle style;
+  final bool spectrumBackdrop;
+  final ValueChanged<MinusOneLyricStyle> onSelectStyle;
+  final VoidCallback onToggleSpectrum;
+  const _LyricOptionsPill({
+    required this.style,
+    required this.spectrumBackdrop,
+    required this.onSelectStyle,
+    required this.onToggleSpectrum,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final outerRadius = s.controlRadius;
+    final innerRadius = (outerRadius - Design.px(3)).clamp(0.0, outerRadius);
+    return GlassSurface(
+      key: const ValueKey('minus1-lyric-options-pill'),
+      radius: outerRadius,
+      padding: EdgeInsets.all(Design.px(4)),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (final value in MinusOneLyricStyle.values)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: Design.px(2)),
+              child: Material(
+                color: style == value ? s.accent : Colors.transparent,
+                borderRadius: BorderRadius.circular(innerRadius),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('minus1-lyric-style-${value.name}'),
+                  onTap: () => onSelectStyle(value),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: Design.px(12), vertical: Design.px(6)),
+                    child: Text(
+                      value.label,
+                      style: TextStyle(
+                        fontSize: Design.px(13.5),
+                        fontWeight:
+                            style == value ? FontWeight.w600 : FontWeight.w400,
+                        color: style == value ? foregroundOn(s.accent) : s.text,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Container(
+            width: 1,
+            height: Design.px(18),
+            margin: EdgeInsets.symmetric(horizontal: Design.px(5)),
+            color: s.text.withValues(alpha: .16),
+          ),
+          Material(
+            color: spectrumBackdrop
+                ? s.accent.withValues(alpha: s.dark ? .24 : .18)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(innerRadius),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const ValueKey('minus1-lyric-spectrum-toggle'),
+              onTap: onToggleSpectrum,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                    horizontal: Design.px(12), vertical: Design.px(6)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(
+                    Icons.graphic_eq_rounded,
+                    size: Design.px(15),
+                    color: spectrumBackdrop ? s.tintedText : s.muted,
+                  ),
+                  SizedBox(width: Design.px(5)),
+                  Text(
+                    '背景频谱',
+                    style: TextStyle(
+                      fontSize: Design.px(13.5),
+                      fontWeight:
+                          spectrumBackdrop ? FontWeight.w600 : FontWeight.w400,
+                      color: spectrumBackdrop ? s.tintedText : s.text,
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// 内容区底部、紧凑卡片上方的弱化频谱。不占歌词中心，上沿淡入壁纸，左右两端收掉。
+class _WeakSpectrumBackdrop extends StatelessWidget {
+  final bool playing;
+  const _WeakSpectrumBackdrop({required this.playing});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final bandH = Design.px(148);
+    // 浅色壁纸会把频谱吃掉，亮色要比暗色更实。
+    final alpha = s.dark ? .58 : .88;
+    return IgnorePointer(
+      child: SizedBox(
+        height: bandH,
+        width: double.infinity,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Static atmospheric radial glow sits in its own RepaintBoundary so
+            // 20 Hz spectrum frames never re-rasterize it or allocate saveLayers.
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: Opacity(
+                  key: const ValueKey('minus1-lyric-weak-spectrum'),
+                  opacity: alpha,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: Alignment.center,
+                        radius: .9,
+                        colors: [
+                          s.accent.withValues(alpha: .22),
+                          s.accent.withValues(alpha: .06),
+                          Colors.transparent,
+                        ],
+                        stops: const [0.0, 0.55, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            AudioSpectrum(
+              key: const ValueKey('minus1-lyric-spectrum-bars'),
+              playing: playing,
+              height: 148,
+              autoBars: true,
+              ambientHero: true,
+              opacity: alpha,
+              fadeTop: 0.12,
+              fadeX: 0.08,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _CompactStrip extends StatefulWidget {
   final LauncherController controller;
   final MinusOneConfig config;
@@ -702,7 +989,7 @@ class _CompactStripState extends State<_CompactStrip> {
   int _hoverIndex = -1;
   double _dragOriginLeft = 0;
   double _dragStartLocalX = 0;
-  double _dragDeltaX = 0;
+  final ValueNotifier<double> _dragDeltaX = ValueNotifier<double>(0);
   double _slotW = 0;
   double _gap = 0;
   double _startX = 0;
@@ -720,6 +1007,7 @@ class _CompactStripState extends State<_CompactStrip> {
     if (_dragId != null) {
       widget.controller.setCompactDragging(false);
     }
+    _dragDeltaX.dispose();
     super.dispose();
   }
 
@@ -788,6 +1076,7 @@ class _CompactStripState extends State<_CompactStrip> {
     final originLeft = _startX + item.slot * step;
     final startGlobal = _pointerStarts[pointer] ?? globalPosition;
     widget.controller.setCompactDragging(true);
+    _dragDeltaX.value = 0;
     setState(() {
       _dragPointer = pointer;
       _dragId = itemId;
@@ -795,7 +1084,6 @@ class _CompactStripState extends State<_CompactStrip> {
       _hoverIndex = item.slot;
       _dragOriginLeft = originLeft;
       _dragStartLocalX = _localX(startGlobal);
-      _dragDeltaX = 0;
     });
     final current = _pointers[pointer];
     if (current != null) _movePointer(current);
@@ -809,10 +1097,10 @@ class _CompactStripState extends State<_CompactStrip> {
     final target = ((centerX - _startX) / step)
         .floor()
         .clamp(0, MinusOneConfig.maxItems - 1);
-    setState(() {
-      _dragDeltaX = nextDelta;
-      _hoverIndex = target;
-    });
+    _dragDeltaX.value = nextDelta;
+    if (target != _hoverIndex) {
+      setState(() => _hoverIndex = target);
+    }
   }
 
   void _endDrag() {
@@ -821,12 +1109,12 @@ class _CompactStripState extends State<_CompactStrip> {
     final fromSlot = _dragStartIndex;
     final toSlot = _hoverIndex;
     widget.controller.setCompactDragging(false);
+    _dragDeltaX.value = 0;
     setState(() {
       _dragPointer = null;
       _dragId = null;
       _dragStartIndex = -1;
       _hoverIndex = -1;
-      _dragDeltaX = 0;
     });
     if (fromSlot >= 0 && toSlot >= 0 && fromSlot != toSlot) {
       widget.controller.moveCompactWidgetToSlot(dragId, toSlot);
@@ -836,12 +1124,12 @@ class _CompactStripState extends State<_CompactStrip> {
   void _cancelDrag() {
     if (_dragId == null) return;
     widget.controller.setCompactDragging(false);
+    _dragDeltaX.value = 0;
     setState(() {
       _dragPointer = null;
       _dragId = null;
       _dragStartIndex = -1;
       _hoverIndex = -1;
-      _dragDeltaX = 0;
     });
   }
 
@@ -939,21 +1227,7 @@ class _CompactStripState extends State<_CompactStrip> {
             final item = items[i];
             final targetSlot = _previewSlotFor(item);
             final restLeft = startX + targetSlot * step;
-            final left = lifted
-                ? (_dragOriginLeft + _dragDeltaX)
-                    .clamp(-slotW * .25, box.maxWidth - slotW * .75)
-                    .toDouble()
-                : restLeft;
-            return AnimatedPositioned(
-              key: ValueKey('minus1-pos-${item.id}'),
-              duration: lifted || !editing || reducedMotion
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              curve: Curves.easeOutCubic,
-              left: left,
-              top: 0,
-              width: slotW,
-              height: box.maxHeight,
+            final slotChild = RepaintBoundary(
               child: _EditableCompactSlot(
                 key: ValueKey('minus1-item-${item.id}'),
                 item: item,
@@ -962,6 +1236,40 @@ class _CompactStripState extends State<_CompactStrip> {
                 lifted: lifted,
                 onDragStart: (globalPos) => _requestDragStart(item, globalPos),
               ),
+            );
+            if (lifted) {
+              return Positioned(
+                key: ValueKey('minus1-pos-${item.id}'),
+                left: 0,
+                top: 0,
+                width: slotW,
+                height: box.maxHeight,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _dragDeltaX,
+                  child: slotChild,
+                  builder: (context, delta, child) {
+                    final clamped = (_dragOriginLeft + delta)
+                        .clamp(-slotW * .25, box.maxWidth - slotW * .75)
+                        .toDouble();
+                    return Transform.translate(
+                      offset: Offset(clamped, 0),
+                      child: child,
+                    );
+                  },
+                ),
+              );
+            }
+            return AnimatedPositioned(
+              key: ValueKey('minus1-pos-${item.id}'),
+              duration: !editing || reducedMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              curve: Curves.easeOutCubic,
+              left: restLeft,
+              top: 0,
+              width: slotW,
+              height: box.maxHeight,
+              child: slotChild,
             );
           }
 

@@ -524,7 +524,7 @@ public final class GlobalDockService extends Service {
         }catch(Exception ignored){}return j;
     }
     private void showPanel(String kind){
-        if(!java.util.Arrays.asList("apps","climate","media","vehicle","navigation","music-picker","uni-menu","dock-shortcuts","dock-shortcuts-picker","transfer","cleaner").contains(kind))return;
+        if(!java.util.Arrays.asList("apps","climate","vehicle","navigation","music-picker","uni-menu","dock-shortcuts","dock-shortcuts-picker","transfer","cleaner").contains(kind))return;
         // Tapping the same button again closes it; different buttons replace it.
         if(kind.equals(panel)){dismissPanel();return;}
         main.removeCallbacks(releaseIdlePanel);
@@ -589,7 +589,7 @@ public final class GlobalDockService extends Service {
         if(service==null)return false;
         service.main.post(()->{
             if(active!=service)return;
-            if(!"recents".equals(service.panel))service.toggleRecents();
+            service.toggleRecents();
             UniLog.event(LogTags.DOCK,"拉起最近任务面板","by",reason);
         });
         return true;

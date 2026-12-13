@@ -31,49 +31,26 @@ import 'tap_feedback.dart';
 
 part 'desktop_drag.dart';
 
-class Header extends StatefulWidget {
+class Header extends StatelessWidget {
   final LauncherController controller;
   final ValueNotifier<double>? position;
   const Header({super.key, required this.controller, this.position});
-  @override
-  State<Header> createState() => _HeaderState();
-}
-
-class _HeaderState extends State<Header> {
-  Timer? timer;
-  @override
-  void initState() {
-    super.initState();
-    timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) => WallpaperInk(
-      appearance: widget.controller.appearance,
+      appearance: controller.appearance,
       child: Builder(builder: _content));
 
   Widget _content(BuildContext context) {
     final s = SurfaceStyle.of(context),
-        d = DateTime.now(),
-        c = widget.controller;
+        c = controller;
     return SizedBox(
         height: Design.px(64),
         child: Stack(alignment: Alignment.center, children: [
           Padding(
               padding: EdgeInsets.symmetric(horizontal: Design.px(40)),
               child: Row(children: [
-                Text(
-                    '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}',
-                    style: TextStyle(
-                        fontSize: Design.px(23), fontWeight: FontWeight.w500)),
+                const _HeaderClock(),
                 const SizedBox(width: 28),
                 KeyedSubtree(
                   key: MinusOneGuideScope.maybeOf(context)?.vehicleBrandKey,
@@ -86,7 +63,8 @@ class _HeaderState extends State<Header> {
                           child: NativeSliceBuilder(
                               valueListenable: c.native,
                               select: (native) {
-                                final v = mapOf(native['vehicle']);
+                                final v = native['vehicle'];
+                                if (v is! Map) return const [null, null, null];
                                 return [
                                   v['displayName'],
                                   v['brand'],
@@ -109,18 +87,21 @@ class _HeaderState extends State<Header> {
                   NativeSliceBuilder(
                       valueListenable: c.native,
                       select: (native) {
-                        final status = mapOf(native['systemStatus']);
+                        final status = native['systemStatus'];
+                        final sMap = status is Map ? status : const {};
+                        final transfer = native['transfer'];
                         return [
                           native['demo'],
                           native['simulationMode'],
                           native['weather'],
-                          status['bluetooth'],
-                          status['network'],
-                          status['usb'],
-                          status['charging'],
-                          status['dvr'],
-                          native['transfer'] is Map &&
-                              (native['transfer'] as Map)['running'] == true
+                          sMap['bluetooth'],
+                          sMap['network'],
+                          sMap['usb'],
+                          sMap['charging'],
+                          sMap['dvr'],
+                          sMap['messages'],
+                          sMap['account'],
+                          transfer is Map && transfer['running'] == true
                         ];
                       },
                       builder: (context, native) =>
@@ -167,14 +148,98 @@ class _HeaderState extends State<Header> {
                                     : const {}),
                           ])),
               ])),
-          if (widget.position != null && !c.settings)
+          if (position != null && !c.settings)
             _DesktopPageIndicator(
                 controller: c,
-                position: widget.position!,
+                position: position!,
                 // 页点数 = 可见页数（含负一屏）：临时尾页只在编辑态挂着。
                 visibleCount: c.visiblePageCount +
                     (c.editing && c.pageCount < 20 ? 1 : 0)),
         ]));
+  }
+}
+
+/// Isolated minute-aligned clock leaf so minute ticks never rebuild WallpaperInk,
+/// SystemStatusRow, weather or page indicators.
+class _HeaderClock extends StatefulWidget {
+  const _HeaderClock();
+  @override
+  State<_HeaderClock> createState() => _HeaderClockState();
+}
+
+class _HeaderClockState extends State<_HeaderClock>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _tickersEnabled = true;
+  bool _foreground = true;
+  int _lastMinuteKey = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickersEnabled != enabled || _timer == null) {
+      _tickersEnabled = enabled;
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (_foreground == visible) return;
+    _foreground = visible;
+    _syncTimer();
+    if (_foreground && _tickersEnabled && mounted) _checkMinute();
+  }
+
+  void _checkMinute() {
+    final now = DateTime.now();
+    final key = now.hour * 60 + now.minute;
+    if (key != _lastMinuteKey) {
+      setState(() => _lastMinuteKey = key);
+    }
+  }
+
+  void _syncTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (!_tickersEnabled || !_foreground) return;
+    final now = DateTime.now();
+    _lastMinuteKey = now.hour * 60 + now.minute;
+    final msUntilNextMinute =
+        (60 - now.second) * 1000 - now.millisecond + 50;
+    _timer = Timer(Duration(milliseconds: msUntilNextMinute.clamp(50, 60100)),
+        () {
+      if (!mounted) return;
+      _checkMinute();
+      _syncTimer();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = DateTime.now();
+    _lastMinuteKey = d.hour * 60 + d.minute;
+    return Text(
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}',
+        style: TextStyle(
+            fontSize: Design.px(23), fontWeight: FontWeight.w500));
   }
 }
 
@@ -369,6 +434,10 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
   void initState() {
     super.initState();
     controller.focusedCard.addListener(_syncFocus);
+    final id = controller.focusedCard.value;
+    if (id != null) {
+      _focus = controller.cards.where((card) => card.id == id).firstOrNull;
+    }
   }
 
   /// 只在「开始铺满」时记下卡片；收起由 [_CardFocus] 自己播反向动画后回调。
@@ -430,31 +499,72 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
         child: Stack(key: _workspaceKey, fit: StackFit.expand, children: [
           ValueListenableBuilder<int>(
               valueListenable: c.pageChanged,
-              builder: (context, page, __) => _DesktopStaticLayers(
-                      controller: c,
-                      pagerKey: _pagerKey,
-                      position: _pagePosition,
-                      displayPageCount: grids.length,
-                      grids: [
-                        for (int i = 0; i < grids.length; i++)
-                          Builder(builder: (context) {
-                            final logical = c.logicalPageOf(i);
-                            return EmbeddedContentPolicy(
-                                key: ValueKey(logical == -1
-                                    ? 'desktop-page-minus-1'
-                                    : 'desktop-page-$logical'),
-                                enabled: EmbeddedContentPolicy.allowed(context),
-                                visible: logical == page &&
-                                    !c.settings &&
-                                    c.focusedCard.value == null,
-                                child: logical == -1
-                                    ? grids[i]
-                                    : Padding(
-                                        padding: EdgeInsets.symmetric(
-                                            horizontal: Design.px(32)),
-                                        child: grids[i]));
-                          })
-                      ])),
+              builder: (context, page, __) {
+                final hasCrossPageFocus = c.focusedCard.value != null &&
+                    _focus != null &&
+                    _focus!.page != page;
+                return TickerMode(
+                    enabled: TickerMode.valuesOf(context).enabled &&
+                        !hasCrossPageFocus,
+                    child: _DesktopStaticLayers(
+                        controller: c,
+                        pagerKey: _pagerKey,
+                        position: _pagePosition,
+                        displayPageCount: grids.length,
+                        grids: [
+                          for (int i = 0; i < grids.length; i++)
+                            Builder(builder: (context) {
+                              final logical = c.logicalPageOf(i);
+                              return EmbeddedContentPolicy(
+                                  key: ValueKey(logical == -1
+                                      ? 'desktop-page-minus-1'
+                                      : 'desktop-page-$logical'),
+                                  enabled:
+                                      EmbeddedContentPolicy.allowed(context),
+                                  visible: logical == page &&
+                                      !c.settings &&
+                                      c.focusedCard.value == null,
+                                  child: logical == -1
+                                      ? grids[i]
+                                      : Padding(
+                                          padding: EdgeInsets.symmetric(
+                                              horizontal: Design.px(32)),
+                                          child: grids[i]));
+                            })
+                        ]));
+              }),
+          if (c.focusedCard.value != null || _focus != null)
+            Builder(builder: (context) {
+              final focusCard = _focus;
+              if (focusCard == null || focusCard.page == c.page) {
+                return const SizedBox.shrink();
+              }
+              final active = c.focusedCard.value != null;
+              return Positioned.fill(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(Design.px(32), Design.px(16),
+                      Design.px(32), Design.px(24)),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final origin = Rect.fromCenter(
+                        center: Offset(box.maxWidth * .5, box.maxHeight * .86),
+                        width: math.max(120.0, box.maxWidth * .38),
+                        height: math.max(90.0, box.maxHeight * .26),
+                      );
+                      return _CardFocus(
+                        key: ValueKey('card-focus-overlay-${focusCard.id}'),
+                        controller: c,
+                        card: active ? focusCard : null,
+                        origin: origin,
+                        onClosed: () {
+                          if (mounted) setState(() => _focus = null);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              );
+            }),
           _dragFeedback(),
         ]));
   }
@@ -467,6 +577,15 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
   /// 就直接复用上一次的 widget 列表——连 diff 都不用走。
   List<Widget> _gridsFor(BuildContext context) {
     final c = controller;
+    final cached = _cachedGrids;
+    // When settings covers the real desktop (not inside _LiveDesktopPreview),
+    // defer rebuilding hidden desktop grids until settings closes so dragging
+    // radius/theme controls doesn't rebuild all hidden pages.
+    if (c.settings &&
+        cached != null &&
+        EmbeddedContentPolicy.allowed(context)) {
+      return cached;
+    }
     final target = c.placementTarget;
     final style = SurfaceStyle.of(context);
     final signature = Object.hashAll([
@@ -494,9 +613,9 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
       style.edge.toARGB32(),
       style.accent.toARGB32(),
       style.radius,
+      style.liquidOpticsMotion,
       MediaQuery.disableAnimationsOf(context),
     ]);
-    final cached = _cachedGrids;
     if (cached != null && signature == _gridsSignature) return cached;
     _gridsSignature = signature;
     return _cachedGrids = <Widget>[
@@ -604,29 +723,34 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
                     height: card.h * unitY - gap,
                     child: IgnorePointer(
                         ignoring: focusHere,
-                        child: Opacity(
-                            opacity:
-                                focusHere || card.id == _feedbackId ? 0 : 1,
-                            child: RepaintBoundary(
-                                key: _cardBoundaries.putIfAbsent(
-                                    card.id,
-                                    () => GlobalKey(
-                                        debugLabel:
-                                            'card-boundary-${card.id}')),
-                                child: EditableCard(
-                                    key: ValueKey(card.id),
-                                    card: card,
-                                    controller: c,
-                                    unitX: unitX,
-                                    unitY: unitY,
-                                    onPlacementStart: (card, resize, position) =>
-                                        _beginGesture(
-                                            card,
-                                            resize,
-                                            position,
-                                            context.findRenderObject()! as RenderBox,
-                                            unitX,
-                                            unitY)))))), // EditableCard/RepaintBoundary/Opacity/IgnorePointer/AnimatedPositioned
+                        child: TickerMode(
+                            enabled: TickerMode.valuesOf(context).enabled &&
+                                !focusHere,
+                            child: Opacity(
+                                opacity:
+                                    focusHere || card.id == _feedbackId ? 0 : 1,
+                                child: RepaintBoundary(
+                                    key: _cardBoundaries.putIfAbsent(
+                                        card.id,
+                                        () => GlobalKey(
+                                            debugLabel:
+                                                'card-boundary-${card.id}')),
+                                    child: EditableCard(
+                                        key: ValueKey(card.id),
+                                        card: card,
+                                        controller: c,
+                                        unitX: unitX,
+                                        unitY: unitY,
+                                        onPlacementStart: (card, resize,
+                                                position) =>
+                                            _beginGesture(
+                                                card,
+                                                resize,
+                                                position,
+                                                context.findRenderObject()!
+                                                    as RenderBox,
+                                                unitX,
+                                                unitY))))))), // EditableCard/RepaintBoundary/Opacity/TickerMode/IgnorePointer/AnimatedPositioned
             if (focusClosing)
               Positioned.fill(
                   child: _CardFocus(
@@ -746,21 +870,26 @@ class _CardFocusState extends State<_CardFocus>
                       child: GlassSurface(
                           padding: EdgeInsets.zero,
                           card: true,
+                          // 铺满的音乐页整块盖住桌面，频谱就画在这层玻璃上。
+                          sampleBackdrop: card.type != 'music',
                           glow: SurfaceStyle.of(context).cardGlow(card.type),
                           child: ClipRect(
                               child: CardContent(
                                   card: full, controller: widget.controller)))),
-                  Positioned(
-                      right: Design.px(16),
-                      top: Design.px(14),
-                      child: IconAction(
-                          key: const ValueKey('card-focus-close'),
-                          icon: Icons.keyboard_arrow_down,
-                          label: '收起',
-                          size: Design.px(48),
-                          iconSize: Design.px(26),
-                          soft: true,
-                          onTap: widget.controller.unfocusCard)),
+                  // 音乐铺满页把「换音源」和「收起」画在同一条工具条里，
+                  // 这里再放一颗就会叠成两套不一样的按钮。
+                  if (card.type != 'music')
+                    Positioned(
+                        right: Design.px(16),
+                        top: Design.px(14),
+                        child: IconAction(
+                            key: const ValueKey('card-focus-close'),
+                            icon: Icons.keyboard_arrow_down,
+                            label: '收起',
+                            size: Design.px(48),
+                            iconSize: Design.px(26),
+                            soft: true,
+                            onTap: widget.controller.unfocusCard)),
                 ])));
       });
 }

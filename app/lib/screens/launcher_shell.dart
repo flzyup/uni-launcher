@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import '../platform/native_gateway.dart';
 import '../controller/launcher_controller.dart';
 import '../widgets/desktop.dart';
-import '../widgets/card_content.dart' show mapOf;
 import '../widgets/native_slice_builder.dart';
 import '../widgets/scene_background.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/bottom_dock.dart';
+import '../widgets/card_content.dart' show dismissAppsPanel;
 import '../widgets/recent_tasks_panel.dart';
 import '../widgets/liquid_material.dart';
 import '../widgets/minus_one_guide.dart';
@@ -23,15 +23,20 @@ class LauncherShell extends StatefulWidget {
   State<LauncherShell> createState() => _LauncherShellState();
 }
 
-class _LauncherShellState extends State<LauncherShell> {
+class _LauncherShellState extends State<LauncherShell>
+    with WidgetsBindingObserver {
   // Rebuilds used to report geometry on every controller notification; the
   // payload only changes when the layout, page or overlay state does.
   String? _sentViewport;
   final _guideAnchors = MinusOneGuideAnchors();
   late final UpdateController update = UpdateController();
+  bool _foreground = true;
   @override
   void initState() {
     super.initState();
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
     widget.controller.onOpenRecentsRequested = _openFallbackRecents;
     if (widget.controller.gateway is AndroidGateway) {
       update.onAvailable = () {
@@ -41,17 +46,20 @@ class _LauncherShellState extends State<LauncherShell> {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (_foreground == visible) return;
+    setState(() => _foreground = visible);
+  }
+
   void _openFallbackRecents() {
     if (!mounted) return;
-    widget.controller.presentGlobalPanel('recents').then((handled) {
-      if (handled || !mounted) return;
-      showDialog<void>(
-        context: context,
-        builder: (_) => Dialog.fullscreen(
-          child: RecentTasksPanel(controller: widget.controller),
-        ),
-      );
-    });
+    toggleFallbackRecents(
+      context,
+      widget.controller,
+      onBeforeOpen: dismissAppsPanel,
+    );
   }
 
   late final ValueNotifier<double> pagePosition = ValueNotifier(
@@ -68,9 +76,17 @@ class _LauncherShellState extends State<LauncherShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     update.dispose();
     pagePosition.dispose();
     super.dispose();
+  }
+
+  static bool _coveredByFullPanel(Map<String, dynamic> state) {
+    final dock = state['globalDock'];
+    if (dock is! Map) return false;
+    final panel = dock['panel'];
+    return panel == 'apps' || panel == 'recents';
   }
 
   @override
@@ -82,205 +98,201 @@ class _LauncherShellState extends State<LauncherShell> {
         onPopInvokedWithResult: (didPop, result) {
           if (!didPop) controller.back();
         },
-        child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) => Scaffold(
-                // The car's decor already reserves the OEM control bar. Its inset
-                // reports fluctuate when an ActivityView gains focus; never apply
-                // that inset a second time to the desktop or move the dock for it.
-                resizeToAvoidBottomInset: false,
-                body: SceneBackground(
-                  appearance: controller.appearance,
-                  forceOverlay: controller.settings,
-                  protectText: true,
-                  child: SafeArea(
-                      top: false,
-                      bottom: false,
-                      child: LayoutBuilder(builder: (context, box) {
-                        final scale = box.maxWidth / Design.canvasWidth;
-                        final nativeHeight = (controller
-                                .native.value['viewportHeightPx'] as num?)
-                            ?.toDouble();
-                        final height = nativeHeight != null && nativeHeight > 0
-                            ? (nativeHeight /
-                                    MediaQuery.devicePixelRatioOf(context))
-                                .clamp(0.0, box.maxHeight)
-                            : box.maxHeight;
-                        if (controller.gateway is AndroidGateway) {
-                          final metrics = jsonEncode({
-                            'width': box.maxWidth,
-                            'maxHeight': box.maxHeight,
-                            'height': height,
-                            'nativeHeightPx': nativeHeight,
-                            'dpr': MediaQuery.devicePixelRatioOf(context),
-                            'page': controller.page,
-                            'settings': controller.settings
-                          });
-                          final pending = metrics;
-                          WidgetsBinding.instance.addPostFrameCallback(
-                              (_) => _reportViewport(pending));
-                        }
-                        return Align(
-                            alignment: Alignment.topCenter,
-                            child: SizedBox(
-                                width: box.maxWidth,
-                                height: height,
-                                child: FittedBox(
-                                    fit: BoxFit.fill,
-                                    child: SizedBox(
-                                        width: Design.canvasWidth,
-                                        height: height / scale,
-                                        child: MinusOneGuideScope(
-                                          anchors: _guideAnchors,
-                                          child: Stack(
-                                            fit: StackFit.expand,
-                                            children: [
-                                              Column(children: [
-                                                Header(
-                                                    controller: controller,
-                                                    position: pagePosition),
-                                                Expanded(
-                                                    child: Stack(
-                                                        fit: StackFit.expand,
-                                                        children: [
-                                                      IgnorePointer(
-                                                          ignoring: controller
-                                                              .settings,
-                                                          child: AnimatedOpacity(
-                                                              opacity: controller
-                                                                      .settings
-                                                                  ? 0
-                                                                  : 1,
-                                                              // Liquid panels sample wallpaper immediately;
-                                                              // fading desktop cards beneath them changes
-                                                              // the material during the page reveal.
-                                                              duration: SurfaceStyle.of(
-                                                                          context)
-                                                                      .liquidGlass
-                                                                  ? Duration.zero
-                                                                  : const Duration(
-                                                                      milliseconds:
-                                                                          180),
-                                                              child: NativeSliceBuilder(
-                                                                  valueListenable:
-                                                                      controller
-                                                                          .native,
-                                                                  select:
-                                                                      (state) {
-                                                                    final panel =
-                                                                        mapOf(state[
-                                                                            'globalDock'])[
-                                                                        'panel'];
-                                                                    return panel ==
-                                                                            'apps' ||
-                                                                        panel ==
-                                                                            'recents';
-                                                                  },
-                                                                  builder:
-                                                                      (context,
-                                                                          state) {
-                                                                    final panel =
-                                                                        mapOf(state[
-                                                                            'globalDock'])[
-                                                                        'panel'];
-                                                                    final coveredByFullPanel =
-                                                                        panel ==
-                                                                                'apps' ||
-                                                                            panel ==
-                                                                                'recents';
-                                                                    return TickerMode(
-                                                                        enabled: !controller
-                                                                                .settings &&
-                                                                            !coveredByFullPanel,
-                                                                        child: Desktop(
-                                                                            controller:
-                                                                                controller,
-                                                                            position:
-                                                                                pagePosition));
-                                                                  }))),
-                                                      IgnorePointer(
-                                                          ignoring: !controller
-                                                              .settings,
-                                                          child: AnimatedSwitcher(
-                                                              transitionBuilder: (child,
-                                                                      animation) =>
-                                                                  LiquidReveal(
-                                                                      opacity:
-                                                                          animation,
-                                                                      child: FadeTransition(
-                                                                          opacity: SurfaceStyle.of(context)
-                                                                                  .liquidGlass
-                                                                              ? kAlwaysCompleteAnimation
-                                                                              : animation,
-                                                                          child:
-                                                                              child)),
-                                                              duration: const Duration(
-                                                                  milliseconds:
-                                                                      180),
-                                                              child: controller
-                                                                      .settings
-                                                                  ? MinusOneGuideScope(
-                                                                      anchors:
-                                                                          null,
-                                                                      child: SettingsScreen(
-                                                                          key: const ValueKey(
-                                                                              'settings-page'),
-                                                                          controller:
-                                                                              controller,
-                                                                          update: controller.gateway is AndroidGateway
-                                                                              ? update
-                                                                              : null),
-                                                                    )
-                                                                  : const SizedBox.shrink(
-                                                                      key: ValueKey('settings-hidden')))),
-                                                    ])),
-                                                // Dock visibility arrives on the native
-                                                // stream independently of configuration
-                                                // and controller notifications.
-                                                NativeSliceBuilder(
-                                                    valueListenable:
-                                                        controller.native,
-                                                    select: (state) {
-                                                      final dock = mapOf(
-                                                          state['globalDock']);
-                                                      return dock['enabled'] ==
-                                                              true &&
-                                                          dock['running'] ==
-                                                              true &&
-                                                          dock['visible'] ==
-                                                              true;
-                                                    },
-                                                    builder: (context, state) {
-                                                      final dock = mapOf(
-                                                          state['globalDock']);
-                                                      final active = dock[
-                                                                  'enabled'] ==
-                                                              true &&
-                                                          dock['running'] ==
-                                                              true &&
-                                                          dock['visible'] ==
-                                                              true;
-                                                      return active
-                                                          ? const SizedBox.shrink()
-                                                          : BottomDock(
-                                                              controller:
-                                                                  controller);
-                                                    }),
-                                              ]),
-                                              if (controller
-                                                      .minusOneGuideVisible &&
-                                                  !controller.settings &&
-                                                  controller.page == -1)
-                                                Positioned.fill(
-                                                  child: MinusOneGuideOverlay(
-                                                    controller: controller,
+        child: TickerMode(
+            enabled: _foreground,
+            child: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) => NativeSliceBuilder(
+                    valueListenable: controller.native,
+                    select: _coveredByFullPanel,
+                    builder: (context, native) {
+                      final coveredByFullPanel = _coveredByFullPanel(native);
+                      return Scaffold(
+                          // The car's decor already reserves the OEM control bar. Its inset
+                          // reports fluctuate when an ActivityView gains focus; never apply
+                          // that inset a second time to the desktop or move the dock for it.
+                          resizeToAvoidBottomInset: false,
+                          body: SceneBackground(
+                            appearance: controller.appearance,
+                            forceOverlay: controller.settings,
+                            animateDynamicWallpaper:
+                                _foreground && !coveredByFullPanel,
+                            pagePosition: pagePosition,
+                            child: SafeArea(
+                                top: false,
+                                bottom: false,
+                                child: LayoutBuilder(builder: (context, box) {
+                                  final scale =
+                                      box.maxWidth / Design.canvasWidth;
+                                  final nativeHeight = (controller.native
+                                          .value['viewportHeightPx'] as num?)
+                                      ?.toDouble();
+                                  final height =
+                                      nativeHeight != null && nativeHeight > 0
+                                          ? (nativeHeight /
+                                                  MediaQuery.devicePixelRatioOf(
+                                                      context))
+                                              .clamp(0.0, box.maxHeight)
+                                          : box.maxHeight;
+                                  if (controller.gateway is AndroidGateway) {
+                                    final metrics = jsonEncode({
+                                      'width': box.maxWidth,
+                                      'maxHeight': box.maxHeight,
+                                      'height': height,
+                                      'nativeHeightPx': nativeHeight,
+                                      'dpr':
+                                          MediaQuery.devicePixelRatioOf(context),
+                                      'page': controller.page,
+                                      'settings': controller.settings
+                                    });
+                                    final pending = metrics;
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback(
+                                            (_) => _reportViewport(pending));
+                                  }
+                                  return Align(
+                                      alignment: Alignment.topCenter,
+                                      child: SizedBox(
+                                          width: box.maxWidth,
+                                          height: height,
+                                          child: FittedBox(
+                                              fit: BoxFit.fill,
+                                              child: SizedBox(
+                                                  width: Design.canvasWidth,
+                                                  height: height / scale,
+                                                  child: MinusOneGuideScope(
                                                     anchors: _guideAnchors,
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        )))));
-                      })),
-                ))));
+                                                    child: Stack(
+                                                      fit: StackFit.expand,
+                                                      children: [
+                                                        Column(children: [
+                                                          TickerMode(
+                                                              enabled: _foreground &&
+                                                                  !coveredByFullPanel,
+                                                              child: Header(
+                                                                  controller:
+                                                                      controller,
+                                                                  position:
+                                                                      pagePosition)),
+                                                          Expanded(
+                                                              child: Stack(
+                                                                  fit: StackFit
+                                                                      .expand,
+                                                                  children: [
+                                                                IgnorePointer(
+                                                                    ignoring:
+                                                                        controller
+                                                                            .settings,
+                                                                    child: AnimatedOpacity(
+                                                                        opacity: controller
+                                                                                .settings
+                                                                            ? 0
+                                                                            : 1,
+                                                                        // Liquid panels sample wallpaper immediately;
+                                                                        // fading desktop cards beneath them changes
+                                                                        // the material during the page reveal.
+                                                                        duration: SurfaceStyle.of(context)
+                                                                                .liquidGlass
+                                                                            ? Duration
+                                                                                .zero
+                                                                            : const Duration(
+                                                                                milliseconds: 180),
+                                                                        child: TickerMode(
+                                                                            enabled: _foreground &&
+                                                                                !controller.settings &&
+                                                                                !coveredByFullPanel,
+                                                                            child: Desktop(
+                                                                                controller: controller,
+                                                                                position: pagePosition)))),
+                                                                IgnorePointer(
+                                                                    ignoring:
+                                                                        !controller
+                                                                            .settings,
+                                                                    child: AnimatedSwitcher(
+                                                                        transitionBuilder: (child, animation) => LiquidReveal(
+                                                                            opacity:
+                                                                                animation,
+                                                                            child: FadeTransition(
+                                                                                opacity: SurfaceStyle.of(context).liquidGlass
+                                                                                    ? kAlwaysCompleteAnimation
+                                                                                    : animation,
+                                                                                child: child)),
+                                                                        duration: const Duration(
+                                                                            milliseconds:
+                                                                                180),
+                                                                        child: controller
+                                                                                .settings
+                                                                            ? MinusOneGuideScope(
+                                                                                anchors: null,
+                                                                                child: SettingsScreen(
+                                                                                    key: const ValueKey('settings-page'),
+                                                                                    controller: controller,
+                                                                                    update: controller.gateway is AndroidGateway ? update : null),
+                                                                              )
+                                                                            : const SizedBox.shrink(
+                                                                                key: ValueKey('settings-hidden')))),
+                                                              ])),
+                                                          // Dock visibility arrives on the native
+                                                          // stream independently of configuration
+                                                          // and controller notifications.
+                                                          NativeSliceBuilder(
+                                                              valueListenable:
+                                                                  controller
+                                                                      .native,
+                                                              select: (state) {
+                                                                final dock = state[
+                                                                    'globalDock'];
+                                                                if (dock
+                                                                    is! Map) {
+                                                                  return false;
+                                                                }
+                                                                return dock['enabled'] ==
+                                                                        true &&
+                                                                    dock['running'] ==
+                                                                        true &&
+                                                                    dock['visible'] ==
+                                                                        true;
+                                                              },
+                                                              builder: (context,
+                                                                  state) {
+                                                                final dock = state[
+                                                                    'globalDock'];
+                                                                final active = dock
+                                                                        is Map &&
+                                                                    dock['enabled'] ==
+                                                                        true &&
+                                                                    dock['running'] ==
+                                                                        true &&
+                                                                    dock['visible'] ==
+                                                                        true;
+                                                                return active
+                                                                    ? const SizedBox
+                                                                        .shrink()
+                                                                    : BottomDock(
+                                                                        controller:
+                                                                            controller);
+                                                              }),
+                                                        ]),
+                                                        if (controller
+                                                                .minusOneGuideVisible &&
+                                                            !controller
+                                                                .settings &&
+                                                            controller.page ==
+                                                                -1)
+                                                          Positioned.fill(
+                                                            child:
+                                                                MinusOneGuideOverlay(
+                                                              controller:
+                                                                  controller,
+                                                              anchors:
+                                                                  _guideAnchors,
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  )))));
+                                })),
+                          ));
+                    }))));
   }
 }

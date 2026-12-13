@@ -160,6 +160,7 @@ class _Camera360Painter extends CustomPainter {
     tp.paint(
         canvas,
         Offset(12 - tp.width / 2, 12 - tp.height / 2 + 0.4));
+    tp.dispose();
   }
 
   @override

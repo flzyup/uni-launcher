@@ -245,23 +245,12 @@ class _SeatChip extends StatelessWidget {
                   fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   color: p.ink))
         ]));
-    if (s.liquidGlass) {
-      return LiquidMaterial(
-          radius: radius,
-          shadow: false,
-          child: DecoratedBox(
-              decoration: BoxDecoration(
-                  color: p.fill.withValues(
-                      alpha: active
-                          ? (s.dark ? .20 : .14)
-                          : (s.dark ? .10 : .08)),
-                  borderRadius: radius),
-              child: inner));
-    }
     return DecoratedBox(
         decoration: BoxDecoration(
             color: p.fill.withValues(
-                alpha: active ? (s.dark ? .16 : .12) : (s.dark ? .08 : .07)),
+                alpha: active
+                    ? (s.dark ? .18 : .13)
+                    : (s.dark ? .09 : .07)),
             border: Border.all(
                 color: p.ink.withValues(
                     alpha: active ? (s.dark ? .42 : .36) : (s.dark ? .26 : .22))),

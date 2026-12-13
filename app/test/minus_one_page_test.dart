@@ -5,10 +5,12 @@ import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/model/minus_one_layout.dart';
+import 'package:uni_launcher/theme/design_tokens.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/audio_spectrum.dart';
 import 'package:uni_launcher/widgets/card_content.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
+import 'package:uni_launcher/widgets/lyrics_view.dart';
 import 'package:uni_launcher/widgets/minus_one_page.dart';
 import 'package:uni_launcher/widgets/spectrum_painter.dart';
 import 'fake_gateway.dart';
@@ -18,6 +20,8 @@ void main() {
       () {
     final defaults = MinusOneConfig.defaults();
     expect(defaults.centerMode, MinusOneCenterMode.lyrics);
+    expect(defaults.lyricStyle, MinusOneLyricStyle.standard);
+    expect(defaults.lyricSpectrumBackdrop, isTrue);
     expect(defaults.usedSpan, 12);
     expect(defaults.remainingSpan, 0);
 
@@ -25,7 +29,7 @@ void main() {
     expect(roundTrip.centerMode, MinusOneCenterMode.lyrics);
     expect(roundTrip.items.length, defaults.items.length);
     expect(roundTrip.items.map((e) => e.type).toList(),
-        ['trafficLight', 'clockWeather', 'shortcuts', 'tpms']);
+        ['trafficLight', 'clockWeather', 'mediaSources', 'tpms']);
     // All 4 slots normalize to equal 3-col width (3+3+3+3)
     expect(roundTrip.items.every((e) => e.span == 3), isTrue);
 
@@ -41,6 +45,23 @@ void main() {
     });
     expect(migrated.items.map((e) => e.span).toList(), [3, 3, 3, 3]);
     expect(migrated.usedSpan, 12);
+    expect(migrated.itemAtSlot(1)?.type, 'shortcuts');
+
+    final oldDefault = defaults.toJson();
+    (oldDefault['items'] as List)[2] = {
+      'id': 'm1-vehicle', 'type': 'vehicle', 'span': 3, 'slot': 2,
+    };
+    expect(MinusOneConfig.fromJson(oldDefault).itemAtSlot(2)?.type,
+        'mediaSources');
+    final oldShortcuts = {
+      'id': 'm1-shortcuts', 'type': 'shortcuts', 'span': 3, 'slot': 2,
+    };
+    (oldDefault['items'] as List)[2] = oldShortcuts;
+    expect(MinusOneConfig.fromJson(oldDefault).itemAtSlot(2)?.type,
+        'mediaSources');
+    oldShortcuts['shortcutApps'] = ['music/.Main'];
+    expect(MinusOneConfig.fromJson(oldDefault).itemAtSlot(2)?.shortcutApps,
+        ['music/.Main']);
 
     // Old JSON without minusOne / defaultHomePage / minusOneEnabled falls back safely
     final legacy = Appearance.fromJson({'themeStyle': 'classic'});
@@ -62,6 +83,94 @@ void main() {
     expect(empty.centerMode, MinusOneCenterMode.none);
     expect(empty.items, isEmpty);
     expect(empty.remainingSpan, 12);
+  });
+
+  testWidgets('default media source card routes taps and follows source updates',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final gateway = FakeGateway();
+    gateway.state['lastDesktopPage'] = -1;
+    gateway.state['media'] = {'carSourceType': 2, 'available': true};
+    gateway.state['apps'] = [
+      {'id': 'music/.Main', 'package': 'music', 'label': '测试音乐', 'isMusic': true},
+    ];
+    final c = LauncherController(gateway);
+    await c.initialize();
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    Finder button(String source) =>
+        find.byKey(ValueKey('compact-media-source-$source'));
+    bool isSelected(String source) =>
+        t.widget<Semantics>(button(source)).properties.selected == true;
+
+    expect(isSelected('bluetooth'), isTrue);
+    final btRect = t.getRect(button('bluetooth'));
+    final onlineRect = t.getRect(button('online'));
+    final usbRect = t.getRect(button('usb'));
+    final radioRect = t.getRect(button('radio'));
+    // Four buttons sit side-by-side in a single horizontal row.
+    expect((onlineRect.top - btRect.top).abs(), lessThan(1.0));
+    expect((usbRect.top - btRect.top).abs(), lessThan(1.0));
+    expect((radioRect.top - btRect.top).abs(), lessThan(1.0));
+    expect(btRect.right, lessThan(onlineRect.left));
+    expect(onlineRect.right, lessThan(usbRect.left));
+    expect(usbRect.right, lessThan(radioRect.left));
+
+    for (final source in ['bluetooth', 'usb', 'radio']) {
+      await t.tap(button(source));
+      await t.pump();
+      expect(gateway.commands.last['action'], 'open-native-media-source');
+      expect(gateway.commands.last['value'], source);
+    }
+    gateway.state['media'] = {'carSourceType': 4};
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    expect(isSelected('radio'), isTrue);
+    expect(isSelected('bluetooth'), isFalse);
+    await t.tap(button('online'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('music-option-music')));
+    await t.pumpAndSettle();
+    expect(gateway.commands.last['action'], 'switch-online-media-source');
+    expect(gateway.commands.last['value'], 'music');
+  });
+
+  testWidgets('online tile resumes the last player without the picker',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final gateway = FakeGateway();
+    gateway.state['lastDesktopPage'] = -1;
+    gateway.state['media'] = {'carSourceType': 2, 'available': true};
+    gateway.onlineResume = true;
+    final c = LauncherController(gateway);
+    await c.initialize();
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+
+    // 和另外三路一样是切通道：直接续播上次的播放器，不再先问用哪个应用。
+    await t.tap(find.byKey(const ValueKey('compact-media-source-online')));
+    await t.pumpAndSettle();
+    expect(gateway.onlineResumeCalls, 1);
+    expect(find.text('选择音乐应用'), findsNothing);
+    final switches = gateway.commands
+        .where((e) => e['action'] == 'switch-online-media-source');
+    expect(switches, isEmpty);
   });
 
   testWidgets(
@@ -369,6 +478,17 @@ void main() {
     // Fresh Android install with lastDesktopPage=-1 lands directly on Negative-One
     expect(c.page, -1);
     expect(c.defaultPageIndex, -1);
+    // 第三槽默认是媒体音源，这里换成快捷应用以验证自定义布局。
+    c.minusOne = MinusOneConfig(
+      centerMode: c.minusOne.centerMode,
+      items: [
+        for (final item in c.minusOne.items)
+          item.slot == 2
+              ? const CompactWidgetItem(
+                  id: 'm1-shortcuts', type: 'shortcuts', span: 3, slot: 2)
+              : item,
+      ],
+    );
 
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
@@ -718,7 +838,7 @@ void main() {
 
     final before0 = t.getRect(find.byKey(const ValueKey('minus1-item-m1-tl')));
     final before2 =
-        t.getRect(find.byKey(const ValueKey('minus1-item-m1-shortcuts')));
+        t.getRect(find.byKey(const ValueKey('minus1-item-m1-media-sources')));
     final before3 =
         t.getRect(find.byKey(const ValueKey('minus1-item-m1-tpms')));
 
@@ -733,7 +853,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 250));
     final after0 = t.getRect(find.byKey(const ValueKey('minus1-item-m1-tl')));
     final after2 =
-        t.getRect(find.byKey(const ValueKey('minus1-item-m1-shortcuts')));
+        t.getRect(find.byKey(const ValueKey('minus1-item-m1-media-sources')));
     final after3 =
         t.getRect(find.byKey(const ValueKey('minus1-item-m1-tpms')));
     expect((after0.left - before0.left).abs(), lessThan(0.5));
@@ -834,6 +954,273 @@ void main() {
     await t.pumpAndSettle();
     expect(c.page, 0,
         reason: 'Horizontal swipe away from Negative-One must still work');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Minus-One supports spatial3d & glyphCloud3d lyric styles, weakened spectrum backdrop toggle, and settings sync',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final gateway = FakeGateway();
+    gateway.state['media'] = {
+      'playing': true,
+      'title': '星海漫游',
+      'artist': 'LYNK',
+      'lyrics': '[00:00.00]夜色漫过海平线\n[00:05.00]霓虹在风里流动\n[00:15.00]远方星光静止',
+      'positionMs': 1500,
+      'durationMs': 180000,
+      'positionKnown': true,
+    };
+    final c = LauncherController(gateway);
+    await c.initialize();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pump(const Duration(milliseconds: 400));
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    await c.dismissMinusOneGuide(markSeen: true);
+    await c.switchPage(-1);
+    await t.pump(const Duration(milliseconds: 400));
+
+    // JSON round-trip with new fields
+    final customCfg = MinusOneConfig.fromJson({
+      'centerMode': 'lyrics',
+      'lyricStyle': 'glyphCloud3d',
+      'lyricSpectrumBackdrop': true,
+      'items': <Object>[],
+    });
+    expect(customCfg.lyricStyle, MinusOneLyricStyle.glyphCloud3d);
+    expect(customCfg.lyricSpectrumBackdrop, isTrue);
+    expect(customCfg.toJson()['lyricStyle'], 'glyphCloud3d');
+    expect(customCfg.toJson()['lyricSpectrumBackdrop'], isTrue);
+
+    // Enter Minus-One edit mode
+    c.beginEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    expect(
+        find.byKey(const ValueKey('minus1-lyric-options-pill')), findsOneWidget);
+
+    // Switch to Spatial 3D sentence scatter
+    await t.tap(find.byKey(const ValueKey('minus1-lyric-style-spatial3d')));
+    await t.pump(const Duration(milliseconds: 350));
+    expect(c.minusOne.lyricStyle, MinusOneLyricStyle.spatial3d);
+    expect(find.byKey(const ValueKey('minus1-spatial-lyrics')), findsOneWidget);
+
+    // Background spectrum is on by default and sits at the bottom of the
+    // content area, above the cards. Toggle off and back on.
+    expect(c.minusOne.lyricSpectrumBackdrop, isTrue);
+    expect(find.byKey(const ValueKey('minus1-lyric-weak-spectrum')),
+        findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('minus1-lyric-spectrum-toggle')));
+    await t.pump(const Duration(milliseconds: 350));
+    expect(c.minusOne.lyricSpectrumBackdrop, isFalse);
+    await t.tap(find.byKey(const ValueKey('minus1-lyric-spectrum-toggle')));
+    await t.pump(const Duration(milliseconds: 350));
+    expect(c.minusOne.lyricSpectrumBackdrop, isTrue);
+    expect(find.byKey(const ValueKey('minus1-lyric-weak-spectrum')),
+        findsOneWidget);
+    final previousMode = c.appearance.mode;
+    c.setAppearance(c.appearance.copyWith(mode: 'dark'), save: false);
+    await t.pump();
+    expect(
+        t
+            .widget<Opacity>(
+                find.byKey(const ValueKey('minus1-lyric-weak-spectrum')))
+            .opacity,
+        closeTo(.58, .02));
+    c.setAppearance(c.appearance.copyWith(mode: 'light'), save: false);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
+    expect(
+        t
+            .widget<Opacity>(
+                find.byKey(const ValueKey('minus1-lyric-weak-spectrum')))
+            .opacity,
+        closeTo(.88, .02));
+    c.setAppearance(c.appearance.copyWith(mode: previousMode), save: false);
+    await t.pump();
+    final spectrumRect =
+        t.getRect(find.byKey(const ValueKey('minus1-lyric-weak-spectrum')));
+    final stageRect =
+        t.getRect(find.byKey(const ValueKey('minus1-center-visibility')));
+    expect(spectrumRect.top, greaterThan(stageRect.center.dy));
+    expect(spectrumRect.bottom, closeTo(stageRect.bottom, 2));
+    for (final style in spectrumStyleLabels.keys) {
+      c.setAppearance(c.appearance.copyWith(spectrumStyle: style), save: false);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 250));
+      final paint = t.widget<CustomPaint>(find.descendant(
+          of: find.byKey(const ValueKey('minus1-lyric-spectrum-bars')),
+          matching: find.byKey(const ValueKey('audio-spectrum-paint'))));
+      expect((paint.painter as AudioSpectrumPainter).style, style);
+    }
+
+    // Switch to Per-Glyph 3D wave
+    await t.tap(find.byKey(const ValueKey('minus1-lyric-style-glyphCloud3d')));
+    await t.pump(const Duration(milliseconds: 350));
+    expect(c.minusOne.lyricStyle, MinusOneLyricStyle.glyphCloud3d);
+    expect(
+        find.byKey(const ValueKey('minus1-glyph-cloud-lyrics')), findsOneWidget);
+    expect(find.text('夜'), findsWidgets);
+    expect(find.text('色'), findsWidgets);
+
+    // Switch to Particle Morph
+    await t.tap(find.byKey(const ValueKey('minus1-lyric-style-particleMorph')));
+    await t.pump(const Duration(milliseconds: 350));
+    expect(c.minusOne.lyricStyle, MinusOneLyricStyle.particleMorph);
+    expect(
+        find.byKey(const ValueKey('minus1-particle-lyrics')), findsOneWidget);
+
+    // Simulate line jump to slow 10s next line and verify retiring line cleans
+    // out independently within 1s instead of sticking behind the active line.
+    gateway.state['media'] = {
+      'playing': true,
+      'title': '星海漫游',
+      'artist': 'LYNK',
+      'lyrics': '[00:00.00]夜色漫过海平线\n[00:05.00]霓虹在风里流动\n[00:15.00]远方星光静止',
+      'positionMs': 5100,
+      'durationMs': 180000,
+      'positionKnown': true,
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    final painterFinder = find.descendant(
+      of: find.byKey(const ValueKey('minus1-particle-lyrics')),
+      matching: find.byType(CustomPaint),
+    );
+    dynamic painter = t.widget<CustomPaint>(painterFinder).painter;
+    expect((painter.tracks as List).length, 3);
+    final double initialRetireProgress = painter.tracks.first.u;
+    await t.pump(const Duration(milliseconds: 400));
+    painter = t.widget<CustomPaint>(painterFinder).painter;
+    expect((painter.tracks as List).length, 3);
+    expect(painter.tracks.first.u, greaterThan(initialRetireProgress));
+    await t.pump(const Duration(milliseconds: 400));
+    painter = t.widget<CustomPaint>(painterFinder).painter;
+    expect((painter.tracks as List).length, 2);
+    expect(t.takeException(), isNull);
+
+    // Cancel edit rolls back changes cleanly to Standard Centered & verify
+    // enlarged area + line spacing on 1920x1080 hero stage.
+    c.cancelEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    expect(c.minusOne.lyricStyle, MinusOneLyricStyle.standard);
+    expect(c.minusOne.lyricSpectrumBackdrop, isTrue);
+    final stdLyrics = t.widget<LyricsView>(
+        find.byKey(const ValueKey('minus1-hero-lyrics')));
+    expect(stdLyrics.lineHeight, closeTo(Design.px(78), 0.1));
+    expect(stdLyrics.activeLineHeight, closeTo(Design.px(122), 0.1));
+    final stdRect = t.getRect(find.byKey(const ValueKey('minus1-hero-lyrics')));
+    expect(stdRect.width, greaterThan(Design.px(1600)));
+    expect(stdRect.height, greaterThan(Design.px(390)));
+
+    // Appearance page no longer renders minus-one settings pane; controller API still persists changes.
+    c.openSettings();
+    await t.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const ValueKey('settings-minus1-lyric-style-particleMorph')),
+        findsNothing);
+    expect(find.byKey(const ValueKey('settings-minus1-lyric-spectrum')),
+        findsNothing);
+    c.setMinusOneLyricStyle(MinusOneLyricStyle.particleMorph);
+    c.setMinusOneLyricSpectrumBackdrop(false);
+    await t.pump(const Duration(milliseconds: 120));
+    expect(c.minusOne.lyricStyle, MinusOneLyricStyle.particleMorph);
+    expect(c.minusOne.lyricSpectrumBackdrop, isFalse);
+
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'minus-one hides song info pill without lyrics and keeps weak spectrum full-width',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final gateway = FakeGateway();
+    gateway.state['mediaDemo'] = false;
+    gateway.state['media'] = {
+      'playing': true,
+      'title': 'Deep Violin Vibes — Prism (Original Mix)',
+      'artist': '时光乐旅',
+      'lyrics': '',
+      'positionMs': 1000,
+      'durationMs': 180000,
+      'positionKnown': true,
+    };
+    final c = LauncherController(gateway);
+    await c.initialize();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pump(const Duration(milliseconds: 350));
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    await t.tap(find.byKey(const ValueKey('page-minus-1')));
+    await t.pump(const Duration(milliseconds: 400));
+
+    expect(c.minusOne.centerMode, MinusOneCenterMode.lyrics);
+    expect(c.minusOne.lyricSpectrumBackdrop, isTrue);
+    expect(
+      find.text('Deep Violin Vibes — Prism (Original Mix) · 时光乐旅'),
+      findsNothing,
+    );
+
+    final spectrumFinder = find.byKey(const ValueKey('minus1-lyric-spectrum-bars'));
+    expect(spectrumFinder, findsOneWidget);
+    final spectrumRect = t.getRect(spectrumFinder);
+    final weakRect = t.getRect(find.byKey(const ValueKey('minus1-lyric-weak-spectrum')));
+    expect(weakRect.width, greaterThan(Design.px(1600)));
+    expect(spectrumRect.width, greaterThan(Design.px(1600)));
+    expect(spectrumRect.height, greaterThan(100));
+
+    c.beginEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    final guideFinder = find.text('悬浮歌词区域 · 播放有歌词歌曲时将自动呈现');
+    expect(guideFinder, findsOneWidget);
+    expect(t.getRect(guideFinder).width, lessThan(Design.px(600)));
+    expect(t.getRect(spectrumFinder).width, greaterThan(Design.px(1600)));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('媒体源卡片标题为媒体源，且不重复显示右侧媒体源文字与指示点', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1.0;
+
+    final gateway = FakeGateway();
+    gateway.state['lastDesktopPage'] = -1;
+    gateway.state['media'] = {
+      'available': true,
+      'playing': true,
+      'carSourceType': 2,
+      'source': 'com.android.bluetooth',
+    };
+    final c = LauncherController(gateway);
+    await c.initialize();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pump(const Duration(milliseconds: 350));
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    expect(find.text('媒体源'), findsOneWidget);
+    expect(find.text('媒体音源'), findsNothing);
+    expect(find.text('点击切换'), findsNothing);
+    // “蓝牙音乐”仅出现在下方卡片格里一次，不在标题行右侧重复显示。
+    expect(find.text('蓝牙音乐'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

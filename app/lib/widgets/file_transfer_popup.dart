@@ -10,6 +10,7 @@ import '../theme/launcher_theme.dart';
 import 'canvas_scope.dart';
 import 'choice_button.dart';
 import 'glass_surface.dart';
+import 'native_slice_builder.dart';
 import 'quark_panel.dart';
 import 'dock_window_scope.dart';
 import 'tap_feedback.dart';
@@ -331,15 +332,10 @@ class _TransferPanelState extends State<_TransferPanel> {
       return Expanded(
           child: ChoiceButton(
               key: ValueKey(keyName),
-              kind: ChoiceKind.tinted,
               selected: active,
               height: 32,
               radius: 8.33,
               padding: EdgeInsets.zero,
-              fill: s.text.withValues(alpha: .015),
-              border: s.text.withValues(alpha: .105),
-              selectedFill: s.accent.withValues(alpha: .13),
-              selectedBorder: s.accent.withValues(alpha: .44),
               onPressed: () => setState(() => _tab = index),
               child: Text(label,
                   style: TextStyle(
@@ -391,14 +387,13 @@ class _TransferPanelState extends State<_TransferPanel> {
                     controller.command(v ? 'transfer-start' : 'transfer-stop'))
           ])));
 
-  Widget _closeButton(SurfaceStyle s) => DesignCircleButton(
+  Widget _closeButton(SurfaceStyle s) => IconAction(
       icon: Icons.close,
       label: '关闭传文件',
-      tooltip: true,
-      onTap: () => Navigator.pop(context),
       size: Design.dz(36),
-      iconSize: Design.dz(15),
-      iconColor: s.nocturne ? s.text.withValues(alpha: .70) : s.text);
+      iconSize: Design.dz(17),
+      soft: true,
+      onTap: () => Navigator.pop(context));
 
   /// `.ft-qr`：204 见方的浅色码箱（内衬 8）→ 188 的码，下面地址与说明。
   Widget _qrBlock(SurfaceStyle s, String url) => Padding(
@@ -414,16 +409,17 @@ class _TransferPanelState extends State<_TransferPanel> {
             decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(Design.dz(9))),
-            child: QrImageView(
-                data: url,
-                size: Design.dz(188),
-                padding: EdgeInsets.zero,
-                backgroundColor: Colors.transparent,
-                eyeStyle: const QrEyeStyle(
-                    eyeShape: QrEyeShape.square, color: Color(0xFF0A0C0E)),
-                dataModuleStyle: const QrDataModuleStyle(
-                    dataModuleShape: QrDataModuleShape.square,
-                    color: Color(0xFF0A0C0E)))),
+            child: RepaintBoundary(
+                child: QrImageView(
+                    data: url,
+                    size: Design.dz(188),
+                    padding: EdgeInsets.zero,
+                    backgroundColor: Colors.transparent,
+                    eyeStyle: const QrEyeStyle(
+                        eyeShape: QrEyeShape.square, color: Color(0xFF0A0C0E)),
+                    dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.square,
+                        color: Color(0xFF0A0C0E))))),
         SizedBox(height: Design.dz(9)),
         SelectableText(url,
             key: const ValueKey('transfer-url'),
@@ -448,10 +444,10 @@ class _TransferPanelState extends State<_TransferPanel> {
       ]));
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<
-          Map<String, dynamic>>(
+  Widget build(BuildContext context) => NativeSliceBuilder(
       valueListenable: controller.native,
-      builder: (context, native, _) {
+      select: (native) => native['transfer'],
+      builder: (context, native) {
         final s = SurfaceStyle.of(context);
         final data = native['transfer'] is Map
             ? Map<String, dynamic>.from(native['transfer'] as Map)

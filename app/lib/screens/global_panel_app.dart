@@ -96,8 +96,6 @@ class _GlobalPanelAppState extends State<GlobalPanelApp> {
       replaceBackdrop(bytes);
     }
     switch (dock['panel']) {
-      case 'media':
-        await showMediaPanel(context, widget.controller);
       case 'climate':
         await showClimatePanel(context, widget.controller);
       case 'vehicle':
@@ -172,6 +170,8 @@ class _GlobalPanelAppState extends State<GlobalPanelApp> {
                                 ? SceneBackground(
                                     appearance: widget.controller.appearance,
                                     wallpaperCacheWidth: 960,
+                                    animateDynamicWallpaper: false,
+                                    measureBrightness: false,
                                     child: const SizedBox.expand())
                                 : null)));
       });

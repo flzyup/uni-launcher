@@ -1,7 +1,7 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
-import '../model/appearance.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'card_content.dart';
@@ -21,6 +21,7 @@ import 'native_slice_builder.dart';
 import 'media_artwork.dart';
 import 'marquee_text.dart';
 import 'minus_one_guide.dart';
+import 'scene_background.dart';
 import '../model/vehicle_data.dart';
 import '../model/simulation_mode.dart';
 import 'vehicle_readout.dart';
@@ -28,6 +29,50 @@ import 'climate_panel.dart';
 import 'circulation_icon.dart';
 import 'climate_airflow.dart';
 export 'climate_panel.dart' show showClimatePanel;
+
+/// 快捷应用少时，空调栏和音乐栏按 1:3 比例吸纳多出来的剩余宽度（确保空调图标均匀
+/// 舒展、音乐歌名/歌词/频谱拥有充足呼吸感，消除音乐栏与快捷应用之间的留白）；
+/// 快捷应用占满时空调保持设计宽度，音乐栏收回。折叠与否仍按音乐栏的最小可用宽度
+/// 判断，避免频谱开关把快捷图标挤成折叠按钮，或反过来把两栏撑破。
+class _DockBandSplit {
+  final double climate;
+  final double music;
+  final bool foldShortcuts;
+  const _DockBandSplit(this.climate, this.music, this.foldShortcuts);
+}
+
+_DockBandSplit _shareDockBands({
+  required double total,
+  required int shortcutCount,
+  required bool musicVisual,
+}) {
+  final gap = Design.px(_DockMetrics.groupSpacing);
+  final climateMin = Design.px(_DockMetrics.climateWidth);
+  final musicBase = Design.px(_DockMetrics.musicMaxWidth);
+  final musicFoldMin = Design.px(musicVisual ? 520 : 400);
+  final button = Design.px(_DockMetrics.shortcutButton);
+  final shortcutGap = Design.px(_DockMetrics.shortcutGap);
+  final inline = shortcutCount <= 0
+      ? 0.0
+      : shortcutCount * button +
+          (shortcutCount > 1 ? (shortcutCount - 1) * shortcutGap : 0.0);
+  final hasShortcuts = shortcutCount > 0;
+  final bandGaps = hasShortcuts ? gap * 2 : gap;
+  final roomForShortcuts = total - bandGaps - climateMin - musicFoldMin;
+  final fold = hasShortcuts && roomForShortcuts < inline;
+  final shortcutWidth = !hasShortcuts ? 0.0 : (fold ? button : inline);
+  final pair = math.max(0.0, total - bandGaps - shortcutWidth);
+  if (pair >= climateMin + musicBase) {
+    final extra = pair - climateMin - musicBase;
+    final climateExtra = extra / 4;
+    return _DockBandSplit(
+        climateMin + climateExtra, musicBase + (extra - climateExtra), fold);
+  }
+  if (pair >= climateMin) {
+    return _DockBandSplit(climateMin, pair - climateMin, fold);
+  }
+  return _DockBandSplit(pair, 0, fold);
+}
 
 double _dockContentScale(String size) => switch (size) {
       'medium' => 1.14,
@@ -39,9 +84,7 @@ double _dockContentScale(String size) => switch (size) {
 /// 底栏统一的触控尺寸、图标基准和相邻控件间距，均以 1920 设计尺寸表示。
 abstract final class _DockMetrics {
   static const double action = 56;
-  static const double mediaAction = 44;
   static const double icon = 31;
-  static const double mediaIcon = 26;
   static const double navIcon = 36;
   static const double spacing = 2;
   /// 导航五键之间的间距。比播放键的 `spacing` 宽：空调栏收窄腾出的宽度全给这里，
@@ -60,172 +103,115 @@ abstract final class _DockMetrics {
 class BottomDock extends StatelessWidget {
   final LauncherController controller;
   const BottomDock({super.key, required this.controller});
+
+  static List<Map<String, dynamic>> _resolveShortcuts(
+    Map<String, dynamic> native,
+    List<String> ids,
+  ) {
+    if (ids.isEmpty) return const <Map<String, dynamic>>[];
+    final rawApps = native['apps'];
+    final byId = <String, Map<String, dynamic>>{};
+    if (rawApps is List) {
+      final wanted = ids.toSet();
+      for (final raw in rawApps) {
+        if (raw is Map && raw['id'] is String) {
+          final id = raw['id'] as String;
+          if (wanted.contains(id)) {
+            byId[id] = raw is Map<String, dynamic>
+                ? raw
+                : Map<String, dynamic>.from(raw);
+          }
+        }
+      }
+    }
+    return <Map<String, dynamic>>[
+      for (final id in ids)
+        byId[id] ??
+            <String, dynamic>{
+              'id': id,
+              'label': id.split('/').first.split('.').last,
+            },
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-      listenable: Listenable.merge([controller, controller.pageChanged]),
-      builder: (context, _) => NativeSliceBuilder(
-          valueListenable: controller.native,
-          select: (n) => [
-                n['demo'],
-                n['mediaDemo'],
-                n['climate'],
-                mapOf(n['vehicle'])['climate'],
-                mapOf(n['vehicle'])['fields'],
-                mapOf(n['vehicle'])['writable'],
-                n['media'],
-                n['apps'],
-                n['desktopSelected'],
-                mapOf(n['globalDock'])['expanded'],
-              ],
-          builder: (context, native) {
-            final c = controller,
-                s = SurfaceStyle.of(context),
-                demo = native['demo'] == true,
-                mediaDemo = mediaIsDemo(native),
-                climate = mapOf(native['climate']),
-                media = mapOf(native['media']),
-                title = '${media['title'] ?? ''}'.trim(),
-                artist = '${media['artist'] ?? ''}'.trim(),
-                canPlay = mediaDemo || media['available'] == true,
-                canToggle = mediaDemo || media['canToggle'] == true,
-                playing = media['playing'] == true,
-                dockScale = _dockContentScale(c.appearance.dockSize),
-                showMusicLyrics = c.appearance.dockMusicLyrics,
-                showMusicVisual = c.appearance.dockMusicVisual;
-            final installedApps = <String, Map<String, dynamic>>{
-              for (final raw
-                  in (native['apps'] is List ? native['apps'] as List : const []))
-                if (raw is Map && raw['id'] is String)
-                  raw['id'] as String: Map<String, dynamic>.from(raw),
-            };
-            final dockShortcuts = <Map<String, dynamic>>[
-              for (final id in c.dockShortcutApps)
-                installedApps[id] ??
-                    <String, dynamic>{
-                      'id': id,
-                      'label': id.split('/').first.split('.').last,
-                    },
-            ];
-            Widget gap() =>
-                SizedBox(width: Design.px(_DockMetrics.groupSpacing));
-            // 导航键不带外框（用户口径：悬停/常态都不要框），选中态仅靠
-            // IconAction 的 active 高亮（accent 图标色 + 悬停浅底）。
-            final navFg = s.text.withValues(alpha: .8);
-            Widget navBtn(
-                    String key, Widget icon, String label, VoidCallback? tap,
-                    {bool active = false, VoidCallback? longPress}) =>
-                IconAction(
-                    key: ValueKey(key),
-                    icon: Icons.circle,
-                    label: label,
-                    size: Design.px(_DockMetrics.action),
-                    iconSize: Design.px(_DockMetrics.navIcon * dockScale),
-                    framed: false,
-                    active: active,
-                    onTap: tap,
-                    onLongPress: longPress,
-                    child: Center(child: icon));
-            Widget action(
-                    String key, IconData icon, String label, VoidCallback? tap,
-                    {bool active = false,
-                    bool framed = false,
-                    bool solid = false,
-                    bool soft = false,
-                    double width = _DockMetrics.action,
-                    double iconScale = _DockMetrics.icon}) =>
-                IconAction(
-                    key: ValueKey(key),
-                    icon: icon,
-                    label: label,
-                    size: Design.px(width),
-                    iconSize: Design.px(iconScale * dockScale),
-                    onTap: tap,
-                    active: active,
-                    framed: framed,
-                    solid: solid,
-                    soft: soft);
-            // 空调胶囊：三套皮肤同结构，只有面与描边按材质表取色。
-            // blueGlass 原来的技术框保留（那是它自己的装饰，不改）。
-            // 七个空调操作位等宽；操作区宽度独立于导航和音乐按钮。
-            Widget climateGroup(Widget child) => s.technicalFrame ||
-                    s.liquidGlass
-                ? SizedBox(
-                    height: Design.px(72),
-                    child: GlassSurface(
-                        key: const ValueKey('dock-climate-frame'),
-                        radius: s.controlRadius,
-                        shadow: false,
-                        tone: SurfaceTone.soft,
+      listenable: controller,
+      builder: (context, _) {
+        final c = controller,
+            s = SurfaceStyle.of(context),
+            dockScale = _dockContentScale(c.appearance.dockSize),
+            showMusicLyrics = c.appearance.dockMusicLyrics,
+            showMusicVisual = c.appearance.dockMusicVisual,
+            shortcutIds = c.dockShortcutApps,
+            floating = c.appearance.dockLayout == 'floating',
+            dockBackground = c.appearance.dockBackground;
+        Widget gap() => SizedBox(width: Design.px(_DockMetrics.groupSpacing));
+        final navFg = s.text.withValues(alpha: .8);
+        final buttonRadius = BorderRadius.circular(s.controlRadius);
+        Widget navBtn(String key, Widget icon, String label, VoidCallback? tap,
+                {bool active = false, VoidCallback? longPress}) =>
+            IconAction(
+                key: ValueKey(key),
+                icon: Icons.circle,
+                label: label,
+                size: Design.px(_DockMetrics.action),
+                iconSize: Design.px(_DockMetrics.navIcon * dockScale),
+                framed: false,
+                borderRadius: buttonRadius,
+                active: active,
+                onTap: tap,
+                onLongPress: longPress,
+                child: Center(child: icon));
+        Widget action(String key, IconData icon, String label, VoidCallback? tap,
+                {bool active = false,
+                bool framed = false,
+                bool solid = false,
+                bool soft = false,
+                double width = _DockMetrics.action,
+                double iconScale = _DockMetrics.icon}) =>
+            IconAction(
+                key: ValueKey(key),
+                icon: icon,
+                label: label,
+                size: Design.px(width),
+                iconSize: Design.px(iconScale * dockScale),
+                borderRadius: buttonRadius,
+                onTap: tap,
+                active: active,
+                framed: framed,
+                solid: solid,
+                soft: soft);
+        Widget climateGroup(Widget child) => s.technicalFrame || s.liquidGlass
+            ? SizedBox(
+                height: Design.px(72),
+                child: GlassSurface(
+                    key: const ValueKey('dock-climate-frame'),
+                    radius: s.controlRadius,
+                    shadow: false,
+                    tone: SurfaceTone.soft,
+                    padding: EdgeInsets.symmetric(
+                        horizontal: Design.px(_DockMetrics.groupPadding)),
+                    child: child))
+            : SizedBox(
+                height: Design.px(72),
+                child: DecoratedBox(
+                    key: const ValueKey('dock-climate-capsule'),
+                    decoration: BoxDecoration(
+                        color: s.material.capsule,
+                        borderRadius: BorderRadius.circular(s.controlRadius),
+                        border: Border.all(color: s.material.capsuleEdge)),
+                    child: Padding(
                         padding: EdgeInsets.symmetric(
                             horizontal: Design.px(_DockMetrics.groupPadding)),
-                        child: child))
-                : SizedBox(
-                    height: Design.px(72),
-                    child: DecoratedBox(
-                        key: const ValueKey('dock-climate-capsule'),
-                        decoration: BoxDecoration(
-                            color: s.material.capsule,
-                            borderRadius:
-                                BorderRadius.circular(s.controlRadius),
-                            border: Border.all(color: s.material.capsuleEdge)),
-                        child: Padding(
-                            padding: EdgeInsets.symmetric(
-                                horizontal:
-                                    Design.px(_DockMetrics.groupPadding)),
-                            child: child)));
-            bool? climateFlag(String id) {
-              if (demo) return climate[id] is bool ? climate[id] as bool : null;
-              final field = VehicleField.fromNative(native, id);
-              return field.valid && field.value is bool
-                  ? field.value as bool
-                  : null;
-            }
-
-            // 温度块：设计稿是「主驾 / 22.5°」两行，实车上去掉了「主驾 / 副驾」
-            // 两个中文字——两边都只剩温度，靠左右位置区分。宽度由字号撑开
-            // （不再塞进 72 方格），所以 `22.5°` 的度数不会再被格子裁掉。
-            // 外套一层 scaleDown 上限：字体异常宽（或换成更宽的字形）时缩字，
-            // 绝不把胶囊撑破——胶囊是定宽的。
-            // 触摸提示里仍带「主驾温度 / 副驾温度」，无障碍读屏不受影响。
-            final ac = climateFlag('ac'),
-                recirc = climateFlag('recirc'),
-                powerFlag = climateFlag('power');
-            final powerOff = powerFlag == false ||
-                (powerFlag == null && climate['power'] == false);
-            Widget temperatureText(String id) => ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: Design.px(84)),
-                child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                        demo
-                            ? '${(climate[id] as num? ?? 22.5).toStringAsFixed(1)}°'
-                            : (VehicleField.fromNative(native, id).valid
-                                ? VehicleField.fromNative(native, id).display()
-                                : climate[id] is num
-                                    ? (climate[id] as num).toStringAsFixed(1)
-                                    : '—'),
-                        maxLines: 1,
-                        softWrap: false,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            fontSize:
-                                Design.px(_DockMetrics.climateText * dockScale),
-                            fontWeight: FontWeight.w400,
-                            height: 1.05,
-                            color: powerOff
-                                ? s.muted
-                                : demo ||
-                                        VehicleField.fromNative(native, id)
-                                            .valid
-                                    ? s.text.withValues(alpha: .8)
-                                    : s.disabled))));
-            // 胶囊里的一格：**宽度由内容撑开**，高度撑满胶囊。
-            // 七个操作位等宽，所有内容在各自格子中居中；
-            // 命中区取整格高度（72 = 画布 60），宽度跟内容走。
-            Widget capsuleItem(String key, String label, VoidCallback? onTap, Widget child) => Tooltip(
+                        child: child)));
+        Widget capsuleItem(
+                String key, String label, VoidCallback? onTap, Widget child) =>
+            Tooltip(
                 message: label,
                 child: LiquidPress(
                     enabled: onTap != null,
+                    borderRadius: buttonRadius,
                     child: Semantics(
                         button: true,
                         label: label,
@@ -236,275 +222,226 @@ class BottomDock extends StatelessWidget {
                             child: Material(
                                 color: Colors.transparent,
                                 child: InkWell(
-                                    borderRadius:
-                                        BorderRadius.circular(s.controlRadius),
+                                    borderRadius: buttonRadius,
                                     onTap: onTap,
-                                    hoverColor: s.accent.withValues(alpha: .08),
-                                    focusColor: s.accent.withValues(alpha: .16),
+                                    hoverColor:
+                                        s.accent.withValues(alpha: .08),
+                                    focusColor:
+                                        s.accent.withValues(alpha: .16),
                                     highlightColor:
                                         s.accent.withValues(alpha: .24),
                                     splashColor:
                                         s.accent.withValues(alpha: .16),
-                                    overlayColor: WidgetStateProperty.resolveWith(
-                                        (states) => s.accent.withValues(
-                                            alpha: states
-                                                    .contains(WidgetState.pressed)
-                                                ? .24
-                                                : .08)),
+                                    overlayColor:
+                                        WidgetStateProperty.resolveWith(
+                                            (states) => s.accent.withValues(
+                                                alpha: states.contains(
+                                                        WidgetState.pressed)
+                                                    ? .24
+                                                    : .08)),
                                     child: Center(child: child)))))));
-            // 风扇格：**永远是「四瓣花 + 七根柱」**。
-            // 原来自动空调时这里会换成一颗 AUTO 胶囊，等于七项挤在六格的位置上，
-            // A/C 被顶到贴边框、电源右边空一大截（2026-11-15 用户口径：AUTO 多余）。
-            // AUTO 开关挪回空调面板里，底栏这一格只负责「看风量 / 进面板」。
-            final Widget fanSlot =
-                DockFanCluster(controller: c, native: native, scale: dockScale);
-            final songArtistLabel = title.isEmpty
-                ? '等待媒体会话'
-                : (artist.isEmpty ? title : '$title - $artist');
-            final Widget trackMetadata = Column(
-                key: const ValueKey('dock-track-title'),
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: showMusicLyrics
-                    ? [
-                        Flexible(
-                            child: DockInlineLyric(
-                                media: media,
-                                scale: dockScale,
-                                fallbackText:
-                                    title.isEmpty ? '暂无播放' : title)),
-                        SizedBox(height: Design.px(4)),
-                        MarqueeText(
-                            key: const ValueKey('dock-track-marquee'),
-                            data: songArtistLabel,
-                            style: TextStyle(
-                                fontSize: Design.px(13 * dockScale),
-                                height: 1.15,
-                                color: s.muted)),
-                      ]
-                    : [
-                        MarqueeText(
-                            key: const ValueKey('dock-track-marquee'),
-                            data: title.isEmpty ? '暂无播放' : title,
-                            style: TextStyle(
-                                fontSize: Design.px(
-                                    _DockMetrics.musicTitle * dockScale),
-                                fontWeight: FontWeight.w500)),
-                        SizedBox(height: Design.px(4)),
-                        MarqueeText(
-                            key: const ValueKey('dock-artist-marquee'),
-                            data: artist.isEmpty ? '等待媒体会话' : artist,
-                            style: TextStyle(
-                                fontSize: Design.px(14 * dockScale),
-                                color: s.muted)),
-                      ]);
-            final Widget musicInfo = InkWell(
-                key: const ValueKey('music-info'),
-                onTap: () => showMusicPlayer(context, c),
-                child: Row(children: [
-                  ClipRRect(
-                      key: const ValueKey('dock-music-artwork'),
-                      borderRadius: BorderRadius.circular(Design.px(12)),
-                      child: SizedBox(
-                          width: Design.px(52),
-                          height: Design.px(52),
-                          child: MediaArtwork(media: media, demo: mediaDemo))),
-                  SizedBox(width: Design.px(12)),
-                  Expanded(child: trackMetadata),
-                ]));
-            final Widget playbackControls = Row(
-                key: const ValueKey('dock-music-controls'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  action(
-                      'previous',
-                      Icons.skip_previous_outlined,
-                      '上一首',
-                      canPlay && (mediaDemo || media['canPrevious'] == true)
-                          ? () => c.command('previous')
-                          : null,
-                      width: _DockMetrics.mediaAction,
-                      iconScale: _DockMetrics.mediaIcon),
-                  SizedBox(width: Design.px(_DockMetrics.spacing)),
-                  IconAction(
-                      key: const ValueKey('play-pause'),
-                      icon: playing ? Icons.pause : Icons.play_arrow,
-                      label: playing ? '暂停' : '播放',
-                      size: Design.px(_DockMetrics.mediaAction),
-                      iconSize: Design.px(_DockMetrics.mediaIcon * dockScale),
-                      framed: false,
-                      foregroundColor: s.accent,
-                      onTap: media['available'] == true
-                          ? (canToggle
-                              ? () => c.command('toggle-play')
-                              : null)
-                          : () => c.command('toggle-play')),
-                  SizedBox(width: Design.px(_DockMetrics.spacing)),
-                  action(
-                      'next',
-                      Icons.skip_next_outlined,
-                      '下一首',
-                      canPlay && (mediaDemo || media['canNext'] == true)
-                          ? () => c.command('next')
-                          : null,
-                      width: _DockMetrics.mediaAction,
-                      iconScale: _DockMetrics.mediaIcon),
-                ]);
-            final floating = c.appearance.dockLayout == 'floating';
-            // The reserved strip stays the same height in both modes.
-            return SizedBox(
-                key: const ValueKey('bottom-dock'),
-                height: Design.px(96),
-                child: Padding(
-                    padding: floating
-                        ? EdgeInsets.symmetric(
-                            horizontal: Design.px(16), vertical: Design.px(5))
-                        : EdgeInsets.zero,
-                    child: GlassSurface(
-                        key: const ValueKey('dock-surface'),
-                        dock: true,
-                        dockFramed: floating,
-                        radius: floating ? s.radius : 0,
-                        shadow: floating,
-                        tone: SurfaceTone.strong,
-                        padding: EdgeInsets.symmetric(
-                            horizontal: Design.px(14), vertical: Design.px(7)),
-                        child: Row(
-                            mainAxisAlignment: MainAxisAlignment.start,
-                            children: [
-                          // 导航和音乐使用相同 56 触控格、4 间距，节约出的宽度给空调。
-                          Row(mainAxisSize: MainAxisSize.min, children: [
-                            navBtn(
-                                'system-back',
-                                NavChevronIcon(
-                                    size: Design.px(
-                                        _DockMetrics.navIcon * dockScale),
-                                    color: navFg),
-                                '返回',
-                                () => c.command('system-back')),
-                            SizedBox(width: Design.px(_DockMetrics.navSpacing)),
-                            Builder(builder: (context) {
-                              final homeActive = c.isGlobalDock
-                                  ? native['desktopSelected'] == true &&
-                                      mapOf(native['globalDock'])['expanded'] !=
-                                          true
-                                  : !c.settings &&
-                                      c.page == c.defaultPageIndex &&
-                                      (ModalRoute.of(context)?.isCurrent ??
-                                          true);
-                              return navBtn(
-                                  'home',
-                                  NavHomeIcon(
-                                      size: Design.px(
-                                          _DockMetrics.navIcon * dockScale),
-                                      color: homeActive ? s.accent : navFg),
-                                  '首页，长按进入桌面设置',
-                                  c.homeFirst,
-                                  active: homeActive,
-                                  longPress: c.openSettings);
-                            }),
-                            SizedBox(width: Design.px(_DockMetrics.navSpacing)),
-                            navBtn(
-                                'all-apps',
-                                NavAppsDotsIcon(
-                                    size: Design.px(
-                                        _DockMetrics.navIcon * dockScale),
-                                    color: navFg),
-                                '全部应用',
-                                () => showAppsPanel(context, c)),
-                            SizedBox(width: Design.px(_DockMetrics.navSpacing)),
-                            navBtn(
-                                'recents',
-                                NavRecentsIcon(
-                                    size: Design.px(
-                                        _DockMetrics.navIcon * dockScale),
-                                    color: navFg),
-                                '最近任务',
-                                () => c.command('show-recents')),
-                            SizedBox(width: Design.px(_DockMetrics.navSpacing)),
-                            navBtn(
-                                'camera',
-                                NavCamera360Icon(
-                                    size: Design.px(
-                                        _DockMetrics.navIcon * dockScale),
-                                    color: navFg),
-                                '360 影像',
-                                () =>
-                                    c.command('open-official', value: 'camera'))
-                          ]),
-                          gap(),
-                          climateGroup(SizedBox(
-                              width: Design.px(_DockMetrics.climateWidth -
-                                  2 * _DockMetrics.groupPadding),
-                              child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    capsuleItem(
-                                        'dock-ac-indicator',
-                                        ac == null
-                                            ? '空调制冷状态未知'
-                                            : (ac ? '空调制冷开启' : '空调制冷关闭'),
-                                        climateWritable(native, 'ac')
-                                            ? () => c.command('climate-mode',
-                                                value: 'ac')
-                                            : null,
-                                        ConstrainedBox(
-                                            constraints: BoxConstraints(
-                                                maxWidth: Design.px(84)),
-                                            child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: Text('A/C',
-                                                    maxLines: 1,
-                                                    softWrap: false,
-                                                    style: TextStyle(
-                                                        fontSize: Design.px(
-                                                            _DockMetrics
-                                                                    .climateText *
-                                                                dockScale),
-                                                        fontWeight:
-                                                            FontWeight.w400,
-                                                        height: 1.05,
-                                                        color: !climateWritable(
-                                                                native, 'ac')
-                                                            ? s.disabled
-                                                            : (!powerOff &&
-                                                                    ac == true)
-                                                                ? s.accent
-                                                                : s.muted))))),
-                                    capsuleItem(
-                                        'dock-temperature-left',
-                                        '主驾温度',
-                                        () => showClimatePanel(context, c),
-                                        temperatureText('left')),
-                                    Builder(builder: (context) {
-                                      final field = VehicleField.fromNative(
-                                          native, 'blowing');
-                                      final mode = demo
-                                          ? climate['blowing'] as String?
-                                          : (field.valid
-                                              ? field.value
-                                              : climate['blowing']) as String?;
-                                      const modes = [
-                                        'auto',
-                                        'face',
-                                        'floor-face',
-                                        'floor',
-                                        'floor-defrost',
-                                        'defrost',
-                                        'face-defrost',
-                                        'all'
-                                      ];
-                                      final index = modes.indexOf(mode ?? '');
-                                      return capsuleItem(
+
+        // The reserved strip stays the same height in both modes.
+        return SizedBox(
+            key: const ValueKey('bottom-dock'),
+            height: Design.px(96),
+            child: Padding(
+                padding: floating
+                    ? EdgeInsets.symmetric(
+                        horizontal: Design.px(16), vertical: Design.px(5))
+                    : EdgeInsets.zero,
+                child: GlassSurface(
+                    key: const ValueKey('dock-surface'),
+                    dock: true,
+                    dockFramed: floating,
+                    dockBackground: dockBackground,
+                    radius: floating ? s.radius : 0,
+                    shadow: floating,
+                    tone: SurfaceTone.strong,
+                    padding: EdgeInsets.symmetric(
+                        horizontal: Design.px(14), vertical: Design.px(7)),
+                    child: LayoutBuilder(builder: (context, dockConstraints) {
+                      final navWidth = 5 * Design.px(_DockMetrics.action) +
+                          4 * Design.px(_DockMetrics.navSpacing);
+                      final uniWidth = Design.px(_DockMetrics.action);
+                      final outerGap = Design.px(_DockMetrics.groupSpacing);
+                      final split = _shareDockBands(
+                        total: dockConstraints.maxWidth -
+                            navWidth -
+                            uniWidth -
+                            outerGap * 2,
+                        shortcutCount: shortcutIds.length,
+                        musicVisual: showMusicVisual,
+                      );
+                      final shortcutGap = Design.px(_DockMetrics.groupSpacing);
+                      final foldShortcuts = split.foldShortcuts;
+
+                      // Climate band: only rebuilds when climate-specific keys change.
+                      final Widget climateBand = NativeSliceBuilder(
+                          valueListenable: c.native,
+                          select: (n) {
+                            final veh = n['vehicle'];
+                            final vehMap = veh is Map ? veh : null;
+                            final fields = vehMap?['fields'];
+                            final fMap = fields is Map ? fields : null;
+                            return [
+                              n['demo'],
+                              n['climate'],
+                              n['connected'],
+                              n['climateCapabilities'],
+                              vehMap?['climate'],
+                              vehMap?['writable'],
+                              fMap?['ac'],
+                              fMap?['left'],
+                              fMap?['right'],
+                              fMap?['blowing'],
+                              fMap?['fan'],
+                              fMap?['auto'],
+                              fMap?['recirc'],
+                              fMap?['power'],
+                            ];
+                          },
+                          builder: (context, native) {
+                            final demo = native['demo'] == true;
+                            final climate = mapOf(native['climate']);
+                            bool? climateFlag(String id) {
+                              if (demo) {
+                                return climate[id] is bool
+                                    ? climate[id] as bool
+                                    : null;
+                              }
+                              final field =
+                                  VehicleField.fromNative(native, id);
+                              return field.valid && field.value is bool
+                                  ? field.value as bool
+                                  : null;
+                            }
+
+                            final ac = climateFlag('ac'),
+                                recirc = climateFlag('recirc'),
+                                powerFlag = climateFlag('power');
+                            final powerOff = powerFlag == false ||
+                                (powerFlag == null &&
+                                    climate['power'] == false);
+                            final acWritable = climateWritable(native, 'ac');
+                            final blowingWritable =
+                                climateWritable(native, 'blowing');
+                            final recircWritable =
+                                climateWritable(native, 'recirc');
+                            final powerWritable =
+                                climateWritable(native, 'power');
+
+                            Widget temperatureText(String id) {
+                              final field = demo
+                                  ? null
+                                  : VehicleField.fromNative(native, id);
+                              final valid = demo || (field?.valid ?? false);
+                              final label = demo
+                                  ? '${(climate[id] as num? ?? 22.5).toStringAsFixed(1)}°'
+                                  : (field!.valid
+                                      ? field.display()
+                                      : climate[id] is num
+                                          ? (climate[id] as num)
+                                              .toStringAsFixed(1)
+                                          : '—');
+                              return ConstrainedBox(
+                                  constraints:
+                                      BoxConstraints(maxWidth: Design.px(84)),
+                                  child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(label,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                              fontSize: Design.px(
+                                                  _DockMetrics.climateText *
+                                                      dockScale),
+                                              fontWeight: FontWeight.w400,
+                                              height: 1.05,
+                                              color: powerOff
+                                                  ? s.muted
+                                                  : valid
+                                                      ? s.text
+                                                          .withValues(alpha: .8)
+                                                      : s.disabled))));
+                            }
+
+                            final blowingField = demo
+                                ? null
+                                : VehicleField.fromNative(native, 'blowing');
+                            final mode = demo
+                                ? climate['blowing'] as String?
+                                : (blowingField!.valid
+                                    ? blowingField.value
+                                    : climate['blowing']) as String?;
+                            const modes = [
+                              'auto',
+                              'face',
+                              'floor-face',
+                              'floor',
+                              'floor-defrost',
+                              'defrost',
+                              'face-defrost',
+                              'all'
+                            ];
+                            final modeIndex = modes.indexOf(mode ?? '');
+
+                            return climateGroup(SizedBox(
+                                width: math.max(
+                                    0,
+                                    split.climate -
+                                        2 *
+                                            Design.px(
+                                                _DockMetrics.groupPadding)),
+                                child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      capsuleItem(
+                                          'dock-ac-indicator',
+                                          ac == null
+                                              ? '空调制冷状态未知'
+                                              : (ac ? '空调制冷开启' : '空调制冷关闭'),
+                                          acWritable
+                                              ? () => c.command('climate-mode',
+                                                  value: 'ac')
+                                              : null,
+                                          ConstrainedBox(
+                                              constraints: BoxConstraints(
+                                                  maxWidth: Design.px(84)),
+                                              child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Text('A/C',
+                                                      maxLines: 1,
+                                                      softWrap: false,
+                                                      style: TextStyle(
+                                                          fontSize: Design.px(
+                                                              _DockMetrics
+                                                                      .climateText *
+                                                                  dockScale),
+                                                          fontWeight:
+                                                              FontWeight.w400,
+                                                          height: 1.05,
+                                                          color: !acWritable
+                                                              ? s.disabled
+                                                              : (!powerOff &&
+                                                                      ac ==
+                                                                          true)
+                                                                  ? s.tintedText
+                                                                  : s.muted))))),
+                                      capsuleItem(
+                                          'dock-temperature-left',
+                                          '主驾温度',
+                                          () => showClimatePanel(context, c),
+                                          temperatureText('left')),
+                                      capsuleItem(
                                           'dock-airflow',
                                           '${airflowLabel(mode)}，点击切换',
-                                          climateWritable(native, 'blowing') &&
-                                                  index >= 0
+                                          blowingWritable && modeIndex >= 0
                                               ? () => c.command(
                                                   'climate-blowing',
-                                                  value: modes[(index + 1) %
+                                                  value: modes[(modeIndex + 1) %
                                                       modes.length])
                                               : null,
                                           AirflowIcon(
@@ -514,180 +451,499 @@ class BottomDock extends StatelessWidget {
                                                   ? s.disabled
                                                   : powerOff
                                                       ? s.muted
-                                                      : s.accent));
-                                    }),
-                                    fanSlot,
-                                    capsuleItem(
-                                        'dock-circulation-indicator',
-                                        recirc == null
-                                            ? '空气循环状态未知'
-                                            : (recirc ? '内循环' : '外循环'),
-                                        climateWritable(native, 'recirc')
-                                            ? () => c.command('climate-mode',
-                                                value: 'recirc')
-                                            : null,
-                                        CirculationIcon(
-                                            recirculating: recirc,
-                                            color: !climateWritable(
-                                                    native, 'recirc')
-                                                ? s.disabled
-                                                : (powerOff || recirc == null)
-                                                    ? s.muted
-                                                    : s.accent,
-                                            // 稿面 37.3×23.3（1.6 : 1），
-                                            // 所以 size 给高度 23.3 画布口径。
-                                            size: Design.px(23 * dockScale))),
-                                    capsuleItem(
-                                        'dock-temperature-right',
-                                        '副驾温度',
-                                        () => showClimatePanel(context, c),
-                                        temperatureText('right')),
-                                    capsuleItem(
-                                        'climate-power',
-                                        '空调开关',
-                                        climateWritable(native, 'power')
-                                            ? () => c.command('climate-power')
-                                            : null,
-                                        DesignIcon(Icons.power_settings_new,
-                                            size: Design.px(
-                                                _DockMetrics.icon * dockScale),
-                                            color: !climateWritable(
-                                                    native, 'power')
-                                                ? s.disabled
-                                                : (!powerOff &&
-                                                        (powerFlag == true ||
-                                                            climate['power'] ==
-                                                                true))
-                                                    ? s.accent
-                                                    : s.muted))
-                                  ]
-                                      .map((item) => Expanded(child: item))
-                                      .toList()))),
-                          gap(),
-                          Expanded(
-                              child: LayoutBuilder(
-                                  builder: (context, constraints) {
-                            final totalWidth = constraints.maxWidth;
-                            final shortcutGap =
-                                Design.px(_DockMetrics.groupSpacing);
-                            final minMusicWidth =
-                                Design.px(showMusicVisual ? 520 : 400);
-                            final inlineWidth = dockShortcuts.length *
-                                    Design.px(_DockMetrics.shortcutButton) +
-                                (dockShortcuts.length > 1
-                                    ? (dockShortcuts.length - 1) *
-                                        Design.px(_DockMetrics.shortcutGap)
-                                    : 0);
-                            final availableForShortcuts =
-                                totalWidth - minMusicWidth - shortcutGap;
-                            final foldShortcuts = dockShortcuts.isNotEmpty &&
-                                availableForShortcuts < inlineWidth;
+                                                      : s.tintedText)),
+                                      DockFanCluster(
+                                          controller: c,
+                                          native: native,
+                                          scale: dockScale),
+                                      capsuleItem(
+                                          'dock-circulation-indicator',
+                                          recirc == null
+                                              ? '空气循环状态未知'
+                                              : (recirc ? '内循环' : '外循环'),
+                                          recircWritable
+                                              ? () => c.command('climate-mode',
+                                                  value: 'recirc')
+                                              : null,
+                                          CirculationIcon(
+                                              recirculating: recirc,
+                                              color: !recircWritable
+                                                  ? s.disabled
+                                                  : (powerOff || recirc == null)
+                                                      ? s.muted
+                                                      : s.tintedText,
+                                              size: Design.px(23 * dockScale))),
+                                      capsuleItem(
+                                          'dock-temperature-right',
+                                          '副驾温度',
+                                          () => showClimatePanel(context, c),
+                                          temperatureText('right')),
+                                      capsuleItem(
+                                          'climate-power',
+                                          '空调开关',
+                                          powerWritable
+                                              ? () => c.command('climate-power')
+                                              : null,
+                                          DesignIcon(Icons.power_settings_new,
+                                              size: Design.px(
+                                                  _DockMetrics.icon *
+                                                      dockScale),
+                                              color: !powerWritable
+                                                  ? s.disabled
+                                                  : (!powerOff &&
+                                                          (powerFlag == true ||
+                                                              climate['power'] ==
+                                                                  true))
+                                                      ? s.tintedText
+                                                      : s.muted))
+                                    ]
+                                        .map((item) => Expanded(child: item))
+                                        .toList())));
+                          });
 
-                            final Widget musicBar = TickerMode(
-                                enabled: true,
-                                child: Center(
-                                    child: SizedBox(
-                                        height: Design.px(72),
-                                        width: double.infinity,
-                                        child: GlassSurface(
+                      // Music band: only rebuilds when media/demo changes.
+                      final Widget musicBar = NativeSliceBuilder(
+                          valueListenable: c.native,
+                          select: (n) => [
+                                n['demo'],
+                                n['mediaDemo'],
+                                n['media'],
+                              ],
+                          builder: (context, native) {
+                            final mediaDemo = mediaIsDemo(native);
+                            final media = mapOf(native['media']);
+                            final title = '${media['title'] ?? ''}'.trim();
+                            final artist = '${media['artist'] ?? ''}'.trim();
+                            final canPlay =
+                                mediaDemo || media['available'] == true;
+                            final canToggle =
+                                mediaDemo || media['canToggle'] == true;
+                            final playing = media['playing'] == true;
+                            final songArtistLabel = title.isEmpty
+                                ? '等待媒体会话'
+                                : (artist.isEmpty ? title : '$title - $artist');
+                            final Widget trackMetadata = Column(
+                                key: const ValueKey('dock-track-title'),
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: showMusicLyrics
+                                    ? [
+                                        Flexible(
+                                            child: DockInlineLyric(
+                                                media: media,
+                                                scale: dockScale,
+                                                fallbackText: title.isEmpty
+                                                    ? '暂无播放'
+                                                    : title)),
+                                        SizedBox(height: Design.px(4)),
+                                        MarqueeText(
                                             key: const ValueKey(
-                                                'dock-music-frame'),
-                                            radius: s.controlRadius,
-                                            shadow: false,
-                                            flat: true,
-                                            tone: SurfaceTone.soft,
-                                            padding: EdgeInsets.zero,
+                                                'dock-track-marquee'),
+                                            data: songArtistLabel,
+                                            style: TextStyle(
+                                                fontSize:
+                                                    Design.px(13 * dockScale),
+                                                height: 1.15,
+                                                color: s.muted)),
+                                      ]
+                                    : [
+                                        MarqueeText(
+                                            key: const ValueKey(
+                                                'dock-track-marquee'),
+                                            data: title.isEmpty
+                                                ? '暂无播放'
+                                                : title,
+                                            style: TextStyle(
+                                                fontSize: Design.px(
+                                                    _DockMetrics.musicTitle *
+                                                        dockScale),
+                                                fontWeight: FontWeight.w500)),
+                                        SizedBox(height: Design.px(4)),
+                                        MarqueeText(
+                                            key: const ValueKey(
+                                                'dock-artist-marquee'),
+                                            data: artist.isEmpty
+                                                ? '等待媒体会话'
+                                                : artist,
+                                            style: TextStyle(
+                                                fontSize:
+                                                    Design.px(14 * dockScale),
+                                                color: s.muted)),
+                                      ]);
+                            const musicBtn = 64.0;
+                            const musicIcon = 36.0;
+                            final coverW = Design.px(72);
+                            const coverInset = 2.0;
+                            final controlGap =
+                                Design.px(_DockMetrics.spacing);
+                            final controlsW =
+                                Design.px(musicBtn) * 3 + controlGap * 2;
+                            final leadGap = Design.px(12);
+                            final endGap = Design.px(10);
+                            final visualGap = Design.px(8);
+
+                            Widget openTarget({required double? textWidth}) {
+                              final info = KeyedSubtree(
+                                  key: const ValueKey('dock-music-info'),
+                                  child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: trackMetadata));
+                              final text = textWidth == null
+                                  ? Expanded(child: info)
+                                  : SizedBox(width: textWidth, child: info);
+                              return LiquidPress(
+                                  borderRadius: buttonRadius,
+                                  child: Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                          key: const ValueKey('music-info'),
+                                          borderRadius: buttonRadius,
+                                          hoverColor: s.accent
+                                              .withValues(alpha: .08),
+                                          focusColor: s.accent
+                                              .withValues(alpha: .16),
+                                          highlightColor: s.accent
+                                              .withValues(alpha: .24),
+                                          splashColor: s.accent
+                                              .withValues(alpha: .16),
+                                          overlayColor: WidgetStateProperty
+                                              .resolveWith((states) => s.accent
+                                                  .withValues(
+                                                      alpha: states.contains(
+                                                              WidgetState
+                                                                  .pressed)
+                                                          ? .24
+                                                          : .08)),
+                                          onTap: () =>
+                                              showMusicPlayer(context, c),
+                                          child: Row(
+                                              mainAxisSize: textWidth == null
+                                                  ? MainAxisSize.max
+                                                  : MainAxisSize.min,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                Padding(
+                                                    padding: EdgeInsets.fromLTRB(
+                                                        coverInset,
+                                                        coverInset,
+                                                        0,
+                                                        coverInset),
+                                                    child: ClipRRect(
+                                                        key: const ValueKey(
+                                                            'dock-music-artwork'),
+                                                        borderRadius:
+                                                            BorderRadius.only(
+                                                          topLeft: Radius.circular(
+                                                              math.max(
+                                                                  0,
+                                                                  s.controlRadius -
+                                                                      coverInset)),
+                                                          bottomLeft: Radius.circular(
+                                                              math.max(
+                                                                  0,
+                                                                  s.controlRadius -
+                                                                      coverInset)),
+                                                        ),
+                                                        child: SizedBox(
+                                                            width: coverW -
+                                                                coverInset,
+                                                            child: MediaArtwork(
+                                                                media: media,
+                                                                demo: mediaDemo,
+                                                                cacheWidth:
+                                                                    144)))),
+                                                SizedBox(width: leadGap),
+                                                text,
+                                              ]))));
+                            }
+
+                            final Widget playbackControls = SizedBox(
+                                width: controlsW,
+                                child: Center(
+                                    child: Row(
+                                        key: const ValueKey(
+                                            'dock-music-controls'),
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                      action(
+                                          'previous',
+                                          Icons.skip_previous_outlined,
+                                          '上一首',
+                                          canPlay &&
+                                                  (mediaDemo ||
+                                                      media['canPrevious'] ==
+                                                          true)
+                                              ? () => c.command('previous')
+                                              : null,
+                                          width: musicBtn,
+                                          iconScale: musicIcon),
+                                      SizedBox(width: controlGap),
+                                      IconAction(
+                                          key: const ValueKey('play-pause'),
+                                          icon: playing
+                                              ? Icons.pause
+                                              : Icons.play_arrow,
+                                          label: playing ? '暂停' : '播放',
+                                          size: Design.px(musicBtn),
+                                          iconSize:
+                                              Design.px(musicIcon * dockScale),
+                                          framed: false,
+                                          borderRadius: buttonRadius,
+                                          foregroundColor: s.tintedText,
+                                          onTap: media['available'] == true
+                                              ? (canToggle
+                                                  ? () =>
+                                                      c.command('toggle-play')
+                                                  : null)
+                                              : () =>
+                                                  c.command('toggle-play')),
+                                      SizedBox(width: controlGap),
+                                      action(
+                                          'next',
+                                          Icons.skip_next_outlined,
+                                          '下一首',
+                                          canPlay &&
+                                                  (mediaDemo ||
+                                                      media['canNext'] == true)
+                                              ? () => c.command('next')
+                                              : null,
+                                          width: musicBtn,
+                                          iconScale: musicIcon),
+                                    ])));
+
+                            return Center(
+                                child: SizedBox(
+                                    height: Design.px(72),
+                                    width: double.infinity,
+                                    child: GlassSurface(
+                                        key: const ValueKey('dock-music-frame'),
+                                        radius: s.controlRadius,
+                                        shadow: false,
+                                        flat: true,
+                                        tone: SurfaceTone.soft,
+                                        padding: EdgeInsets.zero,
+                                        child: SizedBox.expand(
                                             child: DockMusicProgressBackground(
                                                 enabled: c.appearance
                                                     .dockMusicProgressBackground,
                                                 fluid:
                                                     c.appearance.dockMusicFluid,
+                                                progressStyle: c.appearance
+                                                    .effectiveDockMusicProgressStyle,
+                                                explicitStyle: !c.appearance
+                                                    .dockMusicProgressStyleIsAuto,
                                                 media: media,
-                                                child: Padding(
-                                                    padding:
-                                                        EdgeInsets.symmetric(
-                                                            horizontal:
-                                                                Design.px(10)),
-                                                    child: Row(children: [
-                                                      Expanded(
-                                                          child: KeyedSubtree(
-                                                              key: const ValueKey(
-                                                                  'dock-music-info'),
+                                                child: LayoutBuilder(
+                                                    builder: (context, bar) {
+                                                  final inner = math.max(
+                                                      0.0,
+                                                      bar.maxWidth -
+                                                          coverW -
+                                                          leadGap -
+                                                          endGap);
+                                                  final textW = showMusicVisual
+                                                      ? math.max(
+                                                          0.0,
+                                                          (inner -
+                                                                  controlsW -
+                                                                  visualGap) /
+                                                              2)
+                                                      : null;
+                                                  return Row(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .stretch,
+                                                      children: [
+                                                        textW == null
+                                                            ? Expanded(
+                                                                child: openTarget(
+                                                                    textWidth:
+                                                                        null))
+                                                            : openTarget(
+                                                                textWidth:
+                                                                    textW),
+                                                        playbackControls,
+                                                        if (showMusicVisual) ...[
+                                                          SizedBox(
+                                                              width: visualGap),
+                                                          SizedBox(
+                                                              width: textW,
                                                               child:
-                                                                  musicInfo)),
-                                                      SizedBox(
-                                                          width: Design.px(8)),
-                                                      playbackControls,
-                                                      if (showMusicVisual) ...[
-                                                        SizedBox(
-                                                            width:
-                                                                Design.px(8)),
-                                                        Expanded(
-                                                            child:
-                                                                DockMusicVisual(
-                                                                    media:
-                                                                        media,
-                                                                    demo:
-                                                                        mediaDemo,
-                                                                    height:
-                                                                        42)),
-                                                      ],
-                                                    ])))))));
+                                                                  DockMusicVisual(
+                                                                      media:
+                                                                          media,
+                                                                      demo:
+                                                                          mediaDemo,
+                                                                      height:
+                                                                          42)),
+                                                        ],
+                                                        SizedBox(width: endGap),
+                                                      ]);
+                                                }))))));
+                          });
 
-                            final Widget boundedMusicBar = showMusicVisual
-                                ? musicBar
-                                : Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: ConstrainedBox(
-                                        constraints: BoxConstraints(
-                                            maxWidth: Design.px(
-                                                _DockMetrics.musicMaxWidth)),
-                                        child: musicBar));
+                      final Widget rightArea;
+                      if (shortcutIds.isEmpty) {
+                        rightArea = musicBar;
+                      } else {
+                        final guideAnchors =
+                            MinusOneGuideScope.maybeOf(context);
+                        final Widget shortcutsWidget = KeyedSubtree(
+                          key: guideAnchors?.dockShortcutsKey,
+                          child: foldShortcuts
+                              ? _DockShortcutsFoldButton(
+                                  count: shortcutIds.length,
+                                  onTap: () =>
+                                      showDockShortcutsMenu(context, c),
+                                  onLongPress: () =>
+                                      showDockShortcutPicker(context, c))
+                              : NativeSliceBuilder(
+                                  valueListenable: c.native,
+                                  select: (n) =>
+                                      _resolveShortcuts(n, shortcutIds),
+                                  builder: (context, native) =>
+                                      _DockShortcutsInlineStrip(
+                                    apps: _resolveShortcuts(
+                                        native, shortcutIds),
+                                    controller: c,
+                                    onManage: () =>
+                                        showDockShortcutPicker(context, c),
+                                  ),
+                                ),
+                        );
+                        rightArea = Row(children: [
+                          Expanded(child: musicBar),
+                          SizedBox(width: shortcutGap),
+                          dockBackground
+                              ? shortcutsWidget
+                              : WallpaperInk(
+                                  appearance: c.appearance,
+                                  child: shortcutsWidget),
+                        ]);
+                      }
 
-                            if (dockShortcuts.isEmpty) {
-                              return boundedMusicBar;
-                            }
+                      Widget wrapBare(Widget child) => dockBackground
+                          ? child
+                          : WallpaperInk(
+                              appearance: c.appearance, child: child);
 
-                            final guideAnchors =
-                                MinusOneGuideScope.maybeOf(context);
-                            final Widget shortcutsWidget = KeyedSubtree(
-                              key: guideAnchors?.dockShortcutsKey,
-                              child: foldShortcuts
-                                  ? _DockShortcutsFoldButton(
-                                      count: dockShortcuts.length,
-                                      onTap: () =>
-                                          showDockShortcutsMenu(context, c),
-                                      onLongPress: () =>
-                                          showDockShortcutPicker(context, c))
-                                  : _DockShortcutsInlineStrip(
-                                      apps: dockShortcuts,
-                                      controller: c,
-                                      onManage: () =>
-                                          showDockShortcutPicker(context, c)),
-                            );
-
-                            return Row(children: [
-                              Expanded(child: boundedMusicBar),
-                              SizedBox(width: shortcutGap),
-                              shortcutsWidget,
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        children: [
+                          wrapBare(Builder(builder: (context) {
+                            final barStyle = SurfaceStyle.of(context);
+                            final barFg = barStyle.text.withValues(alpha: .84);
+                            return Row(mainAxisSize: MainAxisSize.min, children: [
+                              navBtn(
+                                  'system-back',
+                                  NavChevronIcon(
+                                      size: Design.px(
+                                          _DockMetrics.navIcon * dockScale),
+                                      color: barFg),
+                                  '返回',
+                                  () => c.command('system-back')),
+                              SizedBox(
+                                  width: Design.px(_DockMetrics.navSpacing)),
+                              ListenableBuilder(
+                                listenable: c.pageChanged,
+                                builder: (context, _) => NativeSliceBuilder(
+                                  valueListenable: c.native,
+                                  select: (n) {
+                                    final gd = n['globalDock'];
+                                    return [
+                                      n['desktopSelected'],
+                                      gd is Map ? gd['expanded'] : null,
+                                    ];
+                                  },
+                                  builder: (context, native) {
+                                    final gd = native['globalDock'];
+                                    final expanded =
+                                        gd is Map && gd['expanded'] == true;
+                                    final homeActive = c.isGlobalDock
+                                        ? native['desktopSelected'] == true &&
+                                            !expanded
+                                        : !c.settings &&
+                                            c.page == c.defaultPageIndex &&
+                                            (ModalRoute.of(context)?.isCurrent ??
+                                                true);
+                                    return navBtn(
+                                        'home',
+                                        NavHomeIcon(
+                                            size: Design.px(
+                                                _DockMetrics.navIcon *
+                                                    dockScale),
+                                            color: homeActive
+                                                ? barStyle.tintedText
+                                                : barFg),
+                                        '首页，长按进入桌面设置',
+                                        c.homeFirst,
+                                        active: homeActive,
+                                        longPress: c.openSettings);
+                                  },
+                                ),
+                              ),
+                              SizedBox(
+                                  width: Design.px(_DockMetrics.navSpacing)),
+                              navBtn(
+                                  'all-apps',
+                                  NavAppsDotsIcon(
+                                      size: Design.px(
+                                          _DockMetrics.navIcon * dockScale),
+                                      color: barFg),
+                                  '全部应用',
+                                  () => showAppsPanel(context, c)),
+                              SizedBox(
+                                  width: Design.px(_DockMetrics.navSpacing)),
+                              navBtn(
+                                  'recents',
+                                  NavRecentsIcon(
+                                      size: Design.px(
+                                          _DockMetrics.navIcon * dockScale),
+                                      color: barFg),
+                                  '最近任务',
+                                  () => c.command('show-recents')),
+                              SizedBox(
+                                  width: Design.px(_DockMetrics.navSpacing)),
+                              navBtn(
+                                  'camera',
+                                  NavCamera360Icon(
+                                      size: Design.px(
+                                          _DockMetrics.navIcon * dockScale),
+                                      color: barFg),
+                                  '360 影像',
+                                  () => c.command('open-official',
+                                      value: 'camera'))
                             ]);
                           })),
+                          gap(),
+                          climateBand,
+                          gap(),
+                          Expanded(child: rightArea),
                           gap(),
                           KeyedSubtree(
                               key: MinusOneGuideScope.maybeOf(context)
                                   ?.uniMenuKey,
-                              child: IconAction(
+                              child: wrapBare(IconAction(
                                   key: const ValueKey('uni-menu'),
                                   icon: Icons.apps,
                                   label: 'UNI菜单，包含车辆信息和UNI桌面设置',
                                   size: Design.px(_DockMetrics.action),
+                                  iconSize: Design.px(
+                                      _DockMetrics.icon * dockScale),
                                   framed: false,
+                                  borderRadius: buttonRadius,
                                   onTap: () => showUniDockMenu(context, c),
                                   child: UniAppIcon(
                                       size: Design.px(
-                                          _DockMetrics.icon * dockScale))))
-                        ]))));
-          }));
+                                          _DockMetrics.icon * dockScale)))))
+                        ],
+                      );
+                    }))));
+      });
 }
 
 class _DockShortcutsInlineStrip extends StatelessWidget {
@@ -714,7 +970,7 @@ class _DockShortcutsInlineStrip extends StatelessWidget {
             final id = app['id'] as String;
             final name = controller.appName(app);
             final bytes = app['iconBytes'];
-            final shortcutRadius = BorderRadius.circular(s.controlRadius * .72);
+            final shortcutRadius = BorderRadius.circular(s.controlRadius);
             return Tooltip(
               message: '$name（长按管理）',
               child: LiquidPress(
@@ -731,6 +987,16 @@ class _DockShortcutsInlineStrip extends StatelessWidget {
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         key: ValueKey('dock-shortcut-$id'),
+                        borderRadius: shortcutRadius,
+                        hoverColor: s.accent.withValues(alpha: .08),
+                        focusColor: s.accent.withValues(alpha: .16),
+                        highlightColor: s.accent.withValues(alpha: .24),
+                        splashColor: s.accent.withValues(alpha: .16),
+                        overlayColor: WidgetStateProperty.resolveWith(
+                            (states) => s.accent.withValues(
+                                alpha: states.contains(WidgetState.pressed)
+                                    ? .24
+                                    : .08)),
                         onTap: () => controller.command('launch-app', value: id),
                         onLongPress: onManage,
                         child: Center(
@@ -742,6 +1008,8 @@ class _DockShortcutsInlineStrip extends StatelessWidget {
                               child: bytes is Uint8List
                                   ? Image.memory(
                                       bytes,
+                                      cacheWidth: 72,
+                                      gaplessPlayback: true,
                                       fit: BoxFit.cover,
                                       errorBuilder: (_, __, ___) => Icon(
                                         Icons.apps_rounded,
@@ -789,7 +1057,7 @@ class _DockShortcutsFoldButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final size = Design.px(_DockMetrics.shortcutButton);
-    final foldRadius = BorderRadius.circular(s.controlRadius * .72);
+    final foldRadius = BorderRadius.circular(s.controlRadius);
     return Tooltip(
       message: '快捷应用（$count）',
       child: LiquidPress(
@@ -813,6 +1081,16 @@ class _DockShortcutsFoldButton extends StatelessWidget {
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       key: const ValueKey('dock-shortcuts-fold'),
+                      borderRadius: foldRadius,
+                      hoverColor: s.accent.withValues(alpha: .08),
+                      focusColor: s.accent.withValues(alpha: .16),
+                      highlightColor: s.accent.withValues(alpha: .24),
+                      splashColor: s.accent.withValues(alpha: .16),
+                      overlayColor: WidgetStateProperty.resolveWith(
+                          (states) => s.accent.withValues(
+                              alpha: states.contains(WidgetState.pressed)
+                                  ? .24
+                                  : .08)),
                       onTap: onTap,
                       onLongPress: onLongPress,
                       child: Center(
@@ -945,6 +1223,8 @@ class _DockShortcutsPopupRoute extends PopupRoute<String> {
                           child: bytes is Uint8List
                               ? Image.memory(
                                   bytes,
+                                  cacheWidth: 72,
+                                  gaplessPlayback: true,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, __, ___) => Icon(
                                     Icons.apps_rounded,
@@ -1006,8 +1286,8 @@ class _DockShortcutsPopupRoute extends PopupRoute<String> {
             opacity: t,
             child: Transform.translate(
                 offset: Offset(0, Design.dz(6) * (1 - t.value)),
-                child: RepaintBoundary(child: inner))),
-        child: child);
+                child: inner)),
+        child: RepaintBoundary(child: child));
   }
 }
 
@@ -1086,35 +1366,35 @@ class _UniDockPopupRoute extends PopupRoute<String> {
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-vehicle'),
                       icon: UniIcon('uni-vehicle',
-                          size: 28, color: s.accent.withValues(alpha: .9)),
+                          size: 28, color: s.tintedText),
                       title: '车辆信息',
                       onTap: () => Navigator.pop(context, 'vehicle')),
                   const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-transfer'),
                       icon: UniIcon('uni-transfer',
-                          size: 28, color: s.accent.withValues(alpha: .9)),
+                          size: 28, color: s.tintedText),
                       title: '传文件 / 通网盘',
                       onTap: () => Navigator.pop(context, 'transfer')),
                   const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-cleaner'),
                       icon: UniIcon('uni-trash',
-                          size: 28, color: s.accent.withValues(alpha: .9)),
+                          size: 28, color: s.tintedText),
                       title: '垃圾清理',
                       onTap: () => Navigator.pop(context, 'cleaner')),
                   const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-dock-shortcuts'),
                       icon: Icon(Icons.grid_view_rounded,
-                          size: 26, color: s.accent.withValues(alpha: .9)),
+                          size: 26, color: s.tintedText),
                       title: '底栏快捷应用',
                       onTap: () => Navigator.pop(context, 'dock-shortcuts')),
                   const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-settings'),
                       icon: UniIcon('uni-slider',
-                          size: 28, color: s.accent.withValues(alpha: .9)),
+                          size: 28, color: s.tintedText),
                       title: 'UNI 桌面设置',
                       onTap: () => Navigator.pop(context, 'settings')),
                 ]))),
@@ -1146,8 +1426,8 @@ class _UniDockPopupRoute extends PopupRoute<String> {
             opacity: t,
             child: Transform.translate(
                 offset: Offset(0, Design.dz(6) * (1 - t.value)),
-                child: RepaintBoundary(child: inner))),
-        child: child);
+                child: inner)),
+        child: RepaintBoundary(child: child));
   }
 }
 

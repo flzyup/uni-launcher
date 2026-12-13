@@ -19,6 +19,26 @@ enum MinusOneCenterMode {
   }
 }
 
+/// 负一屏悬浮歌词呈现样式：标准居中、整句 3D 纵深走廊、逐字 3D 波浪、粒子聚散。
+enum MinusOneLyricStyle {
+  standard('standard', '标准居中'),
+  spatial3d('spatial3d', '整句3D'),
+  glyphCloud3d('glyphCloud3d', '逐字3D'),
+  particleMorph('particleMorph', '粒子聚散');
+
+  final String id;
+  final String label;
+  const MinusOneLyricStyle(this.id, this.label);
+
+  static MinusOneLyricStyle fromId(Object? raw) {
+    final text = raw?.toString();
+    for (final style in values) {
+      if (style.id == text) return style;
+    }
+    return MinusOneLyricStyle.standard;
+  }
+}
+
 /// 负一屏底部紧凑卡片规格。横向总宽 12 格，单行固定紧凑高度。
 class CompactWidgetSpec {
   final String type;
@@ -51,6 +71,14 @@ const compactWidgetSpecs = <CompactWidgetSpec>[
     type: 'music',
     label: '迷你音乐',
     description: '封面、曲目进度与播控',
+    defaultSpan: 3,
+    minSpan: 3,
+    maxSpan: 3,
+  ),
+  CompactWidgetSpec(
+    type: 'mediaSources',
+    label: '媒体源',
+    description: '快速切换蓝牙、在线音乐、USB 和收音机',
     defaultSpan: 3,
     minSpan: 3,
     maxSpan: 3,
@@ -179,21 +207,27 @@ class MinusOneConfig {
   static const int maxItems = 4;
 
   final MinusOneCenterMode centerMode;
+  final MinusOneLyricStyle lyricStyle;
+  final bool lyricSpectrumBackdrop;
   final List<CompactWidgetItem> items;
 
   const MinusOneConfig({
     this.centerMode = MinusOneCenterMode.lyrics,
+    this.lyricStyle = MinusOneLyricStyle.standard,
+    this.lyricSpectrumBackdrop = true,
     this.items = const [],
   });
 
   factory MinusOneConfig.defaults() => const MinusOneConfig(
         centerMode: MinusOneCenterMode.lyrics,
+        lyricStyle: MinusOneLyricStyle.standard,
+        lyricSpectrumBackdrop: true,
         items: [
           CompactWidgetItem(id: 'm1-tl', type: 'trafficLight', span: 3, slot: 0),
           CompactWidgetItem(
               id: 'm1-weather', type: 'clockWeather', span: 3, slot: 1),
           CompactWidgetItem(
-              id: 'm1-shortcuts', type: 'shortcuts', span: 3, slot: 2),
+              id: 'm1-media-sources', type: 'mediaSources', span: 3, slot: 2),
           CompactWidgetItem(id: 'm1-tpms', type: 'tpms', span: 3, slot: 3),
         ],
       );
@@ -224,10 +258,15 @@ class MinusOneConfig {
 
   MinusOneConfig copyWith({
     MinusOneCenterMode? centerMode,
+    MinusOneLyricStyle? lyricStyle,
+    bool? lyricSpectrumBackdrop,
     List<CompactWidgetItem>? items,
   }) =>
       MinusOneConfig(
         centerMode: centerMode ?? this.centerMode,
+        lyricStyle: lyricStyle ?? this.lyricStyle,
+        lyricSpectrumBackdrop:
+            lyricSpectrumBackdrop ?? this.lyricSpectrumBackdrop,
         items: items ?? this.items,
       );
 
@@ -344,14 +383,24 @@ class MinusOneConfig {
 
   Map<String, dynamic> toJson() => {
         'centerMode': centerMode.id,
+        'lyricStyle': lyricStyle.id,
+        'lyricSpectrumBackdrop': lyricSpectrumBackdrop,
         'items': [for (final item in items) item.toJson()],
       };
 
   factory MinusOneConfig.fromJson(Object? raw) {
     if (raw is! Map) return MinusOneConfig.defaults();
     final mode = MinusOneCenterMode.fromId(raw['centerMode']);
+    final lyricStyle = MinusOneLyricStyle.fromId(raw['lyricStyle']);
+    // 缺省打开背景频谱；只有显式写成 false 的旧存档才保持关闭。
+    final lyricSpectrumBackdrop = !raw.containsKey('lyricSpectrumBackdrop') ||
+        raw['lyricSpectrumBackdrop'] == true;
     if (raw['items'] is! List) {
-      return MinusOneConfig.defaults().copyWith(centerMode: mode);
+      return MinusOneConfig.defaults().copyWith(
+        centerMode: mode,
+        lyricStyle: lyricStyle,
+        lyricSpectrumBackdrop: lyricSpectrumBackdrop,
+      );
     }
     final parsed = <CompactWidgetItem>[];
     final seen = <String>{};
@@ -376,8 +425,26 @@ class MinusOneConfig {
       parsed.add(slot == item.slot ? item : item.copyWith(slot: slot));
     }
     parsed.sort((a, b) => a.slot.compareTo(b.slot));
+    if (parsed.length == maxItems &&
+        parsed[0].id == 'm1-tl' &&
+        parsed[0].type == 'trafficLight' &&
+        parsed[1].id == 'm1-weather' &&
+        parsed[1].type == 'clockWeather' &&
+        parsed[3].id == 'm1-tpms' &&
+        parsed[3].type == 'tpms') {
+      final third = parsed[2];
+      final oldVehicle = third.id == 'm1-vehicle' && third.type == 'vehicle';
+      final emptyShortcuts = third.id == 'm1-shortcuts' &&
+          third.type == 'shortcuts' &&
+          third.shortcutApps.isEmpty;
+      if (oldVehicle || emptyShortcuts) {
+        parsed[2] = MinusOneConfig.defaults().items[2];
+      }
+    }
     return MinusOneConfig(
       centerMode: mode,
+      lyricStyle: lyricStyle,
+      lyricSpectrumBackdrop: lyricSpectrumBackdrop,
       items: List.unmodifiable(parsed),
     );
   }

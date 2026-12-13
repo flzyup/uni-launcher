@@ -3,12 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
-import 'package:uni_launcher/widgets/choice_button.dart';
 import 'package:uni_launcher/widgets/wallpaper_library_sheet.dart';
 
 import 'fake_gateway.dart';
 
-/// 壁纸库（eclipse f28）在三套皮肤下都要能开、能选、能空态。
+/// 壁纸库（eclipse f28）在三套皮肤下都要能开、能选。
 /// 这是「三主题匹配」契约的回归点：新页面只吃 SurfaceStyle 令牌，
 /// 任何一套皮肤下出现不可见元素，这里会先炸。
 void main() {
@@ -37,7 +36,7 @@ void main() {
   }
 
   for (final style in Appearance.themeStyles) {
-    testWidgets('$style 皮肤下壁纸库可开、可选、可空态', (t) async {
+    testWidgets('$style 皮肤下壁纸库可开、可选', (t) async {
       final c = await open(t, style);
       expect(find.text('壁纸库'), findsWidgets);
       // 系统预设磁贴按 id 建 key，六张预设 + 本地入口都在。
@@ -45,23 +44,64 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const ValueKey('library-wallpaper-custom')),
           findsOneWidget);
-      // 动态壁纸开关在源码里没有数据源，必须置灰而不是假装能用。
-      final dynamicSwitch = t.widget<DesignSwitch>(
-          find.byKey(const ValueKey('wallpaper-dynamic-switch')));
-      expect(dynamicSwitch.onChanged, isNull);
+      expect(find.byKey(const ValueKey('wallpaper-dynamic-switch')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('wallpaper-tab-dynamic')), findsOneWidget);
+      expect(find.byKey(const ValueKey('wallpaper-carousel-pick-mode')),
+          findsNothing);
 
-      await t.tap(find.byKey(const ValueKey('library-wallpaper-graphite')));
+      // 轮播开着时，点磁贴直接加入或移出轮播池。动态壁纸排在库的前面，
+      // 暖曦沙丘在折页下方，先滚进视口再点。
+      await t.ensureVisible(find.byKey(const ValueKey('library-wallpaper-dawn')));
       await t.pumpAndSettle();
-      expect(c.appearance.wallpaper, 'graphite');
+      await t.tap(find.byKey(const ValueKey('library-wallpaper-dawn')));
+      await t.pumpAndSettle();
+      expect(c.appearance.carouselWallpapers, contains('dawn'));
+      await t.tap(find.byKey(const ValueKey('library-wallpaper-dawn')));
+      await t.pumpAndSettle();
+      expect(c.appearance.carouselWallpapers, isNot(contains('dawn')));
 
-      // 「动态」分类没有任何数据源，落地为空态提示。
-      await t.tap(find.byKey(const ValueKey('wallpaper-tab-dynamic')));
+      await t.ensureVisible(
+          find.byKey(const ValueKey('wallpaper-carousel-switch')));
       await t.pumpAndSettle();
-      expect(find.text('动态壁纸待接入'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('wallpaper-carousel-switch')));
+      await t.pumpAndSettle();
+      await t.ensureVisible(
+          find.byKey(const ValueKey('library-wallpaper-coastal')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('library-wallpaper-coastal')));
+      await t.pumpAndSettle();
+      expect(c.appearance.wallpaper, 'coastal');
 
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('轮播开启后可以取消主题渐变', (t) async {
+    final c = await open(t, 'classic');
+    expect(c.appearance.wallpaperCarousel, isTrue);
+    await t.ensureVisible(
+        find.byKey(const ValueKey('library-wallpaper-gradient')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('library-wallpaper-gradient')));
+    await t.pumpAndSettle();
+    expect(c.appearance.wallpaper, 'gradient');
+
+    await t.tap(find.byKey(const ValueKey('library-wallpaper-gradient')));
+    await t.pumpAndSettle();
+    expect(c.appearance.wallpaper, isNot('gradient'));
+    expect(c.appearance.wallpaper, c.appearance.carouselWallpapers.first);
+
+    c.setAppearance(c.appearance.copyWith(wallpaper: 'gradient'), save: false);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('wallpaper-overlay')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('wallpaper-overlay')));
+    await t.pumpAndSettle();
+    expect(c.appearance.wallpaper, isNot('gradient'));
+    expect(c.appearance.wallpaperOverlay, isFalse);
+    expect(t.takeException(), isNull);
+  });
 
   // 导入本地图片要开系统文件选择器：取消、没权限、或者当前环境根本没有选择器
   // （Windows 预览）都会拿到 null。以前这里直接 return，按下去一点反馈都没有，

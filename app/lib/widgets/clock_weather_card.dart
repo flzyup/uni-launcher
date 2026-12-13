@@ -39,19 +39,78 @@ class ClockWeatherCard extends StatefulWidget {
   State<ClockWeatherCard> createState() => _ClockWeatherCardState();
 }
 
-class _ClockWeatherCardState extends State<ClockWeatherCard> {
+class _ClockWeatherCardState extends State<ClockWeatherCard>
+    with WidgetsBindingObserver {
   Timer? _timer;
+  bool _tickersEnabled = true;
+  bool _foreground = true;
+  int _lastMinuteKey = -1;
+
+  bool get _needsClock => clockWeatherLayoutId(widget.card.layout) != 'weather';
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickersEnabled != enabled || (_needsClock && _timer == null)) {
+      _tickersEnabled = enabled;
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didUpdateWidget(ClockWeatherCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (clockWeatherLayoutId(oldWidget.card.layout) !=
+        clockWeatherLayoutId(widget.card.layout)) {
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (_foreground == visible) return;
+    _foreground = visible;
+    _syncTimer();
+    if (_foreground && _tickersEnabled && _needsClock && mounted) _checkMinute();
+  }
+
+  void _checkMinute() {
+    final now = DateTime.now();
+    final key = now.hour * 60 + now.minute;
+    if (key != _lastMinuteKey) {
+      setState(() => _lastMinuteKey = key);
+    }
+  }
+
+  void _syncTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (!_tickersEnabled || !_foreground || !_needsClock) return;
+    final now = DateTime.now();
+    _lastMinuteKey = now.hour * 60 + now.minute;
+    final msUntilNextMinute =
+        (60 - now.second) * 1000 - now.millisecond + 50;
+    _timer = Timer(Duration(milliseconds: msUntilNextMinute.clamp(50, 60100)),
+        () {
+      if (!mounted) return;
+      _checkMinute();
+      _syncTimer();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }

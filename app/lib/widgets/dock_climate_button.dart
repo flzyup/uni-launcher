@@ -4,6 +4,7 @@ import '../model/vehicle_data.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'climate_panel.dart';
+import 'liquid_press.dart';
 import 'oem_climate_icon.dart';
 import 'tap_feedback.dart';
 
@@ -30,9 +31,9 @@ class FanBars extends StatelessWidget {
   /// 倾斜角。负值 = 逆时针，柱顶朝右上，与参考图同向。
   static const double _tilt = -24 * 3.14159265 / 180;
 
-  /// 柱宽 / 柱间距（1920 口径）= 画布 4 / 4.7，设计稿方案 C 口径。
-  static const double _barWidth = 4.8;
-  static const double _barGap = 5.64;
+  /// 柱宽 / 柱间距（1920 口径）：保持细长利落的倾斜刻度感，在 large 档下也不显臃肿。
+  static const double _barWidth = 3.2;
+  static const double _barGap = 4.6;
 
   /// 七根柱子的总布局宽度（含间距），供上层排版预留。
   static double width(double scale) =>
@@ -61,11 +62,12 @@ class FanBars extends StatelessWidget {
               child: Container(
                   key: ValueKey('dock-fan-segment-$index'),
                   width: Design.px(_barWidth * scale),
-                  height: Design.px(12 * scale),
+                  height: Design.px(10.5 * scale),
                   decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(Design.px(2.4)),
+                      borderRadius:
+                          BorderRadius.circular(Design.px(1.5 * scale)),
                       color: lit
-                          ? s.accent.withValues(alpha: .9)
+                          ? s.tintedText.withValues(alpha: .9)
                           : s.text.withValues(alpha: .16))))));
     }
     return Tooltip(
@@ -139,18 +141,21 @@ class DockFanCluster extends StatelessWidget {
         : 0;
     final label =
         '空调与座椅，${powerOff ? "已关闭" : automatic ? "自动风量" : "风量 ${fanKnown ? "$fanLevel" : "未知"} 档"}';
+    final fanRadius = BorderRadius.circular(s.controlRadius);
     return Tooltip(
         message: label,
-        child: Semantics(
-            button: true,
-            label: label,
-            child: SizedBox(
-                key: const ValueKey('climate'),
-                height: Design.px(72),
-                child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                        borderRadius: BorderRadius.circular(s.controlRadius),
+        child: LiquidPress(
+            borderRadius: fanRadius,
+            child: Semantics(
+                button: true,
+                label: label,
+                child: SizedBox(
+                    key: const ValueKey('climate'),
+                    height: Design.px(72),
+                    child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                            borderRadius: fanRadius,
                         onTap: () => showClimatePanel(context, controller),
                         hoverColor: s.accent.withValues(alpha: .08),
                         focusColor: s.accent.withValues(alpha: .16),
@@ -173,7 +178,7 @@ class DockFanCluster extends StatelessWidget {
                                       key: const ValueKey('dock-fan-flower'),
                                       size: Design.px(25.2 * scale),
                                       color: !powerOff && (automatic || fanKnown)
-                                          ? s.accent
+                                          ? s.tintedText
                                           : s.muted)),
                               SizedBox(height: Design.px(3.6)),
                               FittedBox(
@@ -211,11 +216,11 @@ class DockFanCluster extends StatelessWidget {
                                                               FontWeight.w700,
                                                           letterSpacing: 1.0,
                                                           height: 1.0,
-                                                          color: s.accent))))
+                                                          color: s.tintedText))))
                                           : FanBars(
                                               controller: controller,
                                               native: native,
                                               scale: scale)),
-                            ])))))));
+                            ]))))))));
   }
 }

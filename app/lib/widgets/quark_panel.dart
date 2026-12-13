@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import 'native_slice_builder.dart';
 
 /// 夸克网盘：扫码登录 → 目录浏览 → 勾选后交给传文件队列。
 ///
@@ -25,6 +26,8 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
   final Set<String> _selected = <String>{};
   String _pdir = '';
   bool _autoListed = false;
+  String _lastQrImage = '';
+  Uint8List? _cachedQrBytes;
 
   static Map<String, dynamic> _map(Object? v) =>
       v is Map ? Map<String, dynamic>.from(v) : {};
@@ -85,24 +88,29 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Map<String, dynamic>>(
+    return NativeSliceBuilder(
         valueListenable: widget.controller.native,
-        builder: (context, native, _) {
+        select: (native) => native['quark'],
+        builder: (context, native) {
           final s = SurfaceStyle.of(context);
           final q = _map(native['quark']);
           final state = '${q['state'] ?? 'idle'}';
           final authorized = state == 'authorized';
           final waiting = state == 'waiting' || state == 'scanned';
           final qrImage = '${q['qrImage'] ?? ''}';
-          // 服务端给的图偶尔会截断，解不出来就当没有；不能让一次坏数据把整页打崩。
-          Uint8List? qrBytes;
-          if (qrImage.isNotEmpty) {
-            try {
-              qrBytes = base64Decode(qrImage);
-            } catch (_) {
-              qrBytes = null;
+          if (qrImage != _lastQrImage) {
+            _lastQrImage = qrImage;
+            if (qrImage.isEmpty) {
+              _cachedQrBytes = null;
+            } else {
+              try {
+                _cachedQrBytes = base64Decode(qrImage);
+              } catch (_) {
+                _cachedQrBytes = null;
+              }
             }
           }
+          final qrBytes = _cachedQrBytes;
           final errorText = '${q['error'] ?? ''}';
           final pdir = '${q['pdir'] ?? '0'}';
           // 换目录就清空勾选，避免把上一层的 fid 提交上去。

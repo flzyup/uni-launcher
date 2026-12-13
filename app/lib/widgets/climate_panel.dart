@@ -8,6 +8,7 @@ import 'circulation_icon.dart';
 import 'oem_climate_icon.dart';
 import 'climate_airflow.dart';
 import 'choice_button.dart';
+import 'glass_surface.dart';
 import 'spec_panel.dart';
 import 'uni_icon.dart';
 import '../model/vehicle_data.dart';
@@ -32,16 +33,36 @@ Future<void> showClimatePanel(
           Design.dz(30), Design.dz(24), Design.dz(30), Design.dz(26)),
       builder: (context) => NativeSliceBuilder(
           valueListenable: c.native,
-          select: (n) => [
-                n['demo'],
-                n['climate'],
-                mapOf(n['vehicle'])['climate'],
-                mapOf(n['vehicle'])['fields'],
-                mapOf(n['vehicle'])['writable'],
-                mapOf(n['vehicle'])['climateCapabilities'],
-                mapOf(n['vehicle'])['seatCapabilities'],
-                mapOf(n['vehicle'])['lastCommand'],
-              ],
+          select: (n) {
+            final veh = n['vehicle'];
+            final vehMap = veh is Map ? veh : null;
+            final fields = vehMap?['fields'];
+            final fMap = fields is Map ? fields : null;
+            return [
+              n['demo'],
+              n['climate'],
+              n['connected'],
+              vehMap?['climate'],
+              vehMap?['writable'],
+              vehMap?['climateCapabilities'],
+              vehMap?['seatCapabilities'],
+              vehMap?['lastCommand'],
+              fMap?['ac'],
+              fMap?['left'],
+              fMap?['right'],
+              fMap?['blowing'],
+              fMap?['fan'],
+              fMap?['auto'],
+              fMap?['recirc'],
+              fMap?['power'],
+              fMap?['frontDefrost'],
+              fMap?['rearDefrost'],
+              fMap?['driverSeatHeat'],
+              fMap?['driverSeatVent'],
+              fMap?['passengerSeatHeat'],
+              fMap?['passengerSeatVent'],
+            ];
+          },
           builder: (context, n) {
             final s = SurfaceStyle.of(context),
                 ink = s.text,
@@ -140,16 +161,13 @@ Future<void> showClimatePanel(
                           ]
                         ]),
                     const Spacer(),
-                    DesignCircleButton(
+                    IconAction(
                         icon: Icons.close,
                         label: '关闭空调',
-                        tooltip: true,
-                        onTap: () => Navigator.pop(context),
                         size: Design.dz(36),
-                        iconSize: Design.dz(15),
-                        iconColor: s.nocturne
-                            ? ink.withValues(alpha: .70)
-                            : ink)
+                        iconSize: Design.dz(17),
+                        soft: true,
+                        onTap: () => Navigator.pop(context))
                   ]),
                   SizedBox(height: Design.dz(16)),
                   _caption(context, '温度与风量', top: 0),
@@ -528,10 +546,11 @@ class _DashedCircle extends CustomPainter {
       ..strokeWidth = 1
       ..color = color;
     const segments = 26;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    const sweep = math.pi / segments * .85;
     for (int i = 0; i < segments; i++) {
       final start = i * 2 * math.pi / segments;
-      canvas.drawArc(Rect.fromCircle(center: center, radius: radius), start,
-          math.pi / segments * .85, false, paint);
+      canvas.drawArc(rect, start, sweep, false, paint);
     }
   }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
 import '../model/minus_one_layout.dart';
@@ -9,6 +10,7 @@ import '../model/traffic_light.dart';
 import '../model/vehicle_card_data.dart';
 import '../model/vehicle_data.dart';
 import '../model/weather_condition.dart';
+import '../platform/uni_log.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'card_content.dart';
@@ -20,6 +22,7 @@ import 'liquid_press.dart';
 import 'marquee_text.dart';
 import 'media_artwork.dart';
 import 'media_progress.dart';
+import 'music_app_picker.dart';
 import 'native_slice_builder.dart';
 import 'shortcut_grid_picker.dart';
 import 'traffic_light_card.dart';
@@ -39,6 +42,91 @@ class CompactWidgetCard extends StatelessWidget {
     this.editing = false,
   });
 
+  static Object? _selectForCompact(String type, Map<String, dynamic> native) {
+    final vehicle = native['vehicle'];
+    final vMap = vehicle is Map ? vehicle : null;
+    final vFields = vMap?['fields'] is Map ? vMap!['fields'] as Map : null;
+    switch (type) {
+      case 'trafficLight':
+        final nav = native['navigation'];
+        final navMap = nav is Map ? nav : null;
+        return [
+          native['demo'],
+          native['trafficLights'],
+          navMap?['package'],
+          navMap?['label'],
+          navMap?['installed'],
+          native['appNames'],
+        ];
+      case 'music':
+        final m = native['media'];
+        final mMap = m is Map ? m : null;
+        return [
+          native['mediaDemo'],
+          mMap?['playing'],
+          mMap?['title'],
+          mMap?['artist'],
+          mMap?['artwork'],
+          mMap?['positionMs'],
+          mMap?['durationMs'],
+          mMap?['positionKnown'],
+          mMap?['positionUpdatedAtMs'],
+          mMap?['sampledAtMs'],
+          mMap?['playbackRate'],
+          mMap?['canToggle'],
+          mMap?['canPrevious'],
+          mMap?['canNext'],
+          mMap?['available'],
+        ];
+      case 'mediaSources':
+        final m = native['media'];
+        final mMap = m is Map ? m : null;
+        return [
+          native['demo'],
+          native['mediaDemo'],
+          mMap?['carSourceType'],
+          mMap?['source'],
+          mMap?['available'],
+          mMap?['cached'],
+        ];
+      case 'shortcuts':
+        return [native['apps'], native['appNames']];
+      case 'tpms':
+        return [
+          native['demo'],
+          vMap?['connected'],
+          vFields?['pressureFrontLeft'],
+          vFields?['pressureFrontRight'],
+          vFields?['pressureRearLeft'],
+          vFields?['pressureRearRight'],
+        ];
+      case 'doors':
+        return [
+          native['demo'],
+          vMap?['connected'],
+          vFields?['doorFrontLeft'],
+          vFields?['doorFrontRight'],
+          vFields?['doorRearLeft'],
+          vFields?['doorRearRight'],
+          vFields?['tailgateOpen'],
+          vFields?['hoodOpen'],
+        ];
+      case 'vehicle':
+        return [
+          native['demo'],
+          vMap?['connected'],
+          vFields?['range'],
+          vFields?['batteryPercent'],
+          vFields?['fuelPercent'],
+          vFields?['odometer'],
+        ];
+      case 'clockWeather':
+        return [native['demo'], native['weather']];
+      default:
+        return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
@@ -50,28 +138,13 @@ class CompactWidgetCard extends StatelessWidget {
         ignoring: editing,
         child: NativeSliceBuilder(
           valueListenable: controller.native,
-          select: (native) => [
-            native['demo'],
-            native['mediaDemo'],
-            for (final key in switch (item.type) {
-              'trafficLight' => [
-                  'trafficLights',
-                  'navigation',
-                  'apps',
-                  'appNames',
-                ],
-              'music' => ['media', 'apps', 'appNames', 'integrationPreferences'],
-              'shortcuts' => ['apps', 'appNames'],
-              'tpms' || 'doors' || 'vehicle' => ['vehicle'],
-              'clockWeather' => ['weather'],
-              _ => const <String>[],
-            })
-              native[key],
-          ],
+          select: (native) => _selectForCompact(item.type, native),
           builder: (context, native) => switch (item.type) {
             'trafficLight' => _CompactTrafficLight(
                 controller: controller, native: native, editing: editing),
             'music' => _CompactMusic(controller: controller, native: native),
+            'mediaSources' =>
+              _CompactMediaSources(controller: controller, native: native),
             'shortcuts' => _CompactShortcuts(
                 item: item, controller: controller, native: native),
             'tpms' => _CompactTpms(native: native),
@@ -82,6 +155,186 @@ class CompactWidgetCard extends StatelessWidget {
             _ => const SizedBox.shrink(),
           },
         ),
+      ),
+    );
+  }
+}
+
+class _CompactMediaSources extends StatelessWidget {
+  final LauncherController controller;
+  final Map<String, dynamic> native;
+
+  const _CompactMediaSources({required this.controller, required this.native});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final media = mapOf(native['media']);
+    final carSource = media['carSourceType'];
+    final source = media['available'] == true && media['cached'] != true
+        ? media['source']
+        : null;
+    final selected = switch (carSource) {
+      1 || 7 => 'usb',
+      2 => 'bluetooth',
+      3 || 4 => 'radio',
+      _ when source == 'com.android.bluetooth' => 'bluetooth',
+      _ when source is String &&
+          source.isNotEmpty &&
+          source != 'ecarx.xsf.mediacenter' &&
+          source != 'com.tencent.wecarflow' =>
+        'online',
+      _ => '',
+    };
+
+    const items = <(String id, String label, IconData icon)>[
+      ('bluetooth', '蓝牙音乐', Icons.bluetooth_rounded),
+      ('online', '在线音乐', Icons.music_note_rounded),
+      ('usb', 'USB', Icons.usb_rounded),
+      ('radio', '收音机', Icons.radio_rounded),
+    ];
+    final tileRadius = BorderRadius.circular(Design.px(14));
+    final badgeRadius = BorderRadius.circular(Design.px(10));
+
+    Widget sourceTile(String id, String label, IconData icon) {
+      final active = selected == id;
+      final onTap = id == 'online'
+          ? () async {
+              // 和另外三路一样是切通道：回到在线音乐并续播上次的播放器。
+              // 没有可续的（还没听过、播放器也没装）才让用户挑一个。
+              UniLog.event(UniLogTags.ui, '命令下发',
+                  fields: {'action': 'resume-online-media-source'});
+              final resumed =
+                  await controller.gateway.resumeOnlineMediaSource();
+              if (!resumed && context.mounted) {
+                showMusicPicker(context, controller, quickSwitch: true);
+              }
+            }
+          : () => controller.command('open-native-media-source', value: id);
+      final activeFg = s.dark ? s.tintedText : s.accent;
+      final tileBg = active
+          ? s.accent.withValues(alpha: s.nocturne ? .24 : (s.dark ? .20 : .14))
+          : (s.liquidGlass
+              ? Colors.white.withValues(alpha: s.dark ? .035 : .22)
+              : s.text.withValues(alpha: s.nocturne ? .045 : .04));
+      final tileBorder = active
+          ? s.accent.withValues(alpha: s.dark ? .82 : .74)
+          : (s.liquidGlass
+              ? Colors.white.withValues(alpha: s.dark ? .13 : .54)
+              : s.text.withValues(alpha: s.dark ? .09 : .08));
+      final badgeBg = active
+          ? s.accent.withValues(alpha: s.dark ? .28 : .18)
+          : (s.liquidGlass
+              ? Colors.white.withValues(alpha: s.dark ? .06 : .34)
+              : s.text.withValues(alpha: s.dark ? .08 : .06));
+      final iconColor =
+          active ? activeFg : s.text.withValues(alpha: s.dark ? .82 : .78);
+
+      return Expanded(
+        child: Semantics(
+          key: ValueKey('compact-media-source-$id'),
+          button: true,
+          selected: active,
+          label: label,
+          child: LiquidPress(
+            borderRadius: tileRadius,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              decoration: BoxDecoration(
+                color: tileBg,
+                borderRadius: tileRadius,
+                border: Border.all(color: tileBorder, width: active ? 1.3 : 1),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: tileRadius,
+                  splashColor: s.accent.withValues(alpha: .16),
+                  highlightColor: s.accent.withValues(alpha: .08),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: Design.px(4), vertical: Design.px(7)),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: Design.px(36),
+                          height: Design.px(36),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: badgeRadius,
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(icon, size: Design.px(20), color: iconColor),
+                        ),
+                        SizedBox(height: Design.px(7)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              color: active ? s.text : s.muted,
+                              fontWeight:
+                                  active ? FontWeight.w600 : FontWeight.w500,
+                              fontSize: Design.px(13),
+                              height: 1.15,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          Design.px(15), Design.px(12), Design.px(15), Design.px(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Visibility(
+            visible: !controller.editing,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: Row(
+              children: [
+                Text(
+                  '媒体源',
+                  style: TextStyle(
+                    color: s.text,
+                    fontWeight: FontWeight.w600,
+                    fontSize: Design.px(16),
+                    height: 1.15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: Design.px(9)),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) SizedBox(width: Design.px(8)),
+                  sourceTile(items[i].$1, items[i].$2, items[i].$3),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -285,7 +538,7 @@ class _CompactShortcuts extends StatefulWidget {
 class _CompactShortcutsState extends State<_CompactShortcuts> {
   static const int _perPage = 4;
   late final PageController _pager = PageController();
-  int _currentPage = 0;
+  final ValueNotifier<int> _currentPage = ValueNotifier<int>(0);
 
   List<String> _selectedIds(CompactWidgetItem item) {
     final source = item.shortcutApps.isNotEmpty
@@ -301,9 +554,9 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
   void didUpdateWidget(covariant _CompactShortcuts oldWidget) {
     super.didUpdateWidget(oldWidget);
     final nextPages = _pageCountFor(_selectedIds(widget.item).length);
-    if (_currentPage >= nextPages) {
+    if (_currentPage.value >= nextPages) {
       final clamped = nextPages - 1;
-      _currentPage = clamped;
+      _currentPage.value = clamped;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _pager.hasClients) _pager.jumpToPage(clamped);
       });
@@ -312,6 +565,7 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
 
   @override
   void dispose() {
+    _currentPage.dispose();
     _pager.dispose();
     super.dispose();
   }
@@ -328,20 +582,22 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final allApps =
-        (widget.native['apps'] is List ? widget.native['apps'] as List : const [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .where(
-                (app) => app['enabled'] != false && app['launchable'] != false)
-            .toList();
-    final byId = {
-      for (final app in allApps)
-        if (app['id'] is String) app['id'] as String: app
-    };
     final selected = _selectedIds(widget.item);
+    final selectedSet = selected.toSet();
+    final byId = <String, Map<String, dynamic>>{};
+    if (selectedSet.isNotEmpty && widget.native['apps'] is List) {
+      for (final raw in widget.native['apps'] as List) {
+        if (raw is! Map) continue;
+        final id = raw['id'];
+        if (id is! String || !selectedSet.contains(id)) continue;
+        if (raw['enabled'] == false || raw['launchable'] == false) continue;
+        byId[id] = raw is Map<String, dynamic>
+            ? raw
+            : Map<String, dynamic>.from(raw);
+        if (byId.length == selectedSet.length) break;
+      }
+    }
     final pageCount = _pageCountFor(selected.length);
-    final activePage = _currentPage.clamp(0, pageCount - 1);
     final iconSide = Design.px(pageCount > 1 ? 50 : 54);
 
     Future<void> openPicker() =>
@@ -410,8 +666,8 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
                     ? const PageScrollPhysics()
                     : const NeverScrollableScrollPhysics(),
                 onPageChanged: (index) {
-                  if (_currentPage != index) {
-                    setState(() => _currentPage = index);
+                  if (_currentPage.value != index) {
+                    _currentPage.value = index;
                   }
                 },
                 itemBuilder: (_, pageIndex) => buildPage(pageIndex),
@@ -419,35 +675,42 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
             ),
             if (pageCount > 1) ...[
               SizedBox(height: Design.px(4)),
-              Row(
-                key: ValueKey('compact-shortcuts-dots-${widget.item.id}'),
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < pageCount; i++)
-                    GestureDetector(
-                      key: ValueKey(
-                          'compact-shortcuts-dot-${widget.item.id}-$i'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _goToPage(i),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: Design.px(4),
-                          vertical: Design.px(3),
-                        ),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          width: Design.px(i == activePage ? 16 : 5),
-                          height: Design.px(5),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(Design.px(999)),
-                            color: i == activePage
-                                ? s.accent
-                                : s.muted.withValues(alpha: .42),
+              ValueListenableBuilder<int>(
+                valueListenable: _currentPage,
+                builder: (context, current, _) {
+                  final activePage = current.clamp(0, pageCount - 1);
+                  return Row(
+                    key: ValueKey('compact-shortcuts-dots-${widget.item.id}'),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < pageCount; i++)
+                        GestureDetector(
+                          key: ValueKey(
+                              'compact-shortcuts-dot-${widget.item.id}-$i'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _goToPage(i),
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: Design.px(4),
+                              vertical: Design.px(3),
+                            ),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              width: Design.px(i == activePage ? 16 : 5),
+                              height: Design.px(5),
+                              decoration: BoxDecoration(
+                                borderRadius:
+                                    BorderRadius.circular(Design.px(999)),
+                                color: i == activePage
+                                    ? s.accent
+                                    : s.muted.withValues(alpha: .42),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                ],
+                    ],
+                  );
+                },
               ),
             ],
           ],
@@ -537,9 +800,16 @@ class _CompactAppTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final bytes = app?['iconBytes'];
+    final cachePx =
+        (side * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 160);
     final iconWidget = bytes is Uint8List
         ? Image.memory(
             bytes,
+            width: side,
+            height: side,
+            fit: BoxFit.contain,
+            cacheWidth: cachePx,
+            gaplessPlayback: true,
             filterQuality: FilterQuality.medium,
             errorBuilder: (_, __, ___) =>
                 Icon(Icons.apps, size: side, color: s.muted),
@@ -565,7 +835,7 @@ class _CompactAppTile extends StatelessWidget {
                   dimension: side,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(side * .22),
-                    child: FittedBox(fit: BoxFit.contain, child: iconWidget),
+                    child: iconWidget,
                   ),
                 ),
                 SizedBox(height: Design.px(7)),
@@ -838,19 +1108,67 @@ class _CompactClockWeather extends StatefulWidget {
   State<_CompactClockWeather> createState() => _CompactClockWeatherState();
 }
 
-class _CompactClockWeatherState extends State<_CompactClockWeather> {
+class _CompactClockWeatherState extends State<_CompactClockWeather>
+    with WidgetsBindingObserver {
   Timer? _timer;
+  bool _tickersEnabled = true;
+  bool _foreground = true;
+  int _lastMinuteKey = -1;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickersEnabled != enabled || _timer == null) {
+      _tickersEnabled = enabled;
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (_foreground == visible) return;
+    _foreground = visible;
+    _syncTimer();
+    if (_foreground && _tickersEnabled && mounted) _checkMinute();
+  }
+
+  void _checkMinute() {
+    final now = DateTime.now();
+    final key = now.hour * 60 + now.minute;
+    if (key != _lastMinuteKey) {
+      setState(() => _lastMinuteKey = key);
+    }
+  }
+
+  void _syncTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (!_tickersEnabled || !_foreground) return;
+    final now = DateTime.now();
+    _lastMinuteKey = now.hour * 60 + now.minute;
+    final msUntilNextMinute =
+        (60 - now.second) * 1000 - now.millisecond + 50;
+    _timer = Timer(Duration(milliseconds: msUntilNextMinute.clamp(50, 60100)),
+        () {
+      if (!mounted) return;
+      _checkMinute();
+      _syncTimer();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -860,6 +1178,7 @@ class _CompactClockWeatherState extends State<_CompactClockWeather> {
     final s = SurfaceStyle.of(context);
     final weather = WeatherSnapshot.fromNative(widget.native);
     final now = DateTime.now();
+    _lastMinuteKey = now.hour * 60 + now.minute;
     const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
     final time =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -1225,7 +1544,7 @@ class _MiniCarTopPainter extends CustomPainter {
       old.wheelColor != wheelColor ||
       old.warnColor != warnColor ||
       old.doors != doors ||
-      old.warnWheels.toString() != warnWheels.toString();
+      !listEquals(old.warnWheels, warnWheels);
 }
 
 /// Modal library for adding compact cards to the Negative-One bottom strip.

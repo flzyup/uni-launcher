@@ -16,17 +16,18 @@ import 'launcher_dialog.dart';
 import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'dock_window_scope.dart';
+import 'page_transition.dart';
 import 'canvas_scope.dart';
 import 'uni_icon.dart';
 import 'lyrics_view.dart';
 import 'media_progress.dart';
 import 'embedded_navigation.dart';
+import 'recent_tasks_panel.dart';
 import 'media_artwork.dart';
 import 'artwork_backdrop.dart';
 import 'artwork_palette.dart';
 import 'marquee_text.dart';
 import 'audio_spectrum.dart';
-import 'media_source_badge.dart';
 import 'music_action_buttons.dart';
 import 'music_app_picker.dart';
 import 'weather_icon.dart';
@@ -105,42 +106,134 @@ class CardContent extends StatelessWidget {
   final LauncherCard card;
   final LauncherController controller;
   const CardContent({super.key, required this.card, required this.controller});
+  static Object? _selectForCard(String type, Map<String, dynamic> native) {
+    final vehicle = native['vehicle'];
+    final vMap = vehicle is Map ? vehicle : null;
+    final vFields = vMap?['fields'] is Map ? vMap!['fields'] as Map : null;
+    switch (type) {
+      case 'nav':
+        return [
+          native['demo'],
+          native['navigation'],
+          native['apps'],
+          native['appNames'],
+          native['integrationPreferences'],
+        ];
+      case 'trafficLight':
+        final nav = native['navigation'];
+        final navMap = nav is Map ? nav : null;
+        return [
+          native['demo'],
+          native['trafficLights'],
+          navMap?['package'],
+          navMap?['label'],
+          navMap?['installed'],
+          native['appNames'],
+        ];
+      case 'music':
+        return [
+          native['demo'],
+          native['mediaDemo'],
+          native['media'],
+          native['apps'],
+          native['appNames'],
+          native['integrationPreferences'],
+        ];
+      case 'weather':
+      case 'clockWeather':
+        return [native['demo'], native['weather']];
+      case 'calendar':
+        return [native['demo'], native['calendar']];
+      case 'member':
+        final status = native['systemStatus'];
+        return [
+          native['demo'],
+          status is Map ? status['account'] : null,
+        ];
+      case 'cleanup':
+        final status = native['systemStatus'];
+        return [
+          native['demo'],
+          status is Map ? status['memory'] : null,
+        ];
+      case 'battery':
+        return [
+          native['demo'],
+          vMap?['connected'],
+          vMap?['powertrain'],
+          vMap?['fuelCapacity'],
+          vFields?['batteryPercent'],
+          vFields?['fuelPercent'],
+          vFields?['fuelLiters'],
+          vFields?['range'],
+          vFields?['odometer'],
+          vFields?['driveMode'],
+          vFields?['energyFlow'],
+        ];
+      case 'fuel':
+        return [
+          native['demo'],
+          vMap?['connected'],
+          vMap?['fuelCapacity'],
+          vFields?['fuelPercent'],
+          vFields?['fuelLiters'],
+          vFields?['range'],
+          vFields?['odometer'],
+        ];
+      case 'air':
+        final climate = native['climate'];
+        final cMap = climate is Map ? climate : null;
+        return [
+          native['demo'],
+          vMap?['connected'],
+          vFields?['aqi'],
+          vFields?['pm25'],
+          vFields?['left'],
+          vFields?['power'],
+          vFields?['auto'],
+          vFields?['ac'],
+          cMap?['power'],
+          cMap?['auto'],
+          cMap?['ac'],
+        ];
+      case 'vehicle':
+        return [
+          native['demo'],
+          vMap?['connected'],
+          vFields?['speed'],
+          vFields?['odometer'],
+          vFields?['range'],
+          vFields?['maintenanceMileage'],
+        ];
+      case 'tpms':
+      case 'body':
+        return [
+          native['demo'],
+          vMap?['connected'],
+          vFields?['pressureFrontLeft'],
+          vFields?['pressureFrontRight'],
+          vFields?['pressureRearLeft'],
+          vFields?['pressureRearRight'],
+          vFields?['doorFrontLeft'],
+          vFields?['doorFrontRight'],
+          vFields?['doorRearLeft'],
+          vFields?['doorRearRight'],
+          vFields?['tailgateOpen'],
+          vFields?['hoodOpen'],
+        ];
+      case 'shortcuts':
+        return [native['apps'], native['appNames']];
+      case 'clock':
+        return null;
+      default:
+        return native['demo'];
+    }
+  }
+
   @override
   Widget build(BuildContext context) => NativeSliceBuilder(
         valueListenable: controller.native,
-        select: (native) => [
-          native['demo'],
-          native['mediaDemo'],
-          for (final key in switch (card.type) {
-            'nav' => [
-                'navigation',
-                'apps',
-                'appNames',
-                'integrationPreferences'
-              ],
-            'trafficLight' => [
-                'trafficLights',
-                'navigation',
-                'apps',
-                'appNames'
-              ],
-            'music' => ['media', 'apps', 'appNames', 'integrationPreferences'],
-            'weather' || 'clockWeather' => ['weather'],
-            'calendar' => ['calendar'],
-            'member' => ['systemStatus'],
-            'battery' ||
-            'fuel' ||
-            'air' ||
-            'vehicle' ||
-            'tpms' ||
-            'body' ||
-            'ride' =>
-              ['vehicle'],
-            'shortcuts' => ['apps', 'appNames'],
-            _ => <String>[],
-          })
-            native[key],
-        ],
+        select: (native) => _selectForCard(card.type, native),
         builder: (context, native) => switch (card.type) {
           'trafficLight' => TrafficLightCard(
               snapshot: TrafficLightSnapshot.fromNative(native),

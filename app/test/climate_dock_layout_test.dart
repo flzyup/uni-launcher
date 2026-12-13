@@ -3,7 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
+import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/circulation_icon.dart';
+import 'package:uni_launcher/widgets/glass_surface.dart';
+import 'package:uni_launcher/widgets/liquid_press.dart';
 import 'package:uni_launcher/widgets/oem_climate_icon.dart';
 import 'fake_gateway.dart';
 
@@ -225,5 +228,90 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     c.dispose();
     await g.dispose();
+  });
+
+  testWidgets(
+      'all bottom dock buttons unify press borderRadius with theme controlRadius and align playback button size',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final g = FakeGateway();
+    g.state['apps'] = [
+      {
+        'id': 'app.1/.Main',
+        'package': 'app.1',
+        'label': '应用1',
+        'enabled': true,
+        'launchable': true,
+      },
+    ];
+    final c = LauncherController(g);
+    await c.initialize();
+    await c.setDockShortcutApps(['app.1/.Main']);
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await g.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+
+    final s = SurfaceStyle.of(t.element(find.byKey(const ValueKey('bottom-dock'))));
+    final expectedRadius = BorderRadius.circular(s.controlRadius);
+
+    for (final key in [
+      'system-back',
+      'home',
+      'all-apps',
+      'recents',
+      'camera',
+      'dock-ac-indicator',
+      'dock-temperature-left',
+      'dock-airflow',
+      'climate',
+      'dock-circulation-indicator',
+      'dock-temperature-right',
+      'climate-power',
+      'music-info',
+      'previous',
+      'play-pause',
+      'next',
+      'dock-shortcut-app.1/.Main',
+      'uni-menu',
+    ]) {
+      final finder = find.byKey(ValueKey(key));
+      expect(finder, findsOneWidget, reason: '$key present');
+      final ink = t.widget<InkWell>(
+        find.descendant(
+          of: finder,
+          matching: find.byType(InkWell),
+          matchRoot: true,
+        ).first,
+      );
+      expect(ink.borderRadius, expectedRadius,
+          reason: '$key InkWell borderRadius must match s.controlRadius');
+      final press = find.ancestor(of: finder, matching: find.byType(LiquidPress));
+      if (press.evaluate().isNotEmpty) {
+        expect(t.widget<LiquidPress>(press.first).borderRadius, expectedRadius,
+            reason: '$key LiquidPress borderRadius must match s.controlRadius');
+      }
+    }
+
+    // 播放键比导航 / UNI 更大，三颗彼此同大，并在音乐条里垂直居中。
+    final uni = t.widget<IconAction>(find.byKey(const ValueKey('uni-menu')));
+    final musicSize = Design.px(64);
+    for (final key in ['previous', 'play-pause', 'next']) {
+      final btn = t.widget<IconAction>(find.byKey(ValueKey(key)));
+      expect(btn.size, musicSize, reason: '$key is the larger music control');
+      expect(btn.size, greaterThan(uni.size));
+      expect(btn.iconSize / uni.iconSize, closeTo(36 / 31, .001),
+          reason: '$key icon stays larger than the nav icon at the same dock scale');
+    }
+    final bar = t.getRect(find.byKey(const ValueKey('dock-music-frame')));
+    final controls = t.getRect(find.byKey(const ValueKey('dock-music-controls')));
+    expect(controls.center.dy, closeTo(bar.center.dy, 1));
   });
 }

@@ -43,12 +43,15 @@ class GlobalDockApp extends StatelessWidget {
                                           child: SceneBackground(
                                               appearance: controller.appearance,
                                               wallpaperCacheWidth: 960,
+                                              animateDynamicWallpaper: false,
+                                              measureBrightness: false,
                                               child: Align(
                                                   alignment:
                                                       Alignment.bottomCenter,
-                                                  child: BottomDock(
-                                                      controller:
-                                                          controller)))))))))));
+                                                  child: RepaintBoundary(
+                                                      child: BottomDock(
+                                                          controller:
+                                                              controller))))))))))));
         });
   }
 }

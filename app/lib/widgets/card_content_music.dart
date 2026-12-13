@@ -64,7 +64,8 @@ class _MediaCover extends StatelessWidget {
                       ]),
                   child: ClipRRect(
                       borderRadius: BorderRadius.circular(corner),
-                      child: MediaArtwork(media: media, demo: demo))));
+                      child: MediaArtwork(
+                          media: media, demo: demo, cacheWidth: 288))));
         });
   }
 }
@@ -1153,114 +1154,4 @@ class _MusicCard extends StatelessWidget {
                             ],
                           ]))));
   }
-}
-
-class MediaPanel extends StatelessWidget {
-  final LauncherController controller;
-  const MediaPanel({super.key, required this.controller});
-  @override
-  Widget build(BuildContext context) => NativeSliceBuilder(
-      valueListenable: controller.native,
-      select: (state) => [
-            state['demo'],
-            state['mediaDemo'],
-            state['media'],
-            state['apps'],
-            state['appNames'],
-          ],
-      builder: (context, state) {
-        final s = SurfaceStyle.of(context), m = mapOf(state['media']);
-        final demo = mediaIsDemo(state),
-            available = demo || m['available'] == true;
-        final artist = _mediaValue(state, 'artist', '昼夜电台', '等待媒体会话');
-        final collection = _mediaValue(state, 'collection', '环线', '');
-        return SingleChildScrollView(
-            key: const ValueKey('media-panel-content'),
-            child: Padding(
-                padding: EdgeInsets.symmetric(vertical: Design.px(25)),
-                child: Column(children: [
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    _MediaCover(demo: demo, size: Design.px(260), media: m),
-                    SizedBox(width: Design.px(44)),
-                    Expanded(
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                          Text(_mediaValue(state, 'title', '午夜立交', '暂无播放'),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: Design.px(42), height: 1.2)),
-                          SizedBox(height: Design.px(18)),
-                          Text(
-                              [artist, if (collection.isNotEmpty) collection]
-                                  .join(' · '),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: Design.px(22),
-                                  height: 1.4,
-                                  color: s.muted)),
-                          SizedBox(height: Design.px(18)),
-                          // 稿子 f5 `.tags` 与卡片同一套静态标签。
-                          const _MediaTags(scale: 2),
-                          SizedBox(height: Design.px(20)),
-                          AudioSpectrum(
-                              playing: !demo && m['playing'] == true,
-                              height: 48),
-                          SizedBox(height: Design.px(16)),
-                          LyricsView(media: m),
-                          SizedBox(height: Design.px(20)),
-                          MediaProgress(
-                              media: m,
-                              onSeek: (v) =>
-                                  controller.command('seek', value: '$v')),
-                        ])),
-                  ]),
-                  SizedBox(height: Design.px(26)),
-                  Row(
-                      key: const ValueKey('media-transport-controls'),
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (final action in [
-                          'previous',
-                          'toggle-play',
-                          'next'
-                        ]) ...[
-                          if (action != 'previous')
-                            SizedBox(width: Design.px(24)),
-                          IconAction(
-                              icon: action == 'previous'
-                                  ? Icons.skip_previous_outlined
-                                  : action == 'next'
-                                      ? Icons.skip_next_outlined
-                                      : m['playing'] == true
-                                          ? Icons.pause
-                                          : Icons.play_arrow,
-                              label: action == 'previous'
-                                  ? '上一首'
-                                  : action == 'next'
-                                      ? '下一首'
-                                      : m['playing'] == true
-                                          ? '暂停'
-                                          : '播放',
-                              solid: action == 'toggle-play',
-                              size: Design.px(58),
-                              iconSize: Design.px(28),
-                              onTap: (action == 'toggle-play' && !available)
-                                  ? () => controller.command(action)
-                                  : available &&
-                                          (demo ||
-                                              m[action == 'next'
-                                                      ? 'canNext'
-                                                      : action == 'previous'
-                                                          ? 'canPrevious'
-                                                          : 'canToggle'] ==
-                                                  true)
-                                      ? () => controller.command(action)
-                                      : null),
-                        ],
-                      ]),
-                ])));
-      });
 }

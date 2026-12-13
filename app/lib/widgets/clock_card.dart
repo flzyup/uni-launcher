@@ -11,18 +11,66 @@ class ClockCard extends StatefulWidget {
   State<ClockCard> createState() => _ClockCardState();
 }
 
-class _ClockCardState extends State<ClockCard> {
+class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
   Timer? timer;
+  bool _tickersEnabled = true;
+  bool _foreground = true;
+  int _lastMinuteKey = -1;
+
   @override
   void initState() {
     super.initState();
-    timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickersEnabled != enabled || timer == null) {
+      _tickersEnabled = enabled;
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (_foreground == visible) return;
+    _foreground = visible;
+    _syncTimer();
+    if (_foreground && _tickersEnabled && mounted) _checkMinute();
+  }
+
+  void _checkMinute() {
+    final now = DateTime.now();
+    final key = now.hour * 60 + now.minute;
+    if (key != _lastMinuteKey) {
+      setState(() => _lastMinuteKey = key);
+    }
+  }
+
+  void _syncTimer() {
+    timer?.cancel();
+    timer = null;
+    if (!_tickersEnabled || !_foreground) return;
+    final now = DateTime.now();
+    _lastMinuteKey = now.hour * 60 + now.minute;
+    final msUntilNextMinute =
+        (60 - now.second) * 1000 - now.millisecond + 50;
+    timer = Timer(Duration(milliseconds: msUntilNextMinute.clamp(50, 60100)),
+        () {
+      if (!mounted) return;
+      _checkMinute();
+      _syncTimer();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     super.dispose();
   }
@@ -30,6 +78,7 @@ class _ClockCardState extends State<ClockCard> {
   @override
   Widget build(BuildContext context) {
     final d = DateTime.now(), s = SurfaceStyle.of(context);
+    _lastMinuteKey = d.hour * 60 + d.minute;
     // This card explicitly represents system time. OEM calendar dates are handled
     // separately and never fall back to the system clock.
     const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
