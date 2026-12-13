@@ -39,9 +39,11 @@ class LyricsView extends StatefulWidget {
   State<LyricsView> createState() => _LyricsViewState();
 }
 
-class _LyricsViewState extends State<LyricsView> {
+class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   final scroll = ScrollController();
   Timer? timer;
+  Duration? _timerPeriod;
+  final ValueNotifier<int> _positionNotifier = ValueNotifier<int>(0);
   Lyrics lyrics = const Lyrics([]);
   LyricTimeline _timeline = LyricTimeline.empty;
   int _positionMs = 0;
@@ -51,27 +53,45 @@ class _LyricsViewState extends State<LyricsView> {
   String _rawLyrics = '';
   bool _hasParsedSource = false;
   bool _tickersEnabled = false;
+  bool _resumed = true;
+  bool _lowPower = false;
   String _layoutSignature = '';
   List<double> _lineHeights = const [];
   List<double> _lineOffsets = const [0];
+  String _miniMetricsSignature = '';
+  final Map<int, Size> _miniExpandedMetrics = <int, Size>{};
   double get rowHeight => Design.px(widget.lineHeight ?? 36);
   int get visibleLines => widget.visibleLines ?? (widget.compact ? 1 : 3);
   bool get _karaokeActive => _timeline.hasWordTiming;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final life = WidgetsBinding.instance.lifecycleState;
+    _resumed = life == null || life == AppLifecycleState.resumed;
     refresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _resumed) return;
+    _resumed = resumed;
+    refresh(reset: resumed);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final enabled = TickerMode.valuesOf(context).enabled;
-    if (enabled == _tickersEnabled) return;
+    final lowPower = SurfaceStyle.of(context).lowPower;
+    if (enabled == _tickersEnabled && lowPower == _lowPower) return;
+    final tickerChanged = enabled != _tickersEnabled;
     _tickersEnabled = enabled;
+    _lowPower = lowPower;
     // A hidden page may have missed native samples. Catch up immediately,
     // without animating through the lyrics that elapsed while it was hidden.
-    refresh(reset: enabled);
+    refresh(reset: tickerChanged && enabled);
   }
 
   @override
@@ -87,9 +107,18 @@ class _LyricsViewState extends State<LyricsView> {
       lyrics = const Lyrics([]);
       _timeline = LyricTimeline.empty;
       _positionMs = 0;
+      _positionNotifier.value = 0;
       active = -1;
+      _miniMetricsSignature = '';
+      _miniExpandedMetrics.clear();
     }
     refresh(reset: trackChanged);
+  }
+
+  void _stopTimer() {
+    timer?.cancel();
+    timer = null;
+    _timerPeriod = null;
   }
 
   void refresh({bool reset = false}) {
@@ -122,19 +151,31 @@ class _LyricsViewState extends State<LyricsView> {
             ? Lyrics.parse(raw)
             : Lyrics.fromTimeline(timeline);
         active = -1;
+        _miniMetricsSignature = '';
+        _miniExpandedMetrics.clear();
       }
     }
-    timer?.cancel();
-    timer = null;
-    if (!_tickersEnabled) return;
+    if (!_tickersEnabled || !_resumed) {
+      _stopTimer();
+      return;
+    }
     updateLine(reset: changed || reset);
-    if (lyrics.timed &&
+    final live = lyrics.timed &&
         widget.media['playing'] == true &&
-        widget.media['positionKnown'] == true) {
+        widget.media['positionKnown'] == true;
+    if (live) {
+      // 逐字进度只在播放位置真的会走时定时；820A 降级档一步 50 ms（20 FPS），
+      // 与共享时钟的降级节拍一致，正常档仍是 33 ms。
       final period = _karaokeActive
-          ? const Duration(milliseconds: 33)
+          ? Duration(milliseconds: _lowPower ? 50 : 33)
           : const Duration(milliseconds: 250);
-      timer = Timer.periodic(period, (_) => updateLine());
+      if (timer == null || _timerPeriod != period) {
+        _stopTimer();
+        _timerPeriod = period;
+        timer = Timer.periodic(period, (_) => updateLine());
+      }
+    } else {
+      _stopTimer();
     }
   }
 
@@ -192,13 +233,18 @@ class _LyricsViewState extends State<LyricsView> {
     final lineChanged = next != active;
     final karaokeTick = _karaokeActive && next >= 0 && pos != _positionMs;
     if (!lineChanged && !karaokeTick && !reset) return;
-    if (mounted) {
-      setState(() {
-        active = next;
-        _positionMs = pos;
-      });
+    if (!mounted) return;
+    if (!lineChanged && !reset) {
+      // 30Hz karaoke tick: only notify active SoftKaraokeLine without rebuilding LyricsView.
+      _positionMs = pos;
+      _positionNotifier.value = pos;
+      return;
     }
-    if (!lineChanged && !reset) return;
+    setState(() {
+      active = next;
+      _positionMs = pos;
+    });
+    _positionNotifier.value = pos;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_tickersEnabled || !scroll.hasClients) return;
       final rawTarget = next < 0
@@ -219,7 +265,9 @@ class _LyricsViewState extends State<LyricsView> {
 
   @override
   void dispose() {
-    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _stopTimer();
+    _positionNotifier.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -258,6 +306,8 @@ class _LyricsViewState extends State<LyricsView> {
             final availableWidth = constraints.hasBoundedWidth
                 ? constraints.maxWidth
                 : double.maxFinite;
+            final scaler = MediaQuery.textScalerOf(context);
+            final dir = Directionality.of(context);
             final baseMeasureStyle = DefaultTextStyle.of(context).style.merge(
                   TextStyle(
                     fontSize: activeSize,
@@ -265,19 +315,25 @@ class _LyricsViewState extends State<LyricsView> {
                     fontWeight: FontWeight.w500,
                   ),
                 );
-            final expandedMetrics = <int, Size>{};
+            final metricsSig =
+                '$payload|${availableWidth.round()}|$activeSize|$activeHeight|'
+                '${dir.index}|$scaler';
+            if (_miniMetricsSignature != metricsSig) {
+              _miniMetricsSignature = metricsSig;
+              _miniExpandedMetrics.clear();
+            }
             Size expandedMetricsFor(int index) {
               if (index < 0 || index >= total) {
                 return Size(availableWidth, activeHeight);
               }
-              return expandedMetrics.putIfAbsent(index, () {
+              return _miniExpandedMetrics.putIfAbsent(index, () {
                 final painter = TextPainter(
                   text: TextSpan(
                     text: lyrics.lines[index].text,
                     style: baseMeasureStyle,
                   ),
-                  textDirection: Directionality.of(context),
-                  textScaler: MediaQuery.textScalerOf(context),
+                  textDirection: dir,
+                  textScaler: scaler,
                   maxLines: 2,
                 )..layout(maxWidth: double.infinity);
                 final fullWidth = painter.width;
@@ -380,7 +436,7 @@ class _LyricsViewState extends State<LyricsView> {
                     // Keep the same vibrant accent highlight & word-by-word
                     // karaoke sweep as the music card; wallpaperHero only adds
                     // a subtle dark drop shadow for legibility over photos.
-                    final activeInk = s.accent;
+                    final activeInk = s.tintedText;
                     final backdropShadow = widget.wallpaperHero
                         ? Shadow(
                             color: (s.dark ? Colors.black : Colors.white)
@@ -400,19 +456,19 @@ class _LyricsViewState extends State<LyricsView> {
                         activeInk,
                         emphasis,
                       ),
-                      shadows: emphasis <= .001
+                      shadows: emphasis <= .001 || _lowPower
                           ? (backdropShadow == null ? null : [backdropShadow])
                           : [
                               if (backdropShadow != null) backdropShadow,
                               Shadow(
                                 color:
                                     s.accent.withValues(alpha: .38 * emphasis),
-                                blurRadius: 22 * emphasis,
+                                blurRadius: 22,
                               ),
                               Shadow(
                                 color:
                                     s.accent.withValues(alpha: .14 * emphasis),
-                                blurRadius: 5 * emphasis,
+                                blurRadius: 5,
                               ),
                             ],
                     );
@@ -422,26 +478,33 @@ class _LyricsViewState extends State<LyricsView> {
                         i < _timeline.lines.length ? _timeline.lines[i] : null;
                     final Widget lineWidget;
                     if (on && timelineLine != null && timelineLine.wordTimed) {
-                      final fill = timelineLine.wordFillAt(_positionMs);
-                      lineWidget = SoftKaraokeLine(
-                        textKey: lineKey,
-                        text: lyrics.lines[i].text,
-                        completed: fill.completed,
-                        currentWord: fill.currentWord,
-                        wordProgress01: fill.wordProgress01,
-                        style: style,
-                        sungColor: Color.lerp(
-                          s.text.withValues(alpha: inactiveAlpha),
-                          activeInk,
-                          emphasis,
-                        )!,
-                        unsungColor: Color.lerp(
-                          s.text.withValues(alpha: inactiveAlpha),
-                          s.text.withValues(alpha: .42),
-                          emphasis,
-                        )!,
-                        textAlign: widget.textAlign,
-                        maxLines: 2,
+                      final sungColor = Color.lerp(
+                        s.text.withValues(alpha: inactiveAlpha),
+                        activeInk,
+                        emphasis,
+                      )!;
+                      final unsungColor = Color.lerp(
+                        s.text.withValues(alpha: inactiveAlpha),
+                        s.text.withValues(alpha: .42),
+                        emphasis,
+                      )!;
+                      lineWidget = ValueListenableBuilder<int>(
+                        valueListenable: _positionNotifier,
+                        builder: (context, posMs, _) {
+                          final fill = timelineLine.wordFillAt(posMs);
+                          return SoftKaraokeLine(
+                            textKey: lineKey,
+                            text: lyrics.lines[i].text,
+                            completed: fill.completed,
+                            currentWord: fill.currentWord,
+                            wordProgress01: fill.wordProgress01,
+                            style: style,
+                            sungColor: sungColor,
+                            unsungColor: unsungColor,
+                            textAlign: widget.textAlign,
+                            maxLines: 2,
+                          );
+                        },
                       );
                     } else {
                       final expanding = emphasis > .001;
@@ -500,24 +563,28 @@ class _LyricsViewState extends State<LyricsView> {
       final style = TextStyle(
           fontSize: Design.px(widget.fontSize ?? 26),
           height: 1.2,
-          color: hasLyric ? s.accent : s.muted);
+          color: hasLyric ? s.tintedText : s.muted);
       final Widget line;
       if (hasLyric &&
           timelineLine != null &&
           timelineLine.wordTimed &&
           timelineLine.text.trim() == current.trim()) {
-        final fill = timelineLine.wordFillAt(_positionMs);
-        line = SoftKaraokeLine(
-            textKey: const ValueKey('current-lyric-wrapped'),
-            text: current,
-            completed: fill.completed,
-            currentWord: fill.currentWord,
-            wordProgress01: fill.wordProgress01,
-            style: style,
-            sungColor: s.accent,
-            unsungColor: s.text.withValues(alpha: .52),
-            textAlign: TextAlign.center,
-            maxLines: maxLines);
+        line = ValueListenableBuilder<int>(
+            valueListenable: _positionNotifier,
+            builder: (context, posMs, _) {
+              final fill = timelineLine.wordFillAt(posMs);
+              return SoftKaraokeLine(
+                  textKey: const ValueKey('current-lyric-wrapped'),
+                  text: current,
+                  completed: fill.completed,
+                  currentWord: fill.currentWord,
+                  wordProgress01: fill.wordProgress01,
+                  style: style,
+                  sungColor: s.tintedText,
+                  unsungColor: s.text.withValues(alpha: .52),
+                  textAlign: TextAlign.center,
+                  maxLines: maxLines);
+            });
       } else {
         line = Text(current,
             key: const ValueKey('current-lyric-wrapped'),
@@ -593,7 +660,7 @@ class _LyricsViewState extends State<LyricsView> {
                                           ? FontWeight.w500
                                           : FontWeight.w400,
                                       color: (lines.length == 1 || i == 1)
-                                          ? s.accent
+                                          ? s.tintedText
                                           : s.text.withValues(
                                               alpha: widget.wallpaperHero
                                                   ? .56
@@ -656,6 +723,7 @@ class _LyricsViewState extends State<LyricsView> {
                   .computeLineMetrics()
                   .length
                   .clamp(1, widget.visibleLines ?? 3);
+              painter.dispose();
               heights.add(rowHeight * renderedLines);
               offsets.add(offsets.last + heights.last);
             }
@@ -682,21 +750,26 @@ class _LyricsViewState extends State<LyricsView> {
                   final baseStyle = TextStyle(
                       fontSize: fontSize,
                       height: 1.18,
-                      color: on ? s.accent : s.muted,
+                      color: on ? s.tintedText : s.muted,
                       fontWeight: on ? FontWeight.w500 : FontWeight.w400);
                   final Widget child;
                   if (on && timelineLine != null && timelineLine.wordTimed) {
-                    final fill = timelineLine.wordFillAt(_positionMs);
-                    child = SoftKaraokeLine(
-                      textKey: lineKey,
-                      text: lyrics.lines[i].text,
-                      completed: fill.completed,
-                      currentWord: fill.currentWord,
-                      wordProgress01: fill.wordProgress01,
-                      style: baseStyle,
-                      sungColor: s.accent,
-                      unsungColor: s.muted,
-                      textAlign: widget.textAlign,
+                    child = ValueListenableBuilder<int>(
+                      valueListenable: _positionNotifier,
+                      builder: (context, posMs, _) {
+                        final fill = timelineLine.wordFillAt(posMs);
+                        return SoftKaraokeLine(
+                          textKey: lineKey,
+                          text: lyrics.lines[i].text,
+                          completed: fill.completed,
+                          currentWord: fill.currentWord,
+                          wordProgress01: fill.wordProgress01,
+                          style: baseStyle,
+                          sungColor: s.tintedText,
+                          unsungColor: s.muted,
+                          textAlign: widget.textAlign,
+                        );
+                      },
                     );
                   } else {
                     child = Text(lyrics.lines[i].text,

@@ -11,6 +11,7 @@ import 'card_content.dart' show mapOf;
 import 'lyric_karaoke.dart';
 import 'lyric_tuning_panel.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 
 /// 词级歌词 · 时间轴（eclipse 设计稿 f40）。
 ///
@@ -40,13 +41,25 @@ class _WordLyricBody extends StatefulWidget {
 
 class _WordLyricBodyState extends State<_WordLyricBody> {
   Timer? _tick;
-  @override
-  void initState() {
-    super.initState();
-    // 只有这一页打开时才跑；50ms 让柔边逐字擦除顺滑跟手。
-    _tick = Timer.periodic(const Duration(milliseconds: 50), (_) {
-      if (mounted) setState(() {});
-    });
+  Object? _rawTimeline;
+  LyricTimeline _timeline = LyricTimeline.empty;
+
+  LyricTimeline _resolveTimeline(Object? raw) {
+    if (identical(raw, _rawTimeline) || raw == _rawTimeline) return _timeline;
+    _rawTimeline = raw;
+    _timeline = LyricTimeline.parse(raw);
+    return _timeline;
+  }
+
+  void _syncTimer(bool shouldRun) {
+    if (shouldRun) {
+      _tick ??= Timer.periodic(const Duration(milliseconds: 50), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _tick?.cancel();
+      _tick = null;
+    }
   }
 
   @override
@@ -58,11 +71,25 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return ValueListenableBuilder<Map<String, dynamic>>(
+    return NativeSliceBuilder(
         valueListenable: widget.controller.native,
-        builder: (context, native, _) {
+        select: (native) {
+          final m = native['media'];
+          final mm = m is Map ? m : null;
+          return [
+            mm?['lyricTimeline'],
+            mm?['title'],
+            mm?['playing'],
+            mm?['positionMs'],
+            mm?['durationMs'],
+            mm?['sampledAtMs'],
+            mm?['positionKnown'],
+          ];
+        },
+        builder: (context, native) {
           final media = mapOf(native['media']);
-          final timeline = LyricTimeline.parse(media['lyricTimeline']);
+          final timeline = _resolveTimeline(media['lyricTimeline']);
+          _syncTimer(media['playing'] == true && !timeline.isEmpty);
           final clock = MediaTimeline.fromJson(media);
           final now = clock.at(DateTime.now().millisecondsSinceEpoch);
           final index = timeline.indexAt(now);

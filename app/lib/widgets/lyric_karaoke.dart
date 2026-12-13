@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../model/lyric_timeline.dart';
@@ -6,11 +8,10 @@ import '../theme/launcher_theme.dart';
 
 /// Single-[Text] pixel-level karaoke line with a soft gradient wipe edge.
 ///
-/// Renders a single [Text] widget wrapped in a [ShaderMask] whose horizontal
-/// linear gradient tracks `completedWidth + currentWordWidth * wordProgress01`,
-/// aligned to the actual rendered start of the line for [TextAlign.start],
-/// [TextAlign.center], and [TextAlign.end].
-class SoftKaraokeLine extends StatelessWidget {
+/// Uses a direct foreground linear gradient [Paint] on [TextStyle] (avoiding
+/// an offscreen [ShaderMask] `saveLayer` per frame) and caches `TextPainter`
+/// measurements across word-progress ticks.
+class SoftKaraokeLine extends StatefulWidget {
   final Key? textKey;
   final String text;
   final String completed;
@@ -39,33 +40,91 @@ class SoftKaraokeLine extends StatelessWidget {
   });
 
   @override
+  State<SoftKaraokeLine> createState() => _SoftKaraokeLineState();
+}
+
+class _SoftKaraokeLineState extends State<SoftKaraokeLine> {
+  String _fullKey = '';
+  double _fullW = 0.0;
+  String _wordKey = '';
+  double _doneW = 0.0;
+  double _nextW = 0.0;
+  String _runesText = '';
+  List<int> _runes = const <int>[];
+
+  static double _measureWidth(
+    String value,
+    TextStyle measureStyle,
+    TextDirection dir,
+    TextScaler scaler,
+  ) {
+    if (value.isEmpty) return 0.0;
+    final painter = TextPainter(
+      text: TextSpan(text: value, style: measureStyle),
+      textDirection: dir,
+      maxLines: 1,
+      textScaler: scaler,
+      textWidthBasis: TextWidthBasis.longestLine,
+    )..layout(maxWidth: double.infinity);
+    final w = painter.width;
+    painter.dispose();
+    return w;
+  }
+
+  static TextStyle _withoutColor(TextStyle base, Paint foreground) => TextStyle(
+        inherit: base.inherit,
+        fontSize: base.fontSize,
+        fontWeight: base.fontWeight,
+        fontStyle: base.fontStyle,
+        letterSpacing: base.letterSpacing,
+        wordSpacing: base.wordSpacing,
+        textBaseline: base.textBaseline,
+        height: base.height,
+        leadingDistribution: base.leadingDistribution,
+        locale: base.locale,
+        foreground: foreground,
+        background: base.background,
+        shadows: base.shadows,
+        fontFeatures: base.fontFeatures,
+        fontVariations: base.fontVariations,
+        decoration: base.decoration,
+        decorationColor: base.decorationColor,
+        decorationStyle: base.decorationStyle,
+        decorationThickness: base.decorationThickness,
+        fontFamily: base.fontFamily,
+        fontFamilyFallback: base.fontFamilyFallback,
+      );
+
+  @override
   Widget build(BuildContext context) {
-    if (text.isEmpty) return const SizedBox.shrink();
-    final progress = wordProgress01.clamp(0.0, 1.0);
-    if (maxLines > 1) {
+    if (widget.text.isEmpty) return const SizedBox.shrink();
+    final progress = widget.wordProgress01.clamp(0.0, 1.0);
+    if (widget.maxLines > 1) {
       return _wrappedLine(progress);
     }
     // Fully unsung or fully sung short-circuits without building a shader.
-    if (completed.isEmpty && (currentWord.isEmpty || progress <= 0.001)) {
+    if (widget.completed.isEmpty &&
+        (widget.currentWord.isEmpty || progress <= 0.001)) {
       return Text(
-        text,
-        key: textKey,
+        widget.text,
+        key: widget.textKey,
         maxLines: 1,
         softWrap: false,
         overflow: TextOverflow.ellipsis,
-        textAlign: textAlign,
-        style: style.copyWith(color: unsungColor, shadows: null),
+        textAlign: widget.textAlign,
+        style: widget.style.copyWith(color: widget.unsungColor, shadows: null),
       );
     }
-    if (completed.length >= text.length && currentWord.isEmpty) {
+    if (widget.completed.length >= widget.text.length &&
+        widget.currentWord.isEmpty) {
       return Text(
-        text,
-        key: textKey,
+        widget.text,
+        key: widget.textKey,
         maxLines: 1,
         softWrap: false,
         overflow: TextOverflow.ellipsis,
-        textAlign: textAlign,
-        style: style.copyWith(color: sungColor),
+        textAlign: widget.textAlign,
+        style: widget.style.copyWith(color: widget.sungColor),
       );
     }
 
@@ -75,72 +134,81 @@ class SoftKaraokeLine extends StatelessWidget {
           : 0.0;
       if (maxW <= 0.0) {
         return Text(
-          text,
-          key: textKey,
+          widget.text,
+          key: widget.textKey,
           maxLines: 1,
           softWrap: false,
           overflow: TextOverflow.ellipsis,
-          textAlign: textAlign,
-          style: style.copyWith(color: sungColor),
+          textAlign: widget.textAlign,
+          style: widget.style.copyWith(color: widget.sungColor),
         );
       }
 
       final scaler = MediaQuery.textScalerOf(context);
       final dir = Directionality.of(context);
-      final measureStyle = style.copyWith(color: Colors.white, shadows: null);
+      final measureStyle =
+          widget.style.copyWith(color: Colors.white, shadows: null);
+      final styleSig =
+          '${measureStyle.fontSize}|${measureStyle.fontWeight?.value}|'
+          '${measureStyle.letterSpacing}|${measureStyle.fontFamily}|'
+          '${dir.index}|$scaler';
 
-      double measureWidth(String value) {
-        if (value.isEmpty) return 0.0;
-        final painter = TextPainter(
-          text: TextSpan(text: value, style: measureStyle),
-          textDirection: dir,
-          maxLines: 1,
-          textScaler: scaler,
-          textWidthBasis: TextWidthBasis.longestLine,
-        )..layout(maxWidth: double.infinity);
-        final w = painter.width;
-        painter.dispose();
-        return w;
+      final fullKey = '${widget.text}|$styleSig';
+      if (_fullKey != fullKey) {
+        _fullKey = fullKey;
+        _fullW = _measureWidth(widget.text, measureStyle, dir, scaler);
+      }
+      final wordKey = '${widget.completed}\u0000${widget.currentWord}|$styleSig';
+      if (_wordKey != wordKey) {
+        _wordKey = wordKey;
+        _doneW = _measureWidth(widget.completed, measureStyle, dir, scaler);
+        _nextW = widget.currentWord.isEmpty
+            ? _doneW
+            : _measureWidth(
+                widget.completed + widget.currentWord,
+                measureStyle,
+                dir,
+                scaler,
+              );
       }
 
-      final fullW = measureWidth(text);
-      final visibleW = fullW > maxW ? maxW : fullW;
-      final doneW = measureWidth(completed);
-      final nextW =
-          currentWord.isEmpty ? doneW : measureWidth(completed + currentWord);
-      final wordW = (nextW - doneW).clamp(0.0, double.infinity);
-      final wipeInTextPx = (doneW + wordW * progress).clamp(0.0, visibleW);
+      final visibleW = _fullW > maxW ? maxW : _fullW;
+      final wordW = (_nextW - _doneW).clamp(0.0, double.infinity);
+      final wipeInTextPx = (_doneW + wordW * progress).clamp(0.0, visibleW);
 
-      final textStartPx = switch (textAlign) {
+      final textStartPx = switch (widget.textAlign) {
         TextAlign.center => ((maxW - visibleW) * 0.5).clamp(0.0, maxW),
         TextAlign.right || TextAlign.end => (maxW - visibleW).clamp(0.0, maxW),
         _ => 0.0,
       };
-      final edge = softEdgePx < 2.0 ? 2.0 : softEdgePx;
+      final edge = widget.softEdgePx < 2.0 ? 2.0 : widget.softEdgePx;
       final wipePx = textStartPx + wipeInTextPx;
       final solidStop = ((wipePx - edge * 0.35) / maxW).clamp(0.0, 1.0);
       final fadeStop = ((wipePx + edge * 0.65) / maxW).clamp(solidStop, 1.0);
 
-      // Paint base text with white fill so ShaderMask applies exact sung/unsung colors.
-      return ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (bounds) => LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [sungColor, sungColor, unsungColor, unsungColor],
-          stops: [0.0, solidStop, fadeStop, 1.0],
-        ).createShader(bounds),
-        child: SizedBox(
-          width: double.infinity,
-          child: Text(
-            text,
-            key: textKey,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.ellipsis,
-            textAlign: textAlign,
-            style: style.copyWith(color: Colors.white),
-          ),
+      final paint = Paint()
+        ..shader = ui.Gradient.linear(
+          Offset.zero,
+          Offset(maxW, 0),
+          [
+            widget.sungColor,
+            widget.sungColor,
+            widget.unsungColor,
+            widget.unsungColor,
+          ],
+          [0.0, solidStop, fadeStop, 1.0],
+        );
+
+      return SizedBox(
+        width: double.infinity,
+        child: Text(
+          widget.text,
+          key: widget.textKey,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          textAlign: widget.textAlign,
+          style: _withoutColor(widget.style, paint),
         ),
       );
     });
@@ -151,10 +219,14 @@ class SoftKaraokeLine extends StatelessWidget {
   /// rune instead. This keeps the two-line dock cheap while preserving a
   /// continuous-looking word transition for Latin words and CJK glyphs.
   Widget _wrappedLine(double progress) {
-    final runes = text.runes.toList(growable: false);
-    final completedCount = completed.runes.length.clamp(0, runes.length);
+    if (_runesText != widget.text) {
+      _runesText = widget.text;
+      _runes = widget.text.runes.toList(growable: false);
+    }
+    final runes = _runes;
+    final completedCount = widget.completed.runes.length.clamp(0, runes.length);
     final currentCount =
-        currentWord.runes.length.clamp(0, runes.length - completedCount);
+        widget.currentWord.runes.length.clamp(0, runes.length - completedCount);
     final fill = currentCount * progress;
     final fullyFilled = fill.floor().clamp(0, currentCount);
     final partial = (fill - fullyFilled).clamp(0.0, 1.0);
@@ -165,8 +237,9 @@ class SoftKaraokeLine extends StatelessWidget {
     String slice(int start, int end) =>
         String.fromCharCodes(runes.sublist(start, end));
 
-    final sungStyle = style.copyWith(color: sungColor);
-    final unsungStyle = style.copyWith(color: unsungColor, shadows: null);
+    final sungStyle = widget.style.copyWith(color: widget.sungColor);
+    final unsungStyle =
+        widget.style.copyWith(color: widget.unsungColor, shadows: null);
     final spans = <InlineSpan>[];
     if (sungEnd > 0) {
       spans.add(TextSpan(text: slice(0, sungEnd), style: sungStyle));
@@ -174,9 +247,9 @@ class SoftKaraokeLine extends StatelessWidget {
     if (partialEnd > sungEnd) {
       spans.add(TextSpan(
           text: slice(sungEnd, partialEnd),
-          style: style.copyWith(
-              color: Color.lerp(unsungColor, sungColor, partial),
-              shadows: partial > .55 ? style.shadows : null)));
+          style: widget.style.copyWith(
+              color: Color.lerp(widget.unsungColor, widget.sungColor, partial),
+              shadows: partial > .55 ? widget.style.shadows : null)));
     }
     if (partialEnd < runes.length) {
       spans.add(
@@ -185,11 +258,11 @@ class SoftKaraokeLine extends StatelessWidget {
 
     return Text.rich(
       TextSpan(children: spans),
-      key: textKey,
-      maxLines: maxLines,
+      key: widget.textKey,
+      maxLines: widget.maxLines,
       softWrap: true,
       overflow: TextOverflow.ellipsis,
-      textAlign: textAlign,
+      textAlign: widget.textAlign,
     );
   }
 }

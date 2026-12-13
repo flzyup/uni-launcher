@@ -63,19 +63,34 @@ class DockInlineLyric extends StatefulWidget {
   State<DockInlineLyric> createState() => _DockInlineLyricState();
 }
 
-class _DockInlineLyricState extends State<DockInlineLyric> {
+class _DockInlineLyricState extends State<DockInlineLyric>
+    with WidgetsBindingObserver {
   Timer? _timer;
   Lyrics _lyrics = const Lyrics([]);
   Object? _rawTimeline;
   String _rawLyrics = '';
   bool _hasParsed = false;
   bool _tickersEnabled = false;
+  bool _resumed = true;
   int _activeIndex = -1;
+  String _measureKey = '';
+  bool _cachedFitsOneLine = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final life = WidgetsBinding.instance.lifecycleState;
+    _resumed = life == null || life == AppLifecycleState.resumed;
     _refresh(reset: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _resumed) return;
+    _resumed = resumed;
+    _refresh(reset: resumed);
   }
 
   @override
@@ -102,6 +117,11 @@ class _DockInlineLyricState extends State<DockInlineLyric> {
     _refresh(reset: trackChanged);
   }
 
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
   void _refresh({bool reset = false}) {
     final rawTimeline = widget.media['lyricTimeline'];
     final raw = widget.media['lyrics'] is String
@@ -123,20 +143,22 @@ class _DockInlineLyricState extends State<DockInlineLyric> {
       _activeIndex = -1;
       sourceChanged = true;
     }
-    _timer?.cancel();
-    _timer = null;
-    if (!_tickersEnabled) {
+    if (!_tickersEnabled || !_resumed) {
+      _stopTimer();
       _updateLine(notify: false);
       return;
     }
     _updateLine(notify: !sourceChanged);
-    if (_lyrics.timed &&
+    final shouldRun = _lyrics.timed &&
         widget.media['playing'] == true &&
-        widget.media['positionKnown'] == true) {
-      _timer = Timer.periodic(
+        widget.media['positionKnown'] == true;
+    if (shouldRun) {
+      _timer ??= Timer.periodic(
         const Duration(milliseconds: 250),
         (_) => _updateLine(notify: true),
       );
+    } else {
+      _stopTimer();
     }
   }
 
@@ -171,7 +193,8 @@ class _DockInlineLyricState extends State<DockInlineLyric> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _stopTimer();
     super.dispose();
   }
 
@@ -211,14 +234,21 @@ class _DockInlineLyricState extends State<DockInlineLyric> {
           height: 1.15,
           color: hasLyric ? s.accent : s.text,
         );
-        final painter = TextPainter(
-          text: TextSpan(text: text, style: singleStyle),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: 1,
-        )..layout(maxWidth: maxWidth);
-        final fitsOneLine = !painter.didExceedMaxLines;
-        painter.dispose();
+        final dir = Directionality.of(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        final mKey = '$text|${maxWidth.round()}|$scale|${dir.index}|$scaler';
+        if (_measureKey != mKey) {
+          _measureKey = mKey;
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: singleStyle),
+            textDirection: dir,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout(maxWidth: maxWidth);
+          _cachedFitsOneLine = !painter.didExceedMaxLines;
+          painter.dispose();
+        }
+        final fitsOneLine = _cachedFitsOneLine;
 
         final displayStyle = fitsOneLine
             ? singleStyle

@@ -96,7 +96,16 @@ void main() {
                                       : panel
                                           ? Padding(
                                               padding: const EdgeInsets.all(28),
-                                              child: MediaPanel(
+                                              child: CardContent(
+                                                  card: LauncherCard(
+                                                      'spectrum-music',
+                                                      'music',
+                                                      '音乐',
+                                                      0,
+                                                      0,
+                                                      8,
+                                                      6,
+                                                      0),
                                                   controller: controller))
                                           : CardContent(
                                               card: LauncherCard(

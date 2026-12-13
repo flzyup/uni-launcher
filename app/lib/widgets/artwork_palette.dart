@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'media_artwork.dart';
 
 /// 从当前曲目的封面里取一个「发光色」，供音乐页的封面色晕、投影与底部光溢使用。
 ///
@@ -26,7 +26,7 @@ class ArtworkPalette {
   static final Map<String, Color?> _cache = {};
   static final Map<String, Future<Color?>> _pending = {};
 
-  /// 曲目标识：直接拿封面 base64 串做 key。示例模式与无封面返回空串。
+  /// 曲目标识：返回封面原文用于调用方校验，示例模式与无封面返回空串。
   static String tokenFor(Map<String, dynamic> media, bool demo) {
     if (demo) return '';
     final value = media['artwork'];
@@ -36,23 +36,36 @@ class ArtworkPalette {
     return value;
   }
 
+  static String _cacheKey(Map<String, dynamic> media, bool demo) {
+    final raw = tokenFor(media, demo);
+    return raw.isEmpty ? '' : ArtworkStore.fingerprint(raw);
+  }
+
   /// 已算好的颜色；没算过、没封面都返回 null（调用方用 [fallback]）。
-  static Color? cached(Map<String, dynamic> media, bool demo) =>
-      _cache[tokenFor(media, demo)];
+  static Color? cached(Map<String, dynamic> media, bool demo) {
+    final key = _cacheKey(media, demo);
+    return key.isEmpty ? null : _cache[key];
+  }
 
   /// 算一次。并发调用共用同一次解码，重复调用直接命中缓存。
   static Future<Color?> resolve(Map<String, dynamic> media, bool demo) {
-    final token = tokenFor(media, demo);
-    if (token.isEmpty) return Future<Color?>.value();
-    if (_cache.containsKey(token)) {
-      return Future<Color?>.value(_cache[token]);
+    final raw = tokenFor(media, demo);
+    if (raw.isEmpty) return Future<Color?>.value();
+    final key = ArtworkStore.fingerprint(raw);
+    if (_cache.containsKey(key)) {
+      return Future<Color?>.value(_cache[key]);
     }
-    return _pending[token] ??= _compute(token);
+    return _pending[key] ??= _compute(key, raw);
   }
 
-  static Future<Color?> _compute(String token) async {
+  static Future<Color?> _compute(String token, String raw) async {
     try {
-      final color = dominantOf(await _decode(base64Decode(token)));
+      final bytes = ArtworkStore.decode(raw);
+      if (bytes == null) {
+        _remember(token, null);
+        return null;
+      }
+      final color = dominantOf(await _decode(bytes));
       _remember(token, color);
       return color;
     } catch (_) {
@@ -183,7 +196,7 @@ class _ArtworkTintBuilderState extends State<ArtworkTintBuilder> {
   }
 
   void _sync() {
-    final token = ArtworkPalette.tokenFor(widget.media, widget.demo);
+    final token = ArtworkPalette._cacheKey(widget.media, widget.demo);
     if (token == _token) return;
     _token = token;
     _tint = ArtworkPalette.cached(widget.media, widget.demo);

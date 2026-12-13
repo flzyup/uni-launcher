@@ -233,14 +233,27 @@ class LyricTimeline {
   static const int maxTextLength = 4096;
 
   final List<LyricLine> lines;
-  const LyricTimeline(this.lines);
+  final bool? _hasWordTiming;
+  final bool? _hasTranslation;
+  const LyricTimeline(
+    this.lines, {
+    bool? hasWordTiming,
+    bool? hasTranslation,
+  })  : _hasWordTiming = hasWordTiming,
+        _hasTranslation = hasTranslation;
 
-  static const empty = LyricTimeline(<LyricLine>[]);
+  static const empty = LyricTimeline(
+    <LyricLine>[],
+    hasWordTiming: false,
+    hasTranslation: false,
+  );
 
   bool get isEmpty => lines.isEmpty;
   int get lineCount => lines.length;
-  bool get hasWordTiming => lines.any((line) => line.wordTimed);
-  bool get hasTranslation => lines.any((line) => line.translation.isNotEmpty);
+  bool get hasWordTiming =>
+      _hasWordTiming ?? lines.any((line) => line.wordTimed);
+  bool get hasTranslation =>
+      _hasTranslation ?? lines.any((line) => line.translation.isNotEmpty);
 
   /// Parses the payload the native timeline produces. Unrecognised input is empty.
   factory LyricTimeline.parse(Object? payload) {
@@ -257,6 +270,8 @@ class LyricTimeline {
     final raw = decoded['lines'];
     if (raw is! List) return empty;
     final out = <LyricLine>[];
+    var anyWordTiming = false;
+    var anyTranslation = false;
     for (final item in raw.take(maxLines)) {
       if (item is! Map) continue;
       final text = _text(item['x']);
@@ -273,18 +288,25 @@ class LyricTimeline {
         }
       }
       if (text.isEmpty && words.isEmpty) continue;
+      final translation = _text(item['tr']);
+      if (words.isNotEmpty) anyWordTiming = true;
+      if (translation.isNotEmpty) anyTranslation = true;
       out.add(LyricLine(
         timeMs: _int(item['t']),
         durationMs: _int(item['d']),
         text: text,
-        translation: _text(item['tr']),
+        translation: translation,
         romaji: _text(item['ro']),
         words: words,
       ));
     }
     if (out.isEmpty) return empty;
     out.sort((a, b) => a.timeMs.compareTo(b.timeMs));
-    return LyricTimeline(List<LyricLine>.unmodifiable(out));
+    return LyricTimeline(
+      List<LyricLine>.unmodifiable(out),
+      hasWordTiming: anyWordTiming,
+      hasTranslation: anyTranslation,
+    );
   }
 
   /// Index of the line active at [positionMs], or -1 before the first line.
@@ -401,11 +423,14 @@ class LyricTimeline {
     return false;
   }
 
+  static final RegExp _punctuationPattern =
+      RegExp(r'[\s\p{P}\p{S}]', unicode: true);
+
   static bool _onlyPunctuation(String value) {
     if (value.trim().isEmpty) return true;
     for (final rune in value.runes) {
       final char = String.fromCharCode(rune);
-      if (RegExp(r'[\s\p{P}\p{S}]', unicode: true).hasMatch(char)) continue;
+      if (_punctuationPattern.hasMatch(char)) continue;
       return false;
     }
     return true;

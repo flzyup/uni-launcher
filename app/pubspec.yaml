@@ -33,3 +33,4 @@ flutter:
   shaders:
     - assets/shaders/fluid_progress.frag
     - assets/shaders/liquid_glass.frag
+    - assets/shaders/liquid_glass_progress.frag

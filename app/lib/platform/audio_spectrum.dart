@@ -15,6 +15,7 @@ class AudioSpectrumService extends ChangeNotifier {
       this.events = const EventChannel('xyz.i4o.uni.launcher/spectrum')});
   final Set<Object> _owners = {};
   StreamSubscription<dynamic>? _subscription;
+  final Float64List _buffer = Float64List(24);
   List<double> levels = const [];
   bool granted = false, available = false;
   String status = 'idle';
@@ -55,15 +56,20 @@ class AudioSpectrumService extends ChangeNotifier {
     sampleRateHz = (packet['sampleRateHz'] as num?)?.toInt() ?? sampleRateHz;
     sequence = (packet['sequence'] as num?)?.toInt() ?? sequence;
     final raw = packet['levels'];
-    levels = raw is List
-        ? raw
-            .take(24)
-            .map((v) =>
-                v is num && v.isFinite ? v.toDouble().clamp(0.0, 1.0) : 0.0)
-            .toList(growable: false)
-        : available
-            ? levels
-            : const [];
+    if (raw is List) {
+      final count = raw.length < 24 ? raw.length : 24;
+      for (var i = 0; i < count; i++) {
+        final v = raw[i];
+        _buffer[i] =
+            v is num && v.isFinite ? v.toDouble().clamp(0.0, 1.0) : 0.0;
+      }
+      for (var i = count; i < 24; i++) {
+        _buffer[i] = 0.0;
+      }
+      levels = count == 24 ? _buffer : _buffer.sublist(0, count);
+    } else if (!available) {
+      levels = const [];
+    }
     // The native side reports the loudest band of the frame. Older packets
     // carry no peak, so the bands themselves are the fallback.
     final peak = packet['peakLevel'];

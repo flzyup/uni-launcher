@@ -5,6 +5,7 @@ import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/platform/audio_spectrum.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/audio_spectrum.dart';
+import 'package:uni_launcher/widgets/border_beam.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -121,14 +122,70 @@ void main() {
         await t.pump(const Duration(milliseconds: 100));
       }
       expect(widgetBuilds, 0);
-      expect(t.binding.transientCallbackCount, 0,
-          reason: 'No animation ticker is required for actual FFT samples');
+      expect(DecorationClock.shared.running, isTrue);
+      expect(t.binding.transientCallbackCount, 1,
+          reason: 'Every spectrum rides the one shared clock; none owns a ticker');
+      expect(DecorationClock.shared.clientCount, 1);
     } finally {
       debugOnRebuildDirtyWidget = before;
       await t.pumpWidget(const SizedBox.shrink());
+      expect(DecorationClock.shared.clientCount, 0,
+          reason: 'A disposed spectrum must release the shared clock');
       service.dispose();
       await t.pump();
+      expect(t.binding.transientCallbackCount, 0);
     }
+  });
+
+  testWidgets(
+      'spectrums and beams share one clock; pausing releases only the spectrum',
+      (t) async {
+    final service = AudioSpectrumService(methods: methods, events: events);
+    Future<void> show({bool playing = true, bool beam = true}) async {
+      await t.pumpWidget(MaterialApp(
+          theme: launcherTheme(SurfaceStyle.from(
+              const Appearance(themeStyle: 'nocturne', mode: 'dark', borderBeam: true),
+              true)),
+          home: Scaffold(
+              body: Column(children: [
+            for (var i = 0; i < 2; i++)
+              SizedBox(
+                  width: 300,
+                  child: AudioSpectrum(playing: playing, service: service)),
+            if (beam)
+              const SizedBox(
+                  width: 200, height: 60, child: BorderBeam(radius: 8, color: Colors.cyan)),
+          ]))));
+      await t.pump();
+    }
+
+    await show();
+    expect(service.activeConsumers, 2);
+    // The clock is only held while the FFT stream is live.
+    expect(DecorationClock.shared.clientCount, 1);
+    service.accept({
+      'granted': true,
+      'available': true,
+      'status': 'listening',
+      'sequence': 1,
+      'frames': 1,
+      'levels': List.filled(24, .3)
+    });
+    await t.pump();
+    expect(DecorationClock.shared.clientCount, 3);
+    expect(t.binding.transientCallbackCount, 1);
+
+    await show(playing: false);
+    expect(service.activeConsumers, 0);
+    expect(DecorationClock.shared.clientCount, 1,
+        reason: 'Only the beam keeps the clock');
+    expect(t.binding.transientCallbackCount, 1);
+
+    await t.pumpWidget(const SizedBox.shrink());
+    expect(DecorationClock.shared.clientCount, 0);
+    expect(t.binding.transientCallbackCount, 0);
+    service.dispose();
+    await t.pump();
   });
 
   testWidgets(
