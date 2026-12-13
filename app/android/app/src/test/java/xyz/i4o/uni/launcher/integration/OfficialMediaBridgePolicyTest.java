@@ -46,6 +46,7 @@ public final class OfficialMediaBridgePolicyTest {
         assertTrue(MediaSourcePolicy.isOnlineSource("cn.toside.music.mobile", "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.isOnlineSource("com.android.bluetooth", "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.isOnlineSource("ecarx.xsf.mediacenter", "xyz.i4o.uni.launcher"));
+        assertFalse(MediaSourcePolicy.isOnlineSource("com.tencent.wecarflow", "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.isOnlineSource("xyz.i4o.uni.launcher", "xyz.i4o.uni.launcher"));
         assertTrue(MediaSourcePolicy.isExplicitOnline("com.kugou.android.auto", "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.isExplicitOnline("auto", "xyz.i4o.uni.launcher"));
@@ -89,8 +90,14 @@ public final class OfficialMediaBridgePolicyTest {
         assertFalse(MediaSourcePolicy.shouldReleaseOnlineLock(true, true, false, false, true, false));
         // Auto mode + no online session exists -> release immediately so BT isn't trapped
         assertTrue(MediaSourcePolicy.shouldReleaseOnlineLock(true, false, false, false, false, false));
-        // Auto mode + online paused + BT actively playing outside grace -> release lock
-        assertTrue(MediaSourcePolicy.shouldReleaseOnlineLock(true, false, true, false, true, false));
+        // Online paused/switching tracks + background BT tick -> keep online lock when an online session exists
+        assertFalse(MediaSourcePolicy.shouldReleaseOnlineLock(true, false, true, false, true, false));
+
+        // Bluetooth lock releases when an online player is actively playing and BT is idle
+        assertTrue(MediaSourcePolicy.shouldReleaseBluetoothLock(true, false, true, false, false));
+        assertFalse(MediaSourcePolicy.shouldReleaseBluetoothLock(true, true, true, false, false));
+        assertFalse(MediaSourcePolicy.shouldReleaseBluetoothLock(true, false, true, true, false));
+        assertFalse(MediaSourcePolicy.shouldReleaseBluetoothLock(true, false, true, false, true));
     }
 
     @Test
@@ -122,5 +129,42 @@ public final class OfficialMediaBridgePolicyTest {
         assertTrue(OfficialMediaBridge.shouldReclaimOnline(
                 true, OfficialMediaBridge.ONLINE, "com.android.bluetooth", "xyz.i4o.uni.launcher",
                 OfficialMediaBridge.ONLINE));
+    }
+
+    @Test
+    public void coldBootClaimsInitialPausedSourceAndPublishesBluetoothUnlessOemOwnsIt() {
+        // Cold boot: wecarflow is not running (focusOwner is empty / oemSource == 0) -> do not yield BT.
+        assertFalse(OfficialMediaBridge.shouldYieldBluetooth(false, "", 0));
+        assertFalse(OfficialMediaBridge.shouldYieldBluetooth(false, "xyz.i4o.uni.launcher", 2));
+        // If user opened OEM BT or wecarflow holds focus -> yield cleanly.
+        assertTrue(OfficialMediaBridge.shouldYieldBluetooth(true, "", 0));
+        assertTrue(OfficialMediaBridge.shouldYieldBluetooth(false, "com.tencent.wecarflow", 2));
+
+        // Cold boot initial registration while paused must claim focus when no OEM client owns MediaCenter.
+        assertTrue(OfficialMediaBridge.shouldClaimOnPublish(false, true, "", "xyz.i4o.uni.launcher", 0));
+        assertTrue(OfficialMediaBridge.shouldClaimOnPublish(false, true, "null", "xyz.i4o.uni.launcher", -1));
+        assertFalse(OfficialMediaBridge.shouldClaimOnPublish(false, true, "com.tencent.wecarflow", "xyz.i4o.uni.launcher", 2));
+        assertFalse(OfficialMediaBridge.shouldClaimOnPublish(false, false, "", "xyz.i4o.uni.launcher", 0));
+        assertTrue(OfficialMediaBridge.shouldClaimOnPublish(true, false, "com.tencent.wecarflow", "xyz.i4o.uni.launcher", 2));
+    }
+
+    @Test
+    public void usbSourcePolicyRecognizesUsbAndBlocksGlobalRelayDuringOnlineLock() {
+        assertTrue(MediaSourcePolicy.isUsbSource(1));
+        assertTrue(MediaSourcePolicy.isUsbSource(7));
+        assertFalse(MediaSourcePolicy.isUsbSource(2));
+        assertFalse(MediaSourcePolicy.isUsbSource(6));
+
+        assertTrue(MediaSourcePolicy.isOemUsbPlayback(1, "com.tencent.wecarflow"));
+        assertTrue(MediaSourcePolicy.isOemUsbPlayback(7, ""));
+        assertTrue(MediaSourcePolicy.isOemUsbPlayback(0, "com.tencent.wecarflow"));
+        assertFalse(MediaSourcePolicy.isOemUsbPlayback(2, "com.tencent.wecarflow"));
+        assertFalse(MediaSourcePolicy.isOemUsbPlayback(3, "com.tencent.wecarflow"));
+        assertFalse(MediaSourcePolicy.isOemUsbPlayback(6, "com.tencent.wecarflow"));
+
+        assertFalse(MediaSourcePolicy.shouldAllowGlobalKeyRelay("com.netease.cloudmusic.iot", false, "xyz.i4o.uni.launcher"));
+        assertFalse(MediaSourcePolicy.shouldAllowGlobalKeyRelay("com.android.bluetooth", true, "xyz.i4o.uni.launcher"));
+        assertFalse(MediaSourcePolicy.shouldAllowGlobalKeyRelay("", true, "xyz.i4o.uni.launcher"));
+        assertTrue(MediaSourcePolicy.shouldAllowGlobalKeyRelay("com.android.bluetooth", false, "xyz.i4o.uni.launcher"));
     }
 }

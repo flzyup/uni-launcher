@@ -14,6 +14,23 @@ public final class MediaSourcePolicy {
         return type == 1 || type == 3 || type == 4 || type == 7;
     }
 
+    /** IP753 media-center IDs for USB (1) and USB2 (7). */
+    public static boolean isUsbSource(int type) {
+        return type == 1 || type == 7;
+    }
+
+    /** Accepts OEM MediaCenter playback samples belonging to USB rather than BT/FM/AM/Online. */
+    public static boolean isOemUsbPlayback(int sourceType, String packageName) {
+        if (isUsbSource(sourceType)) return true;
+        return sourceType == 0 && "com.tencent.wecarflow".equals(packageName);
+    }
+
+    /** Never inject global hardware media keys when an online source or online lock is active. */
+    public static boolean shouldAllowGlobalKeyRelay(String pkg, boolean onlineLocked, String ownPackage) {
+        if (onlineLocked) return false;
+        return !isOnlineSource(pkg, ownPackage);
+    }
+
     public static boolean canResumeOnlineAtBoot(String saved, String candidate, String ownPackage,
             boolean wasPlaying, boolean readyToPlay, boolean competingPlayback) {
         return wasPlaying && readyToPlay && !competingPlayback
@@ -21,10 +38,12 @@ public final class MediaSourcePolicy {
                 && !"com.tencent.wecarflow".equals(saved);
     }
 
-    /** Any real media player other than Bluetooth, the OEM mediacenter proxy, or the launcher itself. */
+    /** Any real online media player other than Bluetooth, OEM car proxy/container, or the launcher itself. */
     public static boolean isOnlineSource(String pkg, String ownPackage) {
         if (pkg == null || pkg.isEmpty()) return false;
-        if (BLUETOOTH_PACKAGE.equals(pkg) || OEM_MEDIACENTER_PACKAGE.equals(pkg)) return false;
+        if (BLUETOOTH_PACKAGE.equals(pkg)
+                || OEM_MEDIACENTER_PACKAGE.equals(pkg)
+                || "com.tencent.wecarflow".equals(pkg)) return false;
         return ownPackage == null || !ownPackage.equals(pkg);
     }
 
@@ -91,8 +110,22 @@ public final class MediaSourcePolicy {
             boolean withinOnlineSwitchGrace) {
         if (!clusterLockedOnline || explicitOnlinePreferred) return false;
         if (withinOnlineSwitchGrace || onlineActivelyPlaying) return false;
-        if (!onlineSessionExists) return true;
-        return bluetoothActivelyPlaying;
+        return !onlineSessionExists;
+    }
+
+    /**
+     * Decide whether an automatic cluster BLUETOOTH lock should be released when
+     * an online player starts actively playing while Bluetooth is idle.
+     */
+    public static boolean shouldReleaseBluetoothLock(
+            boolean clusterLockedBluetooth,
+            boolean explicitBluetoothPreferred,
+            boolean onlineActivelyPlaying,
+            boolean bluetoothActivelyPlaying,
+            boolean withinBluetoothSwitchGrace) {
+        if (!clusterLockedBluetooth || explicitBluetoothPreferred) return false;
+        if (withinBluetoothSwitchGrace || bluetoothActivelyPlaying) return false;
+        return onlineActivelyPlaying;
     }
 
     private static boolean allowed(String pkg, boolean excludeBluetooth) {
