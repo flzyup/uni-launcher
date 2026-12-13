@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../controller/launcher_controller.dart';
+import '../model/vehicle_card_data.dart';
+import '../model/vehicle_data.dart';
 import '../platform/native_gateway.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
@@ -10,6 +12,7 @@ import 'embedded_navigation.dart';
 import 'glass_surface.dart';
 import 'native_slice_builder.dart';
 import 'vehicle_visuals.dart';
+import 'showroom_vehicle_info.dart';
 
 /// 车漆色板通过着色器程序化车漆参数实时切换，
 /// 无需多套贴图。
@@ -138,12 +141,16 @@ class CarShowroomPage extends StatefulWidget {
   State<CarShowroomPage> createState() => _CarShowroomPageState();
 }
 
-class _CarShowroomPageState extends State<CarShowroomPage> {
+class _CarShowroomPageState extends State<CarShowroomPage>
+    with WidgetsBindingObserver {
   static const _channel = MethodChannel('xyz.i4o.uni.launcher/showroom');
+  static _CarShowroomPageState? _eventOwner;
 
   int? _textureId;
   bool _creating = false;
   bool _unavailable = false;
+  int _createRetries = 0;
+  Timer? _createRetryTimer;
   bool _lastVisible = false;
   int _lastWidth = 0;
   int _lastHeight = 0;
@@ -161,12 +168,28 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       _selectedModel == '01' ? _paintOptions01 : _paintOptions05;
   _ShowroomDoors? _lastPushedDoors;
   _HeadlightMode? _lastPushedLights;
-  bool? _doorDebugOverride; // null = 跟随演示模式默认显示，true/false = 手动显隐
   bool _configOpen = false; // 长按 3D 车模原地呼出的「爱车配置」浮层
-  _ShowroomDoors _debugDoors = const _ShowroomDoors();
-  _HeadlightMode _debugLights = _HeadlightMode.off;
-  String? _trunkToast;
-  Timer? _toastTimer;
+  Timer? _overviewTimer;
+  Timer? _overviewResetTimer;
+  bool _overviewTiresReady = false;
+  bool _overviewSent = false;
+
+  bool get _onShowroomPage =>
+      widget.controller.page == LauncherController.showroomPage &&
+      !widget.controller.settings;
+
+  bool get _showroomInfoActive =>
+      widget.controller.showroomInfoMode.value && _onShowroomPage;
+
+  bool get _overlayInfoActive =>
+      widget.controller.showroomInfoMode.value && !_onShowroomPage;
+
+  void _syncTextureId(int? id) {
+    _textureId = id;
+    if (widget.controller.showroomTextureId.value != id) {
+      widget.controller.showroomTextureId.value = id;
+    }
+  }
   DateTime _now = DateTime.now();
   Timer? _clockTimer;
 
@@ -195,6 +218,12 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.controller.showroomInfoMode.addListener(_onInfoModeChanged);
+    if (_supported) {
+      _eventOwner = this;
+      _channel.setMethodCallHandler(_onShowroomEvent);
+    }
     _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       final next = DateTime.now();
       if (mounted &&
@@ -208,13 +237,91 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.controller.showroomInfoMode.removeListener(_onInfoModeChanged);
+    if (identical(_eventOwner, this)) {
+      _eventOwner = null;
+      _channel.setMethodCallHandler(null);
+    }
     _clockTimer?.cancel();
-    _toastTimer?.cancel();
+    _overviewTimer?.cancel();
+    _overviewResetTimer?.cancel();
+    _createRetryTimer?.cancel();
     if (_textureId != null) {
       _log('dispose textureId=$_textureId');
+      if (widget.controller.showroomTextureId.value == _textureId) {
+        widget.controller.showroomTextureId.value = null;
+      }
       _invokeSafe('dispose');
     }
     super.dispose();
+  }
+
+  void _onInfoModeChanged() {
+    _overviewTimer?.cancel();
+    _overviewResetTimer?.cancel();
+    _overviewTiresReady = false;
+    final open = widget.controller.showroomInfoMode.value;
+    final onShowroom = _onShowroomPage;
+    if (open && onShowroom) {
+      _overviewTimer = Timer(const Duration(milliseconds: 700), () {
+        if (mounted && _showroomInfoActive) {
+          setState(() => _overviewTiresReady = true);
+        }
+      });
+      if (_textureId != null) {
+        _overviewSent = true;
+        _invokeSafe('overview', {'enabled': true, 'immediate': false});
+      }
+    } else if (open && !onShowroom) {
+      if (_textureId != null) {
+        _overviewSent = true;
+        _invokeSafe('overview', {'enabled': true, 'immediate': true});
+        _pushVisible(true, force: true);
+      }
+    } else if (_textureId != null && _overviewSent) {
+      _overviewSent = false;
+      if (onShowroom) {
+        _invokeSafe('overview', {'enabled': false, 'immediate': false});
+      } else {
+        _overviewResetTimer = Timer(const Duration(milliseconds: 260), () {
+          if (!mounted || widget.controller.showroomInfoMode.value) return;
+          if (_textureId != null) {
+            _invokeSafe('overview', {'enabled': false, 'immediate': true});
+            _pushVisible(false, force: true);
+          }
+        });
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _onShowroomEvent(MethodCall call) async {
+    if (!mounted || call.method != 'rendererFailed') return;
+    final args = call.arguments;
+    if (args is! Map || args['textureId'] != _textureId || _textureId == null) return;
+    _log('renderer failed: ${args['reason']}', warn: true);
+    setState(() {
+      _syncTextureId(null);
+      _creating = true;
+    });
+    _retryCreate(_lastWidth, _lastHeight, _selectedModel);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _unavailable && _supported) {
+      _resetCreateFailure();
+    }
+  }
+
+  void _resetCreateFailure() {
+    _createRetryTimer?.cancel();
+    setState(() {
+      _unavailable = false;
+      _creating = false;
+      _createRetries = 0;
+    });
   }
 
   void _syncSize(int width, int height, double dpr) {
@@ -253,7 +360,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
           'height': height,
           if (model != null) 'model': model,
         },
-      );
+      ).timeout(const Duration(seconds: 15));
       if (!mounted) {
         _invokeSafe('dispose');
         return;
@@ -261,10 +368,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       final id = (result?['textureId'] as num?)?.toInt();
       if (id == null) {
         _log('create returned null textureId: $result', warn: true);
-        setState(() {
-          _creating = false;
-          _unavailable = true;
-        });
+        _retryCreate(width, height, model);
         return;
       }
       final savedModel = result?['model'] as String?;
@@ -299,8 +403,10 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       matchedPaint ??= legacyPaint;
       _log('create ok model=$effectiveModel textureId=$id tris=${result?['triangles']} savedPaint=0x${savedPaint.toRadixString(16)} matched=$matchedPaint');
       setState(() {
-        _textureId = id;
+        _syncTextureId(id);
         _creating = false;
+        _createRetries = 0;
+        _unavailable = false;
         _selectedModel = effectiveModel;
         _selectedPaint = matchedPaint ?? 0;
       });
@@ -318,15 +424,30 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       _pushLights(_currentLights(widget.controller.native.value),
           focus: false, force: true);
       _pushVisible(_lastVisible, force: true);
+      final open = widget.controller.showroomInfoMode.value;
+      _overviewSent = open;
+      if (open) {
+        _invokeSafe('overview', {'enabled': true, 'immediate': !_onShowroomPage});
+      }
     } catch (err) {
       _log('create exception: $err', warn: true);
-      if (mounted) {
-        setState(() {
-          _creating = false;
-          _unavailable = true;
-        });
-      }
+      if (mounted) _retryCreate(width, height, model);
     }
+  }
+
+  void _retryCreate(int width, int height, String? model) {
+    if (!mounted) return;
+    if (_createRetries >= 5) {
+      setState(() { _creating = false; _unavailable = true; });
+      return;
+    }
+    final delay = Duration(seconds: 1 << _createRetries.clamp(0, 3));
+    _createRetries++;
+    _log('create retry $_createRetries in ${delay.inSeconds}s');
+    _createRetryTimer?.cancel();
+    _createRetryTimer = Timer(delay, () {
+      if (mounted) unawaited(_create(width, height, model: model));
+    });
   }
 
   void _pushVisible(bool visible, {bool force = false}) {
@@ -348,20 +469,13 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
     _invokeSafe('theme', {'dark': dark, 'accent': accent});
   }
 
-  bool _isDebugMode(Map<String, dynamic> native) {
-    final demo = native['demo'] == true;
-    return _doorDebugOverride ?? demo;
-  }
-
   _ShowroomDoors _currentDoors(Map<String, dynamic> native) {
-    if (_isDebugMode(native)) return _debugDoors;
     return _ShowroomDoors.fromSnapshot(VehicleDoorSnapshot.fromNative(native));
   }
 
   /// 读取大灯远/近光状态：实车模式预留 `vehicle.fields.highBeam` / `lowBeam` / `headlights`，
-  /// 当前原生层尚未接入实车大灯采集时默认为 off；演示模式走 `_debugLights`。
+  /// 当前原生层尚未接入实车大灯采集时默认为 off。
   _HeadlightMode _currentLights(Map<String, dynamic> native) {
-    if (_isDebugMode(native)) return _debugLights;
     final vehicle = native['vehicle'];
     if (vehicle is Map && vehicle['connected'] == true) {
       final fields = vehicle['fields'];
@@ -394,60 +508,6 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
     });
   }
 
-  void _toggleDebugLight(_HeadlightMode target) {
-    final next = _debugLights == target ? _HeadlightMode.off : target;
-    setState(() => _debugLights = next);
-    _pushLights(next, focus: true, force: true);
-    final msg = switch (next) {
-      _HeadlightMode.off => '模拟：大灯已关闭',
-      _HeadlightMode.low => '模拟：近光灯已开启',
-      _HeadlightMode.high => '模拟：远光灯已开启',
-    };
-    _showTrunkNotice(msg);
-  }
-
-  void _showTrunkNotice(String message) {
-    _toastTimer?.cancel();
-    if (!mounted) return;
-    setState(() => _trunkToast = message);
-    _toastTimer = Timer(const Duration(milliseconds: 2400), () {
-      if (mounted) setState(() => _trunkToast = null);
-    });
-  }
-
-  Future<void> _onHoldTrunkTriggered() async {
-    final native = widget.controller.native.value;
-    final current = _currentDoors(native);
-    final nextOpen = !current.trunk;
-
-    if (_isDebugMode(native)) {
-      _updateDebugDoors(_debugDoors.copyWith(trunk: nextOpen));
-      _showTrunkNotice(nextOpen ? '模拟：后备箱已打开' : '模拟：后备箱已关闭');
-      return;
-    }
-
-    if (!_supported) {
-      _showTrunkNotice('当前环境不支持实车尾门控制');
-      return;
-    }
-
-    try {
-      final resp = await _channel.invokeMapMethod<String, dynamic>(
-        'toggleTrunk',
-        {'open': nextOpen},
-      );
-      _log('toggleTrunk open=$nextOpen resp=$resp');
-      if (resp?['executed'] == true) {
-        _showTrunkNotice(nextOpen ? '已发送打开后备箱指令' : '已发送关闭后备箱指令');
-      } else {
-        _showTrunkNotice('实车尾门控制接口待核对，已预留入口');
-      }
-    } catch (err) {
-      _log('toggleTrunk failed: $err', warn: true);
-      _showTrunkNotice('后备箱控制暂不可用');
-    }
-  }
-
   void _pushDoors(_ShowroomDoors doors, {bool force = false}) {
     if (!force && doors == _lastPushedDoors) return;
     _lastPushedDoors = doors;
@@ -459,46 +519,6 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       'rb': doors.rb,
       'trunk': doors.trunk,
     });
-  }
-
-  void _updateDebugDoors(_ShowroomDoors next) {
-    setState(() => _debugDoors = next);
-    _pushDoors(next, force: true);
-  }
-
-  Widget _doorDebugChip(
-    String label,
-    bool active,
-    SurfaceStyle s,
-    VoidCallback onTap,
-  ) {
-    return GestureDetector(
-      key: ValueKey('showroom-door-$label'),
-      onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: Design.px(12),
-          vertical: Design.px(6),
-        ),
-        decoration: BoxDecoration(
-          color: active
-              ? s.accent.withValues(alpha: 0.28)
-              : Colors.white.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(Design.px(10)),
-          border: Border.all(
-            color: active ? s.accent : s.edge,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: Design.px(14),
-            color: active ? s.text : s.muted,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-          ),
-        ),
-      ),
-    );
   }
 
   void _pushPaint() {
@@ -518,6 +538,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
     setState(() {
       _selectedModel = modelId;
       _selectedPaint = 0;
+      if (_supported && !_unavailable) _syncTextureId(null);
     });
     if (_supported && !_unavailable && _lastWidth > 0 && _lastHeight > 0) {
       _creating = true;
@@ -566,9 +587,11 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final allowed = EmbeddedContentPolicy.allowed(context);
-    final visible = allowed && EmbeddedContentPolicy.visibleOf(context);
+    final visible =
+        allowed && (EmbeddedContentPolicy.visibleOf(context) || _overlayInfoActive);
     final dark = s.dark;
     final accent = s.accent.toARGB32();
+    final infoMode = _showroomInfoActive;
     if (allowed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -609,12 +632,14 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
                   if (mounted) _syncSize(pw, ph, dpr);
                 });
               }
-              return GestureDetector(
+              return IgnorePointer(
+                ignoring: infoMode,
+                child: GestureDetector(
                 key: const ValueKey('car-showroom-stage'),
                 behavior: HitTestBehavior.opaque,
                 onTap: _configOpen
                     ? () => setState(() => _configOpen = false)
-                    : null,
+                    : (_unavailable && _supported ? _resetCreateFailure : null),
                 onLongPress: () {
                   _log('gesture longPress open showroom config');
                   setState(() => _configOpen = true);
@@ -636,26 +661,38 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
                       )
                     : _ShowroomPlaceholder(
                         unavailable: _unavailable || !_supported || !allowed,
+                        retryable: _unavailable && _supported && allowed,
                         paintColor: _paintOptions[_selectedPaint].color,
                       ),
-              );
+              ));
             },
           ),
         ),
 
-        // 2. 左侧车况状态条 + 大号时钟日期（与右侧车模形成左文右车平衡，长按开关车门模拟条）
+        Positioned.fill(
+          child: IgnorePointer(
+            ignoring: !infoMode,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 500),
+              child: infoMode ? ShowroomVehicleInfo(
+                controller: widget.controller,
+                showTires: _overviewTiresReady,
+                onClose: () => widget.controller.showroomInfoMode.value = false,
+              ) : const SizedBox.shrink(),
+            ),
+          ),
+        ),
+
+        // 2. 左侧车况状态条 + 大号时钟日期（与右侧车模形成左文右车平衡）
         Positioned(
           left: Design.px(44),
           top: Design.px(36),
-          child: GestureDetector(
+          child: AnimatedSlide(
+            offset: infoMode ? const Offset(-2, 0) : Offset.zero,
+            duration: const Duration(milliseconds: 550),
+            curve: Curves.easeInOutCubic,
+            child: KeyedSubtree(
             key: const ValueKey('showroom-badge'),
-            behavior: HitTestBehavior.translucent,
-            onLongPress: () {
-              final next = !_isDebugMode(widget.controller.native.value);
-              setState(() => _doorDebugOverride = next);
-              _pushDoors(_currentDoors(widget.controller.native.value),
-                  force: true);
-            },
             child: NativeSliceBuilder(
               valueListenable: widget.controller.native,
               select: (n) => [n['demo'], n['vehicle'], n['body']],
@@ -677,213 +714,25 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
                 );
               },
             ),
-          ),
+          )),
         ),
 
-        // 3. 车模旁悬浮「长按开/关后备箱」蓄力按钮（功能 2）
-        Positioned(
-          right: Design.px(32),
-          top: Design.px(120),
-          child: NativeSliceBuilder(
-            valueListenable: widget.controller.native,
-            select: (n) => [n['demo'], n['vehicle'], n['body']],
-            builder: (context, native) {
-              final trunkOpen = _currentDoors(native).trunk;
-              return _HoldTrunkButton(
-                key: const ValueKey('showroom-hold-trunk'),
-                trunkOpen: trunkOpen,
-                onTriggered: _onHoldTrunkTriggered,
-              );
-            },
-          ),
-        ),
-
-        // 3.5 后备箱操作提示胶囊
-        if (_trunkToast != null)
-          Positioned(
-            right: Design.px(32),
-            top: Design.px(184),
-            child: GlassSurface(
-              radius: Design.px(14),
-              child: Padding(
-                key: const ValueKey('showroom-trunk-toast'),
-                padding: EdgeInsets.symmetric(
-                  horizontal: Design.px(14),
-                  vertical: Design.px(8),
-                ),
-                child: Text(
-                  _trunkToast!,
-                  style: TextStyle(
-                    fontSize: Design.px(13),
-                    color: s.text,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-        // 4. 车门 & 尾门状态模拟按钮条（演示模式默认显示，实车模式默认隐藏、长按左上角可唤出）
+        // 3. 左下角中下位置极简 2×2 四轮胎压区（离日期与底栏均保留舒适呼吸空间）
         Positioned(
           left: Design.px(44),
-          bottom: Design.px(18),
-          child: NativeSliceBuilder(
+          bottom: Design.px(128),
+          child: AnimatedSlide(
+            offset: infoMode ? const Offset(-2, 0) : Offset.zero,
+            duration: const Duration(milliseconds: 550),
+            curve: Curves.easeInOutCubic,
+            child: NativeSliceBuilder(
             valueListenable: widget.controller.native,
-            select: (n) => [n['demo']],
-            builder: (context, native) {
-              if (!_isDebugMode(native)) return const SizedBox.shrink();
-              final anyOpen = _debugDoors.openLabels.isNotEmpty;
-              return GlassSurface(
-                radius: Design.px(20),
-                child: Padding(
-                  key: const ValueKey('showroom-door-debug'),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: Design.px(12),
-                    vertical: Design.px(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '门控模拟',
-                        style: TextStyle(
-                          fontSize: Design.px(13),
-                          color: s.muted,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      SizedBox(width: Design.px(8)),
-                      _doorDebugChip(
-                        '左前',
-                        _debugDoors.lf,
-                        s,
-                        () => _updateDebugDoors(
-                            _debugDoors.copyWith(lf: !_debugDoors.lf)),
-                      ),
-                      SizedBox(width: Design.px(6)),
-                      _doorDebugChip(
-                        '右前',
-                        _debugDoors.rf,
-                        s,
-                        () => _updateDebugDoors(
-                            _debugDoors.copyWith(rf: !_debugDoors.rf)),
-                      ),
-                      SizedBox(width: Design.px(6)),
-                      _doorDebugChip(
-                        '左后',
-                        _debugDoors.lb,
-                        s,
-                        () => _updateDebugDoors(
-                            _debugDoors.copyWith(lb: !_debugDoors.lb)),
-                      ),
-                      SizedBox(width: Design.px(6)),
-                      _doorDebugChip(
-                        '右后',
-                        _debugDoors.rb,
-                        s,
-                        () => _updateDebugDoors(
-                            _debugDoors.copyWith(rb: !_debugDoors.rb)),
-                      ),
-                      SizedBox(width: Design.px(6)),
-                      _doorDebugChip(
-                        '尾门',
-                        _debugDoors.trunk,
-                        s,
-                        () => _updateDebugDoors(
-                            _debugDoors.copyWith(trunk: !_debugDoors.trunk)),
-                      ),
-                      SizedBox(width: Design.px(6)),
-                      _doorDebugChip(
-                        '近光',
-                        _debugLights == _HeadlightMode.low,
-                        s,
-                        () => _toggleDebugLight(_HeadlightMode.low),
-                      ),
-                      SizedBox(width: Design.px(6)),
-                      _doorDebugChip(
-                        '远光',
-                        _debugLights == _HeadlightMode.high,
-                        s,
-                        () => _toggleDebugLight(_HeadlightMode.high),
-                      ),
-                      SizedBox(width: Design.px(8)),
-                      _doorDebugChip(
-                        anyOpen ? '全关' : '全开',
-                        anyOpen,
-                        s,
-                        () => _updateDebugDoors(anyOpen
-                            ? const _ShowroomDoors()
-                            : const _ShowroomDoors(
-                                lf: true,
-                                rf: true,
-                                lb: true,
-                                rb: true,
-                                trunk: true,
-                              )),
-                      ),
-                      SizedBox(width: Design.px(6)),
-                      GestureDetector(
-                        key: const ValueKey('showroom-door-debug-close'),
-                        onTap: () {
-                          setState(() => _doorDebugOverride = false);
-                          _pushDoors(
-                              _currentDoors(widget.controller.native.value),
-                              force: true);
-                        },
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: Design.px(18),
-                          color: s.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
+            select: (n) => [n['demo'], n['vehicle']],
+            builder: (context, native) => _ShowroomTpmsGrid(native: native),
+          )),
         ),
 
-        // 4. 右侧快捷切到卡片桌面入口
-        Positioned(
-          right: Design.px(24),
-          top: Design.px(20),
-          child: GlassSurface(
-            radius: Design.px(24),
-            child: InkWell(
-              key: const ValueKey('showroom-to-cards'),
-              borderRadius: BorderRadius.circular(Design.px(24)),
-              onTap: () => unawaited(widget.controller.switchPage(0)),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: Design.px(18),
-                  vertical: Design.px(10),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '卡片桌面',
-                      style: TextStyle(
-                        fontSize: Design.px(17),
-                        color: s.text,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    SizedBox(width: Design.px(4)),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: Design.px(22),
-                      color: s.muted,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // 5. 长按 3D 车模原地呼出的车型与车漆配置浮层（仅含 05/01 车型与车漆配色）
+        // 4. 长按 3D 车模原地呼出的「爱车配置」半透明浮层（车型 + 动力 + 车漆）
         if (_configOpen)
           Positioned(
             right: Design.px(32),
@@ -894,7 +743,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
               child: Padding(
                 padding: EdgeInsets.symmetric(
                   horizontal: Design.px(20),
-                  vertical: Design.px(14),
+                  vertical: Design.px(16),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -904,14 +753,14 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '车型与车漆',
+                          '爱车配置',
                           style: TextStyle(
                             fontSize: Design.px(15),
                             fontWeight: FontWeight.w600,
                             color: s.text,
                           ),
                         ),
-                        SizedBox(width: Design.px(14)),
+                        SizedBox(width: Design.px(16)),
                         for (int i = 0; i < _modelOptions.length; i++) ...[
                           if (i > 0) SizedBox(width: Design.px(6)),
                           GestureDetector(
@@ -965,19 +814,77 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
                       ],
                     ),
                     SizedBox(height: Design.px(12)),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (int i = 0; i < _paintOptions.length; i++) ...[
-                          if (i > 0) SizedBox(width: Design.px(14)),
-                          _PaintSwatch(
-                            option: _paintOptions[i],
-                            selected: i == _selectedPaint,
-                            accent: s.accent,
-                            onTap: () => _selectPaint(i),
+                    ValueListenableBuilder<String>(
+                      valueListenable: widget.controller.showroomPowertrain,
+                      builder: (context, mode, _) => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '动力',
+                            style: TextStyle(
+                              fontSize: Design.px(13),
+                              color: s.muted,
+                            ),
                           ),
+                          SizedBox(width: Design.px(12)),
+                          for (final entry in const [
+                            ('auto', '自动'),
+                            ('ice', '纯油'),
+                            ('phev', 'PHEV'),
+                          ]) ...[
+                            if (entry.$1 != 'auto')
+                              SizedBox(width: Design.px(6)),
+                            GestureDetector(
+                              key: ValueKey('showroom-powertrain-${entry.$1}'),
+                              onTap: () => widget
+                                  .controller.showroomPowertrain.value = entry.$1,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: Design.px(10),
+                                  vertical: Design.px(4),
+                                ),
+                                decoration: BoxDecoration(
+                                  color: mode == entry.$1
+                                      ? s.accent.withValues(alpha: 0.28)
+                                      : Colors.transparent,
+                                  borderRadius:
+                                      BorderRadius.circular(Design.px(12)),
+                                  border: Border.all(
+                                    color: mode == entry.$1 ? s.accent : s.edge,
+                                  ),
+                                ),
+                                child: Text(
+                                  entry.$2,
+                                  style: TextStyle(
+                                    fontSize: Design.px(13),
+                                    fontWeight: mode == entry.$1
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: mode == entry.$1 ? s.text : s.muted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          Container(
+                            width: 1,
+                            height: Design.px(18),
+                            margin: EdgeInsets.symmetric(
+                                horizontal: Design.px(12)),
+                            color: s.edge,
+                          ),
+                          for (int i = 0; i < _paintOptions.length; i++) ...[
+                            if (i > 0) SizedBox(width: Design.px(12)),
+                            _PaintSwatch(
+                              option: _paintOptions[i],
+                              selected: i == _selectedPaint,
+                              accent: s.accent,
+                              onTap: () => _selectPaint(i),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -1039,9 +946,11 @@ class _PaintSwatch extends StatelessWidget {
 
 class _ShowroomPlaceholder extends StatelessWidget {
   final bool unavailable;
+  final bool retryable;
   final Color paintColor;
   const _ShowroomPlaceholder({
     required this.unavailable,
+    required this.retryable,
     required this.paintColor,
   });
 
@@ -1073,7 +982,8 @@ class _ShowroomPlaceholder extends StatelessWidget {
           ),
           SizedBox(height: Design.px(16)),
           Text(
-            unavailable ? '领克 01 3D 展厅' : '正在加载领克 01 模型…',
+            retryable ? '车模加载失败，点击重试'
+                : unavailable ? '领克 01 3D 展厅' : '正在加载领克 01 模型…',
             style: TextStyle(fontSize: Design.px(18), color: s.muted),
           ),
         ],
@@ -1086,7 +996,232 @@ class _ShowroomPlaceholder extends StatelessWidget {
 ///
 /// 实车信号说明：
 /// - 续航 (`range`) 与油量/电量 (`fuelPercent` / `batteryPercent`) 直接读取官方传感器；
-/// 3D 展厅左上角极简状态提示：车型标识、远/近光灯胶囊与车门未关告警。
+/// 顶部栏常驻的极简车机仪表状态条（紧跟左上角时间之后，全桌面页可见）：
+/// 纯油单块或插混油电双块续航信息。
+class ShowroomClusterBar extends StatefulWidget {
+  final LauncherController controller;
+  final VoidCallback onEnergyTap;
+  const ShowroomClusterBar(
+      {super.key, required this.controller, required this.onEnergyTap});
+
+  @override
+  State<ShowroomClusterBar> createState() => _ShowroomClusterBarState();
+}
+
+class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
+  LauncherController get controller => widget.controller;
+  VoidCallback get onEnergyTap => widget.onEnergyTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        controller.showroomPowertrain,
+        controller.demoDriving,
+      ]),
+      builder: (context, _) => NativeSliceBuilder(
+        valueListenable: controller.native,
+        select: (n) => [n['demo'], n['vehicle']],
+        builder: (context, native) {
+          final s = SurfaceStyle.of(context);
+          final demo = native['demo'] == true;
+          final drivingDemo = demo && controller.demoDriving.value;
+          final powertrainPref = controller.showroomPowertrain.value;
+
+          final rangeReading = VehicleCardReading.fromNative(native, 'range');
+          final electricRangeReading =
+              VehicleCardReading.fromNative(native, 'electricRange');
+          final fuelReading =
+              VehicleCardReading.fromNative(native, 'fuelPercent');
+          final batteryReading =
+              VehicleCardReading.fromNative(native, 'batteryPercent');
+
+          final bool autoPhev = batteryReading.available ||
+              electricRangeReading.available ||
+              (demo && !fuelReading.available);
+          final bool isPhev = switch (powertrainPref) {
+            'ice' => false,
+            'phev' => true,
+            _ => autoPhev,
+          };
+
+          final double? totalRangeKm = rangeReading.available
+              ? rangeReading.value
+              : (demo ? 418.0 : null);
+          final double? evRangeKm = electricRangeReading.available
+              ? electricRangeReading.value
+              : (demo && isPhev ? 68.0 : null);
+          final double? fuelRangeKm = (isPhev &&
+                  totalRangeKm != null &&
+                  evRangeKm != null &&
+                  totalRangeKm >= evRangeKm)
+              ? (totalRangeKm - evRangeKm)
+              : totalRangeKm;
+
+          final double? fuelPct =
+              fuelReading.available ? fuelReading.value : (demo ? 62.0 : null);
+          final double? batteryPct = batteryReading.available
+              ? batteryReading.value
+              : (demo && isPhev ? 76.0 : null);
+
+          final fg = s.text;
+          const activeGreen = Color(0xFF22C55E);
+          const lowWarnAmber = Color(0xFFF97316);
+          final fuelBarColor = s.dark
+              ? const Color(0xFFCBD5E1)
+              : const Color(0xFF0EA5E9);
+          Widget energyGauge({
+            required Key key,
+            required String label,
+            required double? percent,
+            required IconData icon,
+            required Color barColor,
+            required double barWidth,
+          }) {
+            final low = percent != null && percent <= 15.0;
+            final effectiveColor = low ? lowWarnAmber : barColor;
+            return Row(
+              key: key,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: Design.px(15),
+                        height: 1.05,
+                        fontWeight: FontWeight.w600,
+                        color: fg,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    SizedBox(height: Design.px(4)),
+                    SizedBox(
+                      width: Design.px(barWidth),
+                      height: Design.px(4),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(Design.px(2.5)),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(color: fg.withValues(alpha: 0.18)),
+                            FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor:
+                                  ((percent ?? 0) / 100.0).clamp(0.0, 1.0),
+                              child: ColoredBox(color: effectiveColor),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(width: Design.px(6)),
+                Icon(
+                  icon,
+                  size: Design.px(19),
+                  color: effectiveColor,
+                ),
+              ],
+            );
+          }
+
+          final evLabel = evRangeKm != null
+              ? '${evRangeKm.round()} km'
+              : (batteryPct != null ? '${batteryPct.round()}%' : '— km');
+          final fuelLabel = fuelRangeKm != null
+              ? '${fuelRangeKm.round()} km'
+              : (fuelPct != null ? '${fuelPct.round()}%' : '— km');
+
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              key: const ValueKey('desktop-name'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Semantics(
+                  button: true,
+                  label: '车辆信息',
+                  child: GestureDetector(
+                    key: const ValueKey('showroom-energy-button'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onEnergyTap,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (isPhev) ...[
+                  energyGauge(
+                    key: const ValueKey('showroom-energy-ev'),
+                    label: evLabel,
+                    percent: batteryPct,
+                    icon: Icons.bolt_rounded,
+                    barColor: activeGreen,
+                    barWidth: 64,
+                  ),
+                  SizedBox(width: Design.px(12)),
+                  energyGauge(
+                    key: const ValueKey('showroom-energy-fuel'),
+                    label: fuelLabel,
+                    percent: fuelPct,
+                    icon: Icons.local_gas_station_rounded,
+                    barColor: fuelBarColor,
+                    barWidth: 64,
+                  ),
+                ] else
+                  energyGauge(
+                    key: const ValueKey('showroom-energy-fuel'),
+                    label: fuelLabel,
+                    percent: fuelPct,
+                    icon: Icons.local_gas_station_rounded,
+                    barColor: activeGreen,
+                    barWidth: 84,
+                  ),
+                    ]),
+                  ),
+                ),
+                    if (drivingDemo) ...[
+                      SizedBox(width: Design.px(12)),
+                      GestureDetector(
+                        key: const ValueKey('showroom-demo-stop'),
+                        onTap: controller.simulateDriveStop,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: Design.px(10),
+                            vertical: Design.px(4),
+                          ),
+                          decoration: BoxDecoration(
+                            color: s.accent.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(Design.px(12)),
+                            border: Border.all(
+                              color: s.accent.withValues(alpha: 0.75),
+                            ),
+                          ),
+                          child: Text(
+                            '模拟停稳',
+                            style: TextStyle(
+                              fontSize: Design.px(13),
+                              fontWeight: FontWeight.w600,
+                              color: fg,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 3D 展厅左上角极简三行细体大时钟与车门未关提醒。
 class _TopLeftVehicleHud extends StatelessWidget {
   final DateTime now;
   final Map<String, dynamic> native;
@@ -1102,78 +1237,60 @@ class _TopLeftVehicleHud extends StatelessWidget {
     required this.modelBadge,
   });
 
+  static const _zhDays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final idx = (now.weekday - 1).clamp(0, 6);
+    final zhDay = _zhDays[idx];
+    final dateText = '${now.month}/${now.day}';
+    final fg = s.text;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: Design.px(18),
-              height: Design.px(2),
-              color: s.accent.withValues(alpha: 0.75),
-            ),
-            SizedBox(width: Design.px(10)),
-            Text(
-              modelBadge,
-              style: TextStyle(
-                fontSize: Design.px(15),
-                fontWeight: FontWeight.w600,
-                letterSpacing: 2.8,
-                color: s.muted,
-              ),
-            ),
-            if (lightMode != _HeadlightMode.off) ...[
-              SizedBox(width: Design.px(12)),
-              Builder(builder: (context) {
-                final isHigh = lightMode == _HeadlightMode.high;
-                final badgeColor = isHigh
-                    ? const Color(0xFF2563EB)
-                    : const Color(0xFF10B981);
-                return Container(
-                  key: const ValueKey('showroom-lights-indicator'),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: Design.px(8),
-                    vertical: Design.px(4),
-                  ),
-                  decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(Design.px(12)),
-                    border: Border.all(
-                      color: badgeColor.withValues(alpha: 0.60),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isHigh
-                            ? Icons.wb_sunny_rounded
-                            : Icons.highlight_rounded,
-                        size: Design.px(14),
-                        color: badgeColor,
-                      ),
-                      SizedBox(width: Design.px(4)),
-                      Text(
-                        isHigh ? '远光' : '近光',
-                        style: TextStyle(
-                          fontSize: Design.px(12),
-                          fontWeight: FontWeight.w600,
-                          color: badgeColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ],
-          ],
+        // 三行大时钟：时间粗大突出，星期与日期保持原字号比例
+        Text(
+          '$hh:$mm',
+          style: TextStyle(
+            fontSize: Design.px(104),
+            height: 1.0,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -2.0,
+            color: fg,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
+        SizedBox(height: Design.px(6)),
+        Text(
+          zhDay,
+          style: TextStyle(
+            fontSize: Design.px(56),
+            height: 1.12,
+            fontWeight: FontWeight.w200,
+            letterSpacing: 1.0,
+            color: fg.withValues(alpha: 0.94),
+          ),
+        ),
+        SizedBox(height: Design.px(4)),
+        Text(
+          dateText,
+          style: TextStyle(
+            fontSize: Design.px(66),
+            height: 1.06,
+            fontWeight: FontWeight.w200,
+            letterSpacing: -0.5,
+            color: fg.withValues(alpha: 0.92),
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+
+        // 车门未关提示
         if (openDoorLabels.isNotEmpty) ...[
-          SizedBox(height: Design.px(12)),
+          SizedBox(height: Design.px(14)),
           Container(
             key: const ValueKey('showroom-door-alert'),
             padding: EdgeInsets.symmetric(
@@ -1197,6 +1314,136 @@ class _TopLeftVehicleHud extends StatelessWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// 左下角极简 2×2 四轮胎压显示（无笨重底框，`< 1.85 bar` 低胎压自动橙红告警）。
+class _ShowroomTpmsGrid extends StatelessWidget {
+  final Map<String, dynamic> native;
+  const _ShowroomTpmsGrid({required this.native});
+
+  static const _lowBar = 1.85;
+  static const _highBar = 3.10;
+
+  double? _readBar(String key, double demoValue) {
+    final f = VehicleField.fromNative(native, key);
+    if (f.valid && f.value is num) return (f.value as num).toDouble();
+    return native['demo'] == true ? demoValue : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final fl = _readBar('pressureFrontLeft', 2.42);
+    final fr = _readBar('pressureFrontRight', 2.43);
+    final rl = _readBar('pressureRearLeft', 2.45);
+    final rr = _readBar('pressureRearRight', 2.44);
+
+    bool isWarn(double? v) => v != null && (v < _lowBar || v > _highBar);
+    final anyWarn = isWarn(fl) || isWarn(fr) || isWarn(rl) || isWarn(rr);
+    const warnColor = Color(0xFFF97316);
+    final okBar = s.accent.withValues(alpha: s.dark ? 0.65 : 0.75);
+
+    Widget cell(String keyName, String label, double? val) {
+      final warn = isWarn(val);
+      return SizedBox(
+        key: ValueKey('showroom-tpms-$keyName'),
+        width: Design.px(106),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: Design.px(2.5),
+              height: Design.px(32),
+              decoration: BoxDecoration(
+                color: warn
+                    ? warnColor
+                    : (val != null ? okBar : s.text.withValues(alpha: 0.18)),
+                borderRadius: BorderRadius.circular(Design.px(2)),
+              ),
+            ),
+            SizedBox(width: Design.px(10)),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: Design.px(12),
+                    height: 1.1,
+                    color: warn ? warnColor : s.muted.withValues(alpha: 0.85),
+                    fontWeight: warn ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                SizedBox(height: Design.px(2)),
+                Text(
+                  val != null ? val.toStringAsFixed(2) : '—',
+                  style: TextStyle(
+                    fontSize: Design.px(23),
+                    height: 1.1,
+                    fontWeight: warn ? FontWeight.w500 : FontWeight.w300,
+                    color: warn ? warnColor : s.text.withValues(alpha: 0.92),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      key: const ValueKey('showroom-tpms-grid'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              anyWarn ? '胎压异常' : '胎压',
+              style: TextStyle(
+                fontSize: Design.px(13),
+                fontWeight: FontWeight.w500,
+                letterSpacing: 1.2,
+                color: anyWarn ? warnColor : s.muted.withValues(alpha: 0.80),
+              ),
+            ),
+            SizedBox(width: Design.px(6)),
+            Text(
+              'bar',
+              style: TextStyle(
+                fontSize: Design.px(12),
+                color: s.muted.withValues(alpha: 0.55),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: Design.px(10)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            cell('fl', '左前', fl),
+            SizedBox(width: Design.px(16)),
+            cell('fr', '右前', fr),
+          ],
+        ),
+        SizedBox(height: Design.px(12)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            cell('rl', '左后', rl),
+            SizedBox(width: Design.px(16)),
+            cell('rr', '右后', rr),
+          ],
+        ),
       ],
     );
   }
@@ -1292,132 +1539,3 @@ class _ShowroomBackdropPainter extends CustomPainter {
       oldDelegate.dark != dark || oldDelegate.accent != accent;
 }
 
-/// 长按蓄力开/关后备箱按钮（按住 700ms 满圈触发，防误触）。
-class _HoldTrunkButton extends StatefulWidget {
-  final bool trunkOpen;
-  final VoidCallback onTriggered;
-  const _HoldTrunkButton({
-    super.key,
-    required this.trunkOpen,
-    required this.onTriggered,
-  });
-
-  @override
-  State<_HoldTrunkButton> createState() => _HoldTrunkButtonState();
-}
-
-class _HoldTrunkButtonState extends State<_HoldTrunkButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _hold;
-  bool _fired = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _hold = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 700),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && !_fired) {
-          _fired = true;
-          unawaited(HapticFeedback.mediumImpact());
-          widget.onTriggered();
-          _hold.reverse(from: 1.0);
-        }
-      });
-  }
-
-  @override
-  void dispose() {
-    _hold.dispose();
-    super.dispose();
-  }
-
-  void _startHold() {
-    _fired = false;
-    _hold.forward(from: 0.0);
-  }
-
-  void _cancelHold() {
-    if (!_fired && _hold.value > 0) {
-      _hold.reverse();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    final active = widget.trunkOpen;
-    return Semantics(
-      button: true,
-      label: active ? '长按关闭后备箱' : '长按打开后备箱',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        // 吸收长按手势，防止按住 700ms 蓄力时误触发外层桌面的长按编辑模式
-        onLongPress: () {},
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (_) => _startHold(),
-          onPointerUp: (_) => _cancelHold(),
-          onPointerCancel: (_) => _cancelHold(),
-          child: GlassSurface(
-          radius: Design.px(24),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: Design.px(14),
-              vertical: Design.px(9),
-            ),
-            child: AnimatedBuilder(
-              animation: _hold,
-              builder: (context, _) {
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: Design.px(26),
-                      height: Design.px(26),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          CircularProgressIndicator(
-                            value: _hold.value > 0 ? _hold.value : 1.0,
-                            strokeWidth: 2.2,
-                            color: _hold.value > 0
-                                ? s.accent
-                                : (active
-                                    ? const Color(0xFFF97316)
-                                    : s.edge),
-                            backgroundColor: s.edge.withValues(alpha: 0.45),
-                          ),
-                          Icon(
-                            active
-                                ? Icons.keyboard_arrow_down_rounded
-                                : Icons.directions_car_outlined,
-                            size: Design.px(15),
-                            color: active
-                                ? const Color(0xFFF97316)
-                                : s.text,
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(width: Design.px(8)),
-                    Text(
-                      active ? '长按关尾门' : '长按开尾门',
-                      style: TextStyle(
-                        fontSize: Design.px(15),
-                        color: s.text,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-        ),
-      ),
-    );
-  }
-}

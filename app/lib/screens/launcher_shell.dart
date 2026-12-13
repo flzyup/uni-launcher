@@ -11,6 +11,7 @@ import '../widgets/card_content.dart' show dismissAppsPanel;
 import '../widgets/recent_tasks_panel.dart';
 import '../widgets/liquid_material.dart';
 import '../widgets/minus_one_guide.dart';
+import '../widgets/showroom_vehicle_info.dart';
 import '../theme/launcher_theme.dart';
 import 'settings_screen.dart';
 import '../ota/update_controller.dart';
@@ -174,63 +175,90 @@ class _LauncherShellState extends State<LauncherShell>
                                                                   position:
                                                                       pagePosition)),
                                                           Expanded(
-                                                              child: Stack(
-                                                                  fit: StackFit
-                                                                      .expand,
-                                                                  children: [
-                                                                IgnorePointer(
-                                                                    ignoring:
-                                                                        controller
-                                                                            .settings,
-                                                                    child: AnimatedOpacity(
-                                                                        opacity: controller
-                                                                                .settings
-                                                                            ? 0
-                                                                            : 1,
-                                                                        // Liquid panels sample wallpaper immediately;
-                                                                        // fading desktop cards beneath them changes
-                                                                        // the material during the page reveal.
-                                                                        duration: SurfaceStyle.of(context)
-                                                                                .liquidGlass
-                                                                            ? Duration
-                                                                                .zero
-                                                                            : const Duration(
-                                                                                milliseconds: 180),
-                                                                        child: TickerMode(
-                                                                            enabled: _foreground &&
-                                                                                !controller.settings &&
-                                                                                !coveredByFullPanel,
-                                                                            child: Desktop(
-                                                                                controller: controller,
-                                                                                position: pagePosition)))),
-                                                                IgnorePointer(
-                                                                    ignoring:
-                                                                        !controller
-                                                                            .settings,
-                                                                    child: AnimatedSwitcher(
-                                                                        transitionBuilder: (child, animation) => LiquidReveal(
-                                                                            opacity:
-                                                                                animation,
-                                                                            child: FadeTransition(
-                                                                                opacity: SurfaceStyle.of(context).liquidGlass
-                                                                                    ? kAlwaysCompleteAnimation
-                                                                                    : animation,
-                                                                                child: child)),
-                                                                        duration: const Duration(
-                                                                            milliseconds:
-                                                                                180),
-                                                                        child: controller
-                                                                                .settings
-                                                                            ? MinusOneGuideScope(
-                                                                                anchors: null,
-                                                                                child: SettingsScreen(
-                                                                                    key: const ValueKey('settings-page'),
-                                                                                    controller: controller,
-                                                                                    update: controller.gateway is AndroidGateway ? update : null),
-                                                                              )
-                                                                            : const SizedBox.shrink(
-                                                                                key: ValueKey('settings-hidden')))),
-                                                              ])),
+                                                              child: ValueListenableBuilder<
+                                                                      bool>(
+                                                                  valueListenable: controller
+                                                                      .showroomInfoMode,
+                                                                  builder: (context,
+                                                                      infoOpen, _) {
+                                                                    final overlayVisible = infoOpen &&
+                                                                        (controller.page !=
+                                                                                LauncherController.showroomPage ||
+                                                                            controller.settings);
+                                                                    final desktopCovered = controller.settings ||
+                                                                        overlayVisible;
+                                                                    return Stack(
+                                                                        fit: StackFit.expand,
+                                                                        children: [
+                                                                          IgnorePointer(
+                                                                              ignoring: desktopCovered,
+                                                                              child: AnimatedOpacity(
+                                                                                  opacity: desktopCovered ? 0 : 1,
+                                                                                  // Liquid panels sample wallpaper immediately;
+                                                                                  // fading desktop cards beneath them changes
+                                                                                  // the material during the page reveal.
+                                                                                  duration: SurfaceStyle.of(context).liquidGlass
+                                                                                      ? Duration.zero
+                                                                                      : const Duration(milliseconds: 180),
+                                                                                  child: TickerMode(
+                                                                                      enabled: _foreground &&
+                                                                                          !desktopCovered &&
+                                                                                          !coveredByFullPanel,
+                                                                                      child: Desktop(
+                                                                                          controller: controller,
+                                                                                          position: pagePosition)))),
+                                                                          IgnorePointer(
+                                                                              ignoring: !controller.settings || overlayVisible,
+                                                                              child: AnimatedOpacity(
+                                                                                  opacity: overlayVisible ? 0 : 1,
+                                                                                  duration: const Duration(milliseconds: 180),
+                                                                                  child: AnimatedSwitcher(
+                                                                                      transitionBuilder: (child, animation) => LiquidReveal(
+                                                                                          opacity: animation,
+                                                                                          child: FadeTransition(
+                                                                                              opacity: SurfaceStyle.of(context).liquidGlass
+                                                                                                  ? kAlwaysCompleteAnimation
+                                                                                                  : animation,
+                                                                                              child: child)),
+                                                                                      duration: const Duration(milliseconds: 180),
+                                                                                      child: controller.settings
+                                                                                          ? MinusOneGuideScope(
+                                                                                              anchors: null,
+                                                                                              child: SettingsScreen(
+                                                                                                  key: const ValueKey('settings-page'),
+                                                                                                  controller: controller,
+                                                                                                  update: controller.gateway is AndroidGateway ? update : null),
+                                                                                            )
+                                                                                          : const SizedBox.shrink(key: ValueKey('settings-hidden'))))),
+                                                                          IgnorePointer(
+                                                                              ignoring: !overlayVisible,
+                                                                              child: AnimatedSwitcher(
+                                                                                  duration: const Duration(milliseconds: 220),
+                                                                                  child: overlayVisible
+                                                                                      ? Stack(
+                                                                                          key: const ValueKey('vehicle-info-overlay'),
+                                                                                          fit: StackFit.expand,
+                                                                                          children: [
+                                                                                            ValueListenableBuilder<int?>(
+                                                                                              valueListenable: controller.showroomTextureId,
+                                                                                              builder: (context, textureId, _) => textureId != null
+                                                                                                  ? Texture(
+                                                                                                      key: const ValueKey('vehicle-info-overlay-texture'),
+                                                                                                      textureId: textureId,
+                                                                                                      filterQuality: FilterQuality.medium,
+                                                                                                    )
+                                                                                                  : const SizedBox.shrink(),
+                                                                                            ),
+                                                                                            ShowroomVehicleInfo(
+                                                                                              controller: controller,
+                                                                                              showTires: true,
+                                                                                              onClose: () => controller.showroomInfoMode.value = false,
+                                                                                            ),
+                                                                                          ],
+                                                                                        )
+                                                                                      : const SizedBox.shrink())),
+                                                                        ]);
+                                                                  })),
                                                           // Dock visibility arrives on the native
                                                           // stream independently of configuration
                                                           // and controller notifications.

@@ -1,6 +1,7 @@
 package xyz.i4o.uni.launcher.showroom;
 
 import android.graphics.SurfaceTexture;
+import android.content.res.AssetManager;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
 import android.opengl.EGLContext;
@@ -17,7 +18,8 @@ import android.view.Surface;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
-import xyz.i4o.uni.launcher.TestFileLogger;
+import java.io.InputStream;
+import android.util.Log;
 
 /**
  * 独立 GL 线程，把车模渲染进 Flutter 的 SurfaceTexture。
@@ -44,6 +46,9 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     private final Handler handler;
     private final SurfaceTexture texture;
     private final CarMesh mesh;
+    private final AssetManager assets;
+    private final java.util.function.Consumer<String> onInitialized;
+    private final java.util.function.Consumer<String> onRuntimeFailure;
 
     private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
     private EGLContext context = EGL14.EGL_NO_CONTEXT;
@@ -51,7 +56,9 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     private EGLConfig config;
     private Surface window;
     private int width, height, glSamples;
-    private boolean visible, scheduled, released, glReady;
+    private boolean visible, scheduled, glReady;
+    private volatile boolean released;
+    private boolean runtimeFailureReported;
     private long lastFrameNs, lastRenderNs, activeStartNs;
     private int activeFrames, activeJankFrames;
     private long activeRenderSumNs, activeRenderMaxNs;
@@ -63,6 +70,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     private float targetYaw = DEFAULT_YAW, targetPitch = DEFAULT_PITCH, targetZoom = DEFAULT_ZOOM;
     private float targetPanX = DEFAULT_PAN_X, targetPanY = DEFAULT_PAN_Y;
     private boolean dragging, cameraAnimating;
+    private boolean overview;
     private int focusedGroup = CarMesh.GROUP_BODY;
     private float time;
     // 外观（默认「领克灰」= 2021 款实车「天空灰」，中深中性银灰 #505050 的线性值
@@ -89,9 +97,14 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     private final float[] eye = new float[3];
     private float floorY, footW, footL, carHeight;
 
-    ShowroomRenderer(SurfaceTexture texture, CarMesh mesh, int width, int height) {
+    ShowroomRenderer(SurfaceTexture texture, CarMesh mesh, int width, int height,
+                     AssetManager assets, java.util.function.Consumer<String> onInitialized,
+                     java.util.function.Consumer<String> onRuntimeFailure) {
         this.texture = texture;
         this.mesh = mesh;
+        this.assets = assets;
+        this.onInitialized = onInitialized;
+        this.onRuntimeFailure = onRuntimeFailure;
         this.width = width;
         this.height = height;
         thread.start();
@@ -113,7 +126,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     void setVisible(boolean value) {
         post(() -> {
             if (visible != value) {
-                TestFileLogger.i(TAG, "GL setVisible " + value + " glReady=" + glReady);
+                Log.i(TAG, "GL setVisible " + value + " glReady=" + glReady);
             }
             visible = value;
             if (visible) {
@@ -133,16 +146,17 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     void resize(int w, int h) {
         post(() -> {
             if (w == width && h == height) return;
-            TestFileLogger.i(TAG, "GL resize " + width + "x" + height + " -> " + w + "x" + h + " glReady=" + glReady);
+            Log.i(TAG, "GL resize " + width + "x" + height + " -> " + w + "x" + h + " glReady=" + glReady);
             width = w;
             height = h;
             texture.setDefaultBufferSize(w, h);
             if (glReady) {
                 try {
                     recreateSurface();
-                    renderFrame();
+                    if (!renderFrame()) reportRuntimeFailure("RESIZE_FRAME_FAILED");
                 } catch (RuntimeException error) {
-                    TestFileLogger.e(TAG, "GL resize recreateSurface failed", error);
+                    Log.e(TAG, "GL resize recreateSurface failed", error);
+                    reportRuntimeFailure("RESIZE_FAILED");
                 }
             }
         });
@@ -150,6 +164,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
 
     void orbit(float dx, float dy) {
         post(() -> {
+            if (overview) return;
             dragging = true;
             cameraAnimating = false;
             lightHoldRemaining = 0f;
@@ -162,6 +177,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
 
     void release(float vx) {
         post(() -> {
+            if (overview) return;
             dragging = false;
             yawVelocity = clamp(vx * 0.0055f, -5f, 5f);
             if (Math.abs(yawVelocity) < 0.05f) yawVelocity = 0f;
@@ -171,6 +187,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
 
     void resetView() {
         post(() -> {
+            if (overview) return;
             dragging = false;
             yawVelocity = 0f;
             focusedGroup = CarMesh.GROUP_BODY;
@@ -181,9 +198,40 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
 
     void zoomBy(float factor) {
         post(() -> {
+            if (overview) return;
             cameraAnimating = false;
             lightHoldRemaining = 0f;
             zoom = clamp(zoom * factor, 0.72f, 2.4f);
+            schedule();
+        });
+    }
+
+    void setOverview(boolean enabled) {
+        setOverview(enabled, false);
+    }
+
+    void setOverview(boolean enabled, boolean immediate) {
+        post(() -> {
+            overview = enabled;
+            dragging = false;
+            lightHoldRemaining = 0f;
+            focusedGroup = CarMesh.GROUP_BODY;
+            float ty = enabled ? 3.14159f : DEFAULT_YAW;
+            float tp = enabled ? 1.43f : DEFAULT_PITCH;
+            float tz = enabled ? 0.92f : DEFAULT_ZOOM;
+            float px = enabled ? 0.75f : DEFAULT_PAN_X;
+            float py = enabled ? 0f : DEFAULT_PAN_Y;
+            if (immediate) {
+                yaw = targetYaw = ty;
+                pitch = targetPitch = tp;
+                zoom = targetZoom = tz;
+                panX = targetPanX = px;
+                panY = targetPanY = py;
+                yawVelocity = 0f;
+                cameraAnimating = false;
+            } else {
+                setCameraTarget(ty, tp, tz, px, py);
+            }
             schedule();
         });
     }
@@ -199,7 +247,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
             if (firstInit && !focusCamera) {
                 lightCurrent = next;
             }
-            if (changed && focusCamera) {
+            if (changed && focusCamera && !overview) {
                 // 大灯远/近光状态变化：保持与默认一致的车体大小（DEFAULT_ZOOM），仅柔和转向车头
                 setCameraTarget(-0.38f, 0.17f, DEFAULT_ZOOM, -0.34f, 0.14f);
                 lightHoldRemaining = 2.6f;
@@ -246,7 +294,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
                 doorTarget[i] = next[i] ? 1f : 0f;
             }
 
-            if (changed) {
+            if (changed && !overview) {
                 if (openCount == 0) {
                     // 全部关闭：平滑拉远回到默认全景构图
                     focusedGroup = CarMesh.GROUP_BODY;
@@ -334,7 +382,16 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         lastRenderNs = frameTimeNanos;
         boolean keepAnimating = step(dt);
         long t0 = SystemClock.elapsedRealtimeNanos();
-        renderFrame();
+        try {
+            if (!renderFrame()) {
+                reportRuntimeFailure("RENDER_FRAME_FAILED");
+                return;
+            }
+        } catch (RuntimeException | LinkageError error) {
+            Log.e(TAG, "GL render failed", error);
+            reportRuntimeFailure("RENDER_EXCEPTION");
+            return;
+        }
         long renderNs = SystemClock.elapsedRealtimeNanos() - t0;
         countActiveFps(frameTimeNanos, renderNs, keepAnimating);
         if (keepAnimating) {
@@ -342,6 +399,12 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         } else {
             lastFrameNs = 0;
         }
+    }
+
+    private void reportRuntimeFailure(String reason) {
+        if (released || runtimeFailureReported) return;
+        runtimeFailureReported = true;
+        onRuntimeFailure.accept(reason);
     }
 
     private boolean step(float dt) {
@@ -437,7 +500,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         if (elapsed > 200_000_000L && activeFrames >= 4) {
             double avgMs = (activeRenderSumNs / (double) activeFrames) / 1e6;
             double maxMs = activeRenderMaxNs / 1e6;
-            TestFileLogger.i(TAG, String.format(java.util.Locale.ROOT,
+            Log.i(TAG, String.format(java.util.Locale.ROOT,
                     "%.1f fps (%d frames / %.2fs) frameMs(avg=%.1f max=%.1f jank=%d) %dx%d %d tris samples=%d%s",
                     activeFrames * 1e9 / (double) elapsed, activeFrames, elapsed / 1e9,
                     avgMs, maxMs, activeJankFrames, width, height, mesh.triangles, glSamples,
@@ -476,17 +539,19 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
             long tIbl = SystemClock.uptimeMillis();
             glReady = true;
             logGlCapabilities();
-            renderFrame();
+            if (!renderFrame()) throw new IllegalStateException("FIRST_FRAME_FAILED");
             long tFrame = SystemClock.uptimeMillis();
             int glErr = GLES20.glGetError();
-            TestFileLogger.i(TAG, String.format(java.util.Locale.ROOT,
+            Log.i(TAG, String.format(java.util.Locale.ROOT,
                     "GL init timings: egl=%dms shader=%dms upload=%dms ibl=%dms firstFrame=%dms total=%dms glErr=0x%x",
                     tEgl - tStart, tShader - tEgl, tUpload - tShader, tIbl - tUpload,
                     tFrame - tIbl, tFrame - tStart, glErr));
+            onInitialized.accept(null);
             schedule();
-        } catch (RuntimeException error) {
-            TestFileLogger.e(TAG, "Showroom GL init failed after " + (SystemClock.uptimeMillis() - tStart) + "ms", error);
+        } catch (RuntimeException | LinkageError error) {
+            Log.e(TAG, "Showroom GL init failed after " + (SystemClock.uptimeMillis() - tStart) + "ms", error);
             destroyGl();
+            onInitialized.accept(error.getClass().getSimpleName());
         }
     }
 
@@ -494,19 +559,19 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     private boolean initEglWithSamples(int samples) {
         EGLConfig cfg = chooseConfig(16, samples);
         if (cfg == null) {
-            TestFileLogger.w(TAG, "EGL chooseConfig failed samples=" + samples + " err=0x" + Integer.toHexString(EGL14.eglGetError()));
+            Log.w(TAG, "EGL chooseConfig failed samples=" + samples + " err=0x" + Integer.toHexString(EGL14.eglGetError()));
             return false;
         }
         EGLContext ctx = EGL14.eglCreateContext(display, cfg, EGL14.EGL_NO_CONTEXT,
                 new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
         if (ctx == EGL14.EGL_NO_CONTEXT) {
-            TestFileLogger.w(TAG, "EGL createContext failed samples=" + samples + " err=0x" + Integer.toHexString(EGL14.eglGetError()));
+            Log.w(TAG, "EGL createContext failed samples=" + samples + " err=0x" + Integer.toHexString(EGL14.eglGetError()));
             return false;
         }
         EGLSurface srf = EGL14.eglCreateWindowSurface(display, cfg, window, new int[]{EGL14.EGL_NONE}, 0);
         if (srf == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, srf, srf, ctx)) {
             int err = EGL14.eglGetError();
-            TestFileLogger.w(TAG, "EGL surface/makeCurrent failed samples=" + samples + " err=0x" + Integer.toHexString(err));
+            Log.w(TAG, "EGL surface/makeCurrent failed samples=" + samples + " err=0x" + Integer.toHexString(err));
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
             if (srf != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, srf);
             EGL14.eglDestroyContext(display, ctx);
@@ -524,7 +589,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         int[] range = new int[2], precision = new int[1];
         GLES20.glGetShaderPrecisionFormat(GLES20.GL_FRAGMENT_SHADER, GLES20.GL_HIGH_FLOAT,
                 range, 0, precision, 0);
-        TestFileLogger.i(TAG, String.format(java.util.Locale.ROOT,
+        Log.i(TAG, String.format(java.util.Locale.ROOT,
                 "GL ready %dx%d samples=%d tris=%d | %s | %s | frag highp=%d",
                 width, height, glSamples, mesh.triangles,
                 GLES20.glGetString(GLES20.GL_RENDERER),
@@ -583,8 +648,8 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0);
     }
 
-    private void renderFrame() {
-        if (!glReady || surface == EGL14.EGL_NO_SURFACE) return;
+    private boolean renderFrame() {
+        if (!glReady || surface == EGL14.EGL_NO_SURFACE) return false;
         GLES20.glViewport(0, 0, width, height);
         GLES20.glClearColor(0, 0, 0, 0);
         GLES20.glClearDepthf(1f);
@@ -626,22 +691,25 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
 
         if (!EGL14.eglSwapBuffers(display, surface)) {
             int error = EGL14.eglGetError();
-            TestFileLogger.w(TAG, "eglSwapBuffers failed 0x" + Integer.toHexString(error));
+            Log.w(TAG, "eglSwapBuffers failed 0x" + Integer.toHexString(error));
             if (error == EGL14.EGL_BAD_SURFACE || error == EGL14.EGL_BAD_NATIVE_WINDOW) {
                 try {
                     recreateSurface();
-                    TestFileLogger.i(TAG, "recreateSurface recovered");
+                    Log.i(TAG, "recreateSurface recovered");
                 } catch (RuntimeException recErr) {
-                    TestFileLogger.e(TAG, "recreateSurface failed", recErr);
+                    Log.e(TAG, "recreateSurface failed", recErr);
                 }
             }
+            return false;
         } else if (!glErrorLogged) {
             int err = GLES20.glGetError();
             if (err != GLES20.GL_NO_ERROR) {
                 glErrorLogged = true;
-                TestFileLogger.w(TAG, "GL error during renderFrame: 0x" + Integer.toHexString(err));
+                Log.w(TAG, "GL error during renderFrame: 0x" + Integer.toHexString(err));
+                return false;
             }
         }
+        return true;
     }
 
     private void setupCamera() {
@@ -890,7 +958,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     }
 
     private void destroyGl() {
-        TestFileLogger.i(TAG, "destroyGl glReady=" + glReady + " size=" + width + "x" + height);
+        Log.i(TAG, "destroyGl glReady=" + glReady + " size=" + width + "x" + height);
         glReady = false;
         if (display != EGL14.EGL_NO_DISPLAY) {
             if (context != EGL14.EGL_NO_CONTEXT && surface != EGL14.EGL_NO_SURFACE) {
@@ -925,6 +993,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
      * 编码后的 RGBM 字节在进程内静态缓存一次（约 520KB），重建纹理时无需重复计算。
      */
     private void initStudioIbl() {
+        loadStudioIblAssets(assets);
         ensureStudioIblCache();
         ByteBuffer sharp = cachedSharpRgbm.duplicate();
         sharp.rewind();
@@ -932,6 +1001,19 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         ByteBuffer blur = cachedBlurRgbm.duplicate();
         blur.rewind();
         envBlurTex = uploadRgbmBuffer(blur, IBL_BLUR_W, IBL_BLUR_H);
+    }
+
+    private static synchronized void loadStudioIblAssets(AssetManager assets) {
+        if (cachedSharpRgbm != null && cachedBlurRgbm != null) return;
+        try (InputStream sharp = assets.open("showroom/studio-sharp.rgbm");
+             InputStream blur = assets.open("showroom/studio-blur.rgbm")) {
+            StudioIblAssets loaded = StudioIblAssets.load(sharp, blur);
+            cachedSharpRgbm = loaded.sharp;
+            cachedBlurRgbm = loaded.blur;
+            Log.i(TAG, "Studio IBL loaded from packaged assets");
+        } catch (Exception | LinkageError error) {
+            Log.w(TAG, "Studio IBL assets unavailable; generating fallback", error);
+        }
     }
 
     private static synchronized void ensureStudioIblCache() {

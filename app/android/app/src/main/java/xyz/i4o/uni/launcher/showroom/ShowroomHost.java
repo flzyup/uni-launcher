@@ -10,9 +10,10 @@ import io.flutter.view.TextureRegistry;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import xyz.i4o.uni.launcher.TestFileLogger;
+import android.util.Log;
 
 /**
  * 首页「领克 01 展厅」的原生端：一个 Flutter 外部纹理 + 一条 GL 线程。
@@ -26,6 +27,7 @@ public final class ShowroomHost {
     private static final String PREFS = "showroom";
     private static final String MODEL_05 = "05";
     private static final String MODEL_01 = "01";
+    private static final Map<BinaryMessenger, ShowroomHost> CHANNEL_OWNERS = new WeakHashMap<>();
 
     private static String normalizeModel(Object raw) {
         if (raw instanceof String) {
@@ -43,6 +45,7 @@ public final class ShowroomHost {
     private final Context context;
     private final TextureRegistry textures;
     private final MethodChannel channel;
+    private final BinaryMessenger messenger;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private CarMesh mesh;
@@ -55,7 +58,9 @@ public final class ShowroomHost {
     public ShowroomHost(Context context, BinaryMessenger messenger, TextureRegistry textures) {
         this.context = context.getApplicationContext();
         this.textures = textures;
+        this.messenger = messenger;
         channel = new MethodChannel(messenger, "xyz.i4o.uni.launcher/showroom");
+        synchronized (CHANNEL_OWNERS) { CHANNEL_OWNERS.put(messenger, this); }
         channel.setMethodCallHandler((call, result) -> {
             try {
                 switch (call.method) {
@@ -69,14 +74,14 @@ public final class ShowroomHost {
                     case "resize": {
                         int rw = dimension(call.argument("width"));
                         int rh = dimension(call.argument("height"));
-                        TestFileLogger.i(TAG, "cmd resize " + rw + "x" + rh);
+                        Log.i(TAG, "cmd resize " + rw + "x" + rh);
                         if (renderer != null) renderer.resize(rw, rh);
                         break;
                     }
                     case "visible": {
                         boolean v = Boolean.TRUE.equals(call.arguments);
                         if (v != requestedVisible) {
-                            TestFileLogger.i(TAG, "cmd visible req=" + v + " host=" + hostVisible);
+                            Log.i(TAG, "cmd visible req=" + v + " host=" + hostVisible);
                         }
                         requestedVisible = v;
                         applyVisibility();
@@ -89,8 +94,15 @@ public final class ShowroomHost {
                         if (renderer != null) renderer.release(number(call.argument("vx")));
                         break;
                     case "reset":
-                        TestFileLogger.i(TAG, "cmd reset");
+                        Log.i(TAG, "cmd reset");
                         if (renderer != null) renderer.resetView();
+                        break;
+                    case "overview":
+                        if (renderer != null) {
+                            renderer.setOverview(
+                                    Boolean.TRUE.equals(call.argument("enabled")),
+                                    Boolean.TRUE.equals(call.argument("immediate")));
+                        }
                         break;
                     case "zoom":
                         if (renderer != null) {
@@ -101,7 +113,7 @@ public final class ShowroomHost {
                     case "paint": {
                         int argb = call.arguments instanceof Number ? ((Number) call.arguments).intValue() : 0;
                         String activeModel = loadedModel != null ? loadedModel : MODEL_05;
-                        TestFileLogger.i(TAG, "cmd paint model=" + activeModel + " 0x" + Integer.toHexString(argb));
+                        Log.i(TAG, "cmd paint model=" + activeModel + " 0x" + Integer.toHexString(argb));
                         prefs().edit().putInt("paint_" + activeModel, argb).apply();
                         if (renderer != null) renderer.setPaint(argb);
                         break;
@@ -111,7 +123,7 @@ public final class ShowroomHost {
                             Object accent = call.argument("accent");
                             boolean dark = Boolean.TRUE.equals(call.argument("dark"));
                             int accentColor = accent instanceof Number ? ((Number) accent).intValue() : 0xff3fa0ff;
-                            TestFileLogger.i(TAG, "cmd theme dark=" + dark + " accent=0x" + Integer.toHexString(accentColor));
+                            Log.i(TAG, "cmd theme dark=" + dark + " accent=0x" + Integer.toHexString(accentColor));
                             renderer.setTheme(dark, accentColor);
                         }
                         break;
@@ -122,7 +134,7 @@ public final class ShowroomHost {
                             boolean lb = Boolean.TRUE.equals(call.argument("lb"));
                             boolean rb = Boolean.TRUE.equals(call.argument("rb"));
                             boolean trunk = Boolean.TRUE.equals(call.argument("trunk"));
-                            TestFileLogger.i(TAG, "cmd doors lf=" + lf + " rf=" + rf + " lb=" + lb + " rb=" + rb + " trunk=" + trunk);
+                            Log.i(TAG, "cmd doors lf=" + lf + " rf=" + rf + " lb=" + lb + " rb=" + rb + " trunk=" + trunk);
                             renderer.setDoors(lf, rf, lb, rb, trunk);
                         }
                         break;
@@ -133,7 +145,7 @@ public final class ShowroomHost {
                                     ? ((Number) rawMode).intValue()
                                     : (Boolean.TRUE.equals(call.argument("on")) ? 1 : 0);
                             boolean focus = Boolean.TRUE.equals(call.argument("focus"));
-                            TestFileLogger.i(TAG, "cmd lights mode=" + mode + " focus=" + focus);
+                            Log.i(TAG, "cmd lights mode=" + mode + " focus=" + focus);
                             renderer.setLights(mode, focus);
                         }
                         break;
@@ -149,7 +161,7 @@ public final class ShowroomHost {
                             resp.put("executed", true);
                             resp.put("requestedOpen", open);
                         }
-                        TestFileLogger.i(TAG, "cmd toggleTrunk open=" + open + " resp=" + resp);
+                        Log.i(TAG, "cmd toggleTrunk open=" + open + " resp=" + resp);
                         result.success(resp);
                         return;
                     }
@@ -157,13 +169,13 @@ public final class ShowroomHost {
                         String level = call.argument("level") instanceof String ? (String) call.argument("level") : "I";
                         String msg = call.argument("msg") instanceof String ? (String) call.argument("msg") : "";
                         if (!msg.isEmpty()) {
-                            if ("W".equals(level)) TestFileLogger.w("UniShowroomUI", msg);
-                            else TestFileLogger.i("UniShowroomUI", msg);
+                            if ("W".equals(level)) Log.w("UniShowroomUI", msg);
+                            else Log.i("UniShowroomUI", msg);
                         }
                         break;
                     }
                     case "dispose":
-                        TestFileLogger.i(TAG, "cmd dispose");
+                        Log.i(TAG, "cmd dispose");
                         disposeRenderer();
                         break;
                     default:
@@ -172,7 +184,7 @@ public final class ShowroomHost {
                 }
                 result.success(null);
             } catch (Exception | LinkageError error) {
-                TestFileLogger.w(TAG, "showroom call failed: " + call.method, error);
+                Log.w(TAG, "showroom call failed: " + call.method, error);
                 result.error("showroom_unavailable", "车模展厅暂不可用", null);
             }
         });
@@ -199,7 +211,7 @@ public final class ShowroomHost {
         disposeRenderer();
         int request = ++generation;
         final boolean reuseCached = mesh != null && targetModel.equals(loadedModel);
-        TestFileLogger.i(TAG, "create gen=" + request + " model=" + targetModel
+        Log.i(TAG, "create gen=" + request + " model=" + targetModel
                 + " size=" + width + "x" + height + " cachedMesh=" + reuseCached);
         loader.execute(() -> {
             try {
@@ -209,36 +221,57 @@ public final class ShowroomHost {
                     try (InputStream in = context.getAssets().open(assetPath)) {
                         loaded = CarMesh.load(in);
                     }
-                    TestFileLogger.i(TAG, "mesh loaded model=" + targetModel + " "
+                    Log.i(TAG, "mesh loaded model=" + targetModel + " "
                             + loaded.triangles + " tris parts=" + loaded.parts.length
                             + " in " + (android.os.SystemClock.uptimeMillis() - start) + "ms");
                 }
                 CarMesh ready = loaded;
                 main.post(() -> {
-                    mesh = ready;
-                    loadedModel = targetModel;
                     if (closed || request != generation) {
-                        TestFileLogger.w(TAG, "create cancelled gen=" + request + " cur=" + generation + " closed=" + closed);
+                        Log.w(TAG, "create cancelled gen=" + request + " cur=" + generation + " closed=" + closed);
                         result.error("showroom_unavailable", "车模展厅已取消", null);
                         return;
                     }
+                    mesh = ready;
+                    loadedModel = targetModel;
                     entry = textures.createSurfaceTexture();
-                    renderer = new ShowroomRenderer(entry.surfaceTexture(), ready, width, height);
+                    TextureRegistry.SurfaceTextureEntry createdEntry = entry;
                     int paint = prefs().getInt("paint_" + targetModel, 0);
+                    renderer = new ShowroomRenderer(createdEntry.surfaceTexture(), ready, width, height,
+                            context.getAssets(), error -> main.post(() -> {
+                        if (closed || request != generation || entry != createdEntry) {
+                            result.error("showroom_unavailable", "车模展厅已取消", null);
+                            return;
+                        }
+                        if (error != null) {
+                            Log.w(TAG, "GL init failed gen=" + request + " error=" + error);
+                            disposeRenderer();
+                            result.error("showroom_unavailable", "车模渲染初始化失败", error);
+                            return;
+                        }
+                        Log.i(TAG, "create ok gen=" + request + " model=" + targetModel
+                                + " textureId=" + createdEntry.id()
+                                + " savedPaint=0x" + Integer.toHexString(paint));
+                        Map<String, Object> status = new HashMap<>();
+                        status.put("textureId", createdEntry.id());
+                        status.put("triangles", ready.triangles);
+                        status.put("paint", paint);
+                        status.put("model", targetModel);
+                        result.success(status);
+                    }), failure -> main.post(() -> {
+                        if (closed || request != generation || entry != createdEntry) return;
+                        Log.w(TAG, "renderer failed gen=" + request + " reason=" + failure);
+                        Map<String, Object> event = new HashMap<>();
+                        event.put("textureId", createdEntry.id());
+                        event.put("reason", failure);
+                        disposeRenderer();
+                        channel.invokeMethod("rendererFailed", event);
+                    }));
                     if (paint != 0) renderer.setPaint(paint);
                     applyVisibility();
-                    TestFileLogger.i(TAG, "create ok gen=" + request + " model=" + targetModel
-                            + " textureId=" + entry.id()
-                            + " savedPaint=0x" + Integer.toHexString(paint));
-                    Map<String, Object> status = new HashMap<>();
-                    status.put("textureId", entry.id());
-                    status.put("triangles", ready.triangles);
-                    status.put("paint", paint);
-                    status.put("model", targetModel);
-                    result.success(status);
                 });
             } catch (Exception | LinkageError error) {
-                TestFileLogger.e(TAG, "mesh load failed model=" + targetModel, error);
+                Log.e(TAG, "mesh load failed model=" + targetModel, error);
                 main.post(() -> result.error("showroom_unavailable", "车模加载失败", null));
             }
         });
@@ -260,7 +293,7 @@ public final class ShowroomHost {
     /** Activity 前后台：退到后台时停止渲染，回到前台按 Flutter 的请求恢复。 */
     public void setHostVisible(boolean visible) {
         if (hostVisible != visible) {
-            TestFileLogger.i(TAG, "setHostVisible host=" + visible + " req=" + requestedVisible);
+            Log.i(TAG, "setHostVisible host=" + visible + " req=" + requestedVisible);
         }
         hostVisible = visible;
         applyVisibility();
@@ -273,7 +306,12 @@ public final class ShowroomHost {
     public void close() {
         if (closed) return;
         closed = true;
-        channel.setMethodCallHandler(null);
+        synchronized (CHANNEL_OWNERS) {
+            if (CHANNEL_OWNERS.get(messenger) == this) {
+                CHANNEL_OWNERS.remove(messenger);
+                channel.setMethodCallHandler(null);
+            }
+        }
         disposeRenderer();
         loader.shutdown();
     }

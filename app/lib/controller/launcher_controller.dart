@@ -97,7 +97,6 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   int page = showroomPage, pageCount = pagesOf(defaultCards());
   final pageChanged = ValueNotifier<int>(showroomPage);
 
-  /// 负一屏（壁纸专属屏）位于逻辑页码 -1，紧邻主屏 0 的左侧。
   bool get hasMinusOne => appearance.minusOneEnabled;
   int get minPage => showroomPage;
   int get defaultPageIndex => appearance.resolveDefaultPageIndex(
@@ -127,6 +126,27 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 开机页只结算一次：prelude 与 bootstrap 都会调 `_applyDesign`，而用户可能
   /// 在 bootstrap 到达之前就已经翻过页了，第二次不能再把页码拽回去。
   bool _bootPageSettled = false;
+
+  /// 3D 车模动力显示偏好：`'auto'` 自动识别，`'ice'` 纯燃油，`'phev'` 插电混动。
+  final showroomPowertrain = ValueNotifier<String>('auto');
+
+  /// 演示模式下的远/近光灯模拟档位（0=关, 1=近光, 2=远光），供顶栏仪表灯同步。
+  final showroomDebugLights = ValueNotifier<int>(0);
+  final showroomInfoMode = ValueNotifier<bool>(false);
+  final showroomTextureId = ValueNotifier<int?>(null);
+
+  /// 演示模式下的模拟 D 档行驶状态（true = D 档起步/行驶中，false = 静止停稳）。
+  final demoDriving = ValueNotifier<bool>(false);
+
+  /// 演示模式：模拟 D 档起步。
+  void simulateDriveStart() {
+    demoDriving.value = true;
+  }
+
+  /// 演示模式：模拟 D 档停稳。
+  void simulateDriveStop() {
+    demoDriving.value = false;
+  }
 
   /// 被点开铺满整页的那张卡（卡片 id，null = 正常网格）。
   ///
@@ -1430,6 +1450,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       await dismissMinusOneGuide(markSeen: false);
     }
     if (editing) return;
+    showroomInfoMode.value = false;
     settings = true;
     if (tab != null) settingsTab = tab == 'sources' ? 'system' : tab;
     notifyListeners();
@@ -1440,6 +1461,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 铺满的音乐卡最先收（用户 2026-11-15 反馈「只能点右上角箭头才退得出来」）：
   /// 它压在桌面上，是视觉上最外的一层。
   void back() {
+    if (showroomInfoMode.value) {
+      showroomInfoMode.value = false;
+      return;
+    }
     if (minusOneGuideVisible) {
       unawaited(dismissMinusOneGuide(markSeen: true));
       return;
@@ -1494,6 +1519,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _setPage(int value) {
     _pageRequest++;
+    if (value != page) showroomInfoMode.value = false;
     if (value != -1 && minusOneGuideVisible) {
       minusOneGuideVisible = false;
       minusOneGuideStep = 0;
@@ -1519,6 +1545,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     _backupPages = pageCount;
     editing = true;
     settings = false;
+    showroomInfoMode.value = false;
     if (page == showroomPage) _setPage(0);
     notifyListeners();
   }
@@ -1679,6 +1706,11 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     _subscription?.cancel();
     pageChanged.dispose();
     focusedCard.dispose();
+    showroomPowertrain.dispose();
+    showroomDebugLights.dispose();
+    showroomInfoMode.dispose();
+    showroomTextureId.dispose();
+    demoDriving.dispose();
     native.dispose();
     super.dispose();
   }
