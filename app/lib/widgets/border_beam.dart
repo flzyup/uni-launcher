@@ -5,49 +5,76 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'page_transition.dart';
 
-/// One vsync ticker per engine for every visible decoration.
+/// Beat a decoration is repainted at while it is visible.
+///
+/// [degraded] is the 820A after [AdaptiveQuality] trips: a steady 20 Hz beat.
+/// The raster thread there needs 20-25 ms per full-surface frame, so a 30 Hz
+/// request stream from three unsynchronised sources is always backlogged and
+/// presents as 30 FPS with 50-100 ms holes; one 20 Hz frame that carries every
+/// update costs a third less raster time and paces evenly.
+enum DecorationRate { full, degraded, eco, calm }
+
+/// One vsync ticker per engine for every continuously animated decoration:
+/// border beams, spectrum repaints, karaoke lyric ticks and the dock liquid
+/// lens. Listeners on the same beat fire in the same frame, so one raster frame
+/// carries all of their updates instead of one frame per animation source.
 /// No widget rebuilds, background sampling, blur masks or saveLayer passes.
-class _BeamClock {
-  static final shared = _BeamClock();
-  final _clients = <ValueNotifier<double>, bool>{};
+class DecorationClock {
+  static final shared = DecorationClock();
+  static const Map<DecorationRate, Duration> _intervals = {
+    DecorationRate.full: Duration(microseconds: 33333),
+    DecorationRate.degraded: Duration(milliseconds: 50),
+    DecorationRate.eco: Duration(microseconds: 66666),
+    DecorationRate.calm: Duration(milliseconds: 100),
+  };
+  final _clients =
+      <void Function(Duration played, Duration dt), DecorationRate>{};
+  final _last = <Object, Duration>{};
   Ticker? _ticker;
   Duration _previous = Duration.zero;
   Duration _played = Duration.zero;
-  Duration _fastPaint = Duration.zero;
-  Duration _slowPaint = Duration.zero;
 
-  void add(ValueNotifier<double> client, {required bool lowPower}) {
-    _clients[client] = lowPower;
-    client.value = (_played.inMicroseconds % 8000000) / 8000000;
+  /// Playing time since the clock started; beams derive their phase from it.
+  Duration get played => _played;
+
+  int get clientCount => _clients.length;
+
+  bool get running => _ticker != null;
+
+  void add(void Function(Duration played, Duration dt) client,
+      {DecorationRate rate = DecorationRate.full}) {
+    _clients[client] = rate;
+    _last[client] = _played;
     if (_ticker != null) return;
     _previous = Duration.zero;
-    _ticker = Ticker(_tick, debugLabel: 'shared-border-beam')..start();
-    debugPrint('UniBeam clock=start ticker=1');
+    _ticker = Ticker(_tick, debugLabel: 'shared-decoration-clock')..start();
+    debugPrint('UniDecor clock=start ticker=1');
   }
 
-  void setQuality(ValueNotifier<double> client, bool lowPower) {
-    _clients[client] = lowPower;
+  void setRate(
+      void Function(Duration played, Duration dt) client, DecorationRate rate) {
+    if (_clients.containsKey(client)) _clients[client] = rate;
   }
 
-  void remove(ValueNotifier<double> client) {
+  void remove(void Function(Duration played, Duration dt) client) {
     _clients.remove(client);
+    _last.remove(client);
     if (_clients.isNotEmpty) return;
     _ticker?.dispose();
     _ticker = null;
-    debugPrint('UniBeam clock=stop ticker=0');
+    debugPrint('UniDecor clock=stop ticker=0');
   }
 
   void _tick(Duration elapsed) {
     _played += elapsed - _previous;
     _previous = elapsed;
-    final fast = _played - _fastPaint >= const Duration(microseconds: 33333);
-    final slow = _played - _slowPaint >= const Duration(microseconds: 66666);
-    if (!fast && !slow) return;
-    if (fast) _fastPaint = _played;
-    if (slow) _slowPaint = _played;
-    final phase = (_played.inMicroseconds % 8000000) / 8000000;
-    for (final client in _clients.entries) {
-      if (client.value ? slow : fast) client.key.value = phase;
+    if (_clients.isEmpty) return;
+    // A listener may unregister itself (lens reaching 100%), so iterate a copy.
+    for (final client in List.of(_clients.entries)) {
+      final dt = _played - (_last[client.key] ?? Duration.zero);
+      if (dt < _intervals[client.value]!) continue;
+      _last[client.key] = _played;
+      client.key(_played, dt);
     }
   }
 }
@@ -73,9 +100,12 @@ class _BorderBeamState extends State<BorderBeam> with WidgetsBindingObserver {
   // Sample once per mounted card, never on rebuild, quality change or tick.
   final double _offset = _random.nextDouble();
   final _phase = ValueNotifier<double>(-1);
+  late final void Function(Duration played, Duration dt) _onClock = (played, _) =>
+      _phase.value = (played.inMicroseconds % 8000000) / 8000000;
   bool _registered = false;
   bool _foreground = true;
   String? _mode;
+  _BeamPainter? _painter;
 
   @override
   void initState() {
@@ -94,6 +124,11 @@ class _BorderBeamState extends State<BorderBeam> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(BorderBeam oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.radius != widget.radius ||
+        oldWidget.color != widget.color ||
+        oldWidget.lowPower != widget.lowPower) {
+      _painter = null;
+    }
     _sync();
   }
 
@@ -122,30 +157,35 @@ class _BorderBeamState extends State<BorderBeam> with WidgetsBindingObserver {
     }
     if (animate != _registered) {
       if (animate) {
-        _BeamClock.shared.add(_phase, lowPower: widget.lowPower);
+        _onClock(DecorationClock.shared.played, Duration.zero);
+        DecorationClock.shared.add(_onClock, rate: _rate);
       } else {
-        _BeamClock.shared.remove(_phase);
+        DecorationClock.shared.remove(_onClock);
       }
       _registered = animate;
     }
-    if (_registered) _BeamClock.shared.setQuality(_phase, widget.lowPower);
+    if (_registered) DecorationClock.shared.setRate(_onClock, _rate);
     if (!animate) _phase.value = visible ? -2 : -1;
   }
+
+  DecorationRate get _rate =>
+      widget.lowPower ? DecorationRate.eco : DecorationRate.full;
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    if (_registered) _BeamClock.shared.remove(_phase);
+    if (_registered) DecorationClock.shared.remove(_onClock);
     _phase.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-      child: RepaintBoundary(
-          child: CustomPaint(
-              painter: _BeamPainter(_phase, widget.radius, widget.color,
-                  widget.lowPower, _offset))));
+  Widget build(BuildContext context) {
+    final painter = _painter ??= _BeamPainter(
+        _phase, widget.radius, widget.color, widget.lowPower, _offset);
+    return IgnorePointer(
+        child: RepaintBoundary(child: CustomPaint(painter: painter)));
+  }
 }
 
 class _BeamPainter extends CustomPainter {
@@ -155,6 +195,10 @@ class _BeamPainter extends CustomPainter {
   final bool lowPower;
   final double offset;
   final Color _primary, _secondary;
+  final Paint _strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final Paint _headPaint = Paint();
   Size? _size;
   ui.PathMetric? _metric;
   _BeamPainter(this.phase, this.radius, this.color, this.lowPower, this.offset)
@@ -201,30 +245,25 @@ class _BeamPainter extends CustomPainter {
       1
     ]);
     // Broad low-alpha strokes approximate a halo without Gaussian filters.
+    _strokePaint.shader = shader;
     for (final width in lowPower ? const [4.0, 1.2] : const [9.0, 4.0, 1.2]) {
-      canvas.drawPath(
-          beam,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = width
-            ..strokeCap = StrokeCap.round
-            ..shader = shader
-            ..color = Colors.white.withValues(
-                alpha: width > 8
-                    ? .06
-                    : width > 3
-                        ? .16
-                        : .85));
+      _strokePaint
+        ..strokeWidth = width
+        ..color = Colors.white.withValues(
+            alpha: width > 8
+                ? .06
+                : width > 3
+                    ? .16
+                    : .85);
+      canvas.drawPath(beam, _strokePaint);
     }
-    if (!lowPower)
-      canvas.drawCircle(
-          head,
-          22,
-          Paint()
-            ..shader = ui.Gradient.radial(head, 22, [
-              _primary.withValues(alpha: opacity * .13),
-              _primary.withValues(alpha: 0),
-            ]));
+    if (!lowPower) {
+      _headPaint.shader = ui.Gradient.radial(head, 22, [
+        _primary.withValues(alpha: opacity * .13),
+        _primary.withValues(alpha: 0),
+      ]);
+      canvas.drawCircle(head, 22, _headPaint);
+    }
   }
 
   @override

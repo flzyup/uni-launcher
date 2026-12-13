@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import '../theme/launcher_theme.dart';
@@ -24,11 +25,13 @@ class LiquidPress extends StatefulWidget {
   final Widget child;
   final bool enabled;
   final BorderRadius? borderRadius;
+  final double scaleAmount;
   const LiquidPress({
     super.key,
     required this.child,
     this.enabled = true,
     this.borderRadius,
+    this.scaleAmount = .035,
   });
   @override
   State<LiquidPress> createState() => _LiquidPressState();
@@ -36,8 +39,9 @@ class LiquidPress extends StatefulWidget {
 
 class _LiquidPressState extends State<LiquidPress>
     with SingleTickerProviderStateMixin {
-  late final AnimationController motion =
-      AnimationController.unbounded(vsync: this);
+  AnimationController? _motion;
+  AnimationController get motion =>
+      _motion ??= AnimationController.unbounded(vsync: this);
   Offset point = const Offset(.25, .1);
   int? pointer;
   bool get reduced => MediaQuery.disableAnimationsOf(context);
@@ -55,15 +59,17 @@ class _LiquidPressState extends State<LiquidPress>
   void release() {
     pointer = null;
     if (!mounted) return;
+    final ctrl = _motion;
+    if (ctrl == null) return;
     if (reduced) {
-      motion.value = 0;
+      ctrl.value = 0;
       return;
     }
-    motion.animateWith(SpringSimulation(
-        const SpringDescription(mass: 1, stiffness: 390, damping: 25),
-        motion.value,
+    ctrl.animateWith(SpringSimulation(
+        SpringDescription.withDampingRatio(mass: 1, stiffness: 420, ratio: 1),
+        ctrl.value,
         0,
-        motion.velocity));
+        math.min(0.0, ctrl.velocity)));
   }
 
   @override
@@ -71,15 +77,15 @@ class _LiquidPressState extends State<LiquidPress>
     super.didUpdateWidget(old);
     if (!widget.enabled) {
       pointer = null;
-      motion.stop();
-      motion.value = 0;
+      _motion?.stop();
+      _motion?.value = 0;
     }
   }
 
   @override
   void dispose() {
     pointer = null;
-    motion.dispose();
+    _motion?.dispose();
     super.dispose();
   }
 
@@ -112,7 +118,7 @@ class _LiquidPressState extends State<LiquidPress>
           animation: motion,
           child: widget.child,
           builder: (context, child) {
-            final value = motion.value.clamp(-.2, 1.15);
+            final value = motion.value.clamp(0.0, 1.0);
             return LiquidInteraction(
                 amount: value.clamp(0.0, 1.0),
                 point: point,
@@ -123,7 +129,7 @@ class _LiquidPressState extends State<LiquidPress>
                             (point.dy - .5) * 2 * value),
                     child: Transform.scale(
                         key: const ValueKey('liquid-lens-transform'),
-                        scale: reduced ? 1 : 1 + .035 * value,
+                        scale: reduced ? 1 : 1 + widget.scaleAmount * value,
                         child: CustomPaint(
                             foregroundPainter: _TouchLight(
                                 value.clamp(0.0, 1.0),

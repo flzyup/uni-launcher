@@ -58,36 +58,33 @@ class SkinMaterial {
     cardShade: .34,
     pageDot: Color(0x38FFFFFF),
     pageDotActive: Color(0xD9FFFFFF),
-    // 和底栏音乐块同一档：音乐块那块 GlassSurface(flat) 已经是完全透明，
-    // 胶囊再叠 4% 白就会在底栏里显出第二条亮度线（2026-11-19 用户要求
-    // 「空调胶囊的底色和音乐块一样」）。留描边勾边界，底交给外壳。
-    capsule: Color(0x00000000),
-    capsuleEdge: Color(0x16FFFFFF),
+    capsule: Color(0xB811161C),
+    capsuleEdge: Color(0x24FFFFFF),
   );
 
-  /// 浅色暗夜：卡片是白玻璃，压黑会把底变脏；页点反过来用深色。
+  /// 浅色暗夜：高透冰瓷白胶囊与深墨页点，保证在深色壁纸下也能清晰读出歌词与空调度数。
   static const _eclipseLight = SkinMaterial(
     cardShade: 0,
     pageDot: Color(0x59000000),
     pageDotActive: Color(0xCC000000),
-    capsule: Color(0x3DFFFFFF),
-    capsuleEdge: Color(0x1F000000),
+    capsule: Color(0xDCF5FAFE),
+    capsuleEdge: Color(0x28102030),
   );
 
   static const _classicDark = SkinMaterial(
     cardShade: 0,
     pageDot: Color(0x5CFFFFFF),
     pageDotActive: Color(0xF0FFFFFF),
-    capsule: Color(0x0EFFFFFF),
-    capsuleEdge: Color(0x1FFFFFFF),
+    capsule: Color(0xBA111A26),
+    capsuleEdge: Color(0x2BFFFFFF),
   );
 
   static const _classicLight = SkinMaterial(
     cardShade: 0,
     pageDot: Color(0x4D0D1A26),
     pageDotActive: Color(0xE00D1A26),
-    capsule: Color(0x70FFFFFF),
-    capsuleEdge: Color(0x24142230),
+    capsule: Color(0xDCF5FAFE),
+    capsuleEdge: Color(0x28142230),
   );
 
   static const _glassDark = SkinMaterial(

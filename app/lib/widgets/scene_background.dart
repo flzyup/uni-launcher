@@ -1,36 +1,213 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import '../model/appearance.dart';
 import '../theme/launcher_theme.dart';
+import '../theme/wallpaper_brightness.dart';
+import 'border_beam.dart';
+import 'dynamic_wallpaper.dart';
+import 'liquid_material.dart';
 
-class SceneBackground extends StatelessWidget {
+class SceneBackground extends StatefulWidget {
   final Widget child;
   final Appearance? appearance;
   final int wallpaperCacheWidth;
   final bool forceOverlay;
-  final bool protectText;
   final bool animateWallpaper;
+  final bool? animateDynamicWallpaper;
+  final bool measureBrightness;
+  final ValueListenable<double>? pagePosition;
   const SceneBackground(
       {super.key,
       required this.child,
       this.appearance,
       this.wallpaperCacheWidth = 1920,
       this.forceOverlay = false,
-      this.protectText = false,
-      this.animateWallpaper = true});
+      this.animateWallpaper = true,
+      this.animateDynamicWallpaper,
+      this.measureBrightness = true,
+      this.pagePosition});
+  @override
+  State<SceneBackground> createState() => _SceneBackgroundState();
+}
+
+class _OpticsPhaseNotifier extends ValueNotifier<double> {
+  final VoidCallback onSubscribersChanged;
+  _OpticsPhaseNotifier(this.onSubscribersChanged) : super(0.0);
+
+  @override
+  void addListener(VoidCallback listener) {
+    final had = hasListeners;
+    super.addListener(listener);
+    if (!had && hasListeners) onSubscribersChanged();
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) onSubscribersChanged();
+  }
+}
+
+class _SceneBackgroundState extends State<SceneBackground>
+    with WidgetsBindingObserver {
+  final GlobalKey _sceneKey = GlobalKey();
+  WallpaperBrightness? _brightness;
+  String _brightnessKey = '';
+  Object? _brightnessRequest;
+  late final _OpticsPhaseNotifier _opticsPhase =
+      _OpticsPhaseNotifier(_updateOpticsRegistration);
+  bool _opticsActive = false;
+  bool _opticsRegistered = false;
+  DecorationRate _opticsRate = DecorationRate.eco;
+  bool _foreground = true;
+
+  late final void Function(Duration played, Duration dt) _onOpticsClock =
+      (_, dt) {
+    final step = (dt.inMicroseconds / 1000000.0).clamp(0.0, 0.1);
+    if (step > 0) _opticsPhase.value += step;
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (_foreground == visible) return;
+    _foreground = visible;
+    _syncOpticsClock(notify: true);
+  }
+
+  void _updateOpticsRegistration() {
+    final shouldRegister = mounted && _opticsActive && _opticsPhase.hasListeners;
+    if (shouldRegister != _opticsRegistered) {
+      if (shouldRegister) {
+        DecorationClock.shared.add(_onOpticsClock, rate: _opticsRate);
+      } else {
+        DecorationClock.shared.remove(_onOpticsClock);
+      }
+      _opticsRegistered = shouldRegister;
+    } else if (_opticsRegistered) {
+      DecorationClock.shared.setRate(_onOpticsClock, _opticsRate);
+    }
+  }
+
+  void _syncOpticsClock({bool notify = false}) {
+    if (!mounted) return;
+    final s = SurfaceStyle.of(context);
+    final preset = widget.appearance?.effectiveWallpaperPreset(s.dark);
+    final isDynamic = preset?.dynamic == true;
+    final animateDyn =
+        widget.animateDynamicWallpaper ?? widget.animateWallpaper;
+    final holdInTest = !DynamicWallpaper.animateInWidgetTests &&
+        WidgetsBinding.instance.runtimeType
+            .toString()
+            .contains('TestWidgetsFlutterBinding');
+    final active = s.liquidGlass &&
+        s.liquidOpticsMotion &&
+        isDynamic &&
+        animateDyn &&
+        _foreground &&
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        !holdInTest;
+    _opticsRate = s.lowPower ? DecorationRate.calm : DecorationRate.eco;
+    if (_opticsActive != active) {
+      _opticsActive = active;
+      if (notify) setState(() {});
+    }
+    _updateOpticsRegistration();
+  }
+
+  /// Measures the displayed wallpaper once per change. The previous grid
+  /// stays until the next one is decoded, so a carousel switch never flashes.
+  void _syncBrightness() {
+    if (!widget.measureBrightness) {
+      _brightnessKey = '';
+      _brightnessRequest = null;
+      _brightness = null;
+      return;
+    }
+    final wallpaper = widget.appearance;
+    final dark = SurfaceStyle.of(context).dark;
+    final id = wallpaper?.effectiveWallpaper(dark) ?? 'gradient';
+    final preset = wallpaper?.effectiveWallpaperPreset(dark);
+    if (preset?.dynamic == true) {
+      final key = 'dynamic|${preset!.id}';
+      if (key == _brightnessKey) return;
+      _brightnessKey = key;
+      _brightnessRequest = null;
+      _brightness = dynamicWallpaperBrightness(preset.id);
+      return;
+    }
+    final asset = preset?.asset;
+    final file =
+        id == 'custom' ? wallpaper!.effectiveWallpaperPath(dark) : '';
+    final key = '$asset|$file';
+    if (key == _brightnessKey) return;
+    _brightnessKey = key;
+    if (asset == null && file.isEmpty) {
+      _brightness = null;
+      return;
+    }
+    final request = Object();
+    _brightnessRequest = request;
+    loadWallpaperBrightness(asset: asset, path: file).then((value) {
+      if (!mounted || !identical(_brightnessRequest, request)) return;
+      setState(() => _brightness = value);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncBrightness();
+    _syncOpticsClock();
+  }
+
+  @override
+  void didUpdateWidget(covariant SceneBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncBrightness();
+    _syncOpticsClock();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_opticsRegistered) {
+      DecorationClock.shared.remove(_onOpticsClock);
+      _opticsRegistered = false;
+    }
+    _opticsPhase.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final wallpaper = appearance;
+    final wallpaper = widget.appearance;
     final activeWallpaper = wallpaper?.effectiveWallpaper(s.dark) ?? 'gradient';
     final hasWallpaper = wallpaper != null && activeWallpaper != 'gradient';
+    final activePreset = wallpaper?.effectiveWallpaperPreset(s.dark);
+    final hasPhoto = hasWallpaper &&
+        (activePreset?.asset != null ||
+            (activePreset?.dynamic ?? false) ||
+            (activeWallpaper == 'custom' &&
+                wallpaper.effectiveWallpaperPath(s.dark).isNotEmpty));
     // Keep the content at one stable parent/slot. Wrapping it in a new
     // decoration for settings (or switching wallpaper/theme) would dispose
     // the live map and release its display, bringing AMap onto the main screen.
     final showOverlay = !hasWallpaper ||
         wallpaper.wallpaperOverlay ||
-        (forceOverlay && !s.liquidGlass);
-    return Stack(fit: StackFit.expand, children: [
+        (widget.forceOverlay && !s.liquidGlass);
+    return Stack(key: _sceneKey, fit: StackFit.expand, children: [
       if (s.technicalFrame || s.liquidGlass || s.nocturne)
         ColoredBox(color: s.background)
       else
@@ -38,8 +215,10 @@ class SceneBackground extends StatelessWidget {
       if (wallpaper != null)
         WallpaperImage(
             appearance: wallpaper,
-            cacheWidth: wallpaperCacheWidth,
-            animateTransition: animateWallpaper)
+            cacheWidth: widget.wallpaperCacheWidth,
+            animateTransition: widget.animateWallpaper,
+            animateDynamic:
+                widget.animateDynamicWallpaper ?? widget.animateWallpaper)
       else
         const SizedBox.expand(),
       if (s.nocturne)
@@ -54,51 +233,21 @@ class SceneBackground extends StatelessWidget {
         _classicBackdrop(s, hasWallpaper)
       else
         const SizedBox.expand(),
-      // Text outside cards (clock/status and settings heading) must remain
-      // readable when a fixed light/dark mode is paired with the opposite photo.
-      //
-      // 暗夜不画这条（2026-11-18，用户要求）：它已经把整屏压过一层 40% 黑
-      // （见 _nocturneBackdrop），再叠一条 96% 不透明的顶部黑带，壁纸基本就
-      // 看不见了。暗夜要的是「看到后面的桌面」，不是一条黑边。
-      // 液态玻璃本来就不画（走 WallpaperInk 的光晕）。
-      //
-      // 经典**深色**现在同样不画（2026-11-19，用户报「经典深色顶栏被一块黑
-      // 遮挡」）：它压在照片上时也整屏铺了一层 70% 深蓝（见 _classicBackdrop
-      // 的 0xB30A151C），白字本来就压得住，那条 96% 黑带只剩副作用——顶栏
-      // 一整块发黑，跟暗夜当初一模一样。浅色保留：深色照片 + 深色字时那张
-      // 浅色带仍然负担可读性，而它本身不刺眼。
-      if (hasWallpaper &&
-          !s.liquidGlass &&
-          !s.nocturne &&
-          !s.dark &&
-          (protectText || forceOverlay))
-        Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: MediaQuery.sizeOf(context).width /
-                1920 *
-                (forceOverlay ? 220 : 96),
-            child: IgnorePointer(
-                child: DecoratedBox(
-                    key: const ValueKey('scene-text-contrast-scrim'),
-                    decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: const [
-                          0,
-                          .75,
-                          1
-                        ],
-                            colors: [
-                          s.background.withValues(alpha: .96),
-                          s.background.withValues(alpha: .94),
-                          s.background.withValues(alpha: 0)
-                        ])))))
-      else
-        const SizedBox.expand(),
-      KeyedSubtree(key: const ValueKey('scene-content'), child: child),
+      // 顶栏不再铺对比色带。经典浅色曾经在照片上盖一条 96% 的白带，
+      // 状态栏变成一整块白；深色那条黑带更早去掉了。时钟、状态和
+      // 「桌面设置」改由 WallpaperInk 按壁纸明暗换字色。
+      // Glass above the scene reads the wallpaper's brightness from here.
+      LiquidOpticsScope(
+          ambientPhase: _opticsActive ? _opticsPhase : null,
+          pagePosition: s.liquidOpticsMotion ? widget.pagePosition : null,
+          child: WallpaperBrightnessScope(
+              brightness: _brightness,
+              photo: hasPhoto,
+              canvas: s.background,
+              sceneKey: _sceneKey,
+              darkOverlay: hasWallpaper && showOverlay && s.dark && s.nocturne,
+              child: KeyedSubtree(
+                  key: const ValueKey('scene-content'), child: widget.child))),
     ]);
   }
 
@@ -257,12 +406,14 @@ class WallpaperImage extends StatefulWidget {
   final BoxFit fit;
   final int cacheWidth;
   final bool animateTransition;
+  final bool? animateDynamic;
   const WallpaperImage(
       {super.key,
       required this.appearance,
       this.fit = BoxFit.cover,
       this.cacheWidth = 1920,
-      this.animateTransition = true});
+      this.animateTransition = true,
+      this.animateDynamic});
 
   @override
   State<WallpaperImage> createState() => _WallpaperImageState();
@@ -356,6 +507,13 @@ class _WallpaperImageState extends State<WallpaperImage> {
   Widget _buildImage(
       String activeId, String activePath, WallpaperPreset? preset) {
     final key = ValueKey('wallpaper-frame-$activeId|$activePath');
+    if (preset?.dynamic == true) {
+      return DynamicWallpaper(
+        key: key,
+        presetId: preset!.id,
+        animate: widget.animateDynamic ?? widget.animateTransition,
+      );
+    }
     if (preset?.asset != null) {
       // cacheWidth already matches the panel width, so this is a 1:1 blit: mipmaps
       // cost VRAM and upload time without changing a single pixel.
@@ -379,11 +537,16 @@ class _WallpaperImageState extends State<WallpaperImage> {
   }
 
   Widget _buildTransition(Widget child, Animation<double> animation,
-      String style, Key currentKey) {
+      String style, Widget currentFrame) {
     // Keep the outgoing wallpaper at full opacity underneath while the incoming
     // wallpaper animates cleanly on top — eliminates the 25% midpoint dark dip
-    // and black background flashes during carousel switches.
-    if (child.key != currentKey) return child;
+    // and black background flashes during carousel switches. Freeze outgoing
+    // dynamic wallpapers via TickerMode so 820A never repaints two full-screen
+    // CustomPainters concurrently during a transition (using widget identity
+    // also handles rapid A -> B -> A switches within the 700ms window).
+    if (!identical(child, currentFrame)) {
+      return TickerMode(enabled: false, child: child);
+    }
     final curved = CurvedAnimation(
       parent: animation,
       curve: Curves.easeOutCubic,
@@ -434,7 +597,6 @@ class _WallpaperImageState extends State<WallpaperImage> {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     if (!widget.animateTransition || reducedMotion) return frame;
     final style = widget.appearance.wallpaperTransition;
-    final currentKey = frame.key!;
     return AnimatedSwitcher(
       key: const ValueKey('wallpaper-animated-switcher'),
       duration: const Duration(milliseconds: 700),
@@ -446,7 +608,7 @@ class _WallpaperImageState extends State<WallpaperImage> {
         ],
       ),
       transitionBuilder: (child, animation) =>
-          _buildTransition(child, animation, style, currentKey),
+          _buildTransition(child, animation, style, frame),
       child: frame,
     );
   }
@@ -468,6 +630,9 @@ class _WallpaperRevealClipper extends CustomClipper<Rect> {
 /// Bare header text adapts to the wallpaper, independently of card light/dark
 /// mode. A small glyph halo handles photo detail without painting a full-width
 /// white/dark band over the wallpaper.
+///
+/// 三套皮肤都走这条：浅色模式配深色壁纸时，顶栏和设置标题如果仍用深色字，
+/// 会消失在照片里；反过来用一条不透明色带兜可读性，又会把壁纸盖成白块或黑块。
 class WallpaperInk extends StatelessWidget {
   final Appearance appearance;
   final Widget child;
@@ -477,13 +642,16 @@ class WallpaperInk extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final activeId = appearance.effectiveWallpaper(s.dark);
-    if (!s.liquidGlass || activeId == 'gradient') {
+    final darkOverlay =
+        WallpaperBrightnessScope.of(context)?.darkOverlay ?? false;
+    if (activeId == 'gradient') {
       return child;
     }
     final activePath = appearance.effectiveWallpaperPath(s.dark);
     final customUnavailable = activeId == 'custom' && activePath.isEmpty;
-    final dark =
-        customUnavailable ? s.dark : appearance.backgroundIsDark(s.dark);
+    final dark = darkOverlay
+        ? true
+        : (customUnavailable ? s.dark : appearance.backgroundIsDark(s.dark));
     final ink = SurfaceStyle.from(
         appearance.copyWith(mode: dark ? 'dark' : 'light'), dark,
         lowPower: s.lowPower);

@@ -4,6 +4,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'liquid_press.dart';
 import 'liquid_material.dart';
+import 'setting_block.dart';
 
 /// 设计稿里设置页的四种「可选控件」形态。选中态是四套不同的画法，不是
 /// 同一个样式换透明度——之前把这些混成一套，所以每页的选中态都跟稿子对不上。
@@ -71,7 +72,7 @@ class ChoiceButton extends StatelessWidget {
     if (kind == ChoiceKind.tile) return s.text;
     if (s.nocturne) {
       return switch (kind) {
-        ChoiceKind.filled => selected ? s.accentText : s.text,
+        ChoiceKind.filled => selected ? s.nocturneFilledForeground : s.text,
         ChoiceKind.tinted => selected ? s.selectedText : s.text,
         ChoiceKind.nav => selected ? s.selectedText : s.muted,
         ChoiceKind.tile => s.text,
@@ -107,69 +108,48 @@ class ChoiceButton extends StatelessWidget {
         ? (selectedFill ??
             switch (kind) {
               ChoiceKind.filled => null,
-              ChoiceKind.tinted => s.accent.withValues(alpha: .05),
+              ChoiceKind.tinted => s.controlSelectedTint,
               ChoiceKind.nav => s.accent.withValues(alpha: .12),
               ChoiceKind.tile => s.text.withValues(alpha: .02),
             })
         : (fill ??
             switch (kind) {
-              ChoiceKind.filled => s.text.withValues(alpha: .06),
-              ChoiceKind.tinted => null,
+              ChoiceKind.filled => s.controlSurface,
+              ChoiceKind.tinted => s.controlSurface,
               ChoiceKind.nav => null,
               ChoiceKind.tile => s.text.withValues(alpha: .02),
             });
     final side = selected
         ? switch (kind) {
-            ChoiceKind.filled => BorderSide.none,
+            ChoiceKind.filled => onPressed != null
+                ? s.nocturneFilledSide(color: selectedBorder)
+                : BorderSide.none,
             ChoiceKind.tinted => BorderSide(
-                color: selectedBorder ?? s.accent.withValues(alpha: .85)),
+                color: selectedBorder ?? s.controlSelectedBorder,
+                width: 1.3),
             _ => BorderSide.none,
           }
         : switch (kind) {
             ChoiceKind.nav || ChoiceKind.tile => BorderSide.none,
-            _ => BorderSide(
-                color: border ??
-                    s.text.withValues(
-                        alpha: kind == ChoiceKind.filled ? .17 : .10)),
+            _ => BorderSide(color: border ?? s.controlBorder),
           };
     final shadows = !selected || onPressed == null
         ? null
         : switch (kind) {
-            // 实心选中态只留一层「隐隐的光」：贴下缘一点微光。
-            //
-            // 原来是 alpha .45 / blur 22 / offset 8——那已经是一块明显的光斑，
-            // 摆在设置页里像按钮自己发光；而且 BoxShadow 的模糊是 raster 里的
-            // 高斯，每重绘一次算一次。收到 .26 / 12 / 4 一半以下的面积，
-            // 观感只剩贴着下缘的一层薄光，性能也顺带省了。
-            ChoiceKind.filled => [
-                BoxShadow(
-                    color: s.accent.withValues(alpha: .26),
-                    offset: Offset(0, Design.dz(4)),
-                    blurRadius: Design.dz(12),
-                    spreadRadius: -Design.dz(6)),
-              ],
-            ChoiceKind.tinted => [
-                BoxShadow(
-                    color: s.accent.withValues(alpha: .30),
-                    blurRadius: 0,
-                    spreadRadius: Design.dz(1)),
-                BoxShadow(
-                    color: s.accent.withValues(alpha: .40),
-                    offset: Offset(0, Design.dz(14)),
-                    blurRadius: Design.dz(34),
-                    spreadRadius: -Design.dz(14)),
-              ],
+            ChoiceKind.filled => s.nocturneFilledShadows,
             _ => null,
           };
-    final radiusValue = BorderRadius.circular(s.controlRadius * r / 14);
-    return SizedBox(
-        height: height == null ? null : Design.dz(height!),
-        child: DecoratedBox(
+    final radiusValue = BorderRadius.circular(r == 0 ? 0 : s.controlRadius);
+    return LiquidPress(
+        enabled: onPressed != null,
+        child: SizedBox(
+            height: height == null ? null : Design.dz(height!),
+            child: DecoratedBox(
             decoration: BoxDecoration(
                 borderRadius: radiusValue,
                 color: onPressed == null ? s.soft : bg,
                 gradient: selected && isFilled && onPressed != null
-                    ? s.accentFill
+                    ? s.nocturneFilledGradient
                     : null,
                 border: side == BorderSide.none
                     ? null
@@ -193,7 +173,7 @@ class ChoiceButton extends StatelessWidget {
                                     fontWeight: weight),
                                 child: IconTheme.merge(
                                     data: IconThemeData(color: fg),
-                                    child: child))))))));
+                                    child: child)))))))));
   }
 
   /// 经典与液态玻璃皮肤走 OutlinedButton：保留 `controlRadius` 形状，
@@ -262,7 +242,7 @@ class DesignTextAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final color = onPressed == null ? s.disabled : s.accent;
+    final color = onPressed == null ? s.disabled : s.tintedText;
     return SizedBox(
         height: Design.compactControlHeight,
         child: LiquidPress(
@@ -294,23 +274,17 @@ class DesignSmallAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final enabled = onPressed != null;
-    final color =
-        enabled ? (s.liquidGlass ? s.tintedText : s.accent) : s.disabled;
+    final color = enabled ? s.tintedText : s.disabled;
     final button = OutlinedButton(
         onPressed: onPressed,
         style: s.weakSelectionStyle(false).copyWith(
             foregroundColor: WidgetStatePropertyAll(color),
-            backgroundColor: s.nocturne
-                ? WidgetStatePropertyAll(s.text.withValues(alpha: .04))
-                : s.liquidGlass
-                    ? const WidgetStatePropertyAll(Colors.transparent)
-                    : null,
+            backgroundColor: s.liquidGlass
+                ? const WidgetStatePropertyAll(Colors.transparent)
+                : WidgetStatePropertyAll(s.controlSurface),
             side: s.liquidGlass
                 ? const WidgetStatePropertyAll(BorderSide.none)
-                : s.nocturne
-                    ? WidgetStatePropertyAll(
-                        BorderSide(color: s.text.withValues(alpha: .12)))
-                    : null,
+                : WidgetStatePropertyAll(BorderSide(color: s.controlBorder)),
             padding: const WidgetStatePropertyAll(
                 EdgeInsets.symmetric(horizontal: 12)),
             minimumSize: const WidgetStatePropertyAll(Size.zero),
@@ -361,18 +335,45 @@ class DesignSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final enabled = onChanged != null;
-    // 圆点一律白色部件 + 投影，避免浅色模式下落成正文深色或暗夜开态变成深色黑洞。
-    const knob = Colors.white;
+    final Color knob = s.nocturne && !value && s.dark
+        ? const Color(0x9EFFFFFF)
+        : Colors.white;
     final trackRadius = Design.dz(Design.switchHeight / 2);
     final radius = BorderRadius.circular(trackRadius);
     final BoxDecoration trackDecoration;
     if (s.nocturne) {
+      final onGradient = s.dark
+          ? LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                s.accent.withValues(alpha: .36),
+                s.accent.withValues(alpha: .20),
+              ],
+            )
+          : LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.lerp(s.accent, s.tintedText, .22)!,
+                s.tintedText,
+              ],
+            );
       trackDecoration = BoxDecoration(
-          gradient: value ? s.accentFill : null,
-          color: value ? null : s.text.withValues(alpha: .12),
-          border: value
+          gradient: value ? onGradient : null,
+          color: value
               ? null
-              : Border.all(color: s.text.withValues(alpha: .10)),
+              : (s.dark ? const Color(0x14FFFFFF) : const Color(0x140F1E30)),
+          border: value
+              ? Border.all(
+                  color: s.dark
+                      ? s.accent.withValues(alpha: .82)
+                      : s.tintedText.withValues(alpha: .42),
+                  width: 1.2)
+              : Border.all(
+                  color: s.dark
+                      ? const Color(0x29FFFFFF)
+                      : const Color(0x280F1E30)),
           borderRadius: radius);
     } else if (s.liquidGlass) {
       trackDecoration = BoxDecoration(
@@ -675,14 +676,11 @@ class DesignCardActionButton extends StatelessWidget {
         minimumSize: Size.zero,
         padding: padding,
         textStyle: textStyle,
-        backgroundColor: s.liquidGlass
-            ? Colors.transparent
-            : (s.nocturne ? s.text.withValues(alpha: .05) : null),
+        backgroundColor:
+            s.liquidGlass ? Colors.transparent : s.controlSurface,
         side: s.liquidGlass
             ? BorderSide.none
-            : (s.nocturne
-                ? BorderSide(color: s.text.withValues(alpha: .12))
-                : null),
+            : BorderSide(color: s.controlBorder),
       ),
       child: child,
     );
@@ -861,14 +859,11 @@ class SettingRow extends StatelessWidget {
           padding: EdgeInsets.only(bottom: Design.dz(6)),
           child: LiquidPress(enabled: onTap != null, child: box));
     }
-    final dividerColor = s.nocturne
-        ? s.text.withValues(alpha: .055)
-        : s.edge.withValues(alpha: s.liquidGlass ? .45 : .7);
     final withLine = divider
-        ? DecoratedBox(
-            decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: dividerColor))),
-            child: row)
+        ? Stack(
+            alignment: Alignment.bottomCenter,
+            children: [row, const SettingsDivider()],
+          )
         : row;
     if (onTap == null) return withLine;
     return InkWell(onTap: onTap, child: withLine);

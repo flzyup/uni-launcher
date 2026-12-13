@@ -50,11 +50,21 @@ class WallpaperPreset {
   final String id, name;
   final String? asset;
   final bool? dark;
-  const WallpaperPreset(this.id, this.name, [this.asset, this.dark]);
+  final bool dynamic;
+  const WallpaperPreset(this.id, this.name,
+      [this.asset, this.dark, this.dynamic = false]);
 }
 
 const wallpaperPresets = <WallpaperPreset>[
-  WallpaperPreset('gradient', '主题渐变'),
+  // 动态壁纸排在壁纸库最前，静态预设居中，主题渐变紧邻本地图片之前。
+  WallpaperPreset('live_solaris', '领克星澜', null, true, true),
+  WallpaperPreset('live_horizon', '极境流缎', null, true, true),
+  WallpaperPreset('live_prism_tide', '晨汐折光', null, false, true),
+  WallpaperPreset('live_aurora', '丝绸极光', null, true, true),
+  WallpaperPreset('live_alpine', '叠峰晨雾', null, false, true),
+  WallpaperPreset('live_prism', '流体琉璃', null, false, true),
+  WallpaperPreset('live_starrails', '极夜星轨', null, true, true),
+  WallpaperPreset('live_velvet', '丝绒鎏金', null, true, true),
   WallpaperPreset(
       'coastal', '海岸晨雾', 'assets/wallpapers/coastal-mist.jpg', false),
   WallpaperPreset(
@@ -73,11 +83,21 @@ const wallpaperPresets = <WallpaperPreset>[
       'nebula', '深空星云', 'assets/wallpapers/deep-nebula.jpg', true),
   WallpaperPreset(
       'alpine', '雪山晴岚', 'assets/wallpapers/alpine-sunlight.jpg', false),
+  WallpaperPreset('gradient', '主题渐变'),
 ];
 
 class Appearance {
   static const themeStyles = ['classic', 'blueGlass', 'nocturne'];
-  static const spectrumStyles = ['bars', 'segments', 'mirror', 'outline'];
+  static const spectrumStyles = [
+    'bars',
+    'segments',
+    'mirror',
+    'outline',
+    'needles',
+    'dots',
+    'ribbon',
+    'wave',
+  ];
   static const wallpaperTransitions = ['fade', 'zoom', 'slide', 'reveal'];
   static const wallpaperTransitionLabels = <String, String>{
     'fade': '淡入淡出',
@@ -91,7 +111,10 @@ class Appearance {
   }
   static const dockSizes = ['small', 'medium', 'large', 'extraLarge'];
   static const dockLayouts = ['full', 'floating'];
+  /// 出厂轮播池。第一张跟随液态玻璃的默认壁纸（极夜星轨）；
+  /// 换到暗夜 / 经典且池子仍是出厂内容时，由 [withThemeStyle] 换成对应壁纸。
   static const defaultDarkWallpapers = <String>[
+    'live_starrails',
     'graphite',
     'neon',
     'terrain',
@@ -99,6 +122,22 @@ class Appearance {
     'cyber',
     'nebula',
   ];
+
+  /// 三套主题的出厂壁纸：液态玻璃 → 极夜星轨，暗夜 → 极境流缎，经典 → 丝绒鎏金。
+  static const themeWallpaperDefaults = <String, String>{
+    'blueGlass': 'live_starrails',
+    'nocturne': 'live_horizon',
+    'classic': 'live_velvet',
+  };
+
+  static const themePairedWallpaperIds = <String>{
+    'live_starrails',
+    'live_horizon',
+    'live_velvet',
+  };
+
+  static String defaultWallpaperForTheme(String themeStyle) =>
+      themeWallpaperDefaults[themeStyle] ?? 'live_starrails';
   static const defaultHomePages = ['minusOne', 'main'];
   static const int bootPageDefault = -3;
   static const int bootPageMinusOne = -2;
@@ -125,10 +164,14 @@ class Appearance {
       nightWallpaperPath;
   final String dockSize;
   final String dockLayout;
+  final bool dockBackground;
   final double radius;
   final double? wallpaperLuminance;
   final double? nightWallpaperLuminance;
   final bool glass;
+  /// 液态玻璃主题下的「动态高光」：开启动态壁纸时随底层光感缓慢呼吸微移，
+  /// 并响应桌面划屏与点击微移边缘高光；静态壁纸空闲时保持 0fps 休眠。
+  final bool liquidOpticsMotion;
   final bool wallpaperOverlay;
   final bool dualWallpaper;
   final bool wallpaperCarousel;
@@ -147,11 +190,47 @@ class Appearance {
   }
   final bool dockMusicProgressBackground;
 
-  /// 底栏音乐的「烟雾流体」进度：shader 画的三层刀口 + 拖影。
+  /// 底栏音乐进度条的显示样式。
   ///
-  /// 以前它跟着皮肤走（只有暗夜用），没有开关。现在单独一颗：想关掉省那点帧
-  /// 或者嫌它花，直接关；关掉后回落到原来那条细渐变进度。
+  /// `'auto'` 表示未人工指定，按当前主题自动套用默认样式（液态玻璃 → 液态弯月，
+  /// 暗夜 → 暗夜流体，经典 → 经典流光）；用户一旦显式选择任意样式，切换主题不再覆盖。
+  static const List<String> dockMusicProgressStyles = [
+    'auto',
+    'meniscusLens',
+    'causticSilk',
+    'crystalBevel',
+    'fluid',
+    'prismWave',
+    'gradient',
+  ];
+
+  static const List<(String id, String shortLabel, String fullLabel)>
+      dockMusicProgressStyleOptions = [
+    ('meniscusLens', '液态弯月', '液态弯月'),
+    ('causticSilk', '水纹焦散', '水纹焦散'),
+    ('crystalBevel', '水晶光导', '水晶光导'),
+    ('fluid', '暗夜流体', '暗夜流体'),
+    ('prismWave', '棱镜水波', '棱镜水波'),
+    ('gradient', '经典流光', '经典流光'),
+  ];
+
+  static String defaultDockMusicProgressStyleForTheme(String themeStyle) =>
+      switch (themeStyle) {
+        'blueGlass' => 'meniscusLens',
+        'nocturne' => 'fluid',
+        _ => 'gradient',
+      };
+
+  static String dockMusicProgressStyleLabel(String styleId, {bool short = false}) {
+    for (final (id, shortLabel, fullLabel) in dockMusicProgressStyleOptions) {
+      if (id == styleId) return short ? shortLabel : fullLabel;
+    }
+    return short ? '液态弯月' : '液态弯月';
+  }
+
+  /// 底栏音乐的「烟雾流体」进度（兼容旧配置的布尔值；新配置统一由 [dockMusicProgressStyle] 控制）。
   final bool dockMusicFluid;
+  final String dockMusicProgressStyle;
   final bool dockMusicVisual;
   /// 底栏音乐工具条是否显示歌词行（默认关闭：关闭时歌曲信息区上行显示歌名、下行显示歌手）。
   final bool dockMusicLyrics;
@@ -186,9 +265,11 @@ class Appearance {
       this.custom = '#38A4A0',
       this.radius = 24,
       this.glass = true,
+      this.liquidOpticsMotion = true,
       this.wallpaperOverlay = false,
       this.dockMusicProgressBackground = true,
       this.dockMusicFluid = true,
+      this.dockMusicProgressStyle = 'auto',
       // 底栏音乐条的频谱与歌词默认关闭（用户 2026-12-11）：
       // 默认只留封面、歌名/歌手跑马灯与播放控制。
       this.dockMusicVisual = false,
@@ -202,19 +283,20 @@ class Appearance {
       this.minusOneGuideSeen = false,
       this.pageTransition = 'slide',
       this.spectrumStyle = 'segments',
-      this.wallpaper = 'graphite',
+      this.wallpaper = 'live_starrails',
       this.wallpaperPath = '',
       this.dualWallpaper = false,
-      this.nightWallpaper = 'graphite',
+      this.nightWallpaper = 'live_starrails',
       this.nightWallpaperPath = '',
       this.nightWallpaperLuminance,
       this.wallpaperCarousel = true,
       this.wallpaperCarouselMinutes = 1,
       this.wallpaperCarouselSeconds = 30,
-      this.wallpaperTransition = 'fade',
+      this.wallpaperTransition = 'zoom',
       this.carouselWallpapers = defaultDarkWallpapers,
       this.dockSize = 'large',
       this.dockLayout = 'floating',
+      this.dockBackground = false,
       this.wallpaperLuminance});
   static List<String> normalizeDockShortcutApps(Object? raw) {
     if (raw is! List) return const [];
@@ -277,6 +359,9 @@ class Appearance {
             ? (json['radius'] as num).toDouble().clamp(0, 40)
             : 28,
         glass: json['glass'] == true,
+        liquidOpticsMotion: json['liquidOpticsMotion'] is bool
+            ? json['liquidOpticsMotion'] as bool
+            : true,
         wallpaperOverlay: json['wallpaperOverlay'] == true,
         dockMusicProgressBackground: json['dockMusicProgressBackground'] is bool
             ? json['dockMusicProgressBackground'] as bool
@@ -284,6 +369,10 @@ class Appearance {
         dockMusicFluid: json['dockMusicFluid'] is bool
             ? json['dockMusicFluid'] as bool
             : true,
+        dockMusicProgressStyle:
+            dockMusicProgressStyles.contains(json['dockMusicProgressStyle'])
+                ? json['dockMusicProgressStyle'] as String
+                : 'auto',
         dockMusicVisual: json['dockMusicVisual'] is bool
             ? json['dockMusicVisual'] as bool
             : false,
@@ -341,7 +430,10 @@ class Appearance {
         carouselWallpapers: json['carouselWallpapers'] is List
             ? (json['carouselWallpapers'] as List)
                 .whereType<String>()
-                .where((item) => item.isNotEmpty && item.length <= 1024)
+                .where((item) =>
+                    item.isNotEmpty &&
+                    item != 'live_contour' &&
+                    item.length <= 1024)
                 .take(24)
                 .toList(growable: false)
             : const [],
@@ -350,6 +442,7 @@ class Appearance {
         dockLayout: dockLayouts.contains(json['dockLayout'])
             ? json['dockLayout'] as String
             : 'floating',
+        dockBackground: json['dockBackground'] == true,
         wallpaperLuminance: json['wallpaperLuminance'] is num
             ? (json['wallpaperLuminance'] as num).toDouble().clamp(0, 1)
             : null,
@@ -362,9 +455,11 @@ class Appearance {
           String? custom,
           double? radius,
           bool? glass,
+          bool? liquidOpticsMotion,
           bool? wallpaperOverlay,
           bool? dockMusicProgressBackground,
           bool? dockMusicFluid,
+          String? dockMusicProgressStyle,
           bool? dockMusicVisual,
           bool? dockMusicLyrics,
           List<String>? dockShortcutApps,
@@ -385,6 +480,7 @@ class Appearance {
           List<String>? carouselWallpapers,
           String? dockSize,
           String? dockLayout,
+          bool? dockBackground,
           int? bootPage,
           bool? minusOneEnabled,
           String? defaultHomePage,
@@ -398,10 +494,15 @@ class Appearance {
           custom: custom ?? this.custom,
           radius: (radius ?? this.radius).clamp(0, 40),
           glass: glass ?? this.glass,
+          liquidOpticsMotion: liquidOpticsMotion ?? this.liquidOpticsMotion,
           wallpaperOverlay: wallpaperOverlay ?? this.wallpaperOverlay,
           dockMusicProgressBackground:
               dockMusicProgressBackground ?? this.dockMusicProgressBackground,
           dockMusicFluid: dockMusicFluid ?? this.dockMusicFluid,
+          dockMusicProgressStyle:
+              dockMusicProgressStyles.contains(dockMusicProgressStyle)
+                  ? dockMusicProgressStyle!
+                  : this.dockMusicProgressStyle,
           dockMusicVisual: dockMusicVisual ?? this.dockMusicVisual,
           dockMusicLyrics: dockMusicLyrics ?? this.dockMusicLyrics,
           dockShortcutApps: dockShortcutApps != null
@@ -442,6 +543,7 @@ class Appearance {
           dockSize: dockSizes.contains(dockSize) ? dockSize! : this.dockSize,
           dockLayout:
               dockLayouts.contains(dockLayout) ? dockLayout! : this.dockLayout,
+          dockBackground: dockBackground ?? this.dockBackground,
           wallpaperLuminance: wallpaperLuminance ?? this.wallpaperLuminance);
   Map<String, dynamic> toJson() => {
         'desktopName': desktopName,
@@ -451,9 +553,12 @@ class Appearance {
         'custom': custom,
         'radius': radius.round(),
         'glass': glass,
+        if (!liquidOpticsMotion) 'liquidOpticsMotion': false,
         'wallpaperOverlay': wallpaperOverlay,
         'dockMusicProgressBackground': dockMusicProgressBackground,
         'dockMusicFluid': dockMusicFluid,
+        if (dockMusicProgressStyle != 'auto')
+          'dockMusicProgressStyle': dockMusicProgressStyle,
         'dockMusicVisual': dockMusicVisual,
         'dockMusicLyrics': dockMusicLyrics,
         if (dockShortcutApps.isNotEmpty) 'dockShortcutApps': dockShortcutApps,
@@ -468,6 +573,7 @@ class Appearance {
         'wallpaper': wallpaper,
         'dockSize': dockSize,
         'dockLayout': dockLayout,
+        if (dockBackground) 'dockBackground': true,
         if (wallpaperPath.isNotEmpty) 'wallpaperPath': wallpaperPath,
         if (wallpaperLuminance != null)
           'wallpaperLuminance': wallpaperLuminance,
@@ -487,6 +593,48 @@ class Appearance {
         if (carouselWallpapers.isNotEmpty)
           'carouselWallpapers': carouselWallpapers,
       };
+
+  /// 切换主题样式。当前壁纸（以及夜间槽、出厂轮播池的首张）若仍是某一套
+  /// 主题的出厂壁纸，就换成新主题的搭配；用户另选过的壁纸保持不动。
+  Appearance withThemeStyle(String themeStyle) {
+    final style =
+        themeStyles.contains(themeStyle) ? themeStyle : this.themeStyle;
+    final paired = defaultWallpaperForTheme(style);
+    final pool = _isFactoryCarouselPool(carouselWallpapers)
+        ? <String>[paired, ...defaultDarkWallpapers.skip(1)]
+        : carouselWallpapers;
+    return copyWith(
+      themeStyle: style,
+      wallpaper:
+          themePairedWallpaperIds.contains(wallpaper) ? paired : wallpaper,
+      nightWallpaper: themePairedWallpaperIds.contains(nightWallpaper)
+          ? paired
+          : nightWallpaper,
+      carouselWallpapers: pool,
+    );
+  }
+
+  static bool _isFactoryCarouselPool(List<String> pool) {
+    if (pool.length != defaultDarkWallpapers.length) return false;
+    if (!themePairedWallpaperIds.contains(pool.first)) return false;
+    for (var i = 1; i < pool.length; i++) {
+      if (pool[i] != defaultDarkWallpapers[i]) return false;
+    }
+    return true;
+  }
+
+  bool get dockMusicProgressStyleIsAuto => dockMusicProgressStyle == 'auto';
+
+  String get effectiveDockMusicProgressStyle {
+    if (dockMusicProgressStyle != 'auto' &&
+        dockMusicProgressStyles.contains(dockMusicProgressStyle)) {
+      return dockMusicProgressStyle;
+    }
+    if (!dockMusicFluid && themeStyle == 'nocturne') {
+      return 'gradient';
+    }
+    return defaultDockMusicProgressStyleForTheme(themeStyle);
+  }
 
   WallpaperPreset? get wallpaperPreset => presetById(wallpaper);
 

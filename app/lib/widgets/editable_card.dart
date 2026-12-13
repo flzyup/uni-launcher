@@ -55,10 +55,16 @@ class _EditableCardState extends State<EditableCard> {
         card = widget.card;
     return GestureDetector(
         onLongPressStart: (d) => start(false, d.globalPosition),
-        child: GlassSurface(
+        child: LiquidPress(
+            enabled: !c.editing && s.liquidOpticsMotion,
+            borderRadius: BorderRadius.circular(s.radius),
+            scaleAmount: .012,
+            child: GlassSurface(
             padding: EdgeInsets.zero,
             // 只有桌面卡片要卡底压暗带；面板、弹窗、设置块不要。
             card: true,
+            // 音乐卡里的频谱叠在玻璃上。实时采样会让整屏跟着音柱闪。
+            sampleBackdrop: card.type != 'music',
             glow: s.cardGlow(card.type),
             borderColor: c.editing ? s.accent.withValues(alpha: .72) : null,
             child: Stack(children: [
@@ -152,7 +158,7 @@ class _EditableCardState extends State<EditableCard> {
                                             : s.text.withValues(
                                                 alpha: .85))))))),
               ]
-            ])));
+            ]))));
   }
 }
 

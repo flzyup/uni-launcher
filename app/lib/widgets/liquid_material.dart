@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../theme/liquid_backdrop.dart';
 import '../theme/launcher_theme.dart';
+import '../theme/wallpaper_brightness.dart';
 import 'dock_window_scope.dart';
 import 'liquid_press.dart';
 
@@ -31,17 +32,39 @@ class LiquidReveal extends InheritedWidget {
       opacity != oldWidget.opacity;
 }
 
+/// Publishes shared, zero-rebuild light modulation sources (dynamic-wallpaper
+/// ambient shimmer phase + desktop swipe progress) to [LiquidMaterial].
+class LiquidOpticsScope extends InheritedWidget {
+  final ValueListenable<double>? ambientPhase;
+  final ValueListenable<double>? pagePosition;
+  const LiquidOpticsScope(
+      {super.key,
+      this.ambientPhase,
+      this.pagePosition,
+      required super.child});
+
+  static LiquidOpticsScope? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<LiquidOpticsScope>();
+
+  @override
+  bool updateShouldNotify(LiquidOpticsScope oldWidget) =>
+      ambientPhase != oldWidget.ambientPhase ||
+      pagePosition != oldWidget.pagePosition;
+}
+
 class LiquidMaterial extends StatefulWidget {
   final Widget child;
   final BorderRadius radius;
-  final bool sheet, content, shadow;
+  final bool sheet, content, shadow, sampleBackdrop, dock;
   const LiquidMaterial(
       {super.key,
       required this.child,
       required this.radius,
       this.sheet = false,
       this.content = false,
-      this.shadow = true});
+      this.shadow = true,
+      this.sampleBackdrop = true,
+      this.dock = false});
   @override
   State<LiquidMaterial> createState() => _LiquidMaterialState();
 }
@@ -54,6 +77,27 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
   static final Map<String, ui.ImageFilter> _sharedBackdropFilters = {};
   ui.FragmentShader? _shader;
   bool _shaderRequested = false;
+  ValueListenable<double>? _cachedAmbient;
+  ValueListenable<double>? _cachedPagePos;
+  Listenable? _cachedOpticsRepaint;
+
+  Listenable? _opticsRepaintFor(
+      ValueListenable<double>? ambient, ValueListenable<double>? pagePos) {
+    if (identical(ambient, _cachedAmbient) &&
+        identical(pagePos, _cachedPagePos)) {
+      return _cachedOpticsRepaint;
+    }
+    _cachedAmbient = ambient;
+    _cachedPagePos = pagePos;
+    if (ambient == null && pagePos == null) {
+      _cachedOpticsRepaint = null;
+    } else if (ambient != null && pagePos != null) {
+      _cachedOpticsRepaint = Listenable.merge([ambient, pagePos]);
+    } else {
+      _cachedOpticsRepaint = ambient ?? pagePos;
+    }
+    return _cachedOpticsRepaint;
+  }
 
   /// Reuse the composed backdrop filter across rebuilds and across cards in the
   /// same BackdropGroup. Rebuilding it on every tick or quality flip makes Skia
@@ -133,17 +177,30 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final isControl = !widget.sheet && !widget.content;
+    final isControl = !widget.sheet && !widget.content && !widget.dock;
     final nested = !widget.content &&
         context.dependOnInheritedWidgetOfExactType<_LiquidDepth>() != null;
     final interaction = LiquidInteraction.of(context);
     final reveal = LiquidReveal.of(context);
     final hasBackdrop = DockWindowScope.of(context)?.hasBackdrop ?? true;
     final amount = interaction.amount.clamp(0.0, 1.0);
-    final blur = s.glass && !nested && (hasBackdrop || widget.sheet);
+    // 实时玻璃默认走降级：滤镜留在树上，但 samplesBackdrop 为假，
+    // 不推 BackdropFilterLayer。频谱 20Hz 重绘因此不会让 Adreno 530
+    // 把整屏背景重新采样。音乐卡还能再关掉 sampleBackdrop，连这层
+    // 挂起的滤镜也不建。
+    final blur = widget.sampleBackdrop &&
+        s.glass &&
+        !nested &&
+        (hasBackdrop || widget.sheet);
     // Keep the same filter object and render layer across quality transitions.
     // BackdropFilter.enabled below suspends the costly backdrop read when the
     // 820A is degraded without replacing the card's glass fill or layer tree.
+    // 采样一停，滤镜连同它对背景的压暗一起消失，可读性由 GlassVeil 的
+    // 遮罩补回来：浮层背后是桌面内容，按最坏情况压；卡片和按钮只看
+    // 自己位置上壁纸的亮度，暗处保持全透。
+    final samples = blur && s.samplesBackdrop && hasBackdrop;
+    final veil =
+        !widget.dock && s.liquidGlass && s.glass && !nested && !samples;
     final isAndroid = defaultTargetPlatform == TargetPlatform.android;
     final sigma = isAndroid
         ? (widget.sheet ? 14.0 : 8.0)
@@ -174,20 +231,21 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
         !widget.sheet &&
         shader == null &&
         BackdropGroup.of(context) != null;
-    // Floating sheets/menus (UNI menu, dialogs, All Apps) need a genuine frosted
-    // glass veil so they read cleanly over busy desktop content, and remain
-    // frosted even inside an overlay window with no cross-window backdrop.
-    final List<Color> sheetFrostedColors = !hasBackdrop
+    // Floating sheets/menus (UNI menu, dialogs, All Apps) must read cleanly
+    // over busy desktop content. With live glass off or backdrop sampling
+    // suppressed (e.g. spectrum-heavy sheets), fall back to opaque frost so
+    // underlying content never bleeds through.
+    final List<Color> sheetFrostedColors = (!s.glass || !widget.sampleBackdrop)
         ? (s.dark
             ? const [
-                Color(0xE6182636),
-                Color(0xDC121D2B),
-                Color(0xE00D1622),
+                Color(0xF0182636),
+                Color(0xEA121D2B),
+                Color(0xEE0D1622),
               ]
             : const [
-                Color(0xF0F1F7FD),
-                Color(0xE6E4EEF8),
-                Color(0xEAD8E5F2),
+                Color(0xF5F1F7FD),
+                Color(0xF0E4EEF8),
+                Color(0xF2D8E5F2),
               ])
         : (s.dark
             ? const [
@@ -200,89 +258,187 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
                 Color(0x94E6F0F9),
                 Color(0x9EDCE8F4),
               ]);
+    // 底栏在「底栏背景」开启时始终使用通透的液态玻璃色阶（不论实时玻璃是否开启），
+    // 确保动态与照片壁纸能透过底栏清晰显现，仅靠顶部弯月折射与亮边形成悬浮界限。
+    final List<Color> dockFrostedColors = s.dark
+        ? (s.glass
+            ? const [
+                Color(0x66162333),
+                Color(0x52101B29),
+                Color(0x5E0C1520),
+              ]
+            : const [
+                Color(0x88182636),
+                Color(0x76121D2B),
+                Color(0x800D1622),
+              ])
+        : (s.glass
+            ? const [
+                Color(0x7CF2F8FE),
+                Color(0x68E6F0F9),
+                Color(0x72DCE8F4),
+              ]
+            : const [
+                Color(0x96F1F7FD),
+                Color(0x84E4EEF8),
+                Color(0x8CD8E5F2),
+              ]);
     // Panels and cards preserve live backdrop sampling; interactive controls
     // carry a tactile Apple Liquid Glass frosted capsule body so normal-state
     // buttons stay clearly legible in both dark and light appearances.
+    final List<Color> bodyColors = widget.dock
+        ? dockFrostedColors
+        : widget.sheet && !nested
+            ? sheetFrostedColors
+            : s.liquidFill(
+                nested: nested,
+                sheet: widget.sheet,
+                content: widget.content);
+    final bool radialCardSheen = widget.content && !widget.dock && !widget.sheet;
+    final Gradient bodyGradient = isControl
+        ? LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: s.dark
+                ? [
+                    Colors.white.withValues(alpha: .135 + amount * .05),
+                    Colors.white.withValues(alpha: .065 + amount * .03),
+                  ]
+                : [
+                    Colors.white.withValues(alpha: .64 + amount * .10),
+                    Color.alphaBlend(
+                        const Color(0x0F0E2238),
+                        Colors.white.withValues(alpha: .38 + amount * .06)),
+                  ])
+        : (radialCardSheen
+            ? RadialGradient(
+                center: const Alignment(-0.88, -1.0),
+                radius: 1.15,
+                colors: bodyColors,
+                stops: const [0.0, 0.45, 1.0],
+              )
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: bodyColors,
+                stops: const [0, .46, 1]));
     final fill = DecoratedBox(
         decoration: BoxDecoration(
             borderRadius: widget.radius,
-            gradient: isControl
-                ? LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: s.dark
-                        ? [
-                            Colors.white.withValues(alpha: .135 + amount * .05),
-                            Colors.white.withValues(alpha: .065 + amount * .03),
-                          ]
-                        : [
-                            Colors.white.withValues(alpha: .64 + amount * .10),
-                            Color.alphaBlend(
-                                const Color(0x0F0E2238),
-                                Colors.white
-                                    .withValues(alpha: .38 + amount * .06)),
-                          ])
-                : LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: widget.sheet && !nested
-                        ? sheetFrostedColors
-                        : s.liquidFill(
-                            nested: nested,
-                            sheet: widget.sheet,
-                            content: widget.content),
-                    stops: const [0, .46, 1])));
+            gradient: bodyGradient));
+    final backdrop = blur
+        ? (useGroupedBackdrop
+            ? BackdropFilter.grouped(
+                key: const ValueKey('liquid-live-backdrop'),
+                filter: filter,
+                enabled: s.samplesBackdrop,
+                child: fill)
+            : BackdropFilter(
+                key: const ValueKey('liquid-live-backdrop'),
+                filter: filter,
+                enabled: s.samplesBackdrop,
+                child: fill))
+        : fill;
+    // 模糊层和前景各裁一次。频谱在前景里持续重绘，和 BackdropFilter 共用
+    // 一个 Clip 时，Adreno 530 会把整屏背景重新采样并闪一帧。
     final surface = Stack(fit: StackFit.passthrough, children: [
-      Positioned.fill(
-          child: blur
-              ? (useGroupedBackdrop
-                  ? BackdropFilter.grouped(
-                      key: const ValueKey('liquid-live-backdrop'),
-                      filter: filter,
-                      enabled: !s.lowPower,
-                      child: fill)
-                  : BackdropFilter(
-                      key: const ValueKey('liquid-live-backdrop'),
-                      filter: filter,
-                      enabled: !s.lowPower,
-                      child: fill))
-              : fill),
-      _LiquidDepth(
-          // Keep the content's repaints (lyrics, spectrum, media ticks) out of
-          // the backdrop pass. Re-evaluating the blur for every child frame is
-          // both expensive on 820A and a common source of sampling garbage.
-          child: RepaintBoundary(
-              child: !nested && reveal != null
-                  ? FadeTransition(opacity: reveal, child: widget.child)
-                  : widget.child)),
-      if (!nested || widget.sheet || isControl || amount > 0)
+      if (veil)
         Positioned.fill(
             child: IgnorePointer(
-                child: CustomPaint(
-                    painter: LiquidOpticsPainter(
+                child: ClipRRect(
+                    borderRadius: widget.radius,
+                    child: GlassVeil(
+                        style: s,
                         radius: widget.radius,
-                        dark: s.dark,
-                        amount: amount,
-                        point: interaction.point,
-                        control: isControl,
-                        quiet: widget.content,
-                        rimScale: nested && widget.sheet ? .62 : 1)))),
+                        adaptive: !widget.sheet,
+                        scope: WallpaperBrightnessScope.of(context))))),
+      Positioned.fill(
+          child: IgnorePointer(
+              child: ClipRRect(borderRadius: widget.radius, child: backdrop))),
+      ClipRRect(
+          borderRadius: widget.radius,
+          child: Stack(fit: StackFit.passthrough, children: [
+            _LiquidDepth(
+                // Keep the content's repaints (lyrics, spectrum, media ticks) out of
+                // the backdrop pass. Re-evaluating the blur for every child frame is
+                // both expensive on 820A and a common source of sampling garbage.
+                child: RepaintBoundary(
+                    child: !nested && reveal != null
+                        ? FadeTransition(opacity: reveal, child: widget.child)
+                        : widget.child)),
+            if (!nested || widget.sheet || isControl || amount > 0)
+              Builder(builder: (context) {
+                final motionActive = s.liquidGlass &&
+                    s.liquidOpticsMotion &&
+                    !nested &&
+                    !widget.sheet &&
+                    !widget.dock &&
+                    !MediaQuery.disableAnimationsOf(context);
+                final opticsScope =
+                    motionActive ? LiquidOpticsScope.of(context) : null;
+                final ambient = motionActive ? opticsScope?.ambientPhase : null;
+                final pagePos = motionActive ? opticsScope?.pagePosition : null;
+                return Positioned.fill(
+                    child: IgnorePointer(
+                        child: CustomPaint(
+                            painter: LiquidOpticsPainter(
+                                radius: widget.radius,
+                                dark: s.dark,
+                                amount: amount,
+                                point: interaction.point,
+                                control: isControl,
+                                quiet: widget.content,
+                                fullBleed: widget.dock &&
+                                    widget.radius == BorderRadius.zero,
+                                rimScale: nested && widget.sheet ? .62 : 1,
+                                motionEnabled: s.liquidOpticsMotion,
+                                ambientPhase: ambient,
+                                pagePosition: pagePos,
+                                repaint: _opticsRepaintFor(ambient, pagePos)))));
+              }),
+          ])),
     ]);
-    return DecoratedBox(
-        decoration: BoxDecoration(
-            borderRadius: widget.radius,
-            boxShadow: widget.shadow && !nested
-                ? [
-                    BoxShadow(
-                        color:
-                            Colors.black.withValues(alpha: s.dark ? .24 : .10),
-                        blurRadius: 18,
-                        offset: const Offset(0, 6),
-                        spreadRadius: -3)
-                  ]
-                : null),
-        child: ClipRRect(borderRadius: widget.radius, child: surface));
+    if (!widget.shadow || nested) return surface;
+    return CustomPaint(
+        painter: _LiquidOuterShadowPainter(
+            radius: widget.radius, dark: s.dark),
+        child: surface);
   }
+}
+
+/// Outer-only drop shadow that clips out the translucent glass interior so
+/// shadow paint never bleeds through and stains the card grey/dark.
+class _LiquidOuterShadowPainter extends CustomPainter {
+  final BorderRadius radius;
+  final bool dark;
+  const _LiquidOuterShadowPainter({required this.radius, required this.dark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    final cardRRect = radius.toRRect(rect);
+    final shadowRRect =
+        radius.toRRect(rect.shift(const Offset(3, 7)).deflate(1.5));
+    final cutout = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect.inflate(36))
+      ..addRRect(cardRRect);
+    canvas.save();
+    canvas.clipPath(cutout);
+    canvas.drawRRect(
+        shadowRRect,
+        Paint()
+          ..color = dark
+              ? Colors.black.withValues(alpha: .30)
+              : const Color(0xFF0F243C).withValues(alpha: .105)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9));
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidOuterShadowPainter old) =>
+      old.radius != radius || old.dark != dark;
 }
 
 /// Apple Liquid Glass specular optics:
@@ -295,24 +451,30 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
 ///   on light glass so normal-state buttons and capsules stay unmistakable.
 class LiquidOpticsPainter extends CustomPainter {
   final BorderRadius radius;
-  final bool dark, quiet, control;
+  final bool dark, quiet, control, fullBleed, motionEnabled;
   final double amount;
   final double rimScale;
   final Offset point;
-  const LiquidOpticsPainter(
+  final ValueListenable<double>? ambientPhase;
+  final ValueListenable<double>? pagePosition;
+  LiquidOpticsPainter(
       {required this.radius,
       required this.dark,
       required this.amount,
       required this.point,
       this.control = false,
       this.quiet = false,
-      this.rimScale = 1});
+      this.fullBleed = false,
+      this.rimScale = 1,
+      this.motionEnabled = true,
+      this.ambientPhase,
+      this.pagePosition,
+      super.repaint});
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
-    final fullBleedBar = radius == BorderRadius.zero;
-    if (fullBleedBar) {
+    if (fullBleed) {
       // Full-width docked bar: clean overhead glass horizon along the top edge
       // rather than vertical white lines down the left/right screen edges.
       final topAlpha = (dark ? .34 : .72) * rimScale;
@@ -345,95 +507,69 @@ class LiquidOpticsPainter extends CustomPainter {
       return;
     }
 
-    const ambientBegin = Alignment(-.12, -1.0);
-    const ambientEnd = Alignment(.12, 1.0);
-    final touchBegin = Alignment(point.dx * 2 - 1, point.dy * 2 - 1);
-    final lightBegin = Alignment.lerp(ambientBegin, touchBegin, amount * .58)!;
-    final lightEnd = Alignment.lerp(
-        ambientEnd, Alignment(-touchBegin.x, -touchBegin.y), amount * .58)!;
-    final strength = (quiet ? .62 : 1.0) * rimScale;
+    // Radial key light tightly anchored at top-left (~6% width, 0% height)
+    // so wide landscape cards (3:1) never brighten their lower-left edge or
+    // bottom-left corner; dynamic wallpapers add a gentle ambient shimmer,
+    // swipes glide the crest along the top bezel, and touch bends toward finger.
+    final double touchFactor = motionEnabled ? amount : 0.0;
+    final double phase = (motionEnabled ? ambientPhase?.value : null) ?? 0.0;
+    final double driftWave =
+        ambientPhase != null && motionEnabled ? (0.5 - 0.5 * math.cos(phase * 0.95)) : 0.0;
+    final double driftX = 0.16 * driftWave;
+    final double driftY = 0.035 * driftWave;
+    final double pos = (motionEnabled ? pagePosition?.value : null) ?? 0.0;
+    // Smooth periodic curve: 0 at every settled integer page, peaking at +1.0
+    // halfway through any swipe in either direction (no clamp deadzone or 0.5 jump).
+    final double swipeTravel = pagePosition != null && motionEnabled
+        ? (0.5 - 0.5 * math.cos(pos * 2 * math.pi))
+        : 0.0;
+    final double swipeShiftX = swipeTravel * 0.32;
+    final double swipeShiftY = swipeTravel * 0.04;
+    final double baseX = (0.06 + driftX + swipeShiftX).clamp(0.0, 0.42);
+    final double baseY = (0.0 + driftY + swipeShiftY).clamp(0.0, 0.12);
+    final center = Offset(
+      size.width * (baseX + touchFactor * (point.dx - baseX) * 0.58),
+      size.height * (baseY + touchFactor * (point.dy - baseY) * 0.48),
+    );
+    final rimRadius = math.max(
+      size.height * 0.96,
+      math.min(size.width * 0.48, size.height * 1.15),
+    );
+    final scale = rimScale;
 
-    if (control) {
-      // Outer hairline contour ensures normal-state pills/buttons are clearly
-      // delineated on both bright light glass and dark glass backgrounds.
-      final outer = radius.toRRect(rect.deflate(.5));
-      canvas.drawRRect(
-          outer,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0
-            ..color = dark
-                ? Colors.white.withValues(alpha: .18 + amount * .12)
-                : const Color(0xFF0F243C)
-                    .withValues(alpha: .16 + amount * .06));
-      final specular = radius.toRRect(rect.deflate(dark ? .6 : 1.25));
-      canvas.drawRRect(
-          specular,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0 + amount * .35
-            ..shader =
-                LinearGradient(begin: lightBegin, end: lightEnd, colors: [
-              Colors.white.withValues(
-                  alpha: (dark ? .44 : .88) + amount * (dark ? .22 : .10)),
-              Colors.white.withValues(alpha: dark ? .14 : .34),
-              Colors.white.withValues(alpha: dark ? .10 : .24),
-              Colors.white.withValues(alpha: dark ? .22 : .46),
-            ], stops: const [
-              0,
-              .34,
-              .74,
-              1
-            ]).createShader(rect));
+    final edge = radius.toRRect(rect.deflate(.45));
+    final strokeW = 0.9 + amount * .32;
+    final List<Color> rimColors;
+    if (dark) {
+      final peak = ((control ? .68 : .76) + amount * .18) * scale;
+      rimColors = [
+        Colors.white.withValues(alpha: peak.clamp(0.0, 1.0)),
+        const Color(0xFFD6EEFF).withValues(alpha: .30 * scale),
+        const Color(0xFFBEDEFF).withValues(alpha: .10 * scale),
+        Colors.white.withValues(alpha: .045 * scale),
+      ];
     } else {
-      if (!dark) {
-        canvas.drawRRect(
-            radius.toRRect(rect.deflate(.45)),
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = .9
-              ..color = const Color(0xFF0F243C)
-                  .withValues(alpha: (.11 * strength).clamp(0.0, 1.0)));
-      }
-      final edge = radius.toRRect(rect.deflate(dark ? .55 : 1.05));
-      canvas.drawRRect(
-          edge,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.05 + amount * .45
-            ..shader =
-                LinearGradient(begin: lightBegin, end: lightEnd, colors: [
-              Colors.white.withValues(
-                  alpha: ((dark ? .46 : .82) + amount * .22) * strength),
-              Colors.white.withValues(alpha: (dark ? .16 : .34) * strength),
-              Colors.white.withValues(alpha: (dark ? .10 : .22) * strength),
-              Colors.white.withValues(alpha: (dark ? .21 : .38) * strength),
-            ], stops: const [
-              0,
-              .30,
-              .72,
-              1
-            ]).createShader(rect));
-      // Soft top overhead meniscus gleam hugging the upper rim (never bottom-right).
-      final sheenH = math.min(size.height * .16, 10.0);
-      if (sheenH > 2) {
-        canvas.save();
-        canvas.clipRRect(edge);
-        final band = Rect.fromLTWH(0, 0, size.width, sheenH);
-        canvas.drawRect(
-            band,
-            Paint()
-              ..shader = LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.white
-                        .withValues(alpha: (dark ? .055 : .13) * strength),
-                    Colors.transparent,
-                  ]).createShader(band));
-        canvas.restore();
-      }
+      final peak = (.95 + amount * .05) * scale;
+      rimColors = [
+        Colors.white.withValues(alpha: peak.clamp(0.0, 1.0)),
+        Colors.white.withValues(alpha: .46 * scale),
+        const Color(0xFF0F243C)
+            .withValues(alpha: (control ? .13 : .10) * scale),
+        const Color(0xFF0F243C)
+            .withValues(alpha: (control ? .16 : .13) * scale),
+      ];
     }
+    canvas.drawRRect(
+        edge,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeW
+          ..shader = ui.Gradient.radial(
+            center,
+            rimRadius,
+            rimColors,
+            const [0.0, 0.32, 0.68, 1.0],
+          ));
 
     if (amount > 0) {
       final edge = radius.toRRect(rect.deflate(.6));
@@ -457,5 +593,139 @@ class LiquidOpticsPainter extends CustomPainter {
       old.amount != amount ||
       old.point != point ||
       old.quiet != quiet ||
-      old.rimScale != rimScale;
+      old.fullBleed != fullBleed ||
+      old.rimScale != rimScale ||
+      old.motionEnabled != motionEnabled ||
+      !identical(old.ambientPhase, ambientPhase) ||
+      !identical(old.pagePosition, pagePosition);
+}
+
+/// Scrim that stands in for the suspended backdrop filter. It carries the
+/// material's contrast floor, so the fill above it stays as translucent as
+/// the live glass.
+class GlassVeil extends LeafRenderObjectWidget {
+  final SurfaceStyle style;
+  final BorderRadius radius;
+
+  /// Ask the wallpaper how bright it is under this surface. Off for sheets,
+  /// whose backdrop is unknown desktop content.
+  final bool adaptive;
+  final WallpaperBrightnessScope? scope;
+  const GlassVeil(
+      {required this.style,
+      required this.radius,
+      required this.adaptive,
+      required this.scope});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => RenderGlassVeil(
+      style: style, radius: radius, adaptive: adaptive, scope: scope);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderGlassVeil renderObject) {
+    renderObject
+      ..style = style
+      ..radius = radius
+      ..adaptive = adaptive
+      ..scope = scope;
+  }
+}
+
+class RenderGlassVeil extends RenderBox {
+  RenderGlassVeil(
+      {required SurfaceStyle style,
+      required BorderRadius radius,
+      required bool adaptive,
+      required WallpaperBrightnessScope? scope})
+      : _style = style,
+        _radius = radius,
+        _adaptive = adaptive,
+        _scope = scope;
+
+  SurfaceStyle _style;
+  SurfaceStyle get style => _style;
+  set style(SurfaceStyle value) {
+    if (value == _style) return;
+    _style = value;
+    markNeedsPaint();
+  }
+
+  BorderRadius _radius;
+  BorderRadius get radius => _radius;
+  set radius(BorderRadius value) {
+    if (value == _radius) return;
+    _radius = value;
+    markNeedsPaint();
+  }
+
+  bool _adaptive;
+  bool get adaptive => _adaptive;
+  set adaptive(bool value) {
+    if (value == _adaptive) return;
+    _adaptive = value;
+    markNeedsPaint();
+  }
+
+  WallpaperBrightnessScope? _scope;
+  WallpaperBrightnessScope? get scope => _scope;
+  set scope(WallpaperBrightnessScope? value) {
+    if (identical(value, _scope)) return;
+    _scope = value;
+    markNeedsPaint();
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+  }
+
+  @override
+  bool hitTestSelf(Offset position) => false;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    // The worst backdrop for light ink is white, for dark ink black.
+    final worst = _style.dark ? 1.0 : 0.0;
+    final level = _adaptive
+        ? (_scope?.levelBehind(this, lightInk: _style.dark) ?? worst)
+        : worst;
+    final alpha = _style.stillGlassAlpha(level);
+    if (alpha <= 0) return;
+    final rect = offset & size;
+    final Paint paint;
+    if (!_style.dark && _adaptive) {
+      // Keep bottom-right at the exact contrast floor (`alpha`), while lifting
+      // top-left slightly with luminous pearl-ice light so dark wallpapers under
+      // light mode look like frosted crystal rather than a flat matte grey slab.
+      final hiAlpha = (alpha + .14).clamp(alpha, .76);
+      paint = Paint()
+        ..shader = ui.Gradient.radial(
+          Offset(rect.left + rect.width * .08, rect.top),
+          math.max(rect.width * .78, rect.height * 1.15),
+          [
+            const Color(0xFFF6FAFF).withValues(alpha: hiAlpha),
+            const Color(0xFFEDF5FD).withValues(alpha: (alpha + .04).clamp(alpha, .68)),
+            _style.stillGlassVeil.withValues(alpha: alpha),
+          ],
+          const [0.0, 0.50, 1.0],
+        );
+    } else {
+      paint = Paint()
+        ..color = _style.stillGlassVeil.withValues(alpha: alpha);
+    }
+    if (_radius.topLeft == Radius.zero) {
+      context.canvas.drawRect(rect, paint);
+      return;
+    }
+    context.canvas.drawRRect(
+        RRect.fromRectAndCorners(rect,
+            topLeft: _radius.topLeft,
+            topRight: _radius.topRight,
+            bottomLeft: _radius.bottomLeft,
+            bottomRight: _radius.bottomRight),
+        paint);
+  }
 }

@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'liquid_backdrop.dart';
 import 'launcher_type.dart';
 import 'skin_material.dart';
 import 'technical_frame.dart';
+import 'wallpaper_brightness.dart';
 
 /// Nocturne (暗夜) palette, copied 1:1 from `design/desktop-lynk05.html`.
 ///
@@ -43,13 +45,11 @@ abstract final class Nocturne {
 
   /// 深色底栏玻璃（压在壁纸上）。
   ///
-  /// 原始值是不透明的 `#1A1E20 → #0B0D0E`。完全实心时它比卡片深一档，像一条
-  /// 黑条；但也不能一下放到 77% 半透——那样壁纸透太多，底栏反而飘起来。
-  /// 这里只让 5% 的光透过、并把底部最黑那端提到 `#0E1012`：观感仍是一条
-  /// 贴身的深色底栏，只是不再「死黑」，和卡片的明度差缩到最小。
+  /// 开启「底栏背景」时保留适度的烟熏墨玻璃质感（约 45%–53% 不透明），既托出
+  /// 底栏层次与边界，又不封死背后的动态壁纸与图片。
   static const dockGlass = <Color>[
-    Color(0xF21A1E20),
-    Color(0xF20E1012),
+    Color(0xB814191F),
+    Color(0xA80D1116),
   ];
 
   /// 卡面玻璃四档（压在壁纸上，约 72–75% 不透明）。
@@ -81,16 +81,16 @@ abstract final class Nocturne {
   static const pageOnPhoto = Color(0xED0E1113);
   static const pageFlat = Color(0xF5151719);
 
-  /// 浅色浮层（弹窗、UNI 菜单、抽屉）统一的一层半透玻璃底。
+  /// 浅色浮层（弹窗、UNI 菜单、抽屉）统一的高对比磨砂玻璃底。
   ///
-  /// 原来 `0xE8`/`0xE0`（88–91%）再在 `GlassSurface._nocturne` 里叠加一层
-  /// `cardGlassLight`（~45%），合成后达到 95% 纯白，和背后 45% 的浅玻璃卡片
-  /// 脱节严重。现在单层落到 70–75%，既保住前景可读性，又与桌面玻璃通透度一致。
-  static const veilLight = Color(0xBFFFFFFF);
-  static const veilDeep = Color(0xB2FFFFFF);
+  /// 暗夜主题不开启实时模糊，之前 70–75% 透明度下背后高德地图文字与歌词会直接穿透弹窗
+  /// 干扰前景；现与深色弹层对齐到 94–96% 高不透冷调雾面玻璃，既保留柔和渐变层次，
+  /// 又彻底隔绝底层桌面文字穿透。
+  static const veilLight = Color(0xF6F4F8FB);
+  static const veilDeep = Color(0xEFEAEFF4);
 
   /// 浅色整页（「全部应用」）：略实于小弹层，避免背后桌面字与前景混在一起。
-  static const pageLight = Color(0xC7FFFFFF);
+  static const pageLight = Color(0xF2EFF4F8);
 
   /// 卡片投影。有壁纸时收紧收淡：90% + 54 模糊落在照片上是一坨黑。
   static const shadowInk = Color(0xE6000000);
@@ -121,26 +121,25 @@ abstract final class Nocturne {
   /// 要像卡片那种通透度」）。收到 55%/47%，桌面能透上来；边界靠
   /// `s.text` 11% 的墨细线勾住，不需要靠白底分界。
   static const dockGlassLight = <Color>[
-    Color(0x8CFFFFFF),
-    Color(0x78FFFFFF),
+    Color(0xDCF4F8FD),
+    Color(0xCEF0F5FA),
   ];
 
-  /// 浅色卡面玻璃四档（压在照片上）。alpha 决定照片透出多少，
-  /// 四档的明暗关系与深色版一致：顶端略实、中段偏透、底部回提。
+  /// 浅色卡面玻璃四档（压在照片上）。高透冰瓷白玻璃确保深色壁纸下也不泛泥灰、文字锐利。
   static const cardGlassLight = <Color>[
-    Color(0x73FFFFFF),
-    Color(0x66FFFFFF),
-    Color(0x5CFFFFFF),
-    Color(0x6BFFFFFF),
+    Color(0xDEEFF5FB),
+    Color(0xD4EDF3FA),
+    Color(0xCCF2F6FC),
+    Color(0xDAEAF2FA),
   ];
 
   /// 浅色控件底（按钮、底栏胶囊、面板）。
-  static const surfaceOnGlass = Color(0x8CFFFFFF);
-  static const strongOnGlass = Color(0xB3FFFFFF);
-  static const softOnGlass = Color(0x4DFFFFFF);
+  static const surfaceOnGlass = Color(0xE0F4F8FD);
+  static const strongOnGlass = Color(0xF2F7FAFE);
+  static const softOnGlass = Color(0xB8FFFFFF);
 
   /// 浅色投影：近黑会显脏，用一点点冷灰压边即可。
-  static const shadowInkLight = Color(0x1A0A1A1A);
+  static const shadowInkLight = Color(0x1E0D1B2A);
 
   /// 切到暗夜时写进「圆角」的初始值。设计稿是 34，按实机观感收到 25：
   /// 34 在 1600 画布上是 1:1 单位，比经典主题的换算值大一圈。
@@ -189,9 +188,10 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   SkinMaterial get material => SkinMaterial.resolve(skin, dark);
 
   /// 画质降级：帧预算不够时由 [AdaptiveQuality] 打开，只关掉实时模糊，
-  /// 配色与尺寸一个都不动，所以画面看起来是同一套皮肤。
+  /// 配色、尺寸与通透填充一个都不动，所以画面看起来是同一套皮肤。
   final bool lowPower;
   final bool borderBeam;
+  final bool liquidOpticsMotion;
 
   /// 背后是**一张照片**（选了壁纸）而不是主题自己的渐变画布。
   ///
@@ -220,6 +220,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       this.nocturne = false,
       this.lowPower = false,
       this.borderBeam = false,
+      this.liquidOpticsMotion = true,
       this.wallpaperBacked = false,
       this.spectrumStyle = 'bars',
       required this.glass,
@@ -257,6 +258,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
           dark: dark,
           glass: a.glass,
           liquidGlass: true,
+          liquidOpticsMotion: a.liquidOpticsMotion,
           spectrumStyle: a.spectrumStyle,
           radius: Design.px(a.radius),
           accent: accent,
@@ -313,34 +315,34 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
         // `--acc-d`：实心渐变上的字色，hsl(h,60%,9%) 的近黑同色系。
         accentText: foregroundOn(accent),
         seed: a.seed(),
-        text: light ? const Color(0xFF16211F) : const Color(0xFFEFF4F6),
-        muted: light ? const Color(0xFF4A5B63) : const Color(0xFFB5C3D2),
-        disabled: light ? const Color(0xFF7A8A93) : const Color(0xFF8394A6),
+        text: light ? const Color(0xFF0E1B28) : const Color(0xFFF3F7FB),
+        muted: light ? const Color(0xFF4B5D70) : const Color(0xFFB8C7D8),
+        disabled: light ? const Color(0xFF8393A3) : const Color(0xFF7D90A3),
         // 深色：有壁纸时改成「压得住照片」的近黑实底，否则按钮、底栏胶囊、
         // 面板全都半透明地浮在照片上（实车反馈）；没壁纸时保持原值。
-        // 浅色：反过来——表面全是白 + alpha，不出现任何黑色。
+        // 浅色：高通透冰瓷白玻璃，深壁纸下也不发灰且正文清晰锐利。
         surface: light
             ? (wallpaperBacked
                 ? Nocturne.surfaceOnGlass
-                : const Color(0x73FFFFFF))
+                : const Color(0xD9F4F8FD))
             : (wallpaperBacked
                 ? Nocturne.surfaceOnPhoto
-                : const Color(0x14FFFFFF)),
+                : const Color(0x16FFFFFF)),
         strong: light
             ? (wallpaperBacked
                 ? Nocturne.strongOnGlass
-                : const Color(0xA6FFFFFF))
+                : const Color(0xECF7FAFE))
             : (wallpaperBacked ? Nocturne.strongOnPhoto : Nocturne.strongFlat),
         soft: light
-            ? (wallpaperBacked ? Nocturne.softOnGlass : const Color(0x3DFFFFFF))
+            ? (wallpaperBacked ? Nocturne.softOnGlass : const Color(0xA6FFFFFF))
             : (wallpaperBacked
                 ? Nocturne.softOnPhoto
-                : const Color(0x0FFFFFFF)),
+                : const Color(0x12FFFFFF)),
         edge: light
-            ? const Color(0x80FFFFFF)
+            ? const Color(0xCCFFFFFF)
             : (wallpaperBacked
-                ? const Color(0x24FFFFFF)
-                : const Color(0x16FFFFFF)),
+                ? const Color(0x26FFFFFF)
+                : const Color(0x1CFFFFFF)),
         shadow: light ? Nocturne.shadowInkLight : Nocturne.shadowInk);
   }
 
@@ -348,6 +350,14 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   /// 不开实时模糊（设计稿 820A Budget 一节）。[lowPower] 是运行时降级：
   /// 帧预算真的不够时，同一套配色优先保住帧率。
   bool get liveBlur => glass && !technicalFrame && !nocturne && !lowPower;
+
+  /// 实时玻璃打开后是否真的采样背景。
+  ///
+  /// 默认走降级策略：填充仍按玻璃开关保持通透，背景采样挂起，可读性由
+  /// 静态遮罩负责。Adreno 530 上，频谱这类 20Hz 重绘一旦叠着正在采样的
+  /// BackdropFilter，整屏就会闪一下。负一屏的频谱画在壁纸上所以不闪；
+  /// 音乐卡旁边任何一张还在采样的玻璃都会被带着闪。
+  bool get samplesBackdrop => false;
   double get controlRadius =>
       technicalFrame ? (radius * .5).clamp(0, Design.px(16)) : radius * .64;
   Color get corner => dark ? const Color(0xFF829AB2) : const Color(0xFF738DA8);
@@ -374,10 +384,25 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   Color get snapshotBase =>
       nocturne ? background : surface.withValues(alpha: 1);
 
+  Color get controlSurface => nocturne
+      ? (dark ? const Color(0x0EFFFFFF) : const Color(0x0B0F1E30))
+      : (liquidGlass ? Colors.transparent : soft);
+  Color get controlBorder => nocturne
+      ? (dark ? const Color(0x1CFFFFFF) : const Color(0x1D0F1E30))
+      : edge;
+  Color get controlSelectedTint => accent.withValues(alpha: dark ? .14 : .12);
+  Color get controlSelectedBorder => nocturne
+      ? (dark
+          ? accent.withValues(alpha: .78)
+          : Color.lerp(accent, tintedText, .32)!.withValues(alpha: .84))
+      : accent.withValues(alpha: dark ? .78 : .72);
+
   BorderSide controlSide(bool selected) => BorderSide(
       color: selected
-          ? (technicalFrame ? Color.lerp(edge, accent, .24)! : accent)
-          : edge);
+          ? (technicalFrame
+              ? Color.lerp(edge, accent, .24)!
+              : controlSelectedBorder)
+          : controlBorder);
 
   /// 选中控件上的文字色。
   ///
@@ -393,30 +418,33 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   // does not depend on the selected wallpaper or per-frame pixel sampling.
   static Color _liquidTint(bool dark) =>
       dark ? const Color(0xFF172332) : const Color(0xFFDDEAF4);
-  static double _liquidOpacity(bool dark, bool glass,
+  static double _liquidOpacity(bool dark, bool liveGlass,
       {bool nested = false, bool sheet = false, bool content = false}) {
     // 嵌套面板仍有可辨识的玻璃层次；按钮只保留极薄填充。
     if (nested) return sheet ? .018 : .008;
-    if (!glass) return .96;
-    return sheet ? .055 : (content ? .02 : .025);
+    // 实时玻璃开关关闭时没有 BackdropFilter，退回 96% 实底保住可读性。
+    if (!liveGlass) return .96;
+    return sheet ? .055 : (content ? .012 : .020);
   }
 
+  /// 通透填充只跟随用户的实时玻璃开关，不看运行时降级：降级会挂起背景
+  /// 采样，可读性改由 [stillGlassAlpha] 的遮罩负责，填充不跟着退成
+  /// 实底——退成实底后，卡片就从玻璃变成色块。
+  bool get _liveLiquidGlass => glass;
   LiquidBackdrop get liquidBackdrop => LiquidBackdrop.of(dark);
   Color liquidBackground(Color background) =>
-      glass ? liquidBackdrop.apply(background) : background;
+      _liveLiquidGlass ? liquidBackdrop.apply(background) : background;
   Color get liquidTint => _liquidTint(dark);
   double liquidOpacity(
           {bool nested = false, bool sheet = false, bool content = false}) =>
-      _liquidOpacity(dark, glass,
+      _liquidOpacity(dark, _liveLiquidGlass,
           nested: nested, sheet: sheet, content: content);
   static List<Color> _liquidFill(bool dark, Color base) => [
         Color.alphaBlend(
-            Colors.white.withValues(alpha: dark ? .035 : .018), base),
-        Color.alphaBlend(Colors.white.withValues(alpha: .004), base),
+            Colors.white.withValues(alpha: dark ? .026 : .032), base),
         Color.alphaBlend(
-            (dark ? Colors.black : const Color(0xFF86A7BD))
-                .withValues(alpha: dark ? .035 : .018),
-            base)
+            Colors.white.withValues(alpha: dark ? .007 : .010), base),
+        base,
       ];
   List<Color> liquidFill(
           {bool nested = false, bool sheet = false, bool content = false}) =>
@@ -425,19 +453,61 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
           liquidTint.withValues(
               alpha: liquidOpacity(
                   nested: nested, sheet: sheet, content: content)));
-  static Color _liquidContrastBase(bool dark, bool glass) {
+
+  /// 降级（没有实时模糊）时，玻璃靠一层遮罩把背景亮度压回实时材质的
+  /// 水平：[LiquidBackdrop] 的深色滤镜等价于约七成的近黑遮罩，浅色滤镜
+  /// 等价于约五成的白遮罩。
+  Color get stillGlassVeil => dark ? const Color(0xFF060B12) : Colors.white;
+
+  /// [muted] 是玻璃上最弱的一档文字。这是它仍能读清（不低于 4.6:1）时的
+  /// 背景灰阶：深色玻璃取上限，浅色玻璃取下限。
+  late final double mutedLegibleLevel = _legibleLevel(muted, dark);
+
+  /// 遮罩强度，[level] 是玻璃背后壁纸的亮度（sRGB 灰阶 0..1）。壁纸本身
+  /// 够暗（深色）或够亮（浅色）时返回 0，玻璃保持全透；越亮压得越深。
+  double stillGlassAlpha(double level) {
+    final target = mutedLegibleLevel;
+    if (dark) {
+      if (level <= target) return 0;
+      return ((level - target) / (level - srgbLuma(stillGlassVeil)))
+          .clamp(0.0, 1.0);
+    }
+    if (level >= target) return 0;
+    return ((target - level) / (1 - level)).clamp(0.0, 1.0);
+  }
+
+  static double _legibleLevel(Color ink, bool dark) {
+    Color gray(double value) {
+      final channel = (value * 255).round();
+      return Color.fromARGB(255, channel, channel, channel);
+    }
+    var low = 0.0, high = 1.0;
+    for (var i = 0; i < 24; i++) {
+      final mid = (low + high) / 2;
+      final readable = contrastRatio(ink, gray(mid)) >= 4.6;
+      // 深色玻璃是浅字压在越亮越差的背景上，取仍可读的最亮一档；浅色相反。
+      if (dark ? readable : !readable) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    return dark ? low : high;
+  }
+
+  static Color _liquidContrastBase(bool dark, bool liveGlass) {
     final stops = [
       for (final opacity in [
-        _liquidOpacity(dark, glass),
-        _liquidOpacity(dark, glass, content: true),
-        _liquidOpacity(dark, glass, sheet: true),
+        _liquidOpacity(dark, liveGlass),
+        _liquidOpacity(dark, liveGlass, content: true),
+        _liquidOpacity(dark, liveGlass, sheet: true),
       ])
         ..._liquidFill(dark, _liquidTint(dark).withValues(alpha: opacity))
     ];
     final bases = stops
         .map((c) => Color.alphaBlend(
             c,
-            glass
+            liveGlass
                 ? LiquidBackdrop.of(dark)
                     .apply(dark ? Colors.white : Colors.black)
                 : (dark ? Colors.white : Colors.black)))
@@ -447,7 +517,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   }
 
   Color get contrastBase => liquidGlass
-      ? _liquidContrastBase(dark, glass)
+      ? _liquidContrastBase(dark, _liveLiquidGlass)
       : Color.alphaBlend(strong, background);
   double get selectionTintOpacity => liquidGlass && !dark ? .07 : .14;
   Color get selectionBase {
@@ -476,6 +546,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
         if (liquidGlass) dark ? Colors.black : Colors.white,
       ],
       minimum: 4.65);
+  late final Color tintedTextInk = foregroundOn(tintedText);
 
   /// 同一色相下的一个色调，只换饱和度和明度。
   static Color _tone(Color base, double saturation, double lightness) =>
@@ -497,14 +568,59 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   /// 整档。这里照稿子的公式算，换任意自定义色都不会跑偏。
   late final Color accentHi = readableColor(
       nocturne
-          ? _tone(accent, .72, .72)
+          ? _tone(accent, .78, .56)
           : Color.lerp(accent, Colors.white, .24)!,
       [accentText]);
   late final Color accentLo = readableColor(
       nocturne
-          ? _tone(accent, .55, .40)
+          ? _tone(accent, .72, .42)
           : Color.lerp(accent, Colors.black, .30)!,
       [accentText]);
+
+  /// 暗夜 `ChoiceKind.filled` 选中态（方案 A：双态同构「轻透着色玻璃/瓷釉 + 主题亮边」）：
+  /// - 深色：深邃着色玻璃，搭配主题亮边与高对比亮白字；
+  /// - 浅色：高通透瓷釉底叠加 8%~18% 主题微透渐变，搭配同色系主题亮边与深萃主题墨字，
+  ///   与深色暗夜保持完全一致的视觉重量与几何语言。
+  LinearGradient get nocturneFilledGradient {
+    if (dark) {
+      return LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [accent.withValues(alpha: .24), accent.withValues(alpha: .13)]);
+    }
+    return LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color.alphaBlend(
+              accent.withValues(alpha: .18), const Color(0xF5FFFFFF)),
+          Color.alphaBlend(
+              accent.withValues(alpha: .08), const Color(0xEAF4F8FD)),
+        ]);
+  }
+
+  late final Color nocturneFilledForeground = dark
+      ? text
+      : readableColor(
+          accent,
+          [
+            nocturneFilledGradient.colors.first,
+            nocturneFilledGradient.colors.last,
+            contrastBase,
+          ],
+          minimum: 4.8);
+
+  BorderSide nocturneFilledSide({Color? color}) => BorderSide(
+      color: color ?? controlSelectedBorder, width: 1.25);
+
+  List<BoxShadow> get nocturneFilledShadows => [
+        BoxShadow(
+            color: (dark ? accent : nocturneFilledForeground)
+                .withValues(alpha: dark ? .22 : .16),
+            offset: Offset(0, Design.dz(4)),
+            blurRadius: Design.dz(10),
+            spreadRadius: -Design.dz(5)),
+      ];
 
   /// 实心控件底（`.opt.on` / `.chip.on` / `.seg.on` / `.diag-btn.pri`）。
   ///
@@ -598,6 +714,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       other.nocturne == nocturne &&
       other.lowPower == lowPower &&
       other.borderBeam == borderBeam &&
+      other.liquidOpticsMotion == liquidOpticsMotion &&
       other.wallpaperBacked == wallpaperBacked &&
       other.radius == radius &&
       other.spectrumStyle == spectrumStyle &&
@@ -621,6 +738,7 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
         nocturne,
         lowPower,
         borderBeam,
+        liquidOpticsMotion,
         wallpaperBacked,
         radius,
         spectrumStyle,
@@ -638,26 +756,43 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       ]);
 }
 
-SurfaceStyle? _cachedStyle;
-ThemeData? _cachedTheme;
+final LinkedHashMap<SurfaceStyle, ThemeData> _themeCache = LinkedHashMap();
+final LinkedHashMap<int, ColorScheme> _seedSchemeCache = LinkedHashMap();
 
 ThemeData launcherTheme(SurfaceStyle s) {
-  final cached = _cachedTheme;
-  if (cached != null && _cachedStyle == s) return cached;
+  final cached = _themeCache.remove(s);
+  if (cached != null) {
+    _themeCache[s] = cached;
+    return cached;
+  }
   final data = _buildTheme(s);
-  _cachedStyle = s;
-  _cachedTheme = data;
+  _themeCache[s] = data;
+  if (_themeCache.length > 8) {
+    _themeCache.remove(_themeCache.keys.first);
+  }
   return data;
 }
 
+ColorScheme _seedColorScheme(Color seed, bool dark) {
+  final key = Object.hash(seed.toARGB32(), dark);
+  final cached = _seedSchemeCache.remove(key);
+  if (cached != null) {
+    _seedSchemeCache[key] = cached;
+    return cached;
+  }
+  final scheme = ColorScheme.fromSeed(
+      seedColor: seed, brightness: dark ? Brightness.dark : Brightness.light);
+  _seedSchemeCache[key] = scheme;
+  if (_seedSchemeCache.length > 16) {
+    _seedSchemeCache.remove(_seedSchemeCache.keys.first);
+  }
+  return scheme;
+}
+
 /// ColorScheme.fromSeed runs a full HCT derivation; the result depends only on the
-/// resolved style, so the launcher builds it once per appearance instead of once
-/// per frame.
+/// seed and brightness, so radius/theme variations reuse it instead of recomputing.
 ThemeData _buildTheme(SurfaceStyle s) {
-  final colors = ColorScheme.fromSeed(
-          seedColor: s.seed,
-          brightness: s.dark ? Brightness.dark : Brightness.light)
-      .copyWith(
+  final colors = _seedColorScheme(s.seed, s.dark).copyWith(
           primary: s.accent,
           onPrimary: s.accentText,
           primaryContainer: s.soft,
@@ -699,8 +834,8 @@ ThemeData _buildTheme(SurfaceStyle s) {
       disabledColor: s.disabled,
       iconTheme: IconThemeData(color: s.text),
       textButtonTheme: TextButtonThemeData(
-          style:
-              s.controlStyle(foreground: s.accent, fill: Colors.transparent)),
+          style: s.controlStyle(
+              foreground: s.tintedText, fill: Colors.transparent)),
       outlinedButtonTheme:
           OutlinedButtonThemeData(style: s.selectionStyle(false)),
       filledButtonTheme: FilledButtonThemeData(

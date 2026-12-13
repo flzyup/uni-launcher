@@ -12,7 +12,7 @@ import 'package:flutter/scheduler.dart';
 ///
 /// 所以这一层不做「猜」，而是直接读引擎报上来的真实帧时间（build + raster）：
 ///
-/// * 滚动窗口里 [degradeAbove] 以上占多数 → 降级（关掉实时模糊，改用静态色阶）；
+/// * 滚动窗口里 [degradeAbove] 以上占多数 → 降级（关掉实时模糊，填充不动）；
 /// * 降级后窗口持续低于 [recoverBelow] 满 [_recoverHold] → 恢复；
 /// * 启动后 [_warmup] 内的帧不参与判断（冷启动本来就慢，不该因此永久降级）。
 ///

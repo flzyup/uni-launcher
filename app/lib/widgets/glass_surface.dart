@@ -21,6 +21,19 @@ Color _opaque(Color base) => base.a >= .98 ? base : base.withValues(alpha: .98);
 
 enum SurfaceTone { normal, strong, soft }
 
+/// One blur instance per sigma. A new [ui.ImageFilter] on every rebuild makes
+/// Adreno 530 drop and reallocate the backdrop texture, which flashes the
+/// whole frame whenever a music card or the player rebuilds.
+final Map<String, ui.ImageFilter> _sharedBlurs = {};
+
+ui.ImageFilter sharedBlur(double sigma, {ui.TileMode tileMode = ui.TileMode.clamp}) {
+  final key = '${sigma.toStringAsFixed(1)}|${tileMode.index}';
+  return _sharedBlurs.putIfAbsent(
+      key,
+      () => ui.ImageFilter.blur(
+          sigmaX: sigma, sigmaY: sigma, tileMode: tileMode));
+}
+
 class GlassSurface extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -35,6 +48,7 @@ class GlassSurface extends StatelessWidget {
   final bool shadow;
   final bool dock;
   final bool dockFramed;
+  final bool dockBackground;
 
   /// Nocturne only: the dock's media block. It gets a single flat tint instead
   /// of the card glass (the white gradient plus the 66 px bottom shade would
@@ -56,6 +70,13 @@ class GlassSurface extends StatelessWidget {
   /// 灰板的。这里只留一层薄雾 + 一次全屏高斯，桌面还认得出，字也压得住。
   final bool page;
 
+  /// 关掉后不再用 [BackdropFilter] 采样背后的画面，只留静态玻璃底。
+  ///
+  /// 音乐卡和音乐铺满页的频谱叠在这块玻璃上、每秒重绘约 20 次。负一屏的频谱
+  /// 画在壁纸上、不压着实时模糊，所以不闪；同一条频谱一旦和 BackdropFilter
+  /// 的范围重叠，Adreno 530 就会把整屏背景重新采样，看起来是闪屏。
+  final bool sampleBackdrop;
+
   /// 桌面卡片（主页那几页的卡）才为 true。
   ///
   /// 卡底压暗带**只属于桌面卡片**：设计稿里它是 `.card` 的装饰，设置面板、
@@ -73,10 +94,12 @@ class GlassSurface extends StatelessWidget {
       this.shadow = true,
       this.dock = false,
       this.dockFramed = false,
+      this.dockBackground = false,
       this.flat = false,
       this.sheet = false,
       this.page = false,
-      this.card = false});
+      this.card = false,
+      this.sampleBackdrop = true});
 
   @override
   Widget build(BuildContext context) {
@@ -89,46 +112,54 @@ class GlassSurface extends StatelessWidget {
         type: MaterialType.transparency,
         child: Padding(padding: padding, child: child));
 
+    // 未开启「底栏背景」时底栏不铺自己的色板，背景直接留给壁纸；
+    // 开启后按当前主题样式铺一层半透玻璃底色，确保壁纸仍能透过显现。
+    if (dock && !dockBackground) return body;
+
     if (s.nocturne) return _nocturne(s, shape, body);
     if (s.liquidGlass) return _liquid(s, shape, body);
     final color = dock && s.technicalFrame
         ? s.dock
-        : (sheet
-            ? (s.dark
-                ? _opaque(switch (tone) {
+        : (flat && !s.technicalFrame
+            ? m.capsule
+            : (sheet
+                ? (s.dark
+                    ? _opaque(switch (tone) {
+                        SurfaceTone.normal => s.surface,
+                        SurfaceTone.strong => s.strong,
+                        SurfaceTone.soft => s.soft,
+                      })
+                    : (switch (tone) {
+                        SurfaceTone.normal => s.surface,
+                        SurfaceTone.strong => s.strong,
+                        SurfaceTone.soft => s.soft,
+                      }).withValues(alpha: s.samplesBackdrop ? .90 : .95))
+                : switch (tone) {
                     SurfaceTone.normal => s.surface,
                     SurfaceTone.strong => s.strong,
                     SurfaceTone.soft => s.soft,
-                  })
-                : (switch (tone) {
-                    SurfaceTone.normal => s.surface,
-                    SurfaceTone.strong => s.strong,
-                    SurfaceTone.soft => s.soft,
-                  }).withValues(alpha: .88))
-            : switch (tone) {
-                SurfaceTone.normal => s.surface,
-                SurfaceTone.strong => s.strong,
-                SurfaceTone.soft => s.soft,
-              });
+                  }));
     final bool classicCardOrDock = !s.technicalFrame && (card || dock) && !flat;
     final Gradient? classicGradient = classicCardOrDock
         ? LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: s.dark
-                ? [
-                    Color.alphaBlend(
-                        Colors.white.withValues(alpha: dock ? .04 : .055),
-                        color),
-                    Color.alphaBlend(
-                        Colors.black.withValues(alpha: dock ? .14 : .12),
-                        color),
-                  ]
-                : [
-                    Color.alphaBlend(
-                        Colors.white.withValues(alpha: .36), color),
-                    color,
-                  ])
+            colors: dock
+                ? (s.dark
+                    ? const [Color(0x8516212E), Color(0x720C131D)]
+                    : const [Color(0x8CF6FAFE), Color(0x78E8F0F8)])
+                : s.dark
+                    ? [
+                        Color.alphaBlend(
+                            Colors.white.withValues(alpha: .055), color),
+                        Color.alphaBlend(
+                            Colors.black.withValues(alpha: .12), color),
+                      ]
+                    : [
+                        Color.alphaBlend(
+                            Colors.white.withValues(alpha: .36), color),
+                        color,
+                      ])
         : null;
     final bgBox = DecoratedBox(
         decoration: BoxDecoration(
@@ -149,9 +180,12 @@ class GlassSurface extends StatelessWidget {
                 ? (dock && !dockFramed
                     ? Border(top: BorderSide(color: s.edge))
                     : null)
-                : Border.all(
-                    color: borderColor ?? s.edge,
-                    width: borderColor != null ? 1.5 : 1)));
+                : (dock && !dockFramed
+                    ? Border(top: BorderSide(color: borderColor ?? s.edge))
+                    : Border.all(
+                        color: borderColor ??
+                            (flat && !s.technicalFrame ? m.capsuleEdge : s.edge),
+                        width: borderColor != null ? 1.5 : 1))));
     // 卡底压暗带：锁在材质表里，三套皮肤各取各的值。
     // classic 浅底给 0（压暗会变脏），所以这里不能写死颜色。
     final decorated = !card
@@ -191,19 +225,24 @@ class GlassSurface extends StatelessWidget {
                     cornerColor: borderColor ?? s.corner)),
             child: decorated)
         : decorated;
+    // 背景模糊和前景各裁一次。频谱在前景里 20Hz 重绘，若和 BackdropFilter
+    // 挤在同一个 Clip 里，Adreno 530 会把整屏背景重新采样，看起来就是闪屏。
+    // 实时玻璃默认降级：不创建正在采样的模糊层。频谱重绘因此不会
+    // 让 Adreno 530 把整屏背景重新采一遍。
+    final backdrop = s.samplesBackdrop && sampleBackdrop
+        ? BackdropFilter.grouped(
+            key: const ValueKey('glass-filter'),
+            filter: sharedBlur(10),
+            child: framedBg)
+        : framedBg;
+    Widget clipOf(Widget child) => effectiveRadius > 0
+        ? ClipRRect(borderRadius: shape, child: child)
+        : (s.liveBlur ? ClipRect(child: child) : child);
     final stack = Stack(fit: StackFit.passthrough, children: [
-      Positioned.fill(
-          child: s.liveBlur
-              ? BackdropFilter.grouped(
-                  key: const ValueKey('glass-filter'),
-                  filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                  child: framedBg)
-              : framedBg),
-      body,
+      Positioned.fill(child: IgnorePointer(child: clipOf(backdrop))),
+      clipOf(RepaintBoundary(child: body)),
     ]);
-    final clipped = effectiveRadius > 0
-        ? ClipRRect(borderRadius: shape, child: stack)
-        : (s.liveBlur ? ClipRect(child: stack) : stack);
+    final clipped = stack;
     return DecoratedBox(
         decoration: BoxDecoration(
             borderRadius: shape,
@@ -227,9 +266,11 @@ class GlassSurface extends StatelessWidget {
     final innerCapsule = tone == SurfaceTone.soft && !sheet && !dock && !card;
     return LiquidMaterial(
         radius: shape,
-        sheet: !innerCapsule && (sheet || !card),
+        dock: dock,
+        sheet: !innerCapsule && !dock && (sheet || !card),
         content: card,
         shadow: shadow,
+        sampleBackdrop: sampleBackdrop,
         child: body);
   }
 
@@ -279,15 +320,13 @@ class GlassSurface extends StatelessWidget {
                         // 勾出「这是一块可按的控件」。
                         // 浅色：和外壳同档的淡白，描边墨线。
                         color: !s.dark
-                            ? const Color(0x3DFFFFFF)
-                            : Colors.transparent,
+                            ? const Color(0xDCF5FAFE)
+                            : const Color(0xB811161C),
                         borderRadius: shape,
                         border: Border.all(
                             color: !s.dark
-                                ? const Color(0x1F000000)
-                                : (s.wallpaperBacked
-                                    ? const Color(0x26FFFFFF)
-                                    : const Color(0x2BFFFFFF)))))),
+                                ? const Color(0x28102030)
+                                : const Color(0x24FFFFFF))))),
             body,
           ]));
     }
@@ -409,11 +448,19 @@ class GlassSurface extends StatelessWidget {
                           gradient: sheet && lightNocturne ? null : fill,
                           borderRadius: shape,
                           // 浅色这层已经很实，白描边看不见，换深墨细线。
-                          border: Border.all(
-                              color: borderColor ??
-                                  (lightNocturne
-                                      ? s.text.withValues(alpha: .11)
-                                      : s.edge))))),
+                          border: dock && !dockFramed
+                              ? Border(
+                                  top: BorderSide(
+                                      color: borderColor ??
+                                          (lightNocturne
+                                              ? s.text.withValues(alpha: .11)
+                                              : s.edge)))
+                              : Border.all(
+                                  color: borderColor ??
+                                      (lightNocturne
+                                          ? s.text.withValues(
+                                              alpha: sheet ? .14 : .11)
+                                          : s.edge))))),
               if (glow != null && glass)
                 sheet
                     // 弹层只让光从底部三分之一升起：整块面板做椭圆会糊满。
@@ -442,7 +489,7 @@ class GlassSurface extends StatelessWidget {
                           // 设计稿 .card::after：底部 66px 压到黑 34%。
                           Colors.black.withValues(alpha: s.material.cardShade)
                         ])))),
-              if (glass)
+              if (glass || dock)
                 Positioned(
                     top: 0,
                     left: 0,
@@ -461,10 +508,8 @@ class GlassSurface extends StatelessWidget {
                         radius: shape.topLeft.x,
                         color: glow ?? s.accent,
                         lowPower: s.lowPower)),
-              if (card && s.dark && s.borderBeam)
-                RepaintBoundary(child: body)
-              else
-                body,
+              // 频谱、歌词的重绘停在这一层，不把整张卡片的裁剪层带着重画。
+              RepaintBoundary(child: body),
             ])));
   }
 
@@ -527,6 +572,7 @@ class IconAction extends StatelessWidget {
   final bool active, solid, soft, framed;
   final double size, iconSize;
   final Color? foregroundColor;
+  final BorderRadius? borderRadius;
   final Widget? child;
   const IconAction(
       {super.key,
@@ -540,6 +586,7 @@ class IconAction extends StatelessWidget {
       this.soft = false,
       this.size = 48,
       this.iconSize = 24,
+      this.borderRadius,
       this.child,
       this.foregroundColor});
   @override
@@ -554,9 +601,10 @@ class IconAction extends StatelessWidget {
                 ? (s.liquidGlass ? s.selectedText : s.accent)
                 : s.text;
     final effectiveColor = enabled ? (foregroundColor ?? fg) : fg;
-    final radius = framed
-        ? BorderRadius.circular(s.controlRadius)
-        : BorderRadius.circular(size / 2);
+    final radius = borderRadius ??
+        (framed
+            ? BorderRadius.circular(s.controlRadius)
+            : BorderRadius.circular(size / 2));
     final showSurface = framed && (solid || soft || (active && enabled));
     final Color materialColor;
     if (!showSurface) {
