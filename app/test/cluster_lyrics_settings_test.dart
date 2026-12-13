@@ -35,9 +35,10 @@ class _FakeClient extends ClusterLyrics {
     double yRatio = 0.62,
     double widthRatio = 0.94,
     int rows = 3,
-    int accent = 0xFF7FE3D4,
+    int accent = 0xFF19F0CB,
+    bool followTheme = true,
     String style = 'pill',
-    String motion = 'none',
+    String motion = 'words',
   }) async {
     final next = current.copyWith(
       enabled: display != null,
@@ -50,6 +51,7 @@ class _FakeClient extends ClusterLyrics {
       widthRatio: widthRatio,
       rows: rows,
       accent: accent,
+      followTheme: followTheme,
       style: style,
       motion: motion,
     );
@@ -231,9 +233,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(_FakeClient.calls.last.status.style, 'plain');
 
-    await tester.tap(find.byKey(const ValueKey('cluster-accent-ffffc46b')));
+    await tester.tap(find.byKey(const ValueKey('cluster-accent-ffff9e3d')));
     await tester.pumpAndSettle();
-    expect(_FakeClient.calls.last.status.accent, 0xFFFFC46B);
+    expect(_FakeClient.calls.last.status.accent, 0xFFFF9E3D);
+    expect(_FakeClient.calls.last.status.followTheme, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('cluster-follow-theme')));
+    await tester.pumpAndSettle();
+    expect(_FakeClient.calls.last.status.followTheme, isTrue);
   });
 
   testWidgets('the font step buttons move the size and pin it inside the range',
@@ -263,7 +270,7 @@ void main() {
         greaterThanOrEqualTo(ClusterLayout.minFontSp));
   });
 
-  testWidgets('effects are off by default and can be switched on',
+  testWidgets('effects follow music card by default and can toggle off/on',
       (tester) async {
     await tester.pumpWidget(_host(const ClusterLyricsSettingsTab(
       client: _FakeClient(
@@ -272,15 +279,18 @@ void main() {
               enabled: true, displayId: 2, displayName: '仪表')),
     )));
     await tester.pumpAndSettle();
-    // Nothing has been applied yet: the default has to come from the stored status, which is
-    // `none` unless a previous choice said otherwise.
     expect(_FakeClient.calls, isEmpty);
+    expect(find.textContaining('沿用音乐卡片动效'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('cluster-motion-none')));
+    await tester.pumpAndSettle();
+    expect(_FakeClient.calls.last.status.motion, ClusterLayout.motionNone);
     expect(find.textContaining('只在换行的那一刻重绘一次'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('cluster-motion-words')));
     await tester.pumpAndSettle();
     expect(_FakeClient.calls.last.status.motion, ClusterLayout.motionWords);
-    expect(find.textContaining('向上淡出'), findsOneWidget);
+    expect(find.textContaining('沿用音乐卡片动效'), findsOneWidget);
   });
 
   testWidgets('the reset button returns the panel to the default placement',

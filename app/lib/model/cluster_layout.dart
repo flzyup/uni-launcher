@@ -52,7 +52,7 @@ class ClusterLayout {
   static bool motionEnabled(String? value) => motion(value) == motionWords;
 
   static String motionLabel(String? value) =>
-      motionEnabled(value) ? '逐次+动效' : '无';
+      motionEnabled(value) ? '逐字动效' : '无';
 
   static double clampRatio(double value) {
     if (value.isNaN) return defaultX;

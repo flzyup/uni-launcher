@@ -39,7 +39,7 @@ void main() {
     expect(ClusterLayout.motion('words'), ClusterLayout.motionWords);
     expect(ClusterLayout.motionEnabled('words'), isTrue);
     expect(ClusterLayout.motionEnabled('none'), isFalse);
-    expect(ClusterLayout.motionLabel('words'), '逐次+动效');
+    expect(ClusterLayout.motionLabel('words'), '逐字动效');
     expect(ClusterLayout.motionLabel('nope'), '无');
   });
 

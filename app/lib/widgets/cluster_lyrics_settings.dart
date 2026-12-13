@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../model/appearance.dart';
 import '../model/cluster_layout.dart';
 import '../platform/cluster_lyrics.dart';
 import '../theme/design_tokens.dart';
@@ -48,14 +49,15 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
   List<ClusterDisplay> _displays = const [];
   ClusterCastStatus _status = ClusterCastStatus.unknown;
   bool _loading = true;
+  bool _polling = false;
   Timer? _poll;
 
   ClusterLyrics get _client =>
       ClusterLyricsSettingsTab.previewClient ?? widget.client;
 
-  /// Live position while a drag is in flight; persisted when the finger lifts.
-  double? _dragX;
-  double? _dragY;
+  /// Live position while a drag is in flight; isolated in a ValueNotifier so
+  /// 60Hz pointer moves only repaint the preview & coordinate label.
+  final ValueNotifier<Offset?> _dragPos = ValueNotifier<Offset?>(null);
 
   @override
   void initState() {
@@ -71,14 +73,20 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
   @override
   void dispose() {
     _poll?.cancel();
+    _dragPos.dispose();
     super.dispose();
   }
 
   Future<void> _refreshStatus() async {
-    if (!mounted) return;
-    final status = await _client.status();
-    if (!mounted) return;
-    setState(() => _status = status);
+    if (!mounted || _polling || _dragPos.value != null) return;
+    _polling = true;
+    try {
+      final status = await _client.status();
+      if (!mounted || status == _status) return;
+      setState(() => _status = status);
+    } finally {
+      _polling = false;
+    }
   }
 
   Future<void> _load() async {
@@ -116,69 +124,61 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
     double? widthRatio,
     int? rows,
     int? accent,
+    bool? followTheme,
     String? style,
     String? motion,
   }) async {
     final turnOn = enabled ?? (display != null ? true : _status.enabled);
     final target = display ?? (turnOn ? (_selected ?? _firstSecondary) : null);
+    final nextFollowTheme = followTheme ?? _status.followTheme;
+    final themeColor = SurfaceStyle.of(context).tintedText.toARGB32();
+    final nextAccent = accent ?? (nextFollowTheme ? themeColor : _status.accent);
     // 先本地生效再问原生。
     //
     // 原生投射服务连不上时（Windows 预览、或这台车机没装投射桥），apply 会退回
     // unknown——那不是「被拒绝」，只是「问不到」。拿它覆盖界面上的值，用户点了
     // 样式/行数/宽度全都停在旧值，看起来像「选中态切换不了」。
+    final drag = _dragPos.value;
     final optimistic = _status.copyWith(
       enabled: display != null || _status.enabled,
       displayId: target?.id ?? _status.displayId,
       displayName: target?.name ?? _status.displayName,
       fontSp: fontSp ?? _status.fontSp,
       solidBackground: solidBackground ?? _status.solidBackground,
-      xRatio: xRatio ?? _dragX ?? _status.xRatio,
-      yRatio: yRatio ?? _dragY ?? _status.yRatio,
+      xRatio: xRatio ?? drag?.dx ?? _status.xRatio,
+      yRatio: yRatio ?? drag?.dy ?? _status.yRatio,
       widthRatio: widthRatio ?? _status.widthRatio,
       rows: rows ?? _status.rows,
-      accent: accent ?? _status.accent,
+      accent: nextAccent,
+      followTheme: nextFollowTheme,
       style: style ?? _status.style,
       motion: motion ?? _status.motion,
     );
-    if (optimistic.enabled != _status.enabled ||
-        optimistic.displayId != _status.displayId ||
-        optimistic.fontSp != _status.fontSp ||
-        optimistic.solidBackground != _status.solidBackground ||
-        optimistic.xRatio != _status.xRatio ||
-        optimistic.yRatio != _status.yRatio ||
-        optimistic.widthRatio != _status.widthRatio ||
-        optimistic.rows != _status.rows ||
-        optimistic.accent != _status.accent ||
-        optimistic.style != _status.style ||
-        optimistic.motion != _status.motion) {
-      setState(() {
-        _status = optimistic;
-        _dragX = null;
-        _dragY = null;
-      });
+    if (optimistic != _status) {
+      _dragPos.value = null;
+      setState(() => _status = optimistic);
     }
     final next = await _client.apply(
       display: target,
       fontSp: fontSp ?? _status.fontSp,
       solidBackground: solidBackground ?? _status.solidBackground,
-      xRatio: xRatio ?? _dragX ?? _status.xRatio,
-      yRatio: yRatio ?? _dragY ?? _status.yRatio,
+      xRatio: xRatio ?? drag?.dx ?? _status.xRatio,
+      yRatio: yRatio ?? drag?.dy ?? _status.yRatio,
       widthRatio: widthRatio ?? _status.widthRatio,
       rows: rows ?? _status.rows,
-      accent: accent ?? _status.accent,
+      accent: nextAccent,
+      followTheme: nextFollowTheme,
       style: style ?? _status.style,
       motion: motion ?? _status.motion,
     );
     if (!mounted) return;
-    setState(() {
-      // 桥不可用时 next 是 unknown：那是「不知道」，不是「原生说了不行」，
-      // 保留刚点下去的值，只把原因挂到 report 上显示。
-      _status = next.report == ClusterLyrics.bridgeUnavailable
-          ? _status.copyWith(report: next.report)
-          : next;
-      _dragX = null;
-      _dragY = null;
-    });
+    _dragPos.value = null;
+    final resolved = next.report == ClusterLyrics.bridgeUnavailable
+        ? _status.copyWith(report: next.report)
+        : next;
+    if (resolved != _status) {
+      setState(() => _status = resolved);
+    }
     // The report is the only place a refusal by the system shows up, so a failure also
     // re-reads the display list: a cluster that slept and woke on a new id re-resolves.
     if (display != null && !next.enabled) _load();
@@ -205,35 +205,28 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
   }
 
   void _drag(double xRatio, double yRatio) {
-    setState(() {
-      _dragX = xRatio;
-      _dragY = yRatio;
-    });
+    _dragPos.value = Offset(xRatio, yRatio);
   }
 
   Future<void> _commitDrag() async {
-    if (_dragX == null && _dragY == null) return;
-    await _apply(xRatio: _dragX, yRatio: _dragY);
+    final drag = _dragPos.value;
+    if (drag == null) return;
+    await _apply(xRatio: drag.dx, yRatio: drag.dy);
   }
 
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    // 拖动中的临时值优先：手指还在屏幕上时预览必须跟手，松手才把比例写进原生。
-    final x = _dragX ?? _status.xRatio;
-    final y = _dragY ?? _status.yRatio;
-    // sim f38：左栏四块设置、右栏预览 + 字形，两栏各自滚动（1 : 1.08）。
-    //
-    // 设计稿的块间距 12 是按「内容刚好占满一屏」画的，实机上底部有多媒体
-    // 底栏占位，可视高度只有 517 画布——原样搬过来，左栏正好切在「实现方式」
-    // 的第三行上、右栏切在「高亮色」下面。块间距与内边距各让几像素后两栏
-    // 都能一次放完，见 `cluster settings fit one screen without scrolling`。
     final leftColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _castBlock(s),
         SizedBox(height: Design.dz(6)),
-        _placeBlock(s, x, y),
+        ValueListenableBuilder<Offset?>(
+          valueListenable: _dragPos,
+          builder: (context, drag, _) => _placeBlock(
+              s, drag?.dx ?? _status.xRatio, drag?.dy ?? _status.yRatio),
+        ),
         SizedBox(height: Design.dz(6)),
         _displayBlock(s),
         SizedBox(height: Design.dz(6)),
@@ -243,7 +236,13 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
     final rightColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _previewBlock(s, x, y),
+        RepaintBoundary(
+          child: ValueListenableBuilder<Offset?>(
+            valueListenable: _dragPos,
+            builder: (context, drag, _) => _previewBlock(
+                s, drag?.dx ?? _status.xRatio, drag?.dy ?? _status.yRatio),
+          ),
+        ),
         SizedBox(height: Design.dz(6)),
         _typeBlock(s),
       ],
@@ -339,7 +338,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
       );
 
   Widget _placeBlock(SurfaceStyle s, double x, double y) => SettingBlock(
-        title: '位置与大小',
+        title: '位置大小',
         dense: true,
         padding: _pad,
         note: '${(x * 100).round()}% · ${(y * 100).round()}% · '
@@ -619,8 +618,8 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                 SizedBox(height: Design.dz(2)),
                 Text(
                     enabled
-                        ? '切行时上一行向上淡出、新行从下方浮起，唱到的字跟着高亮推进'
-                        : '默认关闭：只在换行的那一刻重绘一次，两句之间完全不占帧，跑地图时最省',
+                        ? '沿用音乐卡片动效：逐字柔和擦除、360ms 缓动切行与主题光晕'
+                        : '省电模式：只在换行的那一刻重绘一次，两句之间完全不占帧',
                     key: const ValueKey('cluster-motion-note'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -629,7 +628,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
           SizedBox(width: Design.dz(10)),
           for (final (index, option) in const [
             (ClusterLayout.motionNone, '无'),
-            (ClusterLayout.motionWords, '逐次+动效'),
+            (ClusterLayout.motionWords, '逐字动效'),
           ].indexed)
             Padding(
                 padding: EdgeInsets.only(right: index == 1 ? 0 : Design.dz(6)),
@@ -646,7 +645,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
   }
 
   Widget _typeBlock(SurfaceStyle s) => SettingBlock(
-        title: '字形与配色',
+        title: '字形配色',
         note: '${_status.fontSp.round()} sp',
         dense: true,
         padding: EdgeInsets.fromLTRB(
@@ -679,18 +678,35 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                     ? null
                     : () => _apply(fontSp: _fontSteps[_fontIndex + 1])),
           ]),
-          SizedBox(height: Design.dz(9)),
-          _label(s, '高亮色'),
+          SizedBox(height: Design.dz(6)),
+          Row(children: [
+            _label(s, '高亮色'),
+            const Spacer(),
+            ChoiceButton(
+              key: const ValueKey('cluster-follow-theme'),
+              kind: ChoiceKind.filled,
+              height: 24,
+              radius: 9,
+              shrink: true,
+              padding: EdgeInsets.symmetric(horizontal: Design.dz(10)),
+              selected: _status.followTheme,
+              onPressed: () => _apply(
+                followTheme: true,
+                accent: s.tintedText.toARGB32(),
+              ),
+              child: Text('跟随主题', style: TextStyle(fontSize: Design.dz(11.5))),
+            ),
+          ]),
           Wrap(spacing: Design.dz(9), runSpacing: Design.dz(9), children: [
             for (final swatch in _accents)
               _AccentSwatch(
                 key: ValueKey('cluster-accent-${swatch.toRadixString(16)}'),
                 color: Color(swatch),
-                selected: _status.accent == swatch,
-                onTap: () => _apply(accent: swatch),
+                selected: !_status.followTheme && _status.accent == swatch,
+                onTap: () => _apply(accent: swatch, followTheme: false),
               ),
           ]),
-          SizedBox(height: Design.dz(9)),
+          SizedBox(height: Design.dz(6)),
           _label(s, '样式'),
           Row(children: [
             for (final (index, option) in _styles.indexed)
@@ -726,12 +742,8 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
       );
 }
 
-const List<int> _accents = [
-  0xFF7FE3D4,
-  0xFF8CC8FF,
-  0xFFFFC46B,
-  0xFFFF8FA3,
-  0xFFB6A8FF,
+final List<int> _accents = [
+  for (final preset in accentPresets) preset.dark.toARGB32(),
   0xFFFFFFFF,
 ];
 
@@ -835,7 +847,7 @@ class _CastPreviewState extends State<_CastPreview> {
     final s = SurfaceStyle.of(context);
     final aspect = _displayWidth / _displayHeight;
     final rows = ClusterLayout.rows(status.rows);
-    final accent = Color(status.accent);
+    final accent = status.followTheme ? s.tintedText : Color(status.accent);
     return LayoutBuilder(builder: (context, constraints) {
       // The mock screen is capped in height: a 1229×880 display at full card width would be
       // taller than the window, and a preview whose bottom half is off-screen cannot be used
@@ -958,6 +970,7 @@ class _CastPreviewState extends State<_CastPreview> {
                 accent: accent,
                 solid: status.solidBackground,
                 style: status.style,
+                motionEnabled: ClusterLayout.motionEnabled(status.motion),
                 dragging: _dragging,
               ),
             ),
@@ -992,6 +1005,7 @@ class _PreviewBlock extends StatelessWidget {
     required this.accent,
     required this.solid,
     required this.style,
+    required this.motionEnabled,
     required this.dragging,
   });
 
@@ -1000,6 +1014,7 @@ class _PreviewBlock extends StatelessWidget {
   final Color accent;
   final bool solid;
   final String style;
+  final bool motionEnabled;
   final bool dragging;
 
   @override
@@ -1007,11 +1022,19 @@ class _PreviewBlock extends StatelessWidget {
     final plain = style == 'plain';
     final glow = style == 'glow';
     final dim = Color.lerp(accent, Colors.white, 0.35)!.withValues(alpha: 0.45);
+    final unsung = Colors.white.withValues(alpha: 0.44);
+    final activeIndex = rows >= 3 ? 1 : 0;
     final lines = rows >= 3
         ? ['上一句歌词', '此刻正在唱的这句', '下一句歌词']
         : rows == 2
             ? ['此刻正在唱的这句', '下一句歌词']
             : ['此刻正在唱的这句'];
+    final activeShadows = [
+      if (!plain)
+        Shadow(
+            color: accent.withValues(alpha: glow ? 0.6 : 0.28),
+            blurRadius: fontSize * (glow ? 0.55 : 0.35)),
+    ];
     return Container(
       key: const ValueKey('cluster-preview-block'),
       // No vertical padding: the native panel's height is exactly rows × pitch, and the
@@ -1051,27 +1074,42 @@ class _PreviewBlock extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (var i = 0; i < lines.length; i++)
-                        Text(
-                          lines[i],
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: i == (rows >= 3 ? 1 : 0)
-                                ? fontSize
-                                : fontSize * 0.74,
-                            height: ClusterLayout.rowSpacing,
-                            fontWeight: FontWeight.w500,
-                            color: i == (rows >= 3 ? 1 : 0) ? accent : dim,
-                            shadows: [
-                              if (!plain)
-                                Shadow(
-                                    color: accent.withValues(
-                                        alpha: glow ? 0.5 : 0.22),
-                                    blurRadius: fontSize * 0.5),
-                            ],
+                        if (i == activeIndex && motionEnabled)
+                          Text.rich(
+                            TextSpan(children: [
+                              TextSpan(
+                                  text: '此刻正在',
+                                  style: TextStyle(
+                                      color: accent, shadows: activeShadows)),
+                              TextSpan(
+                                  text: '唱的这句',
+                                  style: TextStyle(color: unsung)),
+                            ]),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: fontSize,
+                              height: ClusterLayout.rowSpacing,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          )
+                        else
+                          Text(
+                            lines[i],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: i == activeIndex
+                                  ? fontSize
+                                  : fontSize * 0.74,
+                              height: ClusterLayout.rowSpacing,
+                              fontWeight: FontWeight.w500,
+                              color: i == activeIndex ? accent : dim,
+                              shadows: activeShadows,
+                            ),
                           ),
-                        ),
                     ],
                   )))),
     );

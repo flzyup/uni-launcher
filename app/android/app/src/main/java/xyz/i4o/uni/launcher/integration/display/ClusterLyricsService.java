@@ -4,6 +4,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -11,10 +12,11 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.DisplayMetrics;
-import android.view.Choreographer;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.WindowManager;
+
+import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -69,16 +71,18 @@ public final class ClusterLyricsService extends Service {
     public static final String KEY_WIDTH = "widthRatio";
     public static final String KEY_ROWS = "rows";
     public static final String KEY_ACCENT = "accent";
+    public static final String KEY_FOLLOW_THEME = "followTheme";
     public static final String KEY_STYLE = "style";
     public static final String KEY_MOTION = "motion";
 
     private static final float DEFAULT_FONT_SP = ClusterPanelGeometry.DEFAULT_FONT_SP;
     private static final long RETRY_MIN_MS = 1000;
     private static final long RETRY_MAX_MS = 30000;
-    private static final long FRAME_MS = 40; // 25 fps is plenty for text and halves the draw cost
+    /** 33ms (~30fps) matches Flutter's LyricsView karaoke cadence. */
+    private static final long FRAME_MS = 33;
     private static final long FEED_MS = 700;
-    /** Accent choices the settings page offers; any int works, this is only the default. */
-    public static final int DEFAULT_ACCENT = 0xFF7FE3D4;
+    /** Default Mint dark accent matching Appearance.accentPresets. */
+    public static final int DEFAULT_ACCENT = 0xFF19F0CB;
 
     /** Last attach/detach outcome, readable from the settings page after the fact. */
     private static volatile String lastReport = "未启用";
@@ -99,9 +103,9 @@ public final class ClusterLyricsService extends Service {
     private LyricCast.State lastDrawn = LyricCast.State.EMPTY;
     private boolean feedRunning;
 
-    private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
+    private final Runnable frameRunner = new Runnable() {
         @Override
-        public void doFrame(long frameTimeNanos) {
+        public void run() {
             frameScheduled = false;
             tick();
         }
@@ -234,6 +238,9 @@ public final class ClusterLyricsService extends Service {
         if (values.containsKey("accent")) {
             edit.putInt(KEY_ACCENT, asInt(values.get("accent"), DEFAULT_ACCENT));
         }
+        if (values.containsKey("followTheme")) {
+            edit.putBoolean(KEY_FOLLOW_THEME, asBool(values.get("followTheme"), true));
+        }
         if (values.containsKey("style")) {
             edit.putString(KEY_STYLE, styleName(values.get("style")));
         }
@@ -307,10 +314,14 @@ public final class ClusterLyricsService extends Service {
         out.put("yRatio", prefs.getFloat(KEY_Y, ClusterPanelGeometry.DEFAULT_Y_RATIO));
         out.put("widthRatio", prefs.getFloat(KEY_WIDTH, ClusterPanelGeometry.DEFAULT_WIDTH_RATIO));
         out.put("rows", prefs.getInt(KEY_ROWS, ClusterPanelGeometry.DEFAULT_ROWS));
-        out.put("accent", prefs.getInt(KEY_ACCENT, DEFAULT_ACCENT));
+        boolean followTheme = prefs.getBoolean(KEY_FOLLOW_THEME, true);
+        out.put("followTheme", followTheme);
+        out.put("accent", followTheme
+                ? launcherThemeAccent(context)
+                : prefs.getInt(KEY_ACCENT, DEFAULT_ACCENT));
         out.put("style", prefs.getString(KEY_STYLE, "pill"));
         out.put("motion", ClusterPanelGeometry.motionName(prefs.getString(KEY_MOTION,
-                ClusterPanelGeometry.MOTION_NAME_NONE)));
+                ClusterPanelGeometry.MOTION_NAME_FLOW)));
         out.put("report", reportForDisplay(prefs.getInt(KEY_DISPLAY_ID, -1)));
         LyricCast.State cast = LyricCast.state();
         out.put("track", cast.title);
@@ -504,17 +515,10 @@ public final class ClusterLyricsService extends Service {
             DisplayMetrics metrics = new DisplayMetrics();
             display.getRealMetrics(metrics);
             float density = metrics.density <= 0 ? 1f : metrics.density;
+            configureView(view, prefs, density);
             float fontPx = prefs.getFloat(KEY_FONT_SP, DEFAULT_FONT_SP) * density;
             int rows = ClusterPanelGeometry.rows(
                     prefs.getInt(KEY_ROWS, ClusterPanelGeometry.DEFAULT_ROWS));
-            boolean solid = prefs.getBoolean(KEY_BACKGROUND, true);
-            int accent = prefs.getInt(KEY_ACCENT, DEFAULT_ACCENT);
-            int style = styleOf(prefs.getString(KEY_STYLE, "pill"));
-            int motion = ClusterPanelGeometry.motionOf(prefs.getString(KEY_MOTION,
-                    ClusterPanelGeometry.MOTION_NAME_NONE));
-
-            view.configure(fontPx, rows, accent, mutedOf(accent),
-                    solid ? backgroundFor(style) : 0x00000000, style, motion);
 
             WindowManager.LayoutParams params = (WindowManager.LayoutParams) view.getLayoutParams();
             if (params == null) {
@@ -571,18 +575,11 @@ public final class ClusterLyricsService extends Service {
             target.getRealMetrics(metrics);
             float density = metrics.density <= 0 ? 1f : metrics.density;
             SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            ClusterLyricsView view = new ClusterLyricsView(displayContext);
+            configureView(view, prefs, density);
             float fontPx = prefs.getFloat(KEY_FONT_SP, DEFAULT_FONT_SP) * density;
             int rows = ClusterPanelGeometry.rows(
                     prefs.getInt(KEY_ROWS, ClusterPanelGeometry.DEFAULT_ROWS));
-            boolean solid = prefs.getBoolean(KEY_BACKGROUND, true);
-            int accent = prefs.getInt(KEY_ACCENT, DEFAULT_ACCENT);
-            int style = styleOf(prefs.getString(KEY_STYLE, "pill"));
-            int motion = ClusterPanelGeometry.motionOf(prefs.getString(KEY_MOTION,
-                    ClusterPanelGeometry.MOTION_NAME_NONE));
-
-            ClusterLyricsView view = new ClusterLyricsView(displayContext);
-            view.configure(fontPx, rows, accent, mutedOf(accent),
-                    solid ? backgroundFor(style) : 0x00000000, style, motion);
 
             int width = ClusterPanelGeometry.width(metrics.widthPixels,
                     prefs.getFloat(KEY_WIDTH, ClusterPanelGeometry.DEFAULT_WIDTH_RATIO));
@@ -668,15 +665,56 @@ public final class ClusterLyricsService extends Service {
 
     // ---- frames ----
 
+    private void configureView(ClusterLyricsView view, SharedPreferences prefs, float density) {
+        float fontPx = prefs.getFloat(KEY_FONT_SP, DEFAULT_FONT_SP) * density;
+        int rows = ClusterPanelGeometry.rows(
+                prefs.getInt(KEY_ROWS, ClusterPanelGeometry.DEFAULT_ROWS));
+        boolean solid = prefs.getBoolean(KEY_BACKGROUND, true);
+        boolean followTheme = prefs.getBoolean(KEY_FOLLOW_THEME, true);
+        int accent = followTheme
+                ? launcherThemeAccent(this)
+                : prefs.getInt(KEY_ACCENT, DEFAULT_ACCENT);
+        int style = styleOf(prefs.getString(KEY_STYLE, "pill"));
+        int motion = ClusterPanelGeometry.motionOf(prefs.getString(KEY_MOTION,
+                ClusterPanelGeometry.MOTION_NAME_FLOW));
+        view.configure(fontPx, rows, accent, mutedOf(accent),
+                solid ? backgroundFor(style) : 0x00000000, style, motion);
+    }
+
+    /** Matches Appearance.accentPresets dark/vibrant accents on the cluster display. */
+    private static int launcherThemeAccent(Context context) {
+        try {
+            String raw = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+                    .getString("savedDesign", null);
+            if (raw == null || raw.isEmpty()) return DEFAULT_ACCENT;
+            JSONObject prefs = new JSONObject(raw).optJSONObject("preferences");
+            if (prefs == null) return DEFAULT_ACCENT;
+            String palette = prefs.optString("palette", "mint");
+            if ("blue".equals(palette)) return 0xFF4DA3FF;
+            if ("violet".equals(palette)) return 0xFFA970FF;
+            if ("amber".equals(palette)) return 0xFFFF9E3D;
+            if ("rose".equals(palette)) return 0xFFFF66A3;
+            if ("custom".equals(palette)) {
+                String custom = prefs.optString("custom", "");
+                if (!custom.isEmpty()) {
+                    try {
+                        return Color.parseColor(custom) | 0xFF000000;
+                    } catch (IllegalArgumentException ignored) {}
+                }
+            }
+        } catch (Exception ignored) {}
+        return DEFAULT_ACCENT;
+    }
+
     private void startFrames() {
         if (frameScheduled) return;
         frameScheduled = true;
-        Choreographer.getInstance().postFrameCallback(frameCallback);
+        handler.postDelayed(frameRunner, FRAME_MS);
     }
 
     private void stopFrames() {
         if (!frameScheduled) return;
-        Choreographer.getInstance().removeFrameCallback(frameCallback);
+        handler.removeCallbacks(frameRunner);
         frameScheduled = false;
     }
 

@@ -44,12 +44,12 @@ public final class ClusterLyricsView extends View {
     public static final int STYLE_PILL = 1;
     public static final int STYLE_GLOW = 2;
 
-    private static final float EDGE_FEATHER = 0.55f;
+    private static final float EDGE_FEATHER = 0.36f;
 
-    /** How long the old line slides out and the new one slides in, in milliseconds. */
-    private static final long TRANSITION_MS = 260L;
+    /** Smooth 360ms cubic ease-in-out line morph matching the music card's LyricsView. */
+    private static final long TRANSITION_MS = 360L;
     /** Vertical travel of the transition, as a fraction of one row. */
-    private static final float TRANSITION_TRAVEL = 0.30f;
+    private static final float TRANSITION_TRAVEL = 0.28f;
 
     private final TextPaint basePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint accentPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -171,7 +171,7 @@ public final class ClusterLyricsView extends View {
             else reason = "当前音源未提供歌词";
             lastLineKey = -1;
             transitionStartMs = Long.MIN_VALUE;
-            drawText(canvas, reason, 0, width, height, rowHeight, muted, 0.82f, 0.62f, "", 0f);
+            drawText(canvas, reason, 0, width, height, rowHeight, muted, 0.82f, 0.62f, null, 0f, false);
             return;
         }
 
@@ -193,8 +193,9 @@ public final class ClusterLyricsView extends View {
             if (effects && transitionStartMs != Long.MIN_VALUE) {
                 progress = Math.min(1f, (nowMs - transitionStartMs) / (float) TRANSITION_MS);
             }
+            float eased = easeInOutCubic(progress);
             drawInterludeRows(canvas, width, height, rowHeight, ended, upcoming,
-                    fadeIn(progress, effects), slide(progress, effects, rowHeight));
+                    fadeIn(eased, effects), slide(eased, effects, rowHeight));
             drawInterludeDots(canvas, width, height);
             return;
         }
@@ -205,9 +206,7 @@ public final class ClusterLyricsView extends View {
                 ? (!cursor.translation.isEmpty() ? cursor.translation : cursor.next)
                 : "";
         float thirdAlpha = cursor.translation.isEmpty() ? 0.7f : 0.64f;
-        // Word fill is itself an animation, so it belongs to the effects mode: with the mode off
-        // the active line is simply drawn whole in the accent colour.
-        String sung = effects ? cursor.sungPrefix() : "";
+        boolean wordSweep = effects && cursor.wordTimed;
 
         if (key != lastLineKey) {
             if (effects && lastLineKey != -1) transitionStartMs = nowMs;
@@ -223,18 +222,22 @@ public final class ClusterLyricsView extends View {
         if (effects && transitionStartMs != Long.MIN_VALUE) {
             progress = Math.min(1f, (nowMs - transitionStartMs) / (float) TRANSITION_MS);
             if (progress < 1f) {
-                // Outgoing line leaves upward while fading, the new one arrives from below: a
-                // hard cut on a moving panel reads as a glitch, this reads as a scroll.
-                drawRows(canvas, width, height, rowHeight, fromPrevious, fromText, fromThird, "",
-                        1f - progress, -rowHeight * TRANSITION_TRAVEL * progress, 0.7f);
-                drawRows(canvas, width, height, rowHeight, previous, active, third, sung,
-                        fadeIn(progress, effects), slide(progress, effects, rowHeight), thirdAlpha);
+                float eased = easeInOutCubic(progress);
+                // Outgoing line scales down slightly and slides upward while fading;
+                // incoming line eases in with the card's 360ms wave morph.
+                drawRows(canvas, width, height, rowHeight, fromPrevious, fromText, fromThird, null,
+                        1f - eased, -rowHeight * TRANSITION_TRAVEL * eased, 0.7f,
+                        1f - 0.22f * eased);
+                drawRows(canvas, width, height, rowHeight, previous, active, third,
+                        wordSweep ? cursor : null,
+                        fadeIn(eased, effects), slide(eased, effects, rowHeight), thirdAlpha,
+                        0.82f + 0.18f * eased);
                 return;
             }
             transitionStartMs = Long.MIN_VALUE;
         }
-        drawRows(canvas, width, height, rowHeight, previous, active, third, sung, 1f, 0f,
-                thirdAlpha);
+        drawRows(canvas, width, height, rowHeight, previous, active, third,
+                wordSweep ? cursor : null, 1f, 0f, thirdAlpha, 1f);
     }
 
     /** Identity of the active line, so a transition fires once per line and not once per frame. */
@@ -244,32 +247,41 @@ public final class ClusterLyricsView extends View {
         return cursor.interlude ? key * 17L - 1L : key;
     }
 
-    private static float fadeIn(float progress, boolean effects) {
+    private static float easeInOutCubic(float p) {
+        float x = Math.max(0f, Math.min(1f, p));
+        return x < 0.5f ? 4f * x * x * x : 1f - (float) Math.pow(-2f * x + 2f, 3) / 2f;
+    }
+
+    private static float fadeIn(float eased, boolean effects) {
         if (!effects) return 1f;
-        // Ease-out: most of the opacity arrives early, which is what hides the swap.
-        return Math.max(0f, Math.min(1f, 1f - (1f - progress) * (1f - progress)));
+        return Math.max(0f, Math.min(1f, eased));
     }
 
-    private static float slide(float progress, boolean effects, float rowHeight) {
+    private static float slide(float eased, boolean effects, float rowHeight) {
         if (!effects) return 0f;
-        return rowHeight * TRANSITION_TRAVEL * (1f - progress);
+        return rowHeight * TRANSITION_TRAVEL * (1f - eased);
     }
 
-    /** One full panel of text, offset vertically and scaled in opacity for the transition. */
+    /** One full panel of text, offset vertically and scaled in opacity/wave for the transition. */
     private void drawRows(Canvas canvas, int width, int height, float rowHeight,
-                          String previous, String active, String third, String sung,
-                          float alpha, float dy, float thirdAlpha) {
+                          String previous, String active, String third, LyricTimeline.Cursor cursor,
+                          float alpha, float dy, float thirdAlpha, float activeScale) {
         if (rows >= 3 && previous != null && !previous.isEmpty()) {
             drawText(canvas, previous, rowFor(-1), width, height, rowHeight, muted, 0.72f,
-                    0.5f * alpha, "", dy);
+                    0.5f * alpha, null, dy, false);
         }
         if (active != null && !active.isEmpty()) {
-            drawText(canvas, active, rowFor(0), width, height, rowHeight, accent, 1f, alpha, sung,
-                    dy);
+            // Word-timed karaoke uses dimmed white for unsung syllables and sweeps accent over it,
+            // matching SoftKaraokeLine on the music card. Plain LRC draws whole line in accent.
+            boolean wordSweep = cursor != null && cursor.wordTimed;
+            int activeBaseColor = wordSweep ? 0xFFFFFFFF : accent;
+            float baseAlpha = wordSweep ? alpha * 0.44f : alpha;
+            drawText(canvas, active, rowFor(0), width, height, rowHeight, activeBaseColor,
+                    activeScale, baseAlpha, cursor, dy, true);
         }
         if (rows >= 2 && third != null && !third.isEmpty()) {
             drawText(canvas, third, rowFor(1), width, height, rowHeight, muted, thirdAlpha,
-                    0.72f * alpha, "", dy);
+                    0.72f * alpha, null, dy, false);
         }
     }
 
@@ -277,11 +289,11 @@ public final class ClusterLyricsView extends View {
                                    String ended, String upcoming, float alpha, float dy) {
         if (rows >= 3 && ended != null && !ended.isEmpty()) {
             drawText(canvas, ended, rowFor(0), width, height, rowHeight, muted, 0.74f,
-                    0.42f * alpha, "", dy);
+                    0.42f * alpha, null, dy, false);
         }
         if (rows >= 2 && upcoming != null && !upcoming.isEmpty()) {
             drawText(canvas, upcoming, rowFor(1), width, height, rowHeight, muted, 0.7f,
-                    0.5f * alpha, "", dy);
+                    0.5f * alpha, null, dy, false);
         }
     }
 
@@ -337,15 +349,19 @@ public final class ClusterLyricsView extends View {
      *           sliding row never smears outside its own band
      */
     private void drawText(Canvas canvas, String text, int row, int width, int height,
-                          float rowHeight, int color, float scale, float alpha, String sung,
-                          float dy) {
+                          float rowHeight, int color, float scale, float alpha,
+                          LyricTimeline.Cursor cursor, float dy, boolean activeRow) {
         if (text == null || text.isEmpty()) return;
         float size = textSizePx * scale;
         float maxWidth = width * 0.94f;
         basePaint.setTextSize(size);
         basePaint.setColor(color);
         basePaint.setAlpha(clampAlpha(alpha));
-        applyShadow(basePaint, size, 0x99000000, 0.14f);
+        if (activeRow && cursor == null) {
+            applyActiveShadow(basePaint, size);
+        } else {
+            applyShadow(basePaint, size, 0x99000000, 0.14f);
+        }
 
         String shown = fit(basePaint, text, maxWidth);
         float textWidth = width(basePaint, shown, size);
@@ -354,28 +370,46 @@ public final class ClusterLyricsView extends View {
 
         canvas.drawText(shown, left, baseline, basePaint);
 
-        if (sung == null || sung.isEmpty() || !shown.startsWith(sung)) return;
+        if (cursor == null || !cursor.wordTimed) return;
 
-        float sungWidth = width(basePaint, sung, size);
-        if (sungWidth <= 0f) return;
-        float feather = Math.max(2f, size * EDGE_FEATHER);
+        float sungWidth = continuousSungWidth(basePaint, cursor, shown, textWidth, size);
+        if (sungWidth <= 0.5f) return;
+
+        float feather = Math.max(8f, size * EDGE_FEATHER);
+        float sweepEnd = left + Math.min(textWidth + feather * 0.5f, sungWidth + feather * 0.65f);
+        float sweepStart = Math.max(left, left + sungWidth - feather * 0.35f);
+        if (sweepEnd <= sweepStart + 1f) sweepEnd = sweepStart + 1f;
+
         accentPaint.setTextSize(size);
-        accentPaint.setAlpha(255);
-        applyShadow(accentPaint, size, style == STYLE_GLOW ? 0xAA000000 : 0x55000000, 0.2f);
+        accentPaint.setColor(accent);
+        accentPaint.setAlpha(clampAlpha(alpha / 0.44f));
+        applyActiveShadow(accentPaint, size);
 
-        int solid = accent;
+        int solid = (accent & 0x00FFFFFF) | (clampAlpha(alpha / 0.44f) << 24);
         int edge = (accent & 0x00FFFFFF);
-        sweep = new LinearGradient(left, 0, left + sungWidth + feather, 0,
-                new int[]{solid, solid, edge, edge},
-                new float[]{0f, Math.max(0.01f, sungWidth / (sungWidth + feather)) * 0.82f, 1f, 1f},
-                Shader.TileMode.CLAMP);
+        sweep = new LinearGradient(sweepStart, 0, sweepEnd, 0,
+                solid, edge, Shader.TileMode.CLAMP);
         accentPaint.setShader(sweep);
         canvas.save();
-        canvas.clipRect(left - 2f, rowHeight * row - 2f + dy, left + sungWidth + feather,
+        canvas.clipRect(left - 2f, rowHeight * row - 2f + dy, sweepEnd,
                 rowHeight * (row + 1) + 2f + dy);
         canvas.drawText(shown, left, baseline, accentPaint);
         canvas.restore();
         accentPaint.setShader(null);
+    }
+
+    private float continuousSungWidth(TextPaint paint, LyricTimeline.Cursor cursor,
+                                      String shown, float textWidth, float size) {
+        String completed = cursor.completed == null ? "" : cursor.completed;
+        String word = cursor.currentWord == null ? "" : cursor.currentWord;
+        float progress = cursor.trailingWord
+                ? 1f
+                : Math.max(0f, Math.min(1f, cursor.wordProgressPermille / 1000f));
+        if (completed.isEmpty() && (word.isEmpty() || progress <= 0.001f)) return 0f;
+        if (!shown.startsWith(completed)) return textWidth;
+        float doneW = width(paint, completed, size);
+        float wordW = word.isEmpty() ? 0f : width(paint, word, size);
+        return Math.min(textWidth, doneW + wordW * progress);
     }
 
     // ---- glyph cache ----
@@ -459,6 +493,17 @@ public final class ClusterLyricsView extends View {
             out.appendCodePoint(cp);
         }
         return out.append(mark).toString();
+    }
+
+    private void applyActiveShadow(TextPaint paint, float size) {
+        if (style == STYLE_PLAIN) {
+            paint.clearShadowLayer();
+            return;
+        }
+        int haloAlpha = style == STYLE_GLOW ? 0x99000000 : 0x48000000;
+        float radiusRatio = style == STYLE_GLOW ? 0.34f : 0.20f;
+        paint.setShadowLayer(Math.max(2f, size * radiusRatio), 0f, 0f,
+                (accent & 0x00FFFFFF) | haloAlpha);
     }
 
     private void applyShadow(TextPaint paint, float size, int color, float radiusRatio) {

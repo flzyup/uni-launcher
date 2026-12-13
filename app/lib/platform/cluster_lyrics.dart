@@ -71,11 +71,14 @@ class ClusterCastStatus {
   /// Highlight colour as 0xAARRGGBB.
   final int accent;
 
+  /// Follow launcher's active theme palette / custom colour automatically.
+  final bool followTheme;
+
   /// `plain` (bare text), `pill` (translucent plate) or `glow`.
   final String style;
 
-  /// Effects mode: `none` (default — hard cut, no word fill, no frame loop) or `words`
-  /// (karaoke sweep plus a slide-and-fade between lines).
+  /// Effects mode: `none` (hard cut, no frame loop) or `words`
+  /// (default — unified with music card: 30fps soft karaoke sweep + 360ms smooth line morph).
   final String motion;
 
   /// Last attach outcome, human readable. This is the field to show when nothing
@@ -101,9 +104,10 @@ class ClusterCastStatus {
     this.yRatio = 0.62,
     this.widthRatio = 0.94,
     this.rows = 3,
-    this.accent = 0xFF7FE3D4,
+    this.accent = 0xFF19F0CB,
+    this.followTheme = true,
     this.style = 'pill',
-    this.motion = 'none',
+    this.motion = 'words',
     this.report = '',
     this.track = '',
     this.artist = '',
@@ -124,9 +128,10 @@ class ClusterCastStatus {
         yRatio: _asDouble(json['yRatio'], 0.62),
         widthRatio: _asDouble(json['widthRatio'], 0.94),
         rows: _asInt(json['rows'], 3),
-        accent: _asInt(json['accent'], 0xFF7FE3D4),
+        accent: _asInt(json['accent'], 0xFF19F0CB),
+        followTheme: json['followTheme'] != false,
         style: '${json['style'] ?? 'pill'}',
-        motion: '${json['motion'] ?? 'none'}',
+        motion: '${json['motion'] ?? 'words'}',
         report: '${json['report'] ?? ''}',
         track: '${json['track'] ?? ''}',
         artist: '${json['artist'] ?? ''}',
@@ -146,6 +151,7 @@ class ClusterCastStatus {
     double? widthRatio,
     int? rows,
     int? accent,
+    bool? followTheme,
     String? style,
     String? motion,
     String? report,
@@ -166,6 +172,7 @@ class ClusterCastStatus {
         widthRatio: widthRatio ?? this.widthRatio,
         rows: rows ?? this.rows,
         accent: accent ?? this.accent,
+        followTheme: followTheme ?? this.followTheme,
         style: style ?? this.style,
         motion: motion ?? this.motion,
         report: report ?? this.report,
@@ -186,6 +193,53 @@ class ClusterCastStatus {
     if (track.isEmpty) return '等待播放';
     return '正在匹配「$track」的歌词';
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClusterCastStatus &&
+          other.enabled == enabled &&
+          other.displayId == displayId &&
+          other.displayName == displayName &&
+          other.fontSp == fontSp &&
+          other.solidBackground == solidBackground &&
+          other.xRatio == xRatio &&
+          other.yRatio == yRatio &&
+          other.widthRatio == widthRatio &&
+          other.rows == rows &&
+          other.accent == accent &&
+          other.followTheme == followTheme &&
+          other.style == style &&
+          other.motion == motion &&
+          other.report == report &&
+          other.track == track &&
+          other.artist == artist &&
+          other.lyricLines == lyricLines &&
+          other.lyricLabel == lyricLabel &&
+          other.playing == playing;
+
+  @override
+  int get hashCode => Object.hash(
+        enabled,
+        displayId,
+        displayName,
+        fontSp,
+        solidBackground,
+        xRatio,
+        yRatio,
+        widthRatio,
+        rows,
+        accent,
+        followTheme,
+        style,
+        motion,
+        report,
+        track,
+        artist,
+        lyricLines,
+        lyricLabel,
+        playing,
+      );
 }
 
 /// Client for the native lyric cast: lyrics painted on a display that is not the
@@ -241,9 +295,10 @@ class ClusterLyrics {
     double yRatio = 0.62,
     double widthRatio = 0.94,
     int rows = 3,
-    int accent = 0xFF7FE3D4,
+    int accent = 0xFF19F0CB,
+    bool followTheme = true,
     String style = 'pill',
-    String motion = 'none',
+    String motion = 'words',
   }) async {
     try {
       final raw = await channel.invokeMethod<Map<dynamic, dynamic>>('clusterLyricsApply', {
@@ -257,6 +312,7 @@ class ClusterLyrics {
         'widthRatio': widthRatio,
         'rows': rows,
         'accent': accent,
+        'followTheme': followTheme,
         'style': style,
         'motion': motion,
       });
