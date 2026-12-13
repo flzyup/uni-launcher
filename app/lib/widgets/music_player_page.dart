@@ -88,7 +88,7 @@ class _MusicCardFull extends StatelessWidget {
     // 大卡舞台仍是固定 1176×720：封面下挂一条频谱，下沿对齐进度时间。
     // 铺满弹窗走 `_expandedPage`，不再把这一小条居中扔在大卡片中间。
     final spectrum = _spectrumBand(
-        playing: !demo && media['playing'] == true, height: 84);
+        playing: mediaSpectrumPlaying(media, demo: demo), height: 84);
     final cover = _Cover(media: media, demo: demo, tint: tint);
     final left = SizedBox(
         width: Design.px(372),
@@ -126,7 +126,7 @@ class _MusicCardFull extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     final wash = tint ?? ArtworkPalette.fallback;
     final wash2 = ArtworkTintBuilder.shift(wash, 38);
-    final playing = !demo && media['playing'] == true;
+    final playing = mediaSpectrumPlaying(media, demo: demo);
     return Stack(children: [
       if (s.nocturne && s.dark) ...[
         Positioned.fill(
@@ -347,11 +347,7 @@ class _MusicCardFull extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: Design.px(16.5), color: s.muted)),
-          SizedBox(height: Design.px(17)),
-          const _MediaTags(scale: 1.1),
-          // 舞台档去掉「LYRICS · 逐句」之后，仍留出原来那一行的高度，
-          // 频谱下沿才继续对齐进度时间。
-          SizedBox(height: Design.px(47.5)),
+          SizedBox(height: Design.px(94.5)),
           _LyricsWindow(media: media, height: lyricHeight),
           SizedBox(height: Design.px(26)),
           RepaintBoundary(

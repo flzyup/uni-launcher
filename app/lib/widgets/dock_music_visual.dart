@@ -33,7 +33,7 @@ class DockMusicVisual extends StatelessWidget {
             child: TickerMode(
               enabled: parentTicker,
               child: AudioSpectrum(
-                playing: !demo && media['playing'] == true,
+                playing: mediaSpectrumPlaying(media, demo: demo),
                 height: height,
               ),
             ),
@@ -80,14 +80,13 @@ class _DockInlineLyricState extends State<DockInlineLyric>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final life = WidgetsBinding.instance.lifecycleState;
-    _resumed = life == null || life == AppLifecycleState.resumed;
+    _resumed = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     _refresh(reset: true);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final resumed = state == AppLifecycleState.resumed;
+    final resumed = isLifecycleVisible(state);
     if (resumed == _resumed) return;
     _resumed = resumed;
     _refresh(reset: resumed);

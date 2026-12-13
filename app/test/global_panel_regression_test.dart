@@ -630,16 +630,13 @@ void main() {
           expect(lyricView.textAlign, TextAlign.center);
           expect(lyricView.visibleLines, greaterThanOrEqualTo(3));
           expect(lyricView.activeFontSize, greaterThan(lyricView.fontSize!));
-          // 三颗音质标签是稿子的静态装饰（原车没有音质字段），位置在标题下面。
+          // 已移除 VIP / SQ / Hi-Res 静态标签，改为歌名 / 歌手 / 专辑纵向层级居中排布。
           for (final tag in ['VIP', 'SQ', 'Hi-Res']) {
-            expect(find.byKey(ValueKey('music-quality-$tag')), findsOneWidget,
+            expect(find.byKey(ValueKey('music-quality-$tag')), findsNothing,
                 reason: '$size $tag');
           }
           expect(
-              t.getRect(find.byKey(const ValueKey('music-quality-VIP'))).top,
-              greaterThan(t
-                  .getRect(find.byKey(const ValueKey('music-card-artist')))
-                  .top));
+              find.byKey(const ValueKey('music-card-album')), findsOneWidget);
         } else {
           expect(lyricView.mini, isFalse);
           expect(lyricView.lineHeight, 44);
@@ -685,17 +682,24 @@ void main() {
 
     final title = t.getRect(find.byKey(const ValueKey('music-card-title')));
     final artist = t.getRect(find.byKey(const ValueKey('music-card-artist')));
+    final album = t.getRect(find.byKey(const ValueKey('music-card-album')));
     final lyrics = t.getRect(find.byKey(const ValueKey('music-card-lyrics')));
     final cover = t.getRect(find.byType(MediaArtwork).first);
-    // 稿子 `.mu-info`：标题与副标题在封面右侧、顶端对齐；专辑进了副标题那行。
+    // 去掉标签后：标题 / 歌手 / 专辑在封面右侧居中三行排布，无独立 VIP 标签。
     expect(title.left, greaterThan(cover.right));
     expect(title.right, lessThanOrEqualTo(lyrics.right + .1));
+    expect(title.top, greaterThanOrEqualTo(cover.top - .1));
     expect(title.top, lessThan(cover.bottom));
     expect(artist.left, closeTo(title.left, .1));
     expect(artist.top, greaterThan(title.bottom));
+    expect(album.left, closeTo(title.left, .1));
+    expect(album.top, greaterThan(artist.bottom));
+    expect(album.bottom, lessThanOrEqualTo(cover.bottom + .1));
     expect(lyrics.top, greaterThan(cover.bottom));
-    expect(find.byKey(const ValueKey('music-card-album')), findsNothing);
-    for (final key in ['music-card-title', 'music-card-artist']) {
+    for (final tag in ['VIP', 'SQ', 'Hi-Res']) {
+      expect(find.byKey(ValueKey('music-quality-$tag')), findsNothing);
+    }
+    for (final key in ['music-card-title', 'music-card-album']) {
       expect(
           find.descendant(
               of: find.byKey(ValueKey(key)), matching: find.byType(ShaderMask)),
@@ -837,12 +841,11 @@ void main() {
         expect(t.takeException(), isNull);
         continue;
       }
-      // 稿子的 4×4+ 把专辑并进副标题那行，没有独立的 music-card-album。
-      final draft = size.$1 == 4 && size.$2 >= 4;
+      // 去掉 VIP 标签后，4×4+ 同样展示独立的 music-card-album。
       for (final key in [
         'music-card-title',
         'music-card-artist',
-        if (!draft) 'music-card-album'
+        'music-card-album'
       ]) {
         final field = find.byKey(ValueKey(key));
         expect(find.descendant(of: field, matching: find.byType(ClipRect)),

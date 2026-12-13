@@ -10,8 +10,8 @@ import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/audio_spectrum.dart';
 import 'package:uni_launcher/widgets/card_content.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
-import 'package:uni_launcher/widgets/lyrics_view.dart';
 import 'package:uni_launcher/widgets/minus_one_page.dart';
+import 'package:uni_launcher/widgets/spatial_lyrics_view.dart';
 import 'package:uni_launcher/widgets/spectrum_painter.dart';
 import 'fake_gateway.dart';
 
@@ -249,7 +249,6 @@ void main() {
     expect(c.page, -1);
     expect(find.byType(MinusOnePage), findsOneWidget);
     expect(find.byKey(const ValueKey('minus1-hero-lyrics')), findsOneWidget);
-    expect(find.byKey(const ValueKey('minus1-hero-lyrics-fade')), findsOneWidget);
     expect(find.text('夜航星 · 不才'), findsNothing);
 
     // Opening UNI floating popup via globalDock must NOT freeze Desktop or dock tickers
@@ -1099,15 +1098,38 @@ void main() {
       matching: find.byType(CustomPaint),
     );
     dynamic painter = t.widget<CustomPaint>(painterFinder).painter;
-    expect((painter.tracks as List).length, 3);
+    // 下一句在 15s（距当前 5.1s 还有 9.9s），间奏期不提前浮现，只画退场句 + 当前句共 2 条。
+    expect((painter.tracks as List).length, 2);
     final double initialRetireProgress = painter.tracks.first.u;
     await t.pump(const Duration(milliseconds: 400));
     painter = t.widget<CustomPaint>(painterFinder).painter;
-    expect((painter.tracks as List).length, 3);
+    expect((painter.tracks as List).length, 2);
     expect(painter.tracks.first.u, greaterThan(initialRetireProgress));
     await t.pump(const Duration(milliseconds: 400));
     painter = t.widget<CustomPaint>(painterFinder).painter;
-    expect((painter.tracks as List).length, 2);
+    expect((painter.tracks as List).length, 1);
+
+    // 当句唱完进入间奏空白期时，粒散退场后舞台清空，不再一直显示卡住不动的歌词；
+    // 临近下一句开始时下一句才从底部浮现。
+    gateway.state['media'] = {
+      ...(gateway.state['media'] as Map),
+      'positionMs': 12500,
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    painter = t.widget<CustomPaint>(painterFinder).painter;
+    expect((painter.tracks as List).length, 0);
+
+    gateway.state['media'] = {
+      ...(gateway.state['media'] as Map),
+      'positionMs': 14000,
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    painter = t.widget<CustomPaint>(painterFinder).painter;
+    expect((painter.tracks as List).length, 1);
     expect(t.takeException(), isNull);
 
     // Cancel edit rolls back changes cleanly to Standard Centered & verify
@@ -1116,10 +1138,9 @@ void main() {
     await t.pump(const Duration(milliseconds: 350));
     expect(c.minusOne.lyricStyle, MinusOneLyricStyle.standard);
     expect(c.minusOne.lyricSpectrumBackdrop, isTrue);
-    final stdLyrics = t.widget<LyricsView>(
-        find.byKey(const ValueKey('minus1-hero-lyrics')));
-    expect(stdLyrics.lineHeight, closeTo(Design.px(78), 0.1));
-    expect(stdLyrics.activeLineHeight, closeTo(Design.px(122), 0.1));
+    final stdView = t.widget<SpatialLyricsView>(
+        find.byKey(const ValueKey('minus1-hero-standard')));
+    expect(stdView.style, MinusOneLyricStyle.standard);
     final stdRect = t.getRect(find.byKey(const ValueKey('minus1-hero-lyrics')));
     expect(stdRect.width, greaterThan(Design.px(1600)));
     expect(stdRect.height, greaterThan(Design.px(390)));
@@ -1195,7 +1216,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('媒体源卡片标题为媒体源，且不重复显示右侧媒体源文字与指示点', (t) async {
+  testWidgets('媒体源卡片去掉冗余的“媒体源”标题，直接展示四个媒体源格', (t) async {
     t.view.physicalSize = const Size(1920, 1080);
     t.view.devicePixelRatio = 1.0;
 
@@ -1219,11 +1240,150 @@ void main() {
       t.view.resetDevicePixelRatio();
     });
 
-    expect(find.text('媒体源'), findsOneWidget);
+    expect(find.text('媒体源'), findsNothing);
     expect(find.text('媒体音源'), findsNothing);
     expect(find.text('点击切换'), findsNothing);
-    // “蓝牙音乐”仅出现在下方卡片格里一次，不在标题行右侧重复显示。
     expect(find.text('蓝牙音乐'), findsOneWidget);
+    expect(find.text('在线音乐'), findsOneWidget);
+    expect(find.text('USB'), findsOneWidget);
+    expect(find.text('收音机'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('负一屏编辑态主 tab 与子 tab 悬浮在内容区上方，不挤占内容区下移', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1.0;
+
+    final gateway = FakeGateway();
+    gateway.state['lastDesktopPage'] = -1;
+    gateway.state['mediaDemo'] = false;
+    gateway.state['media'] = {
+      'available': true,
+      'playing': true,
+      'title': '星海漫游',
+      'artist': 'LYNK',
+      'lyrics': '[00:00.00]夜色漫过海平线\n[00:05.00]霓虹在风里流动\n[00:10.00]远方星光静止',
+      'positionMs': 1500,
+      'durationMs': 180000,
+      'positionKnown': true,
+    };
+    final c = LauncherController(gateway);
+    await c.initialize();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pump(const Duration(milliseconds: 350));
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    final stageRect =
+        t.getRect(find.byKey(const ValueKey('minus1-center-visibility')));
+
+    // 1. Standard centered lyrics: editing keeps exact same active line position.
+    final stdNormalY = t.getCenter(find.text('夜色漫过海平线')).dy;
+    c.beginEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    final modeRect =
+        t.getRect(find.byKey(const ValueKey('minus1-mode-switcher')));
+    final subTabRect =
+        t.getRect(find.byKey(const ValueKey('minus1-lyric-options-pill')));
+    final stdEditLineRect = t.getRect(find.text('夜色漫过海平线'));
+    expect(modeRect.top, greaterThanOrEqualTo(stageRect.top));
+    expect(subTabRect.top, greaterThan(modeRect.bottom));
+    expect(stdEditLineRect.center.dy, closeTo(stdNormalY, 0.1));
+    expect(subTabRect.bottom, lessThanOrEqualTo(stdEditLineRect.top));
+
+    // 2. Spatial 3D: active line vertical center does not shift down when editing.
+    await t.tap(find.byKey(const ValueKey('minus1-lyric-style-spatial3d')));
+    await t.pump(const Duration(milliseconds: 350));
+    final spatialEditY = t
+        .getCenter(find.descendant(
+          of: find.byKey(const ValueKey('minus1-spatial-lyrics')),
+          matching: find.text('夜色漫过海平线'),
+        ))
+        .dy;
+    c.finishEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    final spatialNormalY = t
+        .getCenter(find.descendant(
+          of: find.byKey(const ValueKey('minus1-spatial-lyrics')),
+          matching: find.text('夜色漫过海平线'),
+        ))
+        .dy;
+    expect(spatialEditY, closeTo(spatialNormalY, 0.1));
+
+    // 3. Per-Glyph 3D: glyph vertical center does not shift down when editing.
+    c.beginEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    await t.tap(find.byKey(const ValueKey('minus1-lyric-style-glyphCloud3d')));
+    await t.pump(const Duration(milliseconds: 350));
+    final glyphEditTop =
+        t.widget<Positioned>(find.byKey(const ValueKey('glyph-node-0-0'))).top!;
+    c.finishEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    final glyphNormalTop =
+        t.widget<Positioned>(find.byKey(const ValueKey('glyph-node-0-0'))).top!;
+    expect(glyphEditTop, closeTo(glyphNormalTop, 0.1));
+
+    // 4. Particle Morph: painter topPad does not increase when editing.
+    c.beginEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    await t
+        .tap(find.byKey(const ValueKey('minus1-lyric-style-particleMorph')));
+    await t.pump(const Duration(milliseconds: 350));
+    final particleEditPad = (t
+            .widget<CustomPaint>(find.descendant(
+              of: find.byKey(const ValueKey('minus1-particle-lyrics')),
+              matching: find.byType(CustomPaint),
+            ))
+            .painter as dynamic)
+        .topPad as double;
+    c.finishEdit();
+    await t.pump(const Duration(milliseconds: 350));
+    final particleNormalPad = (t
+            .widget<CustomPaint>(find.descendant(
+              of: find.byKey(const ValueKey('minus1-particle-lyrics')),
+              matching: find.byType(CustomPaint),
+            ))
+            .painter as dynamic)
+        .topPad as double;
+    expect(particleEditPad, closeTo(particleNormalPad, 0.1));
+
+    // 5. Verify spatial3d offsets upcoming line along the 3D corridor vs centered standard,
+    //    and glyphCloud3d renders next-line whisper + retiring/incoming handover.
+    c.setMinusOneLyricStyle(MinusOneLyricStyle.standard);
+    await t.pump(const Duration(milliseconds: 200));
+    final stdLine0X = t.getCenter(find.text('夜色漫过海平线')).dx;
+    final stdLine1X = t.getCenter(find.text('霓虹在风里流动')).dx;
+    expect(stdLine1X, closeTo(stdLine0X, 1.0));
+
+    c.setMinusOneLyricStyle(MinusOneLyricStyle.spatial3d);
+    await t.pump(const Duration(milliseconds: 200));
+    final corLine0X = t.getCenter(find.text('夜色漫过海平线')).dx;
+    final corLine1X = t.getCenter(find.text('霓虹在风里流动')).dx;
+    expect(corLine1X, greaterThan(corLine0X + Design.px(40)));
+
+    c.setMinusOneLyricStyle(MinusOneLyricStyle.glyphCloud3d);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('glyph-whisper-1')), findsOneWidget);
+    gateway.state['media'] = {
+      ...Map<String, dynamic>.from(gateway.state['media'] as Map),
+      'positionMs': 5200,
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 120));
+    expect(find.byKey(const ValueKey('glyph-char-0-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('glyph-char-1-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('glyph-whisper-2')), findsNothing);
+    await t.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const ValueKey('glyph-whisper-2')), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 450));
+    expect(find.byKey(const ValueKey('glyph-char-0-0')), findsNothing);
+
     expect(t.takeException(), isNull);
   });
 }

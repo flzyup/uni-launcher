@@ -252,4 +252,57 @@ void main() {
     await t.pump();
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+      'stopping or unrecognized song clears painter levels to zero instead of freezing',
+      (t) async {
+    final service = AudioSpectrumService(methods: methods, events: events);
+    final peerConsumer = Object();
+    service.setDemand(peerConsumer, true);
+    service.accept({
+      'granted': true,
+      'available': true,
+      'status': 'listening',
+      'sequence': 1,
+      'frames': 1,
+      'levels': List.filled(24, .75),
+    });
+
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+        home: Scaffold(
+            body: SizedBox(
+                width: 300,
+                child: AudioSpectrum(playing: true, service: service)))));
+    await t.pump();
+    var paint = t.widget<CustomPaint>(
+        find.byKey(const ValueKey('audio-spectrum-paint')));
+    expect((paint.painter as AudioSpectrumPainter).playing, isTrue);
+
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+        home: Scaffold(
+            body: SizedBox(
+                width: 300,
+                child: AudioSpectrum(playing: false, service: service)))));
+    await t.pump();
+    paint = t.widget<CustomPaint>(
+        find.byKey(const ValueKey('audio-spectrum-paint')));
+    expect((paint.painter as AudioSpectrumPainter).playing, isFalse);
+
+    expect(
+        mediaSpectrumPlaying({'playing': true, 'title': ''}), isFalse);
+    expect(
+        mediaSpectrumPlaying({'playing': true, 'title': '   '}), isFalse);
+    expect(
+        mediaSpectrumPlaying({'playing': false, 'title': '相见恨晚'}), isFalse);
+    expect(
+        mediaSpectrumPlaying({'playing': true, 'title': '相见恨晚'}), isTrue);
+
+    service.setDemand(peerConsumer, false);
+    await t.pumpWidget(const SizedBox.shrink());
+    service.dispose();
+    await t.pump();
+    expect(t.takeException(), isNull);
+  });
 }

@@ -2,21 +2,26 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import '../model/lyric_timeline.dart' show LyricTimeline;
+import '../model/lyric_timeline.dart' show LyricTimeline, LyricWordFill;
 import '../model/lyrics.dart';
 import '../model/minus_one_layout.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'lyric_karaoke.dart';
 
-/// Full-stage 3D & kinetic particle lyrics for the Minus-One desktop.
+/// Full-stage lyric presentation modes for the Minus-One desktop.
 ///
-/// Supports three spatial / particle presentation modes:
-/// - [MinusOneLyricStyle.spatial3d]: ordered bottom-to-top Z-depth corridor
-///   progression without diagonal corner crisscrossing.
-/// - [MinusOneLyricStyle.glyphCloud3d]: left-to-right panoramic 3D wave with
-///   dual-layer retire/enter cross-fade, randomized active char scaling, and
-///   feathered radial mist bloom.
+/// Supports all four lyric presentation modes:
+/// - [MinusOneLyricStyle.standard]: centered wrap-around depth stack. The
+///   active line faces the viewer in focus; lines above and below recede
+///   symmetrically in scale, opacity, and blur.
+/// - [MinusOneLyricStyle.spatial3d]: curved 3D perspective corridor. The active
+///   line sits forward on the focal plane while upcoming lines glide in along
+///   a right-to-center depth arc (`rotateY` yaw + 3-tier depth blur) and past
+///   lines retreat up-left, keeping all strokes upright without italic skew.
+/// - [MinusOneLyricStyle.glyphCloud3d]: sculptural 3D floating glyph wave with
+///   breathing Z-depth stagger, forward sung-syllable surge, deep next-line
+///   whisper preview, and staggered 3D retire/rise sentence transitions.
 /// - [MinusOneLyricStyle.particleMorph]: incoming lines rise while stardust
 ///   particles gather left-to-right into crisp glyphs, and sung characters
 ///   immediately disperse sequentially into rising particles in parallel with
@@ -41,11 +46,18 @@ class SpatialLyricsView extends StatefulWidget {
 }
 
 class _SpatialLyricsViewState extends State<SpatialLyricsView>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   Timer? _timer;
   Duration? _timerPeriod;
   final ValueNotifier<int> _positionNotifier = ValueNotifier<int>(0);
   late final AnimationController _transitionCtrl;
+  late final AnimationController _shiftCtrl;
+
+  /// 整句 3D 的连续行坐标：当前句恒为 0，还没唱到的句子为正，唱完离开的为负。
+  double _sentenceA = 0;
+  double _shiftFrom = 0;
+  double _shiftTo = 0;
+  int _outgoingIdx = -1;
   Lyrics _lyrics = const Lyrics([]);
   LyricTimeline _timeline = LyricTimeline.empty;
   int _positionMs = 0;
@@ -53,7 +65,6 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
   int _retiringIdx = -1;
   String _retiringText = '';
   double _retireBaseU = 0.94;
-  List<String> _retiringTokens = const [];
   String _payload = '';
   Object? _rawTimeline;
   String _rawLyrics = '';
@@ -67,20 +78,22 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
   final Map<String, _LineParticleCache> _particleCache = {};
   final Map<String, _LineParticleCache> _fallbackCache = {};
   final Set<String> _samplingInFlight = {};
-  final Map<String, List<String>> _tokenCache = {};
+  final Map<String, List<_GlyphToken>> _tokenCache = {};
+  final Map<String, _GlyphLayout> _glyphLayoutCache = {};
+  final Map<String, double> _sentenceFontCache = {};
   double _lastHeroFont = 0;
 
-  static final RegExp _glyphTokenPattern =
-      RegExp(r"[A-Za-z\u00C0-\u024F0-9']+|\S");
-  static final RegExp _glyphPunctPattern =
-      RegExp(r'^[，。！？、；：,.!?;:·~—-]+$');
+  static final RegExp _glyphPunctPattern = RegExp(r'^[，。！？、；：,.!?;:·~—-]+$');
+
+  bool get _isSentenceMode =>
+      widget.style == MinusOneLyricStyle.standard ||
+      widget.style == MinusOneLyricStyle.spatial3d;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final life = WidgetsBinding.instance.lifecycleState;
-    _resumed = life == null || life == AppLifecycleState.resumed;
+    _resumed = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     _transitionCtrl = AnimationController(
       vsync: this,
       duration: _transitionDurationFor(widget.style),
@@ -92,17 +105,30 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
           setState(() {});
         }
       });
+    _shiftCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 840),
+      value: 1.0,
+    )..addListener(() {
+        if (!mounted) return;
+        _sentenceA = _shiftFrom +
+            (_shiftTo - _shiftFrom) *
+                Curves.easeOutCubic.transform(_shiftCtrl.value);
+        if (_isSentenceMode) setState(() {});
+      });
     _refresh();
   }
 
   static Duration _transitionDurationFor(MinusOneLyricStyle style) =>
-      style == MinusOneLyricStyle.particleMorph
-          ? const Duration(milliseconds: 860)
-          : const Duration(milliseconds: 520);
+      switch (style) {
+        MinusOneLyricStyle.particleMorph => const Duration(milliseconds: 860),
+        MinusOneLyricStyle.glyphCloud3d => const Duration(milliseconds: 780),
+        _ => const Duration(milliseconds: 520),
+      };
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final resumed = state == AppLifecycleState.resumed;
+    final resumed = isLifecycleVisible(state);
     if (resumed == _resumed) return;
     _resumed = resumed;
     _refresh(reset: resumed);
@@ -139,13 +165,19 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       _retiringIdx = -1;
       _retiringText = '';
       _retireBaseU = 0.94;
-      _retiringTokens = const [];
+      _outgoingIdx = -1;
       _particleCache.clear();
       _fallbackCache.clear();
       _samplingInFlight.clear();
       _tokenCache.clear();
+      _glyphLayoutCache.clear();
+      _sentenceFontCache.clear();
       _transitionCtrl.duration = _transitionDurationFor(widget.style);
       _transitionCtrl.value = 1.0;
+      _shiftCtrl.value = 1.0;
+      _sentenceA = 0;
+      _shiftFrom = 0;
+      _shiftTo = 0;
     }
     _refresh(reset: trackChanged);
   }
@@ -162,6 +194,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     _stopTimer();
     _positionNotifier.dispose();
     _transitionCtrl.dispose();
+    _shiftCtrl.dispose();
     super.dispose();
   }
 
@@ -180,8 +213,9 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
 
   void _refresh({bool reset = false}) {
     final rawTimeline = widget.media['lyricTimeline'];
-    final raw =
-        widget.media['lyrics'] is String ? widget.media['lyrics'] as String : '';
+    final raw = widget.media['lyrics'] is String
+        ? widget.media['lyrics'] as String
+        : '';
     var changed = false;
     if (!_hasParsedSource ||
         reset ||
@@ -204,7 +238,11 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
         _retiringIdx = -1;
         _retiringText = '';
         _retireBaseU = 0.94;
-        _retiringTokens = const [];
+        _outgoingIdx = -1;
+        _shiftCtrl.value = 1.0;
+        _sentenceA = 0;
+        _shiftFrom = 0;
+        _shiftTo = 0;
       }
     }
     if (!_tickersEnabled || !_resumed) {
@@ -257,7 +295,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     final continuousStyle = widget.style == MinusOneLyricStyle.glyphCloud3d ||
         widget.style == MinusOneLyricStyle.particleMorph;
     final needsContinuousTick = (_timeline.hasWordTiming || continuousStyle) &&
-        next >= 0 &&
+        (next >= 0 || widget.style == MinusOneLyricStyle.particleMorph) &&
         (pos != _positionMs || continuousStyle);
     if (!lineChanged && !needsContinuousTick && !reset) return;
     if (!mounted) return;
@@ -284,9 +322,6 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
               .max(0.45, _particleLineU(_active, pos))
               .clamp(0.45, particleMorphExitU)
           : _lineProgress(_active).clamp(0.45, 0.96);
-      _retiringTokens = widget.style == MinusOneLyricStyle.glyphCloud3d
-          ? _tokensFor(_lyrics.lines[_active].text)
-          : const [];
       _transitionCtrl.duration = _transitionDurationFor(widget.style);
       if (!MediaQuery.disableAnimationsOf(context)) {
         _transitionCtrl.forward(from: 0);
@@ -299,8 +334,10 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       _retiringIdx = -1;
       _retiringText = '';
       _retireBaseU = 0.94;
-      _retiringTokens = const [];
       _transitionCtrl.value = 1;
+    }
+    if (_isSentenceMode) {
+      _stepSentenceCorridor(next, reset: reset);
     }
 
     setState(() {
@@ -308,6 +345,24 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       _positionMs = pos;
     });
     _positionNotifier.value = pos;
+  }
+
+  /// 整句 3D 换句：整叠沿行坐标上推一格，从当前值平滑推进到新句。
+  /// 跳播、复位或系统关闭动效时直接落位，不在中间行上闪一下。
+  void _stepSentenceCorridor(int next, {required bool reset}) {
+    final from = _active;
+    final reduce = !mounted || MediaQuery.disableAnimationsOf(context);
+    final jump =
+        reset || reduce || from < 0 || next < 0 || (next - from).abs() > 2;
+    _shiftFrom = _shiftTo = (next < 0 ? 0 : next).toDouble();
+    if (jump) {
+      _shiftCtrl.value = 1.0;
+      _outgoingIdx = -1;
+    } else {
+      _outgoingIdx = from;
+      _shiftFrom = _sentenceA;
+      _shiftCtrl.forward(from: 0);
+    }
   }
 
   double _lineProgress(int index) {
@@ -323,20 +378,41 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     return ((_positionMs - start) / span).clamp(0.0, 0.999);
   }
 
+  int _particleLineSpan(int index) {
+    if (index < 0 || index >= _lyrics.lines.length) return 4000;
+    final start = _lyrics.lines[index].timeMs;
+    if (start == null) return 4000;
+    final nextStart = index + 1 < _lyrics.lines.length
+        ? _lyrics.lines[index + 1].timeMs
+        : null;
+    final gap = nextStart != null && nextStart > start ? nextStart - start : 0;
+    if (_timeline.lines.length == _lyrics.lines.length &&
+        _timeline.lines[index].durationMs > 0) {
+      final dur = math.max(1200, _timeline.lines[index].durationMs);
+      return gap > 0 ? math.min(dur, math.max(1200, gap)) : math.min(dur, 9000);
+    }
+    if (gap > 0 && gap <= 6500) return math.max(1200, gap);
+    final est = (_lyrics.lines[index].text.trim().runes.length * 260)
+        .clamp(2600, 6000);
+    return gap > 0 ? math.min(est, math.max(1200, gap)) : est;
+  }
+
+  double _particleSignedU(int index, [int? positionMs]) {
+    if (index < 0 || index >= _lyrics.lines.length) return 0;
+    final start = _lyrics.lines[index].timeMs;
+    if (start == null) return 0.45;
+    final span = _particleLineSpan(index);
+    final pos = positionMs ?? _positionMs;
+    return ((pos - start) / span).clamp(-1.0, particleMorphExitU);
+  }
+
   /// Particle-morph progress. Unlike [_lineProgress], this is allowed to run
   /// past the line boundary so the last glyphs can finish leaving. The shared
   /// helper stays capped at 0.999 because glyph-cloud token indexing assumes it.
   double _particleLineU(int index, [int? positionMs]) {
     if (index < 0 || index >= _lyrics.lines.length) return 0;
-    final start = _lyrics.lines[index].timeMs;
-    if (start == null) return 0.45;
-    final end = index + 1 < _lyrics.lines.length &&
-            _lyrics.lines[index + 1].timeMs != null
-        ? _lyrics.lines[index + 1].timeMs!
-        : (start + 4000);
-    final span = math.max(1200, math.min(9000, end - start));
-    final pos = positionMs ?? _positionMs;
-    return ((pos - start) / span).clamp(0.0, particleMorphExitU);
+    if (_lyrics.lines[index].timeMs == null) return 0.45;
+    return _particleSignedU(index, positionMs).clamp(0.0, particleMorphExitU);
   }
 
   static double _hash01(int a, int b) {
@@ -352,8 +428,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
             ? [
                 if ((widget.media['lyricPrevious']?.toString().trim() ?? '')
                     .isNotEmpty)
-                  LyricLine(
-                      widget.media['lyricPrevious'].toString().trim()),
+                  LyricLine(widget.media['lyricPrevious'].toString().trim()),
                 LyricLine(liveLine),
                 if ((widget.media['lyricNext']?.toString().trim() ?? '')
                     .isNotEmpty)
@@ -384,258 +459,450 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
         final h = box.maxHeight;
         if (w <= 0 || h <= 0) return const SizedBox.shrink();
         return switch (widget.style) {
+          MinusOneLyricStyle.standard =>
+            _buildSentenceSpatial(s, w, h, lines, activeIdx, corridor: false),
           MinusOneLyricStyle.spatial3d =>
-            _buildSentenceSpatial(s, w, h, lines, activeIdx),
+            _buildSentenceSpatial(s, w, h, lines, activeIdx, corridor: true),
           MinusOneLyricStyle.glyphCloud3d =>
             _buildGlyphWave(s, w, h, lines, activeIdx),
           MinusOneLyricStyle.particleMorph =>
             _buildParticleMorph(s, w, h, lines, activeIdx),
-          MinusOneLyricStyle.standard => const SizedBox.shrink(),
         };
       },
     );
   }
 
-  // ── 样式一：整句 3D 纵深走廊（自下而上有序推进，告别交叉跳位）──────────────
-  static const _corridorSlots = <({
-    double x,
-    double y,
-    double scale,
-    double rx,
-    double ry,
-    double rz,
-    double opacity,
-    double fontSize,
-  })>[
-    // slot 0: active focal center
-    (x: .50, y: .47, scale: 1.04, rx: .00, ry: .00, rz: .000, opacity: 1.00, fontSize: 52),
-    // slot 1: prev 1 (receding gently up & back into top depth)
-    (x: .47, y: .29, scale: .80, rx: .12, ry: .08, rz: -.018, opacity: .56, fontSize: 30),
-    // slot 2: next 1 (approaching cleanly up from bottom depth)
-    (x: .53, y: .66, scale: .80, rx: -.12, ry: -.08, rz: .018, opacity: .64, fontSize: 30),
-    // slot 3: prev 2
-    (x: .44, y: .16, scale: .64, rx: .20, ry: .12, rz: -.030, opacity: .28, fontSize: 22),
-    // slot 4: next 2
-    (x: .56, y: .80, scale: .64, rx: -.20, ry: -.12, rz: .030, opacity: .32, fontSize: 22),
-    // slot 5: far top
-    (x: .42, y: .07, scale: .50, rx: .26, ry: .16, rz: -.038, opacity: .12, fontSize: 17),
-    // slot 6: far bottom
-    (x: .58, y: .91, scale: .50, rx: -.26, ry: -.16, rz: .038, opacity: .14, fontSize: 17),
-  ];
-
+  // ── 样式零 / 样式一：标准居中（环幕景深栈）与 整句 3D（斜深弧廊）────────────
+  // 标准居中（corridor=false）：居中对称景深栈，上下行向后收拢、无横向偏移。
+  // 整句 3D（corridor=true）：非对称 S 型斜深弧廊，未唱句从右后方弧形旋入、
+  // 唱过句向左上方退隐，采用 rotateY 偏航 + 三层景深虚化，保持竖笔端正无斜体伪影。
   Widget _buildSentenceSpatial(
     SurfaceStyle s,
     double w,
     double h,
     List<LyricLine> lines,
-    int activeIdx,
-  ) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    final moveDuration =
-        reducedMotion ? Duration.zero : const Duration(milliseconds: 760);
-    final fadeDuration =
-        reducedMotion ? Duration.zero : const Duration(milliseconds: 520);
-    final topPad = widget.editing ? Design.px(56) : Design.px(12);
+    int activeIdx, {
+    required bool corridor,
+  }) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final topPad = _stageTopPad;
     final usableH = math.max(120.0, h - topPad);
-
-    final start = math.max(0, activeIdx - 3);
-    final end = math.min(lines.length - 1, activeIdx + 3);
-    final backdropShadow = Shadow(
-      color: (s.dark ? Colors.black : Colors.white)
-          .withValues(alpha: s.dark ? .58 : .76),
-      blurRadius: 16,
-      offset: const Offset(0, 2),
-    );
+    final centerY = topPad + usableH * (corridor ? .44 : .48);
+    final boxW =
+        corridor ? math.min(w * .78, Design.px(1480)) : math.min(w * .84, Design.px(1660));
+    final baseFont = math.min(Design.px(70), usableH * .17);
+    final unit = Design.px(1);
+    final a = reduce ? activeIdx.toDouble() : _sentenceA;
+    final family = DefaultTextStyle.of(context).style;
+    final backdrop = (s.dark ? Colors.black : Colors.white)
+        .withValues(alpha: s.dark ? .58 : .76);
+    final keyPrefix = corridor ? 'spatial' : 'standard';
 
     final children = <Widget>[];
-    for (var i = start; i <= end; i++) {
-      final diff = i - activeIdx;
-      final slotIdx = switch (diff) {
-        0 => 0,
-        -1 => 1,
-        1 => 2,
-        -2 => 3,
-        2 => 4,
-        -3 => 5,
-        _ => 6,
-      };
-      final slot = _corridorSlots[slotIdx];
-      final cx = w * slot.x;
-      final cy = topPad + usableH * slot.y;
-      final boxW = math.min(w * (diff == 0 ? .78 : .64), Design.px(1160));
-      final estH = Design.px(slot.fontSize * 1.65);
+    // 焦平面上的一层柔光：把视线收到当前句，也让歌词和壁纸隔开。
+    children.add(Positioned(
+      left: (w - boxW) / 2,
+      top: centerY - baseFont * 1.8,
+      width: boxW,
+      height: baseFont * 3.6,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              radius: .62,
+              colors: [
+                s.accent.withValues(alpha: s.dark ? .15 : .09),
+                s.accent.withValues(alpha: s.dark ? .05 : .03),
+                Colors.transparent,
+              ],
+              stops: const [0, .5, 1],
+            ),
+          ),
+        ),
+      ),
+    ));
 
+    final span = corridor ? 2.8 : 3.9;
+    final first = math.max(0, (a - span).ceil());
+    final last = math.min(lines.length - 1, (a + span).floor());
+    // 由远及近绘制：近的行盖在远的行上，和真实遮挡一致。
+    final rowOrder = [for (var i = first; i <= last; i++) i]
+      ..sort((p, q) => (q - a).abs().compareTo((p - a).abs()));
+    for (final i in rowOrder) {
+      final z = i - a;
       final text = lines[i].text;
-      final fontPx = Design.px(slot.fontSize) *
-          (diff == 0 && text.runes.length > 16 ? .82 : 1.0);
-      final isFocus = diff == 0;
-      final timelineLine = i < _timeline.lines.length ? _timeline.lines[i] : null;
-      final baseStyle = TextStyle(
+      final fontPx = _fittedSentenceFont(text, family, baseFont, boxW);
+      final rowH = fontPx * 1.18;
+
+      final double scale;
+      final double dx;
+      final double dy;
+      final double opacity;
+      final double blur;
+      final Matrix4 rowTransform;
+      if (corridor) {
+        final pose = corridorPose(z);
+        scale = pose.scale;
+        dx = pose.dx * unit;
+        dy = pose.dy * unit;
+        opacity = pose.opacity;
+        blur = pose.blur;
+        rowTransform = Matrix4.identity()
+          ..setEntry(3, 2, -.0012 / math.max(unit, .5))
+          ..rotateY(pose.yaw)
+          ..scaleByDouble(scale, scale, 1.0, 1.0);
+      } else {
+        final pose = sentencePose(z);
+        scale = pose.scale;
+        dx = 0;
+        dy = pose.dy * unit;
+        opacity = pose.opacity * (z < 0 ? .84 : 1);
+        blur = pose.blur;
+        rowTransform = Matrix4.identity()
+          ..scaleByDouble(scale, scale * math.cos(pose.tilt), 1.0, 1.0);
+      }
+
+      final rowTop = centerY + dy - rowH / 2;
+      final alpha = opacity * _edgeFade(rowTop, rowTop + rowH, topPad, h);
+      if (alpha <= .004) continue;
+      final isFocus = z.abs() < .5;
+      final glow = _lyricClamp01(1 - z.abs() * 2.2);
+      final baseStyle = family.merge(TextStyle(
         fontSize: fontPx,
         height: 1.18,
-        fontWeight: isFocus
-            ? FontWeight.w700
-            : (diff.abs() == 1 ? FontWeight.w500 : FontWeight.w400),
-        color: isFocus
-            ? s.tintedText
-            : s.text.withValues(alpha: diff < 0 ? .78 : .86),
+        fontWeight: FontWeight.w700,
+        color: (isFocus ? s.tintedText : s.text)
+            .withValues(alpha: (isFocus ? 1 : .9) * alpha),
         shadows: [
-          backdropShadow,
-          if (isFocus) ...[
-            Shadow(color: s.accent.withValues(alpha: .36), blurRadius: 22),
-            Shadow(color: s.accent.withValues(alpha: .14), blurRadius: 6),
+          Shadow(
+            color: backdrop.withValues(alpha: backdrop.a * alpha),
+            blurRadius: 16,
+            offset: const Offset(0, 2),
+          ),
+          if (glow > .01) ...[
+            Shadow(
+                color: s.accent.withValues(alpha: .34 * glow * alpha),
+                blurRadius: 26),
+            Shadow(
+                color: s.accent.withValues(alpha: .12 * glow * alpha),
+                blurRadius: 7),
           ],
         ],
-      );
+      ));
 
-      Widget label;
-      if (isFocus &&
+      final timelineLine =
+          i < _timeline.lines.length ? _timeline.lines[i] : null;
+      // 当前句与正在离开的句子保留逐字擦除；离开时进度已走到句尾，整句是唱完色。
+      final karaoke = (i == activeIdx || i == _outgoingIdx) &&
           timelineLine != null &&
           timelineLine.wordTimed &&
-          timelineLine.text.trim() == text.trim()) {
+          timelineLine.text.trim() == text.trim();
+      final Widget label;
+      if (karaoke) {
         label = ValueListenableBuilder<int>(
           valueListenable: _positionNotifier,
           builder: (context, posMs, _) {
             final fill = timelineLine.wordFillAt(posMs);
+            final unsung = s.text.withValues(alpha: .5 * alpha);
+            if (fill.completed.isEmpty && fill.currentWord.isEmpty) {
+              // 还没开口时保留投影：SoftKaraokeLine 的未唱分支会连投影一起丢掉，
+              // 第一个字一开口投影才冒出来，会闪一下。
+              return Text(
+                text,
+                key: ValueKey('$keyPrefix-lyric-line-$i'),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: baseStyle.copyWith(color: unsung),
+              );
+            }
             return SoftKaraokeLine(
-              textKey: ValueKey('spatial-lyric-line-$i'),
+              textKey: ValueKey('$keyPrefix-lyric-line-$i'),
               text: text,
               completed: fill.completed,
               currentWord: fill.currentWord,
               wordProgress01: fill.wordProgress01,
               style: baseStyle,
-              sungColor: s.tintedText,
-              unsungColor: s.text.withValues(alpha: .62),
+              sungColor: s.tintedText.withValues(alpha: alpha),
+              unsungColor: unsung,
               textAlign: TextAlign.center,
-              maxLines: 2,
             );
           },
         );
       } else {
         label = Text(
           text,
-          key: ValueKey('spatial-lyric-line-$i'),
-          maxLines: 2,
+          key: ValueKey('$keyPrefix-lyric-line-$i'),
+          maxLines: 1,
+          softWrap: false,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
-          style: baseStyle,
+          style:
+              baseStyle.copyWith(color: s.text.withValues(alpha: .9 * alpha)),
         );
       }
 
-      final matrix = Matrix4.identity()
-        ..setEntry(3, 2, 0.001)
-        ..rotateX(slot.rx)
-        ..rotateY(slot.ry)
-        ..rotateZ(slot.rz)
-        ..scaleByDouble(slot.scale, slot.scale, 1.0, 1.0);
-
-      children.add(
-        AnimatedPositioned(
-          key: ValueKey('spatial-pos-$_payload-$i'),
-          duration: moveDuration,
-          curve: Curves.easeOutCubic,
-          left: (cx - boxW / 2)
-              .clamp(Design.px(12), math.max(Design.px(12), w - boxW - Design.px(12))),
-          top: (cy - estH / 2).clamp(topPad, math.max(topPad, h - estH)),
-          width: boxW,
-          child: AnimatedOpacity(
-            duration: fadeDuration,
-            curve: Curves.easeOutCubic,
-            opacity: slot.opacity,
-            child: TweenAnimationBuilder<Matrix4>(
-              tween: Matrix4Tween(begin: matrix, end: matrix),
-              duration: moveDuration,
-              curve: Curves.easeOutCubic,
-              builder: (_, m, child) => Transform(
-                alignment: Alignment.center,
-                transform: m,
-                child: child,
-              ),
-              child: isFocus && widget.onTapLyric != null
-                  ? GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTap: widget.onTapLyric,
-                      child: label,
-                    )
-                  : label,
-            ),
-          ),
-        ),
+      Widget row =
+          SizedBox(width: boxW, height: rowH, child: Center(child: label));
+      row = Transform(
+        alignment: Alignment.center,
+        transform: rowTransform,
+        child: row,
       );
+      final sigma = blur * unit;
+      if (!_lowPower && sigma > .15) {
+        // 景深虚化放在缩放之外，模糊半径按屏幕像素算；远处的行内容不变，
+        // 单独隔一层 repaint boundary，当前句逐字重绘时不跟着重画。
+        row = ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(
+              sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.decal),
+          child: RepaintBoundary(child: row),
+        );
+      }
+      children.add(Positioned(
+        key: ValueKey('$keyPrefix-pos-$_payload-$i'),
+        left: (w - boxW) / 2 + dx,
+        top: rowTop,
+        width: boxW,
+        height: rowH,
+        child: row,
+      ));
     }
 
-    return Stack(
-      key: const ValueKey('minus1-spatial-lyrics'),
-      fit: StackFit.expand,
-      clipBehavior: Clip.none,
-      children: children,
+    return GestureDetector(
+      key: corridor
+          ? const ValueKey('minus1-spatial-lyrics')
+          : const ValueKey('minus1-hero-lyrics'),
+      behavior: HitTestBehavior.translucent,
+      onTap: widget.onTapLyric,
+      child: Semantics(
+        label: lines[activeIdx].text,
+        excludeSemantics: true,
+        child: Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: children,
+        ),
+      ),
     );
   }
 
-  // ── 样式二：逐字 3D 有序波浪（双代错峰交接 + 当前字随机放大加亮 + 柔光雾晕）──
-  List<String> _tokensFor(String line) =>
+  /// 编辑态胶囊悬浮在内容区上方，不再把歌词往下挤。
+  double get _stageTopPad => Design.px(12);
+
+  /// 舞台上下沿各留一段渐隐，行走到边上不会硬切。
+  static double _edgeFade(
+      double top, double bottom, double stageTop, double stageH) {
+    final fade = math.min(Design.px(40), stageH * .12);
+    final intoTop = ((top - stageTop) / fade).clamp(0.0, 1.0);
+    final intoBottom = ((stageH - bottom) / fade).clamp(0.0, 1.0);
+    return math.min(intoTop, intoBottom);
+  }
+
+  /// 整句 3D 的行永远是单行：放不下就整体缩字号（最小 36px）。
+  /// 中途换行会让同一句在走廊里变高，行距随之上跳。
+  double _fittedSentenceFont(
+      String text, TextStyle family, double baseFont, double boxW) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final key =
+        '$text|${boxW.round()}|${baseFont.round()}|${scaler.scale(100).round()}';
+    final cached = _sentenceFontCache[key];
+    if (cached != null) return cached;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: family.merge(TextStyle(
+            fontSize: baseFont, fontWeight: FontWeight.w700, height: 1.18)),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+      textWidthBasis: TextWidthBasis.longestLine,
+    )..layout();
+    final natural = painter.width;
+    painter.dispose();
+    var font = baseFont;
+    if (natural > boxW && natural > 0) {
+      font = math.max(
+          math.min(Design.px(36), baseFont), baseFont * boxW / natural);
+    }
+    if (_sentenceFontCache.length > 48) _sentenceFontCache.clear();
+    _sentenceFontCache[key] = font;
+    return font;
+  }
+
+  // ── 样式二：逐字 3D 立体声浪 ──────────────────────────────────────────────
+  // 一句词按阅读顺序排成一到两行、全句一个字号。入场时字从左到右依次从平躺翻起
+  // 立正；演唱位置是一道向镜头鼓起的立体波——正唱的字放大、上浮、加亮，两侧的
+  // 字跟着曲面转向；整句唱完后字再依次倒回去淡出。
+  List<_GlyphToken> _tokensFor(String line) =>
       _tokenCache.putIfAbsent(line, () => _tokenizeGlyphs(line));
 
-  static List<String> _tokenizeGlyphs(String line) {
-    final trimmed = line.trim();
-    if (trimmed.isEmpty) return const [];
-    final tokens = <String>[];
-    final matches = _glyphTokenPattern.allMatches(trimmed);
-    for (final m in matches) {
-      final token = m.group(0)!;
-      if (_glyphPunctPattern.hasMatch(token)) continue;
-      tokens.add(token);
-      if (tokens.length >= 16) break;
+  /// 逐字 3D 的词元：中日韩一字一枚，拉丁文与数字按单词成枚，标点不上屏。
+  /// [start] 是词元在原句里的起始下标，用来对齐逐字时间轴。
+  static List<_GlyphToken> _tokenizeGlyphs(String line) {
+    final body = line.trimLeft();
+    final lead = line.length - body.length;
+    final tokens = <_GlyphToken>[];
+    var word = StringBuffer();
+    var wordStart = 0;
+    var offset = lead;
+    void flushWord() {
+      if (word.isEmpty) return;
+      tokens.add(_GlyphToken(word.toString(), wordStart));
+      word = StringBuffer();
     }
-    return tokens;
-  }
 
-  int _activeTokenIndex(
-    int lineIdx,
-    String lineText,
-    List<String> tokens,
-  ) {
-    if (tokens.isEmpty) return -1;
-    final timelineLine =
-        lineIdx < _timeline.lines.length ? _timeline.lines[lineIdx] : null;
-    if (timelineLine != null &&
-        timelineLine.wordTimed &&
-        timelineLine.text.trim() == lineText.trim()) {
-      final fill = timelineLine.wordFillAt(_positionMs);
-      final targetLen = fill.completed.length +
-          (fill.currentWord.isNotEmpty ? (fill.wordProgress01 > .02 ? 1 : 0) : 0);
-      var consumed = 0;
-      for (var i = 0; i < tokens.length; i++) {
-        consumed += tokens[i].length;
-        if (targetLen <= consumed) return i;
+    for (final rune in body.trimRight().runes) {
+      final isWordRune = (rune >= 0x30 && rune <= 0x39) ||
+          (rune >= 0x41 && rune <= 0x5A) ||
+          (rune >= 0x61 && rune <= 0x7A) ||
+          (rune >= 0xC0 && rune <= 0x24F) ||
+          rune == 0x27;
+      if (isWordRune) {
+        if (word.isEmpty) wordStart = offset;
+        word.writeCharCode(rune);
+      } else {
+        flushWord();
+        final ch = String.fromCharCode(rune);
+        if (rune > 0x20 && !_glyphPunctPattern.hasMatch(ch)) {
+          tokens.add(_GlyphToken(ch, offset));
+        }
       }
-      return tokens.length - 1;
+      offset += rune > 0xFFFF ? 2 : 1;
     }
-    final progress = _lineProgress(lineIdx);
-    return (progress * tokens.length).floor().clamp(0, tokens.length - 1);
+    flushWord();
+    return tokens.length > glyphTokenCap
+        ? tokens.sublist(0, glyphTokenCap)
+        : tokens;
   }
 
-  Offset _wavePositionForToken({
-    required int tokenIdx,
-    required int totalTokens,
-    required int lineIdx,
-    required double w,
-    required double topPad,
-    required double usableH,
-  }) {
-    final twoRows = totalTokens > 7;
-    final splitAt = twoRows ? (totalTokens / 2).ceil() : totalTokens;
-    final row = twoRows && tokenIdx >= splitAt ? 1 : 0;
-    final colIdx = row == 0 ? tokenIdx : tokenIdx - splitAt;
-    final colCount = row == 0 ? splitAt : totalTokens - splitAt;
-    final span = colCount > 1 ? colIdx / (colCount - 1) : 0.5;
-    final marginX = colCount <= 4 ? 0.25 : 0.14;
-    final xPct = marginX + span * (1.0 - marginX * 2);
-    final baseRowY = twoRows ? (row == 0 ? 0.36 : 0.64) : 0.49;
-    final waveY =
-        math.sin(tokenIdx * 1.15 + lineIdx) * (twoRows ? 0.065 : 0.095);
-    final yPct = (baseRowY + waveY).clamp(0.16, 0.84);
-    return Offset(w * xPct, topPad + usableH * yPct);
+  /// 把一行词元排成一到两行并定出每枚词元的中心：
+  /// 1. 基准字号一行放得下 → 直接排；
+  /// 2. 放不下 → 整体缩字号再试，尽量保住一行；
+  /// 3. 最小字号仍放不下 → 在宽度最接近对半处断成两行，字号回到可读大小；
+  ///    两行都放不下的超长句丢掉第二行尾部放不下的词元。
+  _GlyphLayout _layoutGlyphLine(
+      String text, List<_GlyphToken> tokens, double maxW, double baseFont) {
+    final key = '$text|${maxW.round()}|${baseFont.round()}';
+    final cached = _glyphLayoutCache[key];
+    if (cached != null) return cached;
+    if (_glyphLayoutCache.length > 12) _glyphLayoutCache.clear();
+
+    final scaler = MediaQuery.textScalerOf(context);
+    final family = DefaultTextStyle.of(context).style;
+    double measure(_GlyphToken token, double font) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: token.text,
+          style: family.merge(TextStyle(
+              fontSize: font, fontWeight: FontWeight.w700, height: 1)),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    // 原句里两枚词元之间隔着空格或被丢掉的标点时留一个词距。
+    final wordGap = List<bool>.generate(
+        tokens.length,
+        (i) =>
+            i > 0 &&
+            tokens[i].start > tokens[i - 1].start + tokens[i - 1].text.length);
+    double gapBefore(int i, double font) =>
+        i == 0 ? 0 : font * (wordGap[i] ? .25 : .06);
+
+    double rowWidth(List<double> widths, int start, int end, double font) {
+      var sum = 0.0;
+      for (var i = start; i < end; i++) {
+        sum += widths[i] * glyphSlot + (i > start ? gapBefore(i, font) : 0);
+      }
+      return sum;
+    }
+
+    int balancedSplit(List<double> widths, int count, double font) {
+      var bestSplit = math.max(1, count - 1);
+      var bestCost = double.infinity;
+      for (var k = 1; k < count; k++) {
+        final cost =
+            (rowWidth(widths, 0, k, font) - rowWidth(widths, k, count, font))
+                    .abs() -
+                (wordGap[k] ? font : 0);
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestSplit = k;
+        }
+      }
+      return bestSplit;
+    }
+
+    final minFont = math.min(Design.px(28), baseFont);
+    var kept = tokens.length;
+    var font = baseFont;
+    var widths = [for (final t in tokens) measure(t, font)];
+    var split = tokens.length;
+    if (rowWidth(widths, 0, kept, font) > maxW) {
+      font =
+          math.max(minFont, baseFont * maxW / rowWidth(widths, 0, kept, font));
+      widths = [for (final t in tokens) measure(t, font)];
+    }
+    if (rowWidth(widths, 0, kept, font) > maxW) {
+      font = math.max(minFont, baseFont * .74);
+      widths = [for (final t in tokens) measure(t, font)];
+      for (var attempt = 0; attempt < 4; attempt++) {
+        split = balancedSplit(widths, kept, font);
+        final widest = math.max(rowWidth(widths, 0, split, font),
+            rowWidth(widths, split, kept, font));
+        if (widest <= maxW) break;
+        final shrunk = math.max(minFont, font * maxW / widest);
+        if (shrunk >= font - .5) break;
+        font = shrunk;
+        widths = [for (final t in tokens) measure(t, font)];
+      }
+      if (rowWidth(widths, split, kept, font) > maxW) {
+        while (kept > 1 && rowWidth(widths, split, kept, font) > maxW) {
+          kept--;
+        }
+        split = balancedSplit(widths, kept, font);
+      }
+    }
+
+    final rowCount = split < kept ? 2 : 1;
+    final rowHeight = font * glyphRowHeight;
+    final rowGap = font * .18;
+    final centers = <Offset>[];
+    void placeRow(int start, int end, int row) {
+      var x = -rowWidth(widths, start, end, font) / 2;
+      final y = rowCount == 1
+          ? 0.0
+          : (row == 0 ? -(rowHeight + rowGap) / 2 : (rowHeight + rowGap) / 2);
+      for (var i = start; i < end; i++) {
+        x += widths[i] * glyphSlot / 2;
+        centers.add(Offset(x, y));
+        x += widths[i] * glyphSlot / 2 +
+            (i + 1 < end ? gapBefore(i + 1, font) : 0);
+      }
+    }
+
+    if (rowCount == 1) {
+      placeRow(0, kept, 0);
+    } else {
+      placeRow(0, split, 0);
+      placeRow(split, kept, 1);
+    }
+    final layout = _GlyphLayout(
+      tokens: tokens.sublist(0, kept),
+      fontPx: font,
+      widths: widths.sublist(0, kept),
+      centers: centers,
+    );
+    _glyphLayoutCache[key] = layout;
+    return layout;
   }
 
   Widget _buildGlyphWave(
@@ -645,251 +912,281 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     List<LyricLine> lines,
     int activeIdx,
   ) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    final topPad = widget.editing ? Design.px(56) : Design.px(12);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final topPad = _stageTopPad;
     final usableH = math.max(120.0, h - topPad);
-    final transT = reducedMotion ? 1.0 : _transitionCtrl.value;
+    final lineY = topPad + usableH * .42;
+    final maxW = math.min(w * .86, Design.px(1680));
+    final baseFont = math.min(Design.px(78), usableH * .2);
+    final family = DefaultTextStyle.of(context).style;
+    final backdrop = (s.dark ? Colors.black : Colors.white)
+        .withValues(alpha: s.dark ? .55 : .78);
+    final transMs =
+        _transitionCtrl.duration?.inMilliseconds.toDouble() ?? 780.0;
+    final transT = reduce ? 1.0 : _transitionCtrl.value;
+    final text = lines[activeIdx].text;
+    final layout = _layoutGlyphLine(text, _tokensFor(text), maxW, baseFont);
 
-    final backdropShadow = Shadow(
-      color: (s.dark ? Colors.black : Colors.white)
-          .withValues(alpha: s.dark ? .55 : .78),
-      blurRadius: 14,
-      offset: const Offset(0, 2),
-    );
-
-    final children = <Widget>[];
-
-    // 1) Retiring previous line gently dissolves staggered L->R into Z depth (Zero sudden cut!)
-    if (_retiringTokens.isNotEmpty && _retiringIdx >= 0 && transT < 0.99) {
-      final nRet = _retiringTokens.length;
-      for (var i = 0; i < nRet; i++) {
-        final glyph = _retiringTokens[i];
-        final ord = nRet > 1 ? i / (nRet - 1) : 0.0;
-        final exitT =
-            Curves.easeInCubic.transform(((transT - ord * 0.30) / 0.58).clamp(0.0, 1.0));
-        final op = (1.0 - exitT) * 0.85;
-        if (op <= 0.02) continue;
-
-        final pos = _wavePositionForToken(
-          tokenIdx: i,
-          totalTokens: nRet,
-          lineIdx: _retiringIdx,
-          w: w,
-          topPad: topPad,
-          usableH: usableH,
-        );
-        final sizeFactor = glyph.length > 4
-            ? .48
-            : (glyph.length > 2 ? .60 : (glyph.length > 1 ? .76 : 1.0));
-        final fontPx =
-            Design.px((46.0 + _hash01(_retiringIdx, i + 7) * 28.0) * sizeFactor);
-        final mistW = math.max(fontPx * 2.2, fontPx * (glyph.length * .78 + 1.1));
-        final mistH = fontPx * 1.8;
-
-        final rz = (_hash01(i, 13) - .5) * .20;
-        final rx = (_hash01(i, 11) - .5) * .22;
-        final scale = 1.0 - exitT * 0.24;
-        final m = Matrix4.identity()
-          ..setEntry(3, 2, 0.001)
-          ..translateByDouble(0.0, -exitT * Design.px(42), 0.0, 1.0)
-          ..rotateX(rx * 0.4 + exitT * 0.26)
-          ..rotateZ(rz * 0.4)
-          ..scaleByDouble(scale, scale, 1.0, 1.0);
-
-        children.add(
-          Positioned(
-            key: ValueKey('glyph-retire-$_retiringIdx-$i'),
-            left: (pos.dx - mistW / 2).clamp(0.0, math.max(0.0, w - mistW)),
-            top: (pos.dy - mistH / 2).clamp(topPad, math.max(topPad, h - mistH)),
-            width: mistW,
-            height: mistH,
-            child: Transform(
-              alignment: Alignment.center,
-              transform: m,
-              child: Center(
-                child: Text(
-                  glyph,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: TextStyle(
-                    fontSize: fontPx,
-                    height: 1.0,
-                    fontWeight: FontWeight.w600,
-                    color: s.text.withValues(alpha: .88 * op),
-                    shadows: [
-                      Shadow(
-                        color: backdropShadow.color.withValues(
-                            alpha: backdropShadow.color.a * op),
-                        blurRadius: backdropShadow.blurRadius,
-                        offset: backdropShadow.offset,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+    List<Shadow> shadowsFor(double alpha,
+            {double lift = 0, bool glow = false}) =>
+        [
+          Shadow(
+            color: backdrop.withValues(alpha: backdrop.a * alpha),
+            blurRadius: 14,
+            offset: const Offset(0, 2),
           ),
-        );
-      }
-    }
+          // 上浮的字在下方投出更散的影子，是「离开画面」的深度线索。
+          if (lift > .02)
+            Shadow(
+              color: Colors.black
+                  .withValues(alpha: (s.dark ? .42 : .2) * lift * alpha),
+              offset: Offset(0, layout.fontPx * .16 * lift),
+              blurRadius: layout.fontPx * .3 * lift,
+            ),
+          if (glow && !_lowPower) ...[
+            Shadow(
+                color: s.accent.withValues(alpha: .62 * alpha), blurRadius: 30),
+            Shadow(
+                color: s.accent.withValues(alpha: .3 * alpha), blurRadius: 9),
+          ],
+        ];
 
-    // 2) Active sentence in strict Left -> Right wave path + random active scale/glow
-    final curText = lines[activeIdx].text;
-    final tokens = _tokensFor(curText);
-    final activeToken = _activeTokenIndex(activeIdx, curText, tokens);
-    final nAct = tokens.length;
-
-    for (var i = 0; i < nAct; i++) {
-      final glyph = tokens[i];
-      final ord = nAct > 1 ? i / (nAct - 1) : 0.0;
-      final enterT = _retiringIdx < 0
-          ? 1.0
-          : Curves.easeOutCubic
-              .transform(((transT - ord * 0.24) / 0.56).clamp(0.0, 1.0));
-      final enterOp = enterT.clamp(0.0, 1.0);
-      if (enterOp <= 0.01) continue;
-
-      final isSinging = i == activeToken;
-      final isSung = i < activeToken;
-
-      final sizeFactor = glyph.length > 4
-          ? .48
-          : (glyph.length > 2 ? .60 : (glyph.length > 1 ? .76 : 1.0));
-      final baseSize = (46.0 + _hash01(activeIdx, i + 7) * 28.0) * sizeFactor;
-      final fontPx = Design.px(baseSize);
-
-      final pos = _wavePositionForToken(
-        tokenIdx: i,
-        totalTokens: nAct,
-        lineIdx: activeIdx,
-        w: w,
-        topPad: topPad,
-        usableH: usableH,
-      );
-
-      final rx = (_hash01(i, 11) - .5) * .24;
-      final ry = (_hash01(i, 12) - .5) * .28;
-      final rz = (_hash01(i, 13) - .5) * .20;
-
-      // Active singing glyph gets randomized base boost (1.16x..1.56x) + harmonic pulse
-      final randomBoost = 1.16 + _hash01(activeIdx + 5, i) * 0.40;
-      final pulse = randomBoost + math.sin(_clockSec * 9.0 + i) * 0.06;
-      final scale = isSinging
-          ? pulse * (0.85 + enterT * 0.15)
-          : (isSung ? 0.90 + enterT * 0.12 : 0.78 + enterT * 0.14);
-
-      final liftY = (1.0 - enterT) * Design.px(32);
-      final matrix = Matrix4.identity()
-        ..setEntry(3, 2, 0.001)
-        ..translateByDouble(0.0, liftY, 0.0, 1.0)
-        ..rotateX(isSinging ? 0.0 : (isSung ? rx * .35 : rx))
-        ..rotateY(isSinging ? 0.0 : (isSung ? ry * .35 : ry))
-        ..rotateZ(isSinging ? rz * .14 : (isSung ? rz * .45 : rz))
-        ..scaleByDouble(scale, scale, 1.0, 1.0);
-
-      final mistW =
-          math.max(fontPx * 2.9, fontPx * (glyph.length * .82 + 1.6));
-      final mistH = fontPx * 2.4;
-
-      final Color glyphColor;
-      if (isSinging) {
-        glyphColor = Color.lerp(
-          s.tintedText,
-          s.dark ? Colors.white : const Color(0xFF062C25),
-          s.dark ? .22 : .10,
-        )!;
-      } else if (isSung) {
-        glyphColor = s.text.withValues(alpha: .90);
-      } else {
-        glyphColor = s.text.withValues(alpha: .46);
-      }
-
-      children.add(
-        Positioned(
-          key: ValueKey('glyph-node-$activeIdx-$i'),
-          left: (pos.dx - mistW / 2).clamp(0.0, math.max(0.0, w - mistW)),
-          top: (pos.dy - mistH / 2).clamp(topPad, math.max(topPad, h - mistH)),
-          width: mistW,
-          height: mistH,
-          child: Transform(
-            alignment: Alignment.center,
-            transform: matrix,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: widget.onTapLyric,
-              child: Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
-                children: [
-                  if (isSinging)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          radius: .65,
-                          colors: [
-                            s.accent.withValues(
-                                alpha: (s.dark ? .36 : .28) * .95 * enterOp),
-                            s.accent.withValues(
-                                alpha: (s.dark ? .14 : .10) * .95 * enterOp),
-                            Colors.transparent,
-                          ],
-                          stops: const [0.0, 0.48, 1.0],
-                        ),
-                      ),
-                      child: SizedBox(width: mistW, height: mistH),
-                    ),
-                  Text(
-                    glyph,
-                    key: ValueKey(
-                      'glyph-char-$i-${isSinging ? "active" : (isSung ? "sung" : "idle")}',
-                    ),
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      fontSize: fontPx,
-                      height: 1.0,
-                      fontWeight: isSinging
-                          ? FontWeight.w800
-                          : (isSung ? FontWeight.w600 : FontWeight.w500),
-                      color: glyphColor.withValues(alpha: glyphColor.a * enterOp),
-                      shadows: [
-                        Shadow(
-                          color: backdropShadow.color.withValues(
-                              alpha: backdropShadow.color.a * enterOp),
-                          blurRadius: backdropShadow.blurRadius,
-                          offset: backdropShadow.offset,
-                        ),
-                        if (isSinging && !_lowPower) ...[
-                          Shadow(
-                            color: s.accent.withValues(alpha: .52 * enterOp),
-                            blurRadius: 24,
-                          ),
-                          Shadow(
-                            color: s.accent.withValues(alpha: .22 * enterOp),
-                            blurRadius: 8,
-                          ),
-                        ] else if (isSung && !_lowPower)
-                          Shadow(
-                            color: s.accent.withValues(alpha: .16 * enterOp),
-                            blurRadius: 12,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+    Widget tile(
+      int lineNo,
+      int index,
+      _GlyphToken token,
+      _GlyphLayout lineLayout,
+      double spreadScale,
+      Matrix4 matrix,
+      double alpha,
+      Color color,
+      List<Shadow> shadows,
+    ) {
+      final center = lineLayout.centers[index];
+      final tileW = lineLayout.widths[index] * glyphSlot;
+      final tileH = lineLayout.fontPx * glyphTileHeight;
+      return Positioned(
+        key: ValueKey('glyph-node-$lineNo-$index'),
+        left: w / 2 + center.dx * spreadScale - tileW / 2,
+        top: lineY + center.dy - tileH / 2,
+        width: tileW,
+        height: tileH,
+        child: Transform(
+          // 绕字底附近翻转：字像从桌面上立起来，而不是绕自身中心打转。
+          alignment: const Alignment(0, .42),
+          transform: matrix,
+          child: Center(
+            child: Text(
+              token.text,
+              key: ValueKey('glyph-char-$lineNo-$index'),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.visible,
+              style: family.merge(TextStyle(
+                fontSize: lineLayout.fontPx,
+                height: 1,
+                fontWeight: FontWeight.w700,
+                color: color.withValues(alpha: color.a * alpha),
+                shadows: shadows,
+              )),
             ),
           ),
         ),
       );
     }
 
-    return RepaintBoundary(
-      child: Stack(
-        key: const ValueKey('minus1-glyph-cloud-lyrics'),
-        fit: StackFit.expand,
-        clipBehavior: Clip.none,
-        children: children,
+    final children = <Widget>[];
+    final handingOver =
+        _retiringIdx >= 0 && _retiringIdx != activeIdx && transT < .999;
+    final whisperOffsetY = Design.px(116);
+    final lineProg = _lineProgress(activeIdx);
+
+    // 0) 远景下一句预告：安静浮在下方深景，句末轻微唤醒，交替下半程平滑淡入。
+    if (activeIdx + 1 < lines.length) {
+      final nextText = lines[activeIdx + 1].text.trim();
+      if (nextText.isNotEmpty) {
+        final whisperReveal =
+            handingOver ? _lyricClamp01((transT - .35) / .55) : 1.0;
+        final wake = lineProg > .78 ? (lineProg - .78) / .22 : 0.0;
+        final whisperAlpha = whisperReveal * (.34 + wake * .16);
+        if (whisperAlpha > .01) {
+          final whisperFont = baseFont * (.46 + wake * .03);
+          final whisperTop =
+              lineY + whisperOffsetY - wake * Design.px(10) - whisperFont * .6;
+          Widget whisper = Text(
+            nextText,
+            key: ValueKey('glyph-whisper-${activeIdx + 1}'),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: family.merge(TextStyle(
+              fontSize: whisperFont,
+              fontWeight: FontWeight.w600,
+              letterSpacing: .4,
+              color: s.text.withValues(alpha: whisperAlpha),
+              shadows: [
+                Shadow(
+                  color: backdrop.withValues(alpha: backdrop.a * whisperAlpha),
+                  blurRadius: 12,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            )),
+          );
+          final whisperSigma = (1.6 - wake * .6) * Design.px(1);
+          if (!_lowPower && whisperSigma > .2) {
+            whisper = ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(
+                sigmaX: whisperSigma,
+                sigmaY: whisperSigma,
+                tileMode: TileMode.decal,
+              ),
+              child: whisper,
+            );
+          }
+          children.add(Positioned(
+            left: (w - maxW) / 2,
+            top: whisperTop,
+            width: maxW,
+            child: Center(child: whisper),
+          ));
+        }
+      }
+    }
+
+    // 1) 本句消失（退场行）：从左到右逐字向后仰倒、上漂退入深景并淡出。
+    if (handingOver && _retiringText.isNotEmpty) {
+      final done = _layoutGlyphLine(
+          _retiringText, _tokensFor(_retiringText), maxW, baseFont);
+      final staggerOut = math.min(18.0, 220 / math.max(1, done.tokens.length));
+      for (var i = 0; i < done.tokens.length; i++) {
+        final raw = _lyricClamp01((transT * transMs - i * staggerOut) / 460);
+        if (raw >= .999) continue;
+        final e = _glyphEaseInOut(raw);
+        final alpha = 1 - e;
+        if (alpha <= .008) continue;
+        final sc = 1 - e * .26;
+        children.add(tile(
+          _retiringIdx,
+          i,
+          done.tokens[i],
+          done,
+          1.0,
+          Matrix4.identity()
+            ..setEntry(3, 2, glyphPerspective)
+            ..translateByDouble(0.0, -e * done.fontPx * .65, 0.0, 1.0)
+            ..rotateX(e * .96)
+            ..rotateY(-e * .24)
+            ..scaleByDouble(sc, sc, 1.0, 1.0),
+          alpha,
+          s.text.withValues(alpha: .9),
+          shadowsFor(alpha),
+        ));
+      }
+    }
+
+    if (layout.tokens.isEmpty) {
+      // 整句只有标点：原样居中显示，不拆词元。
+      children.add(Center(
+        child: Text(
+          text,
+          key: ValueKey('spatial-lyric-line-$activeIdx'),
+          maxLines: 1,
+          textAlign: TextAlign.center,
+          style: family.merge(TextStyle(
+            fontSize: baseFont,
+            fontWeight: FontWeight.w700,
+            color: s.text,
+          )),
+        ),
+      ));
+    }
+
+    // 2) 当前句（含交替升起）：从远景预告位沿 3D 弧线升至中心，字元依次翻立为雕塑波。
+    final enterLineE = handingOver
+        ? Curves.easeOutCubic.transform(_lyricClamp01(transT / .78))
+        : 1.0;
+    final lineDy = (1 - enterLineE) * whisperOffsetY;
+    final lineScale = .72 + enterLineE * .28;
+    final n = layout.tokens.length;
+    final timelineLine =
+        activeIdx < _timeline.lines.length ? _timeline.lines[activeIdx] : null;
+    final cursor = timelineLine != null &&
+            timelineLine.wordTimed &&
+            timelineLine.text.trim() == text.trim()
+        ? glyphTokenCursor([for (final t in layout.tokens) t.text.length],
+            glyphFilledChars(timelineLine.wordFillAt(_positionMs)))
+        : lineProg * n;
+    final staggerIn = math.min(24.0, 260 / math.max(1, n));
+    final lifts = [for (var i = 0; i < n; i++) glyphWaveBump(i - cursor)];
+    // 鼓起的字画在上面；一样平时按阅读顺序，保证每帧叠放稳定。
+    final order = List<int>.generate(n, (i) => i)
+      ..sort((p, q) {
+        final byLift = lifts[p].compareTo(lifts[q]);
+        return byLift != 0 ? byLift : p.compareTo(q);
+      });
+    for (final i in order) {
+      final token = layout.tokens[i];
+      final d = i - cursor;
+      final lift = lifts[i];
+      final waveReady = !handingOver || transT > .52;
+      final isSinging = waveReady && d > -1 && d <= 0 && cursor < n;
+      final isSung = waveReady && d <= -1;
+      final charRaw = handingOver
+          ? _lyricClamp01((transT * transMs - 60 - i * staggerIn) / 420)
+          : 1.0;
+      final charEased = glyphEaseOutBack(charRaw);
+      final alpha =
+          _lyricClamp01(charRaw * 2.2) * (.42 + .58 * enterLineE);
+      final waveArc =
+          math.sin(i * .65 + _clockSec * 2.2) * layout.fontPx * .075;
+      final depthScale = .94 + math.cos(i * .7) * .04;
+      final scale = lineScale *
+          (depthScale + .38 * lift * enterLineE) *
+          (.88 + .12 * charEased);
+      final dy = lineDy +
+          (waveArc - layout.fontPx * .22 * lift) * enterLineE +
+          (1 - charRaw) * layout.fontPx * .14;
+      final rx = -(1 - charEased) * .80 +
+          (1 - lift) * math.sin(i * .9) * .12 * enterLineE;
+      final ry = 1.25 * glyphWaveTurn * glyphWaveSlope(d) * charEased;
+      final matrix = Matrix4.identity()
+        ..setEntry(3, 2, glyphPerspective)
+        ..translateByDouble(0.0, dy, 0.0, 1.0)
+        ..rotateX(rx)
+        ..rotateY(ry)
+        ..scaleByDouble(scale, scale, 1.0, 1.0);
+      final color = isSinging
+          ? Color.lerp(s.tintedText, s.accent, s.dark ? .42 : .22)!
+          : (isSung ? s.text : s.text.withValues(alpha: .46));
+      children.add(tile(
+        activeIdx,
+        i,
+        token,
+        layout,
+        lineScale,
+        matrix,
+        alpha,
+        color,
+        shadowsFor(alpha, lift: lift * enterLineE, glow: isSinging),
+      ));
+    }
+
+    return GestureDetector(
+      key: const ValueKey('minus1-glyph-cloud-lyrics'),
+      behavior: HitTestBehavior.translucent,
+      onTap: widget.onTapLyric,
+      child: Semantics(
+        label: text,
+        excludeSemantics: true,
+        child: RepaintBoundary(
+          child: Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
+            children: children,
+          ),
+        ),
       ),
     );
   }
@@ -1109,6 +1406,13 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
 
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final transT = reducedMotion ? 1.0 : _transitionCtrl.value;
+    final timeline = MediaTimeline.fromJson(widget.media);
+    final preSong = _lyrics.lines.isNotEmpty &&
+        _active < 0 &&
+        _lyrics.timed &&
+        timeline.known &&
+        _lyrics.lines.first.timeMs != null &&
+        _positionMs < _lyrics.lines.first.timeMs!;
     final u = _particleLineU(activeIdx);
     final nextIdx = activeIdx + 1 < lines.length ? activeIdx + 1 : -1;
 
@@ -1138,11 +1442,17 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     // on the next line's length — including when there is no next line.
     final hasRetiring =
         _retiringText.isNotEmpty && _retiringIdx >= 0 && transT < 0.99;
-    final retireU =
-        _retireBaseU + transT * (particleMorphExitU - _retireBaseU);
-    final activeGatherU = _retiringIdx < 0
-        ? math.max(u, 0.42)
-        : math.max(u, transT * 0.44);
+    final retireU = _retireBaseU + transT * (particleMorphExitU - _retireBaseU);
+    final activeGatherU =
+        _retiringIdx < 0 ? math.max(u, 0.42) : math.max(u, transT * 0.44);
+
+    // 下一句严格按自身时间戳计算预入场窗口，间奏/空白期不提前浮起或卡在屏幕上。
+    final double? nextU = nextIdx < 0
+        ? null
+        : (_lyrics.timed && lines[nextIdx].timeMs != null && timeline.known
+            ? _particleSignedU(nextIdx).clamp(-1.0, 0.0)
+            : (u - 1.0));
+    final introU = preSong ? _particleSignedU(0).clamp(-1.0, 0.0) : 0.0;
 
     final tracks = <_ParticleTrack>[
       if (hasRetiring)
@@ -1151,17 +1461,27 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
           gatherU: 1.0,
           cache: resolveTrackText(_retiringText, _retiringIdx),
         ),
-      _ParticleTrack(
-        u: u,
-        gatherU: activeGatherU,
-        cache: resolveTrackText(lines[activeIdx].text, activeIdx),
-      ),
-      if (nextIdx >= 0)
-        _ParticleTrack(
-          u: u - 1.0,
-          gatherU: u - 1.0,
-          cache: resolveTrackText(lines[nextIdx].text, nextIdx),
-        ),
+      if (preSong) ...[
+        if (introU >= -0.65)
+          _ParticleTrack(
+            u: introU,
+            gatherU: introU,
+            cache: resolveTrackText(lines.first.text, 0),
+          ),
+      ] else ...[
+        if (u < particleMorphExitU)
+          _ParticleTrack(
+            u: u,
+            gatherU: activeGatherU,
+            cache: resolveTrackText(lines[activeIdx].text, activeIdx),
+          ),
+        if (nextIdx >= 0 && nextU != null && nextU >= -0.65)
+          _ParticleTrack(
+            u: nextU,
+            gatherU: nextU,
+            cache: resolveTrackText(lines[nextIdx].text, nextIdx),
+          ),
+      ],
     ];
 
     return GestureDetector(
@@ -1179,7 +1499,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
               accentColor: s.tintedText,
               glowColor: s.accent,
               dark: s.dark,
-              topPad: widget.editing ? Design.px(56) : Design.px(12),
+              topPad: Design.px(12),
             ),
             size: Size.infinite,
           ),
@@ -1191,6 +1511,135 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
   Duration fadeDuration(bool reducedMotion) =>
       reducedMotion ? Duration.zero : const Duration(milliseconds: 280);
 }
+
+class _GlyphToken {
+  final String text;
+  final int start;
+  const _GlyphToken(this.text, this.start);
+}
+
+/// 一句词排好版的结果：字号、每枚词元的排版宽度与中心。
+class _GlyphLayout {
+  final List<_GlyphToken> tokens;
+  final double fontPx;
+  final List<double> widths;
+
+  /// 相对舞台中轴与这句中心行的偏移。
+  final List<Offset> centers;
+  const _GlyphLayout({
+    required this.tokens,
+    required this.fontPx,
+    required this.widths,
+    required this.centers,
+  });
+}
+
+/// 整句 3D 一行的位姿。[z] 是连续行坐标：当前句为 0，还没唱到的为正（越远越小、
+/// 唱过的为负），上下对称。越远越小、越虚、越淡，并向后仰——上面的行顶边朝镜头、
+/// 下面的行底边朝镜头，整叠像一块把人环在中间的曲面屏。位移与虚化量按 1920
+/// 画布像素给出，由调用方用 [Design.px] 换算；[tilt] 是绕 X 轴的后仰角（弧度）。
+({double scale, double dy, double opacity, double blur, double tilt})
+    sentencePose(double z) {
+  final az = z.abs();
+  final recede = 1 - 1 / (1 + .36 * az);
+  return (
+    scale: 1 / (1 + .56 * az),
+    dy: 440 * recede * z.sign,
+    opacity: math.pow(.6, az).toDouble(),
+    blur: az <= .3 ? 0 : (az - .3) * 1.15,
+    tilt: -(math.pi / 2) * recede * z.sign,
+  );
+}
+
+/// 整句 3D 斜深弧廊的位姿：当前句正中聚焦，未唱句从右后方弧形旋入，
+/// 唱过句向左上方退隐；使用 [yaw]（绕 Y 轴偏航）避免斜体伪影，并用三层景深模糊区分层次。
+({double scale, double dx, double dy, double yaw, double opacity, double blur})
+    corridorPose(double z) {
+  final az = z.abs();
+  // 1:1 对齐设计稿的 translateZ(-145*az) 透视缩放衰减与非对称 S 形走廊轨迹，
+  // 配合负透视分量（m[3,2] < 0）使外侧翼端朝向镜头收敛、内侧退入纵深。
+  final depthFactor = 1.0 / (1.0 + .132 * az);
+  final sCurve = math.sin(math.min(1.4, az * .72));
+  final sign = z >= 0 ? 1.0 : -1.0;
+  final tailFade = z >= 0
+      ? 1.0 - _lyricClamp01((az - 2.05) / .50)
+      : 1.0 - _lyricClamp01((az - 2.15) / .55);
+  return (
+    scale: (1.0 / (1.0 + .34 * az)) * depthFactor,
+    dx: (z >= 0 ? 165.0 : -136.0) * sCurve * depthFactor,
+    dy: (z >= 0
+            ? 144.0 * math.pow(az, .92)
+            : -165.0 * math.pow(az, .95)) *
+        depthFactor,
+    yaw: -sign * math.min(.42, az * .253),
+    opacity: math.pow(z < 0 ? .50 : .64, az).toDouble() * tailFade,
+    blur: az <= .35
+        ? 0.0
+        : (az <= 1.1 ? (az - .35) * .85 : .64 + (az - 1.1) * 2.2),
+  );
+}
+
+double _glyphEaseInOut(double t) =>
+    t < .5 ? 4 * t * t * t : 1 - math.pow(-2 * t + 2, 3) / 2.0;
+
+/// 逐字 3D 一句最多排多少枚词元；超出的是整段歌词误成一行之类的脏数据。
+const glyphTokenCap = 48;
+const glyphRowHeight = 1.2;
+
+/// 词元格子两侧各留 [glyphTilePad] 倍字宽，正唱的字放大后不会压到邻字。
+const glyphTilePad = 0.07;
+const glyphSlot = 1 + 2 * glyphTilePad;
+const glyphTileHeight = 2.0;
+
+/// 逐字翻转用的透视焦距（逻辑像素的倒数），以及入/出场翻转角（弧度）。
+const glyphPerspective = 1 / 340;
+const glyphEnterFlip = 1.28;
+const glyphExitFlip = 1.42;
+
+/// 演唱波的宽度（词元数）、正唱的字的放大量、两侧的字随曲面转动的幅度。
+const glyphWaveSigma = 1.0;
+const glyphWaveLift = 0.28;
+const glyphWaveTurn = 0.32;
+
+double _lyricClamp01(double v) => v < 0 ? 0.0 : (v > 1 ? 1.0 : v);
+
+/// 距演唱游标 [d] 枚词元处的鼓起高度，0..1；游标所在处为 1。
+double glyphWaveBump(double d) =>
+    math.exp(-(d * d) / (glyphWaveSigma * glyphWaveSigma));
+
+/// 鼓起曲面对词元下标的斜率，决定两侧的字朝哪边转；关于游标中心反对称。
+double glyphWaveSlope(double d) =>
+    glyphWaveBump(d) * (-2 * d / (glyphWaveSigma * glyphWaveSigma));
+
+/// 入场缓动：收尾略微过冲，字立正后向前倾一点再回正。
+double glyphEaseOutBack(double t) {
+  final x = t - 1;
+  return 1 + 2 * x * x * x + x * x;
+}
+
+/// 把逐字时间轴的「已唱字数」换算成以词元为单位的连续游标：
+/// 第 i 枚词元占据 [i, i+1)，游标落在哪一枚里，哪一枚就是正在唱的。
+double glyphTokenCursor(List<int> tokenLengths, double filledChars) {
+  var consumed = 0;
+  final filled = math.max(0.0, filledChars);
+  for (var i = 0; i < tokenLengths.length; i++) {
+    final end = consumed + tokenLengths[i];
+    if (filled < end) return i + (filled - consumed) / tokenLengths[i];
+    consumed = end;
+  }
+  return tokenLengths.length.toDouble();
+}
+
+final RegExp _spacePattern = RegExp(r'\s');
+
+/// 时间轴里已经唱到的字数（不含空白），含正在唱的那个词内部的比例进度。
+int _nonspaceLength(String text) => text.replaceAll(_spacePattern, '').length;
+
+double glyphFilledChars(LyricWordFill fill) =>
+    _nonspaceLength(fill.completed) +
+    (fill.currentWord.isEmpty
+        ? 0
+        : _nonspaceLength(fill.currentWord) * fill.wordProgress01);
 
 class _GlyphMetric {
   final String ch;
@@ -1279,9 +1728,8 @@ double _particleTrackFit(_LineParticleCache cache, double stageWidth) {
 
 double _particleClamp01(double v) => v < 0 ? 0.0 : (v > 1 ? 1.0 : v);
 
-double _particleEaseInOut(double t) => t < 0.5
-    ? 4.0 * t * t * t
-    : 1.0 - math.pow(-2.0 * t + 2.0, 3) / 2.0;
+double _particleEaseInOut(double t) =>
+    t < 0.5 ? 4.0 * t * t * t : 1.0 - math.pow(-2.0 * t + 2.0, 3) / 2.0;
 
 /// How far a glyph has dispersed. [ordinal] is 0 at the first character and
 /// 1 at the last. The last character finishes just after the line boundary
@@ -1317,9 +1765,8 @@ class _ParticleMorphPainter extends CustomPainter {
 
   static double _clamp01(double v) => v < 0 ? 0.0 : (v > 1 ? 1.0 : v);
   static double _easeOutCubic(double t) => 1.0 - math.pow(1.0 - t, 3);
-  static double _easeInOutCubic(double t) => t < 0.5
-      ? 4.0 * t * t * t
-      : 1.0 - math.pow(-2.0 * t + 2.0, 3) / 2.0;
+  static double _easeInOutCubic(double t) =>
+      t < 0.5 ? 4.0 * t * t * t : 1.0 - math.pow(-2.0 * t + 2.0, 3) / 2.0;
 
   @override
   void paint(Canvas canvas, Size size) {

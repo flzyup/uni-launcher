@@ -13,6 +13,13 @@ String _mediaValue(
 String mediaSourceLabel(Map<String, dynamic> state) {
   if (mediaIsDemo(state)) return '媒体播放示例';
   final media = mapOf(state['media']);
+  final carSource = media['carSourceType'];
+  final label = media['sourceLabel'];
+  if ((carSource == 1 || carSource == 7) &&
+      label is String &&
+      label.isNotEmpty) {
+    return label;
+  }
   final preferred = mapOf(state['integrationPreferences'])['mediaPackage'];
   final source = media['source'] ?? (preferred == 'auto' ? null : preferred);
   for (final raw in state['apps'] is List ? state['apps'] as List : const []) {
@@ -20,7 +27,6 @@ String mediaSourceLabel(Map<String, dynamic> state) {
     if (app['package'] == source && source != null)
       return '${app['label'] ?? source}';
   }
-  final label = media['sourceLabel'];
   if (label is String && label.isNotEmpty) return label;
   return source?.toString() ?? '音乐播放器';
 }
@@ -68,55 +74,6 @@ class _MediaCover extends StatelessWidget {
                           media: media, demo: demo, cacheWidth: 288))));
         });
   }
-}
-
-/// 稿子 `.mu-tags` 那三颗音质标签：VIP / SQ / Hi-Res。
-///
-/// **静态装饰**：原车 MediaSession 只给 title/artist/album/artwork/position，没有
-/// 音质字段（码率、母带、无损格式都拿不到），这三颗是按稿子配色画出来的样子货，
-/// 不代表当前曲目的真实音质。卡片与播放器弹层共用同一份。
-class _MediaTags extends StatelessWidget {
-  /// 缩放：卡片按可用宽度等比缩，弹层是 1。
-  final double scale;
-  const _MediaTags({this.scale = 1});
-
-  /// 稿子三色（金 / 薄荷 / 钢蓝）配边线与底色，`.lmini` 那一档的字距也照抄。
-  static const _tags = [
-    ('VIP', 0xFFD8AE5C, .46, .07, .12),
-    ('SQ', 0xFF3BDCC0, .42, .07, .12),
-    ('Hi-Res', 0xFFAFC0D2, .34, .05, .06),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    return Wrap(
-        spacing: Design.dz(8) * scale,
-        runSpacing: Design.dz(6) * scale,
-        children: [
-          for (final (label, hex, border, background, spacing) in _tags)
-            Container(
-                key: ValueKey('music-quality-$label'),
-                padding: EdgeInsets.symmetric(
-                    horizontal: Design.dz(9) * scale,
-                    vertical: Design.dz(4) * scale),
-                decoration: BoxDecoration(
-                    color: _tint(s, hex).withValues(alpha: background),
-                    borderRadius: BorderRadius.circular(Design.dz(7) * scale),
-                    border: Border.all(
-                        color: _tint(s, hex).withValues(alpha: border))),
-                child: Text(label,
-                    style: TextStyle(
-                        fontSize: Design.dz(10.5) * scale,
-                        height: 1.2,
-                        letterSpacing: Design.dz(10.5 * spacing) * scale,
-                        color: _tint(s, hex).withValues(alpha: .95))))
-        ]);
-  }
-
-  /// 稿子的三色是按暗底调的：浅色皮肤上薄荷与钢蓝会糊，往正文墨色压深一档。
-  Color _tint(SurfaceStyle s, int hex) =>
-      s.dark ? Color(hex) : Color.lerp(Color(hex), s.text, .35)!;
 }
 
 class _MusicMetadata extends StatelessWidget {
@@ -571,7 +528,7 @@ class _MusicCard extends StatelessWidget {
     final spectrum = spec.spectrumHeight <= 0
         ? const SizedBox.shrink(key: ValueKey('music-card-spectrum-disabled'))
         : AudioSpectrum(
-            playing: !demo && media['playing'] == true,
+            playing: mediaSpectrumPlaying(media, demo: demo),
             // 卡片宽度从 3 格到 11 格差三倍多，柱数跟着实际宽度走；
             // 底栏与铺满档宽度固定，仍是 24 段（见 spectrum_painter）。
             autoBars: true,
@@ -740,10 +697,9 @@ class _MusicCard extends StatelessWidget {
       final s = SurfaceStyle.of(context);
       final size = Size(box.maxWidth, box.maxHeight);
       final k = spec.scale(size);
+      final title = _mediaValue(state, 'title', '午夜立交', '暂无播放');
       final artist = _mediaValue(state, 'artist', '昼夜电台', '等待媒体会话');
       final album = _mediaValue(state, 'collection', '环线', '');
-      final subtitle =
-          [artist, album].where((value) => value.isNotEmpty).join(' · ');
       final coverSide = spec.cover(size);
       // 4×4 新增上一首/播放/下一首底部控制行后，正常态与编辑态适当收紧垂直间距以给歌词留足空间。
       final compactH = spec.gridHeight <= 4;
@@ -752,6 +708,43 @@ class _MusicCard extends StatelessWidget {
           Design.dz(compactH ? (squeezedEdit ? 8 : 12) : 18) * k;
       final progressGap = math.max(0.0, sectionGap - Design.dz(6) * k);
       final infoActions = !spec.fullTransport && (canFavorite || canPlayMode);
+      final infoColumn = Column(
+          key: const ValueKey('music-card-metadata'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+                key: const ValueKey('music-card-title-row'),
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                      child: MarqueeText(
+                          key: const ValueKey('music-card-title'),
+                          data: title,
+                          style: TextStyle(
+                              fontSize: Design.dz(26) * k,
+                              height: 1.18,
+                              fontWeight: FontWeight.w600))),
+                ]),
+            SizedBox(height: Design.dz(8) * k),
+            MarqueeText(
+                key: const ValueKey('music-card-artist'),
+                data: artist,
+                style: TextStyle(
+                    fontSize: Design.dz(15.5) * k,
+                    height: 1.2,
+                    color: s.text.withValues(alpha: .78))),
+            if (album.isNotEmpty) ...[
+              SizedBox(height: Design.dz(5) * k),
+              MarqueeText(
+                  key: const ValueKey('music-card-album'),
+                  data: album,
+                  style: TextStyle(
+                      fontSize: Design.dz(13.5) * k,
+                      height: 1.2,
+                      color: s.muted)),
+            ],
+          ]);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _MediaCover(
@@ -761,64 +754,45 @@ class _MusicCard extends StatelessWidget {
               radius: spec.radius(s.radius, size)),
           SizedBox(width: Design.dz(16) * k),
           Expanded(
-              child: SizedBox(
-                  height: coverSide,
-                  child: Stack(children: [
-                    Padding(
-                        padding: EdgeInsets.only(top: Design.dz(8) * k),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+              child: LayoutBuilder(
+                  builder: (context, infoBox) => SizedBox(
+                      height: coverSide,
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                                child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: SizedBox(
+                                            width: math.max(
+                                                Design.dz(40),
+                                                infoBox.maxWidth),
+                                            child: infoColumn)))),
+                            if (infoActions)
                               Row(
-                                  key: const ValueKey('music-card-title-row'),
-                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  key: const ValueKey(
+                                      'music-card-info-actions'),
                                   children: [
-                                    Expanded(
-                                        child: MarqueeText(
-                                            key: const ValueKey(
-                                                'music-card-title'),
-                                            data: _mediaValue(state, 'title',
-                                                '午夜立交', '暂无播放'),
-                                            style: TextStyle(
-                                                fontSize: Design.dz(24) * k,
-                                                height: 1.2,
-                                                fontWeight: FontWeight.w500))),
+                                    if (canFavorite)
+                                      MusicActionButtons(
+                                          media: media,
+                                          controller: controller,
+                                          iconSize: 19,
+                                          scale: k,
+                                          favoriteOnly: true),
+                                    const Spacer(),
+                                    if (canPlayMode)
+                                      MusicActionButtons(
+                                          media: media,
+                                          controller: controller,
+                                          iconSize: 19,
+                                          scale: k,
+                                          playModeOnly: true),
                                   ]),
-                              SizedBox(height: Design.dz(7) * k),
-                              MarqueeText(
-                                  key: const ValueKey('music-card-artist'),
-                                  data: subtitle,
-                                  style: TextStyle(
-                                      fontSize: Design.dz(14.5) * k,
-                                      color: s.muted)),
-                              SizedBox(height: Design.dz(12) * k),
-                              _MediaTags(scale: k),
-                            ])),
-                    if (infoActions)
-                      Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: Row(
-                              key: const ValueKey('music-card-info-actions'),
-                              children: [
-                                if (canFavorite)
-                                  MusicActionButtons(
-                                      media: media,
-                                      controller: controller,
-                                      iconSize: 19,
-                                      scale: k,
-                                      favoriteOnly: true),
-                                const Spacer(),
-                                if (canPlayMode)
-                                  MusicActionButtons(
-                                      media: media,
-                                      controller: controller,
-                                      iconSize: 19,
-                                      scale: k,
-                                      playModeOnly: true),
-                              ])),
-                  ]))),
+                          ])))),
         ]),
         SizedBox(height: sectionGap),
         // 歌词窗撑满中间全部剩余高度，同时保持自然行距。
@@ -832,7 +806,7 @@ class _MusicCard extends StatelessWidget {
         // 这里要的是卡片按 k 缩放后的逻辑像素，所以再乘回去。
         AudioSpectrum(
             key: const ValueKey('music-card-spectrum'),
-            playing: !demo && media['playing'] == true,
+            playing: mediaSpectrumPlaying(media, demo: demo),
             autoBars: true,
             height: spec.spectrumHeight *
                 (squeezedEdit ? math.min(k, 1.05) : k) *
@@ -1065,10 +1039,6 @@ class _MusicCard extends StatelessWidget {
                                   demo: demo, size: spec.cover(avail), media: media),
                               SizedBox(height: Design.px(18)),
                               metadata,
-                              SizedBox(height: Design.px(12)),
-                              // 左列原来到歌手名就结束，封面一放大下半截就空；
-                              // 补上稿子那三颗音质标签，两栏的份量才齐。
-                              const _MediaTags(),
                             ]))))),
         SizedBox(width: Design.px(26)),
         Expanded(

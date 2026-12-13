@@ -5,6 +5,15 @@ import '../theme/launcher_theme.dart';
 import '../theme/design_tokens.dart';
 import 'border_beam.dart';
 
+/// True when [media] carries a recognized non-empty track title.
+bool mediaHasRecognizedTrack(Map<String, dynamic> media) =>
+    '${media['title'] ?? ''}'.trim().isNotEmpty;
+
+/// Spectrum animations only run when live playback is active for a recognized
+/// song; otherwise spectrum bars reset cleanly to zero instead of freezing.
+bool mediaSpectrumPlaying(Map<String, dynamic> media, {bool demo = false}) =>
+    !demo && media['playing'] == true && mediaHasRecognizedTrack(media);
+
 /// Only the tiny painted region repaints when a native FFT frame arrives.
 /// There is no per-spectrum ticker, per-frame setState, bitmap, shader
 /// animation or blur. While the FFT stream is live, packets are picked up on the shared
@@ -113,17 +122,19 @@ class _AudioSpectrumState extends State<AudioSpectrum>
   }
 
   void _applyDemand(bool want) {
+    final wasDriven = _driven;
     _demand = want;
     _setDriven(want && service.available);
     service.setDemand(this, want);
+    if (!want && wasDriven) {
+      _markPainted();
+      _frames.ping();
+    }
   }
 
   // Android 9 can mark a visible launcher inactive when its embedded map
   // or global dock owns window focus. Hidden/paused still stop capture.
-  bool _canRender(AppLifecycleState? state) =>
-      state == null ||
-      state == AppLifecycleState.resumed ||
-      state == AppLifecycleState.inactive;
+  bool _canRender(AppLifecycleState? state) => isLifecycleVisible(state);
 
   void statusChanged() {
     if (!mounted) return;
@@ -236,7 +247,8 @@ class _AudioSpectrumState extends State<AudioSpectrum>
                       ambientHero: widget.ambientHero,
                       opacity: widget.opacity,
                       fadeTop: widget.fadeTop,
-                      fadeX: widget.fadeX)),
+                      fadeX: widget.fadeX,
+                      playing: widget.playing)),
               if (!service.granted && presentation == 'permission-required')
                 Center(
                     child: TextButton.icon(
@@ -262,19 +274,21 @@ class AudioSpectrumPainter extends CustomPainter {
   final bool autoBars;
   final bool spread;
   final bool ambientHero;
+  final bool playing;
   final double opacity, fadeTop, fadeX;
   AudioSpectrumPainter(
       this.service, this.repaint, this.accent, this.edge, this.style,
       {this.autoBars = false,
       this.spread = false,
       this.ambientHero = false,
+      this.playing = true,
       this.opacity = 1,
       this.fadeTop = 0,
       this.fadeX = 0})
       : super(repaint: repaint);
   @override
   void paint(Canvas canvas, Size size) => paintSpectrum(canvas, size,
-      levels: service.available ? service.levels : const [],
+      levels: (playing && service.available) ? service.levels : const [],
       accent: accent,
       edge: edge,
       style: style,
@@ -297,6 +311,7 @@ class AudioSpectrumPainter extends CustomPainter {
       old.autoBars != autoBars ||
       old.spread != spread ||
       old.ambientHero != ambientHero ||
+      old.playing != playing ||
       old.opacity != opacity ||
       old.fadeTop != fadeTop ||
       old.fadeX != fadeX;

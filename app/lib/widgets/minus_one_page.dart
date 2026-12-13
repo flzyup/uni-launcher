@@ -11,7 +11,6 @@ import 'audio_spectrum.dart';
 import 'card_content.dart';
 import 'compact_cards.dart';
 import 'glass_surface.dart';
-import 'lyrics_view.dart';
 import 'minus_one_guide.dart';
 import 'native_slice_builder.dart';
 import 'spatial_lyrics_view.dart';
@@ -348,7 +347,10 @@ class _CenterHeroStage extends StatelessWidget {
 
   static bool _isPlaying(Map<String, dynamic> native) {
     final m = native['media'];
-    return (m is Map && m['playing'] == true) || mediaIsDemo(native);
+    return (m is Map &&
+            m['playing'] == true &&
+            '${m['title'] ?? ''}'.trim().isNotEmpty) ||
+        mediaIsDemo(native);
   }
 
   @override
@@ -516,86 +518,16 @@ class _HeroLyrics extends StatelessWidget {
       );
     }
 
-    if (lyricStyle != MinusOneLyricStyle.standard) {
-      return RepaintBoundary(
-        child: SizedBox.expand(
-          child: SpatialLyricsView(
-            key: ValueKey('minus1-hero-${lyricStyle.name}'),
-            media: media,
-            style: lyricStyle,
-            editing: editing,
-            onTapLyric:
-                editing ? null : () => showMusicPlayer(context, controller),
-          ),
+    return RepaintBoundary(
+      child: SizedBox.expand(
+        child: SpatialLyricsView(
+          key: ValueKey('minus1-hero-${lyricStyle.name}'),
+          media: media,
+          style: lyricStyle,
+          editing: editing,
+          onTapLyric:
+              editing ? null : () => showMusicPlayer(context, controller),
         ),
-      );
-    }
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: Design.px(1760)),
-        child: LayoutBuilder(builder: (context, box) {
-          final normalHeight = Design.px(78);
-          final activeHeight = Design.px(122);
-          final lines = editing ? 3 : 5;
-          final lyricWindowHeight = normalHeight * (lines - 1) + activeHeight;
-          final maxLyricHeight = box.hasBoundedHeight
-              ? box.maxHeight
-                  .clamp(Design.px(108), lyricWindowHeight)
-                  .toDouble()
-              : lyricWindowHeight;
-          final lyricWidth =
-              box.hasBoundedWidth ? box.maxWidth : Design.px(1760);
-          return GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: editing ? null : () => showMusicPlayer(context, controller),
-            child: RepaintBoundary(
-              child: ShaderMask(
-                key: const ValueKey('minus1-hero-lyrics-fade'),
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) {
-                  final edge = bounds.height > 0
-                      ? (Design.px(48) / bounds.height).clamp(0.0, .20)
-                      : 0.0;
-                  return LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: const [
-                      Colors.transparent,
-                      Colors.white,
-                      Colors.white,
-                      Colors.transparent,
-                    ],
-                    stops: [0, edge, 1 - edge, 1],
-                  ).createShader(bounds);
-                },
-                child: SizedBox(
-                  width: lyricWidth,
-                  height: maxLyricHeight,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.center,
-                    child: SizedBox(
-                      width: lyricWidth,
-                      height: lyricWindowHeight,
-                      child: LyricsView(
-                        key: const ValueKey('minus1-hero-lyrics'),
-                        media: media,
-                        mini: true,
-                        wallpaperHero: true,
-                        visibleLines: lines,
-                        fontSize: Design.px(30),
-                        activeFontSize: Design.px(54),
-                        lineHeight: normalHeight,
-                        activeLineHeight: activeHeight,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }),
       ),
     );
   }
@@ -736,17 +668,17 @@ class _WallpaperLibraryPill extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: EdgeInsets.symmetric(
-                horizontal: Design.px(16), vertical: Design.px(8)),
+                horizontal: Design.px(18), vertical: Design.px(13)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.wallpaper_rounded,
-                    size: Design.px(17), color: s.accent),
-                SizedBox(width: Design.px(7)),
+                    size: Design.px(20), color: s.accent),
+                SizedBox(width: Design.px(8)),
                 Text(
                   '壁纸库',
                   style: TextStyle(
-                    fontSize: Design.px(14.5),
+                    fontSize: Design.px(18),
                     fontWeight: FontWeight.w500,
                     color: s.text,
                   ),
@@ -792,11 +724,11 @@ class _CenterModeSwitcher extends StatelessWidget {
                 onTap: () => onSelect(value),
                 child: Padding(
                   padding: EdgeInsets.symmetric(
-                      horizontal: Design.px(18), vertical: Design.px(8)),
+                      horizontal: Design.px(20), vertical: Design.px(13)),
                   child: Text(
                     label,
                     style: TextStyle(
-                      fontSize: Design.px(14.5),
+                      fontSize: Design.px(18),
                       fontWeight:
                           mode == value ? FontWeight.w600 : FontWeight.w400,
                       color: mode == value ? foregroundOn(s.accent) : s.text,
@@ -848,11 +780,11 @@ class _LyricOptionsPill extends StatelessWidget {
                   onTap: () => onSelectStyle(value),
                   child: Padding(
                     padding: EdgeInsets.symmetric(
-                        horizontal: Design.px(12), vertical: Design.px(6)),
+                        horizontal: Design.px(18), vertical: Design.px(10)),
                     child: Text(
                       value.label,
                       style: TextStyle(
-                        fontSize: Design.px(13.5),
+                        fontSize: Design.px(16),
                         fontWeight:
                             style == value ? FontWeight.w600 : FontWeight.w400,
                         color: style == value ? foregroundOn(s.accent) : s.text,
@@ -864,8 +796,8 @@ class _LyricOptionsPill extends StatelessWidget {
             ),
           Container(
             width: 1,
-            height: Design.px(18),
-            margin: EdgeInsets.symmetric(horizontal: Design.px(5)),
+            height: Design.px(22),
+            margin: EdgeInsets.symmetric(horizontal: Design.px(6)),
             color: s.text.withValues(alpha: .16),
           ),
           Material(
@@ -879,18 +811,18 @@ class _LyricOptionsPill extends StatelessWidget {
               onTap: onToggleSpectrum,
               child: Padding(
                 padding: EdgeInsets.symmetric(
-                    horizontal: Design.px(12), vertical: Design.px(6)),
+                    horizontal: Design.px(18), vertical: Design.px(10)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(
                     Icons.graphic_eq_rounded,
-                    size: Design.px(15),
+                    size: Design.px(18),
                     color: spectrumBackdrop ? s.tintedText : s.muted,
                   ),
-                  SizedBox(width: Design.px(5)),
+                  SizedBox(width: Design.px(6)),
                   Text(
                     '背景频谱',
                     style: TextStyle(
-                      fontSize: Design.px(13.5),
+                      fontSize: Design.px(16),
                       fontWeight:
                           spectrumBackdrop ? FontWeight.w600 : FontWeight.w400,
                       color: spectrumBackdrop ? s.tintedText : s.text,

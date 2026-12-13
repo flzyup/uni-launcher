@@ -298,42 +298,15 @@ class _CompactMediaSources extends StatelessWidget {
     }
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-          Design.px(15), Design.px(12), Design.px(15), Design.px(12)),
-      child: Column(
+      padding: EdgeInsets.symmetric(
+          horizontal: Design.px(14), vertical: Design.px(12)),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Visibility(
-            visible: !controller.editing,
-            maintainSize: true,
-            maintainAnimation: true,
-            maintainState: true,
-            child: Row(
-              children: [
-                Text(
-                  '媒体源',
-                  style: TextStyle(
-                    color: s.text,
-                    fontWeight: FontWeight.w600,
-                    fontSize: Design.px(16),
-                    height: 1.15,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: Design.px(9)),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < items.length; i++) ...[
-                  if (i > 0) SizedBox(width: Design.px(8)),
-                  sourceTile(items[i].$1, items[i].$2, items[i].$3),
-                ],
-              ],
-            ),
-          ),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) SizedBox(width: Design.px(8)),
+            sourceTile(items[i].$1, items[i].$2, items[i].$3),
+          ],
         ],
       ),
     );
@@ -1118,8 +1091,7 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
   @override
   void initState() {
     super.initState();
-    final state = WidgetsBinding.instance.lifecycleState;
-    _foreground = state == null || state == AppLifecycleState.resumed;
+    _foreground = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -1135,7 +1107,7 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final visible = state == AppLifecycleState.resumed;
+    final visible = isLifecycleVisible(state);
     if (_foreground == visible) return;
     _foreground = visible;
     _syncTimer();
