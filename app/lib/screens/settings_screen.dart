@@ -271,16 +271,20 @@ class DockSettings extends StatelessWidget {
                       return Row(children: [
                         for (final (index, layout) in [
                           ('floating', '悬浮'),
-                          ('full', '铺满')
+                          ('full', '铺满'),
+                          ('transparent', '透明')
                         ].indexed) ...[
                           if (index > 0) SizedBox(width: Design.dz(11.67)),
                           Expanded(
                               child: ChoiceButton(
                                   key: ValueKey('dock-layout-${layout.$1}'),
                                   height: Design.controlHeight,
-                                  selected: a.dockLayout == layout.$1,
-                                  onPressed: () => c.setAppearance(
-                                      a.copyWith(dockLayout: layout.$1)),
+                                  selected: layout.$1 == 'transparent'
+                                      ? a.dockTransparent
+                                      : !a.dockTransparent && a.dockLayout == layout.$1,
+                                  onPressed: () => c.setAppearance(a.copyWith(
+                                      dockTransparent: layout.$1 == 'transparent',
+                                      dockLayout: layout.$1 == 'transparent' ? null : layout.$1)),
                                   child: Text(layout.$2,
                                       style:
                                           TextStyle(fontSize: Design.dz(16)))))

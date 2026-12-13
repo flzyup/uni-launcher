@@ -12,6 +12,7 @@ import 'embedded_navigation.dart';
 import 'glass_surface.dart';
 import 'native_slice_builder.dart';
 import 'vehicle_visuals.dart';
+import 'showroom_vehicle_info.dart';
 
 /// 车漆色板通过着色器程序化车漆参数实时切换，
 /// 无需多套贴图。
@@ -140,12 +141,16 @@ class CarShowroomPage extends StatefulWidget {
   State<CarShowroomPage> createState() => _CarShowroomPageState();
 }
 
-class _CarShowroomPageState extends State<CarShowroomPage> {
+class _CarShowroomPageState extends State<CarShowroomPage>
+    with WidgetsBindingObserver {
   static const _channel = MethodChannel('xyz.i4o.uni.launcher/showroom');
+  static _CarShowroomPageState? _eventOwner;
 
   int? _textureId;
   bool _creating = false;
   bool _unavailable = false;
+  int _createRetries = 0;
+  Timer? _createRetryTimer;
   bool _lastVisible = false;
   int _lastWidth = 0;
   int _lastHeight = 0;
@@ -169,6 +174,8 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
   _HeadlightMode _debugLights = _HeadlightMode.off;
   String? _trunkToast;
   Timer? _toastTimer;
+  Timer? _overviewTimer;
+  bool _overviewTiresReady = false;
   DateTime _now = DateTime.now();
   Timer? _clockTimer;
 
@@ -197,6 +204,12 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.controller.showroomInfoMode.addListener(_onInfoModeChanged);
+    if (_supported) {
+      _eventOwner = this;
+      _channel.setMethodCallHandler(_onShowroomEvent);
+    }
     _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       final next = DateTime.now();
       if (mounted &&
@@ -210,13 +223,65 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.controller.showroomInfoMode.removeListener(_onInfoModeChanged);
+    if (identical(_eventOwner, this)) {
+      _eventOwner = null;
+      _channel.setMethodCallHandler(null);
+    }
     _clockTimer?.cancel();
     _toastTimer?.cancel();
+    _overviewTimer?.cancel();
+    _createRetryTimer?.cancel();
     if (_textureId != null) {
       _log('dispose textureId=$_textureId');
       _invokeSafe('dispose');
     }
     super.dispose();
+  }
+
+  void _onInfoModeChanged() {
+    _overviewTimer?.cancel();
+    _overviewTiresReady = false;
+    if (widget.controller.showroomInfoMode.value) {
+      _overviewTimer = Timer(const Duration(milliseconds: 700), () {
+        if (mounted && widget.controller.showroomInfoMode.value) {
+          setState(() => _overviewTiresReady = true);
+        }
+      });
+    }
+    if (_textureId != null) {
+      _invokeSafe('overview', {'enabled': widget.controller.showroomInfoMode.value});
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _onShowroomEvent(MethodCall call) async {
+    if (!mounted || call.method != 'rendererFailed') return;
+    final args = call.arguments;
+    if (args is! Map || args['textureId'] != _textureId || _textureId == null) return;
+    _log('renderer failed: ${args['reason']}', warn: true);
+    setState(() {
+      _textureId = null;
+      _creating = true;
+    });
+    _retryCreate(_lastWidth, _lastHeight, _selectedModel);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _unavailable && _supported) {
+      _resetCreateFailure();
+    }
+  }
+
+  void _resetCreateFailure() {
+    _createRetryTimer?.cancel();
+    setState(() {
+      _unavailable = false;
+      _creating = false;
+      _createRetries = 0;
+    });
   }
 
   void _syncSize(int width, int height, double dpr) {
@@ -255,7 +320,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
           'height': height,
           if (model != null) 'model': model,
         },
-      );
+      ).timeout(const Duration(seconds: 15));
       if (!mounted) {
         _invokeSafe('dispose');
         return;
@@ -263,10 +328,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       final id = (result?['textureId'] as num?)?.toInt();
       if (id == null) {
         _log('create returned null textureId: $result', warn: true);
-        setState(() {
-          _creating = false;
-          _unavailable = true;
-        });
+        _retryCreate(width, height, model);
         return;
       }
       final savedModel = result?['model'] as String?;
@@ -303,6 +365,8 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       setState(() {
         _textureId = id;
         _creating = false;
+        _createRetries = 0;
+        _unavailable = false;
         _selectedModel = effectiveModel;
         _selectedPaint = matchedPaint ?? 0;
       });
@@ -320,15 +384,28 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
       _pushLights(_currentLights(widget.controller.native.value),
           focus: false, force: true);
       _pushVisible(_lastVisible, force: true);
+      if (widget.controller.showroomInfoMode.value) {
+        _invokeSafe('overview', {'enabled': true});
+      }
     } catch (err) {
       _log('create exception: $err', warn: true);
-      if (mounted) {
-        setState(() {
-          _creating = false;
-          _unavailable = true;
-        });
-      }
+      if (mounted) _retryCreate(width, height, model);
     }
+  }
+
+  void _retryCreate(int width, int height, String? model) {
+    if (!mounted) return;
+    if (_createRetries >= 5) {
+      setState(() { _creating = false; _unavailable = true; });
+      return;
+    }
+    final delay = Duration(seconds: 1 << _createRetries.clamp(0, 3));
+    _createRetries++;
+    _log('create retry $_createRetries in ${delay.inSeconds}s');
+    _createRetryTimer?.cancel();
+    _createRetryTimer = Timer(delay, () {
+      if (mounted) unawaited(_create(width, height, model: model));
+    });
   }
 
   void _pushVisible(bool visible, {bool force = false}) {
@@ -521,6 +598,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
     setState(() {
       _selectedModel = modelId;
       _selectedPaint = 0;
+      if (_supported && !_unavailable) _textureId = null;
     });
     if (_supported && !_unavailable && _lastWidth > 0 && _lastHeight > 0) {
       _creating = true;
@@ -572,6 +650,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
     final visible = allowed && EmbeddedContentPolicy.visibleOf(context);
     final dark = s.dark;
     final accent = s.accent.toARGB32();
+    final infoMode = widget.controller.showroomInfoMode.value;
     if (allowed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -612,12 +691,14 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
                   if (mounted) _syncSize(pw, ph, dpr);
                 });
               }
-              return GestureDetector(
+              return IgnorePointer(
+                ignoring: infoMode,
+                child: GestureDetector(
                 key: const ValueKey('car-showroom-stage'),
                 behavior: HitTestBehavior.opaque,
                 onTap: _configOpen
                     ? () => setState(() => _configOpen = false)
-                    : null,
+                    : (_unavailable && _supported ? _resetCreateFailure : null),
                 onLongPress: () {
                   _log('gesture longPress open showroom config');
                   setState(() => _configOpen = true);
@@ -639,10 +720,25 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
                       )
                     : _ShowroomPlaceholder(
                         unavailable: _unavailable || !_supported || !allowed,
+                        retryable: _unavailable && _supported && allowed,
                         paintColor: _paintOptions[_selectedPaint].color,
                       ),
-              );
+              ));
             },
+          ),
+        ),
+
+        Positioned.fill(
+          child: IgnorePointer(
+            ignoring: !infoMode,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 500),
+              child: infoMode ? ShowroomVehicleInfo(
+                controller: widget.controller,
+                showTires: _overviewTiresReady,
+                onClose: () => widget.controller.showroomInfoMode.value = false,
+              ) : const SizedBox.shrink(),
+            ),
           ),
         ),
 
@@ -650,7 +746,11 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
         Positioned(
           left: Design.px(44),
           top: Design.px(36),
-          child: GestureDetector(
+          child: AnimatedSlide(
+            offset: infoMode ? const Offset(-2, 0) : Offset.zero,
+            duration: const Duration(milliseconds: 550),
+            curve: Curves.easeInOutCubic,
+            child: GestureDetector(
             key: const ValueKey('showroom-badge'),
             behavior: HitTestBehavior.translucent,
             onLongPress: () {
@@ -680,11 +780,11 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
                 );
               },
             ),
-          ),
+          )),
         ),
 
         // 3. 车模旁悬浮「长按开/关后备箱」蓄力按钮（功能 2）
-        Positioned(
+        if (!infoMode) Positioned(
           right: Design.px(32),
           top: Design.px(120),
           child: NativeSliceBuilder(
@@ -730,15 +830,19 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
         Positioned(
           left: Design.px(44),
           bottom: Design.px(128),
-          child: NativeSliceBuilder(
+          child: AnimatedSlide(
+            offset: infoMode ? const Offset(-2, 0) : Offset.zero,
+            duration: const Duration(milliseconds: 550),
+            curve: Curves.easeInOutCubic,
+            child: NativeSliceBuilder(
             valueListenable: widget.controller.native,
             select: (n) => [n['demo'], n['vehicle']],
             builder: (context, native) => _ShowroomTpmsGrid(native: native),
-          ),
+          )),
         ),
 
         // 4. 车门 & 尾门状态模拟按钮条（演示模式默认显示，实车模式默认隐藏、长按左上角可唤出）
-        Positioned(
+        if (!infoMode) Positioned(
           left: Design.px(44),
           bottom: Design.px(18),
           child: NativeSliceBuilder(
@@ -869,7 +973,7 @@ class _CarShowroomPageState extends State<CarShowroomPage> {
         ),
 
         // 4. 右侧快捷切到卡片桌面入口
-        Positioned(
+        if (!infoMode) Positioned(
           right: Design.px(24),
           top: Design.px(20),
           child: GlassSurface(
@@ -1121,9 +1225,11 @@ class _PaintSwatch extends StatelessWidget {
 
 class _ShowroomPlaceholder extends StatelessWidget {
   final bool unavailable;
+  final bool retryable;
   final Color paintColor;
   const _ShowroomPlaceholder({
     required this.unavailable,
+    required this.retryable,
     required this.paintColor,
   });
 
@@ -1155,7 +1261,8 @@ class _ShowroomPlaceholder extends StatelessWidget {
           ),
           SizedBox(height: Design.px(16)),
           Text(
-            unavailable ? '领克 01 3D 展厅' : '正在加载领克 01 模型…',
+            retryable ? '车模加载失败，点击重试'
+                : unavailable ? '领克 01 3D 展厅' : '正在加载领克 01 模型…',
             style: TextStyle(fontSize: Design.px(18), color: s.muted),
           ),
         ],
@@ -1169,60 +1276,26 @@ class _ShowroomPlaceholder extends StatelessWidget {
 /// 实车信号说明：
 /// - 续航 (`range`) 与油量/电量 (`fuelPercent` / `batteryPercent`) 直接读取官方传感器；
 /// 顶部栏常驻的极简车机仪表状态条（紧跟左上角时间之后，全桌面页可见）：
-/// 纯油单块 / PHEV 油电双块 + `P R N D` 挡位 + 驻车/近光/远光/安全带指示灯。
-class ShowroomClusterBar extends StatelessWidget {
+/// 纯油单块或插混油电双块续航信息。
+class ShowroomClusterBar extends StatefulWidget {
   final LauncherController controller;
   final VoidCallback onEnergyTap;
   const ShowroomClusterBar(
       {super.key, required this.controller, required this.onEnergyTap});
 
-  String? _readGear(Map<String, dynamic> native, bool demo, bool demoDriving) {
-    final vehicle = native['vehicle'];
-    if (vehicle is Map && vehicle['connected'] == true) {
-      final fields = vehicle['fields'];
-      final field = fields is Map ? fields['gear'] : null;
-      if (field is Map && field['valid'] == true) {
-        final v = field['value']?.toString().toUpperCase();
-        if (v == 'P' || v == 'R' || v == 'N' || v == 'D') return v;
-      }
-    }
-    if (!demo) return null;
-    return demoDriving ? 'D' : 'P';
-  }
+  @override
+  State<ShowroomClusterBar> createState() => _ShowroomClusterBarState();
+}
 
-  _HeadlightMode _readLights(Map<String, dynamic> native, int debugCode) {
-    if (native['demo'] == true) {
-      return switch (debugCode) {
-        1 => _HeadlightMode.low,
-        2 => _HeadlightMode.high,
-        _ => _HeadlightMode.off,
-      };
-    }
-    final vehicle = native['vehicle'];
-    if (vehicle is Map && vehicle['connected'] == true) {
-      final fields = vehicle['fields'];
-      if (fields is Map) {
-        final high = fields['highBeam'];
-        if (high is Map && high['valid'] == true && high['value'] == true) {
-          return _HeadlightMode.high;
-        }
-        for (final key in const ['lowBeam', 'headlights']) {
-          final f = fields[key];
-          if (f is Map && f['valid'] == true && f['value'] == true) {
-            return _HeadlightMode.low;
-          }
-        }
-      }
-    }
-    return _HeadlightMode.off;
-  }
+class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
+  LauncherController get controller => widget.controller;
+  VoidCallback get onEnergyTap => widget.onEnergyTap;
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([
         controller.showroomPowertrain,
-        controller.showroomDebugLights,
         controller.demoDriving,
       ]),
       builder: (context, _) => NativeSliceBuilder(
@@ -1232,9 +1305,6 @@ class ShowroomClusterBar extends StatelessWidget {
           final s = SurfaceStyle.of(context);
           final demo = native['demo'] == true;
           final drivingDemo = demo && controller.demoDriving.value;
-          final gear = _readGear(native, demo, drivingDemo);
-          final lightMode =
-              _readLights(native, controller.showroomDebugLights.value);
           final powertrainPref = controller.showroomPowertrain.value;
 
           final rangeReading = VehicleCardReading.fromNative(native, 'range');
@@ -1274,18 +1344,11 @@ class ShowroomClusterBar extends StatelessWidget {
               : (demo && isPhev ? 76.0 : null);
 
           final fg = s.text;
-          final dimIcon = fg.withValues(alpha: s.dark ? 0.30 : 0.28);
           const activeGreen = Color(0xFF22C55E);
-          const activeRed = Color(0xFFEF4444);
-          const activeBlue = Color(0xFF3B82F6);
           const lowWarnAmber = Color(0xFFF97316);
           final fuelBarColor = s.dark
               ? const Color(0xFFCBD5E1)
               : const Color(0xFF0EA5E9);
-          final parkActive = gear == 'P';
-          final lowBeamOn = lightMode != _HeadlightMode.off;
-          final highBeamOn = lightMode == _HeadlightMode.high;
-
           Widget energyGauge({
             required Key key,
             required String label,
@@ -1400,72 +1463,6 @@ class ShowroomClusterBar extends StatelessWidget {
                     ]),
                   ),
                 ),
-                if (gear != null) ...[
-                  SizedBox(width: Design.px(16)),
-                  Row(
-                    key: const ValueKey('showroom-gear-pill'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final g in const ['P', 'R', 'N', 'D']) ...[
-                        if (g != 'P') SizedBox(width: Design.px(8)),
-                        Text(
-                          g,
-                          style: TextStyle(
-                            fontSize: Design.px(19),
-                            fontWeight:
-                                g == gear ? FontWeight.w600 : FontWeight.w400,
-                            color: g == gear
-                                ? fg
-                                : fg.withValues(alpha: s.dark ? 0.34 : 0.32),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-                SizedBox(width: Design.px(16)),
-                Row(
-                  key: const ValueKey('showroom-cluster-icons'),
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ClusterGlyph(
-                      size: Design.px(21),
-                      painter: _ParkBrakeIconPainter(
-                        parkActive ? activeRed : dimIcon,
-                      ),
-                    ),
-                    SizedBox(width: Design.px(10)),
-                    _ClusterGlyph(
-                      key: ValueKey(
-                        lowBeamOn
-                            ? 'showroom-lights-low-on'
-                            : 'showroom-lights-low-off',
-                      ),
-                      size: Design.px(21),
-                      painter: _BeamIconPainter(
-                        color: lowBeamOn ? activeGreen : dimIcon,
-                        highBeam: false,
-                      ),
-                    ),
-                    SizedBox(width: Design.px(10)),
-                    _ClusterGlyph(
-                      key: ValueKey(
-                        highBeamOn
-                            ? 'showroom-lights-high-on'
-                            : 'showroom-lights-high-off',
-                      ),
-                      size: Design.px(21),
-                      painter: _BeamIconPainter(
-                        color: highBeamOn ? activeBlue : dimIcon,
-                        highBeam: true,
-                      ),
-                    ),
-                    SizedBox(width: Design.px(10)),
-                    Icon(
-                      Icons.airline_seat_recline_normal_rounded,
-                      size: Design.px(20),
-                      color: dimIcon,
-                    ),
                     if (drivingDemo) ...[
                       SizedBox(width: Design.px(12)),
                       GestureDetector(
@@ -1494,8 +1491,6 @@ class ShowroomClusterBar extends StatelessWidget {
                         ),
                       ),
                     ],
-                  ],
-                ),
               ],
             ),
           );
@@ -1601,124 +1596,6 @@ class _TopLeftVehicleHud extends StatelessWidget {
       ],
     );
   }
-}
-
-class _ClusterGlyph extends StatelessWidget {
-  final double size;
-  final CustomPainter painter;
-  const _ClusterGlyph({super.key, required this.size, required this.painter});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(painter: painter),
-    );
-  }
-}
-
-/// 标准汽车仪表电子驻车制动符号：(P)
-class _ParkBrakeIconPainter extends CustomPainter {
-  final Color color;
-  const _ParkBrakeIconPainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final c = Offset(w / 2, h / 2);
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.085
-      ..strokeCap = StrokeCap.round;
-
-    // 内圆
-    canvas.drawCircle(c, w * 0.30, stroke);
-    // 左右括号弧
-    final outer = Rect.fromCircle(center: c, radius: w * 0.45);
-    canvas.drawArc(outer, -math.pi * 0.30, math.pi * 0.60, false, stroke);
-    canvas.drawArc(outer, math.pi * 0.70, math.pi * 0.60, false, stroke);
-
-    // 居中字母 P
-    final tp = TextPainter(
-      text: TextSpan(
-        text: 'P',
-        style: TextStyle(
-          color: color,
-          fontSize: w * 0.42,
-          fontWeight: FontWeight.w700,
-          height: 1.0,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(c.dx - tp.width / 2, c.dy - tp.height / 2));
-  }
-
-  @override
-  bool shouldRepaint(covariant _ParkBrakeIconPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-/// 标准汽车仪表近光 / 自动远光灯符号
-class _BeamIconPainter extends CustomPainter {
-  final Color color;
-  final bool highBeam;
-  const _BeamIconPainter({required this.color, required this.highBeam});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.085
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    // 右侧灯碗（D 形）
-    final bowl = Path()
-      ..moveTo(w * 0.50, h * 0.22)
-      ..lineTo(w * 0.62, h * 0.22)
-      ..cubicTo(w * 0.96, h * 0.22, w * 0.96, h * 0.78, w * 0.62, h * 0.78)
-      ..lineTo(w * 0.50, h * 0.78)
-      ..quadraticBezierTo(w * 0.44, h * 0.50, w * 0.50, h * 0.22)
-      ..close();
-    canvas.drawPath(bowl, stroke);
-
-    // 左侧三条光线（近光斜向下，远光水平）
-    final slope = highBeam ? 0.0 : h * 0.11;
-    for (final yFrac in const [0.30, 0.50, 0.70]) {
-      final y = h * yFrac;
-      canvas.drawLine(
-        Offset(w * 0.12, y + slope),
-        Offset(w * 0.38, y),
-        stroke,
-      );
-    }
-
-    // 远光灯碗内标 A（自动远光样式）
-    if (highBeam) {
-      final tp = TextPainter(
-        text: TextSpan(
-          text: 'A',
-          style: TextStyle(
-            color: color,
-            fontSize: w * 0.34,
-            fontWeight: FontWeight.w700,
-            height: 1.0,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(w * 0.66 - tp.width / 2, h * 0.50 - tp.height / 2));
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BeamIconPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.highBeam != highBeam;
 }
 
 /// 左下角极简 2×2 四轮胎压显示（无笨重底框，`< 1.85 bar` 低胎压自动橙红告警）。

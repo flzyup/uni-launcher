@@ -10,6 +10,7 @@ import io.flutter.view.TextureRegistry;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import xyz.i4o.uni.launcher.TestFileLogger;
@@ -26,6 +27,7 @@ public final class ShowroomHost {
     private static final String PREFS = "showroom";
     private static final String MODEL_05 = "05";
     private static final String MODEL_01 = "01";
+    private static final Map<BinaryMessenger, ShowroomHost> CHANNEL_OWNERS = new WeakHashMap<>();
 
     private static String normalizeModel(Object raw) {
         if (raw instanceof String) {
@@ -43,6 +45,7 @@ public final class ShowroomHost {
     private final Context context;
     private final TextureRegistry textures;
     private final MethodChannel channel;
+    private final BinaryMessenger messenger;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private CarMesh mesh;
@@ -55,7 +58,9 @@ public final class ShowroomHost {
     public ShowroomHost(Context context, BinaryMessenger messenger, TextureRegistry textures) {
         this.context = context.getApplicationContext();
         this.textures = textures;
+        this.messenger = messenger;
         channel = new MethodChannel(messenger, "xyz.i4o.uni.launcher/showroom");
+        synchronized (CHANNEL_OWNERS) { CHANNEL_OWNERS.put(messenger, this); }
         channel.setMethodCallHandler((call, result) -> {
             try {
                 switch (call.method) {
@@ -91,6 +96,9 @@ public final class ShowroomHost {
                     case "reset":
                         TestFileLogger.i(TAG, "cmd reset");
                         if (renderer != null) renderer.resetView();
+                        break;
+                    case "overview":
+                        if (renderer != null) renderer.setOverview(Boolean.TRUE.equals(call.argument("enabled")));
                         break;
                     case "zoom":
                         if (renderer != null) {
@@ -215,27 +223,48 @@ public final class ShowroomHost {
                 }
                 CarMesh ready = loaded;
                 main.post(() -> {
-                    mesh = ready;
-                    loadedModel = targetModel;
                     if (closed || request != generation) {
                         TestFileLogger.w(TAG, "create cancelled gen=" + request + " cur=" + generation + " closed=" + closed);
                         result.error("showroom_unavailable", "车模展厅已取消", null);
                         return;
                     }
+                    mesh = ready;
+                    loadedModel = targetModel;
                     entry = textures.createSurfaceTexture();
-                    renderer = new ShowroomRenderer(entry.surfaceTexture(), ready, width, height);
+                    TextureRegistry.SurfaceTextureEntry createdEntry = entry;
                     int paint = prefs().getInt("paint_" + targetModel, 0);
+                    renderer = new ShowroomRenderer(createdEntry.surfaceTexture(), ready, width, height,
+                            context.getAssets(), error -> main.post(() -> {
+                        if (closed || request != generation || entry != createdEntry) {
+                            result.error("showroom_unavailable", "车模展厅已取消", null);
+                            return;
+                        }
+                        if (error != null) {
+                            TestFileLogger.w(TAG, "GL init failed gen=" + request + " error=" + error);
+                            disposeRenderer();
+                            result.error("showroom_unavailable", "车模渲染初始化失败", error);
+                            return;
+                        }
+                        TestFileLogger.i(TAG, "create ok gen=" + request + " model=" + targetModel
+                                + " textureId=" + createdEntry.id()
+                                + " savedPaint=0x" + Integer.toHexString(paint));
+                        Map<String, Object> status = new HashMap<>();
+                        status.put("textureId", createdEntry.id());
+                        status.put("triangles", ready.triangles);
+                        status.put("paint", paint);
+                        status.put("model", targetModel);
+                        result.success(status);
+                    }), failure -> main.post(() -> {
+                        if (closed || request != generation || entry != createdEntry) return;
+                        TestFileLogger.w(TAG, "renderer failed gen=" + request + " reason=" + failure);
+                        Map<String, Object> event = new HashMap<>();
+                        event.put("textureId", createdEntry.id());
+                        event.put("reason", failure);
+                        disposeRenderer();
+                        channel.invokeMethod("rendererFailed", event);
+                    }));
                     if (paint != 0) renderer.setPaint(paint);
                     applyVisibility();
-                    TestFileLogger.i(TAG, "create ok gen=" + request + " model=" + targetModel
-                            + " textureId=" + entry.id()
-                            + " savedPaint=0x" + Integer.toHexString(paint));
-                    Map<String, Object> status = new HashMap<>();
-                    status.put("textureId", entry.id());
-                    status.put("triangles", ready.triangles);
-                    status.put("paint", paint);
-                    status.put("model", targetModel);
-                    result.success(status);
                 });
             } catch (Exception | LinkageError error) {
                 TestFileLogger.e(TAG, "mesh load failed model=" + targetModel, error);
@@ -273,7 +302,12 @@ public final class ShowroomHost {
     public void close() {
         if (closed) return;
         closed = true;
-        channel.setMethodCallHandler(null);
+        synchronized (CHANNEL_OWNERS) {
+            if (CHANNEL_OWNERS.get(messenger) == this) {
+                CHANNEL_OWNERS.remove(messenger);
+                channel.setMethodCallHandler(null);
+            }
+        }
         disposeRenderer();
         loader.shutdown();
     }

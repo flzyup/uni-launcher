@@ -83,7 +83,13 @@ class _HeaderState extends State<Header> {
                     constraints: BoxConstraints(maxWidth: Design.px(660)),
                     child: ShowroomClusterBar(
                         controller: c,
-                        onEnergyTap: () => showVehiclePanel(context, c)),
+                        onEnergyTap: () {
+                          if (c.page == LauncherController.showroomPage && !c.settings) {
+                            c.showroomInfoMode.value = true;
+                          } else {
+                            showVehiclePanel(context, c);
+                          }
+                        }),
                   ),
                 ),
                 const Spacer(),

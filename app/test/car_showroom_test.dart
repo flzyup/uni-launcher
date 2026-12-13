@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/widgets/car_showroom_page.dart';
+import 'package:uni_launcher/platform/native_gateway.dart';
+import 'package:uni_launcher/model/appearance.dart';
+import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'fake_gateway.dart';
 
 class _ShowroomFakeGateway extends FakeGateway {
@@ -11,7 +15,77 @@ class _ShowroomFakeGateway extends FakeGateway {
   Future<void> setDesktopPage(int page) async => pages.add(page);
 }
 
+class _ShowroomAndroidGateway extends AndroidGateway {
+  final FakeGateway fake = FakeGateway();
+  @override
+  Future<Map<String, dynamic>> bootstrap() => fake.bootstrap();
+  @override
+  Future<Map<String, dynamic>?> prelude() => fake.prelude();
+  @override
+  Stream<Map<String, dynamic>> get events => fake.events;
+  @override
+  Future<void> action(String action, {String? value, String? zone, bool? enabled}) =>
+      fake.action(action, value: value, zone: zone, enabled: enabled);
+  @override
+  Future<void> save(String value) => fake.save(value);
+  @override
+  Future<void> setDesktopPage(int page) async {}
+}
+
 void main() {
+  testWidgets('showroom retries a renderer initialization failure', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    const channel = MethodChannel('xyz.i4o.uni.launcher/showroom');
+    var attempts = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'create') {
+        attempts++;
+        if (attempts == 1) {
+          throw PlatformException(code: 'showroom_unavailable', message: 'GL init failed');
+        }
+        return {'textureId': 42, 'model': '01', 'paint': 0, 'triangles': 10};
+      }
+      return null;
+    });
+    final gateway = _ShowroomAndroidGateway();
+    final c = LauncherController(gateway);
+    await c.initialize();
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+        home: Scaffold(body: CarShowroomPage(controller: c))));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
+    expect(attempts, 1);
+    expect(find.byKey(const ValueKey('car-showroom-texture')), findsNothing);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
+    expect(attempts, 2);
+    expect(find.byKey(const ValueKey('car-showroom-texture')), findsOneWidget);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall(
+        'rendererFailed', {'textureId': 42, 'reason': 'RENDER_FRAME_FAILED'},
+      )),
+      (_) {},
+    );
+    await t.pump();
+    expect(find.byKey(const ValueKey('car-showroom-texture')), findsNothing);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
+    expect(attempts, 3);
+    expect(find.byKey(const ValueKey('car-showroom-texture')), findsOneWidget);
+    await t.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await gateway.fake.dispose();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    t.view.resetPhysicalSize();
+    t.view.resetDevicePixelRatio();
+  });
+
   Future<(LauncherController, _ShowroomFakeGateway)> boot(
       WidgetTester t) async {
     t.view.physicalSize = const Size(1920, 1080);
@@ -30,6 +104,111 @@ void main() {
     });
     return (c, g);
   }
+
+  testWidgets('driving changes do not switch the selected page', (t) async {
+    final (c, gateway) = await boot(t);
+    await c.switchPage(LauncherController.showroomPage);
+    gateway.state['demo'] = false;
+    void reportSpeed(double speed) {
+      gateway.state['vehicle'] = {
+        'connected': true,
+        'fields': {
+          'speed': {'valid': true, 'value': speed},
+          'gear': {'valid': true, 'value': 'D'}
+        }
+      };
+      gateway.stream.add(Map.of(gateway.state));
+    }
+
+    reportSpeed(10);
+    await t.pump();
+    expect(c.page, LauncherController.showroomPage);
+    await c.switchPage(0);
+    reportSpeed(0);
+    await t.pump(const Duration(seconds: 3));
+    expect(c.page, 0);
+    c.simulateDriveStart();
+    c.simulateDriveStop();
+    await t.pump(const Duration(seconds: 3));
+    expect(c.page, 0);
+  });
+
+  testWidgets('cluster omits unavailable vehicle status indicators', (t) async {
+    final (_, gateway) = await boot(t);
+    gateway.state['demo'] = false;
+    gateway.state['vehicle'] = {'connected': true, 'fields': {}};
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    expect(find.byKey(const ValueKey('showroom-energy-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-gear-pill')), findsNothing);
+    expect(find.byKey(const ValueKey('showroom-cluster-icons')), findsNothing);
+  });
+
+  testWidgets('showroom energy opens and closes the vehicle overview', (t) async {
+    final (c, g) = await boot(t);
+    g.state['demo'] = false;
+    g.state['vehicle'] = {'connected': true, 'fields': {
+      'pressureFrontLeft': {'valid': true, 'value': 2.42, 'unit': 'bar',
+        'updatedAtMs': DateTime.now().millisecondsSinceEpoch},
+      'driverVent': {'valid': true, 'value': 2, 'unit': '档',
+        'updatedAtMs': DateTime.now().millisecondsSinceEpoch},
+    }};
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('showroom-energy-button')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(c.showroomInfoMode.value, isTrue);
+    expect(find.byKey(const ValueKey('showroom-vehicle-overview')), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 800));
+    expect(find.byKey(const ValueKey('vehicle-interior-background')), findsNothing);
+    expect(find.descendant(
+      of: find.byKey(const ValueKey('showroom-overview-tyre-左前')),
+      matching: find.text('2.42')), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const ValueKey('showroom-overview-主驾通风'))).data, '2 档');
+    expect(find.text('车辆信息'), findsWidgets);
+    await t.tap(find.byTooltip('关闭车辆信息'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 800));
+    expect(c.showroomInfoMode.value, isFalse);
+    expect(find.byKey(const ValueKey('showroom-vehicle-overview')), findsNothing);
+  });
+
+  testWidgets('energy on card pages retains the vehicle sheet', (t) async {
+    final (c, _) = await boot(t);
+    await t.tap(find.byKey(const ValueKey('showroom-to-cards')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('showroom-energy-button')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('showroom-vehicle-overview')), findsNothing);
+    expect(find.byTooltip('关闭车辆信息'), findsOneWidget);
+    expect(c.showroomInfoMode.value, isFalse);
+    await t.tap(find.byTooltip('关闭车辆信息'));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('overview labels demo data and does not invent live readings', (t) async {
+    final (_, g) = await boot(t);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    g.state['demo'] = true;
+    g.state['vehicle'] = {'connected': true, 'simulated': true, 'fields': {
+      'pressureFrontLeft': {'valid': true, 'value': 2.42, 'unit': 'bar', 'updatedAtMs': now},
+    }};
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('showroom-energy-button')));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('演示数据'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('showroom-overview-tyre-左前')),
+        matching: find.text('2.42')), findsOneWidget);
+    g.state['demo'] = false;
+    g.state['vehicle'] = {'connected': false, 'fields': {}};
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    expect(find.text('演示数据'), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('showroom-overview-tyre-左前')),
+        matching: find.text('—')), findsOneWidget);
+  });
 
   testWidgets('launches on Lynk & Co 01 showroom page 0 and switches to cards',
       (t) async {
@@ -81,8 +260,8 @@ void main() {
     await t.pumpAndSettle();
     expect(c.page, 0);
     expect(g.pages.last, 0);
-    // 切到卡片页后，顶栏依然常驻显示车况仪表条
-    expect(find.byKey(const ValueKey('showroom-cluster-icons')), findsOneWidget);
+    // 切到卡片页后，续航信息仍然常驻。
+    expect(find.byKey(const ValueKey('showroom-energy-button')), findsOneWidget);
 
     c.homeFirst();
     await t.pumpAndSettle();
@@ -115,23 +294,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('未关：左前门'), findsOneWidget);
 
-    // 大灯远/近光状态模拟切换（顶部车机仪表指示灯图标联动）
-    expect(find.byKey(const ValueKey('showroom-lights-low-off')), findsOneWidget);
-    expect(find.byKey(const ValueKey('showroom-lights-high-off')), findsOneWidget);
+    // 模拟灯光控制仍可操作，但顶部不再显示灯光状态图标。
     await t.tap(find.byKey(const ValueKey('showroom-door-近光')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('showroom-lights-low-on')), findsOneWidget);
-    expect(find.byKey(const ValueKey('showroom-lights-high-off')), findsOneWidget);
-
+    expect(find.byKey(const ValueKey('showroom-lights-low-on')), findsNothing);
     await t.tap(find.byKey(const ValueKey('showroom-door-远光')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('showroom-lights-low-on')), findsOneWidget);
-    expect(find.byKey(const ValueKey('showroom-lights-high-on')), findsOneWidget);
-
-    await t.tap(find.byKey(const ValueKey('showroom-door-远光')));
-    await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('showroom-lights-low-off')), findsOneWidget);
-    expect(find.byKey(const ValueKey('showroom-lights-high-off')), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-lights-high-on')), findsNothing);
 
     // 功能 2：长按 700ms 后备箱按钮打开尾门
     final trunkFinder = find.byKey(const ValueKey('showroom-hold-trunk'));

@@ -125,6 +125,7 @@ class Appearance {
       nightWallpaperPath;
   final String dockSize;
   final String dockLayout;
+  final bool dockTransparent;
   final double radius;
   final double? wallpaperLuminance;
   final double? nightWallpaperLuminance;
@@ -215,6 +216,7 @@ class Appearance {
       this.carouselWallpapers = defaultDarkWallpapers,
       this.dockSize = 'large',
       this.dockLayout = 'floating',
+      this.dockTransparent = false,
       this.wallpaperLuminance});
   static List<String> normalizeDockShortcutApps(Object? raw) {
     if (raw is! List) return const [];
@@ -350,6 +352,7 @@ class Appearance {
         dockLayout: dockLayouts.contains(json['dockLayout'])
             ? json['dockLayout'] as String
             : 'floating',
+        dockTransparent: json['dockTransparent'] == true,
         wallpaperLuminance: json['wallpaperLuminance'] is num
             ? (json['wallpaperLuminance'] as num).toDouble().clamp(0, 1)
             : null,
@@ -385,6 +388,7 @@ class Appearance {
           List<String>? carouselWallpapers,
           String? dockSize,
           String? dockLayout,
+          bool? dockTransparent,
           int? bootPage,
           bool? minusOneEnabled,
           String? defaultHomePage,
@@ -442,6 +446,7 @@ class Appearance {
           dockSize: dockSizes.contains(dockSize) ? dockSize! : this.dockSize,
           dockLayout:
               dockLayouts.contains(dockLayout) ? dockLayout! : this.dockLayout,
+          dockTransparent: dockTransparent ?? this.dockTransparent,
           wallpaperLuminance: wallpaperLuminance ?? this.wallpaperLuminance);
   Map<String, dynamic> toJson() => {
         'desktopName': desktopName,
@@ -468,6 +473,7 @@ class Appearance {
         'wallpaper': wallpaper,
         'dockSize': dockSize,
         'dockLayout': dockLayout,
+        'dockTransparent': dockTransparent,
         if (wallpaperPath.isNotEmpty) 'wallpaperPath': wallpaperPath,
         if (wallpaperLuminance != null)
           'wallpaperLuminance': wallpaperLuminance,

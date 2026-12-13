@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../model/appearance.dart';
 import '../theme/launcher_theme.dart';
+import 'dock_background_contrast.dart';
 
 class SceneBackground extends StatelessWidget {
   final Widget child;
@@ -10,6 +11,7 @@ class SceneBackground extends StatelessWidget {
   final bool forceOverlay;
   final bool protectText;
   final bool animateWallpaper;
+  final bool sampleDockContrast;
   const SceneBackground(
       {super.key,
       required this.child,
@@ -17,6 +19,7 @@ class SceneBackground extends StatelessWidget {
       this.wallpaperCacheWidth = 1920,
       this.forceOverlay = false,
       this.protectText = false,
+      this.sampleDockContrast = false,
       this.animateWallpaper = true});
   @override
   Widget build(BuildContext context) {
@@ -30,7 +33,9 @@ class SceneBackground extends StatelessWidget {
     final showOverlay = !hasWallpaper ||
         wallpaper.wallpaperOverlay ||
         (forceOverlay && !s.liquidGlass);
-    return Stack(fit: StackFit.expand, children: [
+    return DockBackgroundContrast(
+      enabled: sampleDockContrast && wallpaper?.dockTransparent == true,
+      background: Stack(fit: StackFit.expand, children: [
       if (s.technicalFrame || s.liquidGlass || s.nocturne)
         ColoredBox(color: s.background)
       else
@@ -98,8 +103,9 @@ class SceneBackground extends StatelessWidget {
                         ])))))
       else
         const SizedBox.expand(),
-      KeyedSubtree(key: const ValueKey('scene-content'), child: child),
-    ]);
+    ]),
+      child: KeyedSubtree(key: const ValueKey('scene-content'), child: child),
+    );
   }
 
   /// 暗夜画布：纯黑铺底 + 左上强调色、右下暖色的两处环境光，

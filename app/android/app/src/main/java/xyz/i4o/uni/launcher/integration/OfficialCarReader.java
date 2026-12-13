@@ -90,6 +90,10 @@ public final class OfficialCarReader implements VehicleAdapter {
     private String bodyProbeJson = "{}";
     private String lastBodyProbeSig = "";
     private boolean trunkLightDiscoveryDone;
+    private long lightingProbeAt;
+    private String lightingProbeJson = "{}";
+    private String lastGearDiagnostic = "";
+    private String lastLightingDiagnostic = "";
     private volatile long lastCommandSettledAtElapsedMs;
     private long commandSequence;
     private PendingCommand pending; // worker only; never replayed/retried
@@ -888,6 +892,32 @@ public final class OfficialCarReader implements VehicleAdapter {
             if (pt.isEmpty() || "UNKNOWN".equals(pt)) pt = OfficialVehicleSensors.queryVehicleType(sdkCar);
             if (!pt.isEmpty() && !"UNKNOWN".equals(pt)) state.put("powertrainType", pt);
             new OfficialHybridReader(propertyManager).appendTo(fields);
+            OfficialGearReader gearReader = new OfficialGearReader(propertyManager);
+            JSONObject gear = gearReader.read();
+            JSONObject currentGear = gearReader.readCurrent();
+            JSONObject sdkGear = OfficialGearReader.readSdkDiagnostic(sdkCar);
+            JSONObject parkingBrake = gearReader.readParkingBrake();
+            fields.put("gear", gear);
+            fields.put("gearCurrentDiagnostic", currentGear);
+            state.put("gearSdkDiagnostic", sdkGear);
+            fields.put("parkingBrake", parkingBrake);
+            String gearDiagnostic = TIMESTAMP_PATTERN.matcher(new JSONObject()
+                    .put("selection", gear).put("current", currentGear)
+                    .put("sdk", sdkGear).put("parkingBrake", parkingBrake).toString())
+                    .replaceAll("\"$1\":0").replaceAll("\"freshnessTick\":-?\\d+", "\"freshnessTick\":0");
+            if (!gearDiagnostic.equals(lastGearDiagnostic)) {
+                lastGearDiagnostic = gearDiagnostic;
+                UniLog.i(LogTags.VEHICLE, "档位和驻车制动只读探针变化", "diagnostic", gearDiagnostic);
+            }
+            if (SystemClock.elapsedRealtime() - lightingProbeAt >= 4000 || lightingProbeAt == 0) {
+                lightingProbeAt = SystemClock.elapsedRealtime();
+                lightingProbeJson = OfficialLightingProbe.read(signals).toString();
+                if (!lightingProbeJson.equals(lastLightingDiagnostic)) {
+                    lastLightingDiagnostic = lightingProbeJson;
+                    UniLog.i(LogTags.VEHICLE, "车灯只读候选信号变化", "diagnostic", lightingProbeJson);
+                }
+            }
+            state.put("lightingProbe", new JSONObject(lightingProbeJson));
             state.put("settings", settingsSnapshot(fields, errors));
             // 车身门/尾门只读探针缩短至 600ms，让主页 3D 车模开合秒级跟手
             boolean refreshedBodyProbe = false;

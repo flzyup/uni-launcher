@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
-import '../model/appearance.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'card_content.dart';
@@ -17,6 +16,7 @@ import 'uni_icon.dart';
 import 'dock_climate_button.dart';
 import 'dock_nav_icons.dart';
 import 'dock_window_scope.dart';
+import 'dock_background_contrast.dart';
 import 'native_slice_builder.dart';
 import 'media_artwork.dart';
 import 'marquee_text.dart';
@@ -60,6 +60,41 @@ abstract final class _DockMetrics {
 class BottomDock extends StatelessWidget {
   final LauncherController controller;
   const BottomDock({super.key, required this.controller});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final a = controller.appearance;
+        final sample = DockBackgroundContrast.maybeOf(context);
+        if (!a.dockTransparent || controller.isGlobalDock || sample == null) {
+          return _DockContents(controller: controller);
+        }
+        return ValueListenableBuilder<bool?>(
+            valueListenable: sample,
+            builder: (context, darkSample, _) {
+              final original = SurfaceStyle.of(context);
+              final dark = darkSample ?? a.backgroundIsDark(original.dark);
+              final style = SurfaceStyle.from(a.copyWith(mode: dark ? 'dark' : 'light'),
+                  dark, lowPower: original.lowPower);
+              final shadow = Shadow(
+                  color: dark ? Colors.black : Colors.white,
+                  blurRadius: 3);
+              final theme = Theme.of(context);
+              return Theme(
+                  data: theme.copyWith(
+                      extensions: [style],
+                      iconTheme: theme.iconTheme.copyWith(shadows: [shadow])),
+                  child: DefaultTextStyle.merge(
+                      style: TextStyle(shadows: [shadow]),
+                      child: _DockContents(controller: controller)));
+            });
+      });
+}
+
+class _DockContents extends StatelessWidget {
+  final LauncherController controller;
+  const _DockContents({required this.controller});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: Listenable.merge([controller, controller.pageChanged]),
@@ -110,7 +145,8 @@ class BottomDock extends StatelessWidget {
                 SizedBox(width: Design.px(_DockMetrics.groupSpacing));
             // 导航键不带外框（用户口径：悬停/常态都不要框），选中态仅靠
             // IconAction 的 active 高亮（accent 图标色 + 悬停浅底）。
-            final navFg = s.text.withValues(alpha: .8);
+            final transparentDock = c.appearance.dockTransparent && !c.isGlobalDock;
+            final navFg = s.text.withValues(alpha: transparentDock ? 1 : .8);
             Widget navBtn(
                     String key, Widget icon, String label, VoidCallback? tap,
                     {bool active = false, VoidCallback? longPress}) =>
@@ -147,8 +183,14 @@ class BottomDock extends StatelessWidget {
             // 空调胶囊：三套皮肤同结构，只有面与描边按材质表取色。
             // blueGlass 原来的技术框保留（那是它自己的装饰，不改）。
             // 七个空调操作位等宽；操作区宽度独立于导航和音乐按钮。
-            Widget climateGroup(Widget child) => s.technicalFrame ||
-                    s.liquidGlass
+            Widget climateGroup(Widget child) => transparentDock
+                ? SizedBox(
+                    height: Design.px(72),
+                    child: Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: Design.px(_DockMetrics.groupPadding)),
+                        child: child))
+                : (s.technicalFrame || s.liquidGlass)
                 ? SizedBox(
                     height: Design.px(72),
                     child: GlassSurface(
@@ -351,7 +393,8 @@ class BottomDock extends StatelessWidget {
                       width: _DockMetrics.mediaAction,
                       iconScale: _DockMetrics.mediaIcon),
                 ]);
-            final floating = c.appearance.dockLayout == 'floating';
+            final transparent = transparentDock;
+            final floating = c.appearance.dockLayout == 'floating' && !transparent;
             // The reserved strip stays the same height in both modes.
             return SizedBox(
                 key: const ValueKey('bottom-dock'),
@@ -364,6 +407,7 @@ class BottomDock extends StatelessWidget {
                     child: GlassSurface(
                         key: const ValueKey('dock-surface'),
                         dock: true,
+                        transparent: transparent,
                         dockFramed: floating,
                         radius: floating ? s.radius : 0,
                         shadow: floating,
@@ -592,13 +636,14 @@ class BottomDock extends StatelessWidget {
                                         child: GlassSurface(
                                             key: const ValueKey(
                                                 'dock-music-frame'),
+                                            transparent: transparentDock,
                                             radius: s.controlRadius,
                                             shadow: false,
                                             flat: true,
                                             tone: SurfaceTone.soft,
                                             padding: EdgeInsets.zero,
                                             child: DockMusicProgressBackground(
-                                                enabled: c.appearance
+                                                enabled: !transparentDock && c.appearance
                                                     .dockMusicProgressBackground,
                                                 fluid:
                                                     c.appearance.dockMusicFluid,

@@ -137,8 +137,11 @@ void main() {
     for (final layout in ['floating', 'full']) {
       for (final size in Appearance.dockSizes) {
         c.setAppearance(
-            c.appearance.copyWith(dockLayout: layout, dockSize: size));
+            c.appearance.copyWith(
+                dockLayout: layout, dockSize: size, dockTransparent: true));
         await t.pumpAndSettle();
+        expect(t.widget<GlassSurface>(find.byKey(const ValueKey('dock-surface')))
+            .transparent, isFalse);
         expect(t.takeException(), isNull, reason: '$layout / $size');
         final dock = t.getRect(find.byKey(const ValueKey('bottom-dock')));
         expect(dock.height, closeTo(96, .1));
@@ -424,6 +427,7 @@ void main() {
 
   testWidgets('header energy gauges open vehicle details', (t) async {
     final (c, _) = await setup(t);
+    await c.switchPage(0);
     await t.pumpWidget(MaterialApp(
       theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
       home: Scaffold(body: Header(controller: c)),

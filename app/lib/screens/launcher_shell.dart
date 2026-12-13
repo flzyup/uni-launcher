@@ -91,6 +91,7 @@ class _LauncherShellState extends State<LauncherShell> {
                 resizeToAvoidBottomInset: false,
                 body: SceneBackground(
                   appearance: controller.appearance,
+                  sampleDockContrast: true,
                   forceOverlay: controller.settings,
                   protectText: true,
                   child: SafeArea(

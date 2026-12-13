@@ -62,6 +62,23 @@ void main() {
     expect(t.getRect(find.byKey(const ValueKey('dock-surface'))),
         t.getRect(find.byKey(const ValueKey('bottom-dock'))));
     expect(Appearance.fromJson(full.toJson()).dockLayout, 'full');
+    final transparent = full.copyWith(dockTransparent: true);
+    final restored = Appearance.fromJson(transparent.toJson());
+    expect(restored.dockTransparent, isTrue);
+    expect(restored.dockLayout, 'full');
+    controller.setAppearance(transparent, save: false);
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(SurfaceStyle.from(transparent, true)),
+        home: Scaffold(body: SceneBackground(
+            appearance: transparent,
+            sampleDockContrast: true,
+            child: Align(alignment: Alignment.bottomCenter,
+                child: BottomDock(controller: controller))))));
+    await t.pump();
+    expect(t.widget<GlassSurface>(find.byKey(const ValueKey('dock-surface')))
+        .transparent, isTrue);
+    expect(t.widget<GlassSurface>(find.byKey(const ValueKey('dock-music-frame')))
+        .transparent, isTrue);
     expect(t.takeException(), isNull);
   });
 

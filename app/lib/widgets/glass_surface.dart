@@ -35,6 +35,7 @@ class GlassSurface extends StatelessWidget {
   final bool shadow;
   final bool dock;
   final bool dockFramed;
+  final bool transparent;
 
   /// Nocturne only: the dock's media block. It gets a single flat tint instead
   /// of the card glass (the white gradient plus the 66 px bottom shade would
@@ -73,6 +74,7 @@ class GlassSurface extends StatelessWidget {
       this.shadow = true,
       this.dock = false,
       this.dockFramed = false,
+      this.transparent = false,
       this.flat = false,
       this.sheet = false,
       this.page = false,
@@ -88,6 +90,8 @@ class GlassSurface extends StatelessWidget {
         key: const ValueKey('glass-surface-body'),
         type: MaterialType.transparency,
         child: Padding(padding: padding, child: child));
+
+    if (transparent) return body;
 
     if (s.nocturne) return _nocturne(s, shape, body);
     if (s.liquidGlass) return _liquid(s, shape, body);
