@@ -348,7 +348,10 @@ class DesktopPageStackState extends State<DesktopPageStack>
         order.remove(_wrapTo!);
         order.add(_wrapTo!);
       }
+      final clipTop = Design.px(16);
+      final clipBottom = Design.px(24);
       return ClipRect(
+          clipper: _PageBleedClipper(top: clipTop, bottom: clipBottom),
           child: Stack(fit: StackFit.expand, children: [
         for (final i in order) _motionPage(i, parentTicker),
       ]));
@@ -380,6 +383,8 @@ class DesktopPageStackState extends State<DesktopPageStack>
         child: RepaintBoundary(
             child: ClipRect(
                 key: ValueKey('desktop-motion-frame-$i'),
+                clipper: _PageBleedClipper(
+                    top: Design.px(16), bottom: Design.px(24)),
                 child: widget.children[i])));
     return Positioned.fill(
         key: ValueKey('desktop-motion-page-$i'),
@@ -449,8 +454,12 @@ class _PageTransform extends AnimatedWidget {
                 index == from &&
                 (effect == 'depth' || effect == 'slide')
             ? _UncoveredPageClipper(
-                (to - position) / (to - from).abs(), to > from)
-            : null,
+                (to - position) / (to - from).abs(),
+                to > from,
+                topBleed: Design.px(16),
+                bottomBleed: Design.px(24),
+              )
+            : _PageBleedClipper(top: Design.px(16), bottom: Design.px(24)),
         child: Transform.translate(
             offset: Offset(offset * Design.px(24), 0),
             child: FractionalTranslation(
@@ -461,18 +470,35 @@ class _PageTransform extends AnimatedWidget {
   }
 }
 
+class _PageBleedClipper extends CustomClipper<Rect> {
+  final double top, bottom;
+  const _PageBleedClipper({required this.top, required this.bottom});
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, -top, size.width, size.height + bottom);
+  @override
+  bool shouldReclip(_PageBleedClipper old) =>
+      top != old.top || bottom != old.bottom;
+}
+
 class _UncoveredPageClipper extends CustomClipper<Rect> {
   final double incoming;
   final bool forward;
-  const _UncoveredPageClipper(this.incoming, this.forward);
+  final double topBleed, bottomBleed;
+  const _UncoveredPageClipper(this.incoming, this.forward,
+      {this.topBleed = 0, this.bottomBleed = 0});
   @override
   Rect getClip(Size size) => forward
-      ? Rect.fromLTWH(0, 0, incoming.clamp(0.0, 1.0) * size.width, size.height)
-      : Rect.fromLTRB((incoming + 1).clamp(0.0, 1.0) * size.width, 0,
-          size.width, size.height);
+      ? Rect.fromLTRB(0, -topBleed, incoming.clamp(0.0, 1.0) * size.width,
+          size.height + bottomBleed)
+      : Rect.fromLTRB((incoming + 1).clamp(0.0, 1.0) * size.width, -topBleed,
+          size.width, size.height + bottomBleed);
   @override
   bool shouldReclip(_UncoveredPageClipper old) =>
-      incoming != old.incoming || forward != old.forward;
+      incoming != old.incoming ||
+      forward != old.forward ||
+      topBleed != old.topBleed ||
+      bottomBleed != old.bottomBleed;
 }
 
 /// Warm each page once, then defer parent-driven hidden layout until reveal.
