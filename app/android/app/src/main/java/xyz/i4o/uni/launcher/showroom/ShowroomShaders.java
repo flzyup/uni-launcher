@@ -147,32 +147,26 @@ final class ShowroomShaders {
             + "varying vec2 vP;\n"
             + "void main(){vP=aPos*uRadius;gl_Position=uViewProj*vec4(vP.x,0.0,vP.y,1.0);}\n";
 
-    /** 纯粹的自然车底接地阴影 + 前大灯远/近光地面光束（uBeam: 0=关, 1=近光, 2=远光）。 */
+    /** 轻量车底接触阴影 + 前大灯远/近光地面光束（uBeam: 0=关, 1=近光, 2=远光）。
+     *  uStrength 随明暗主题缩放，只压暗壁纸，不另铺一块地坪色。 */
     static final String FLOOR_FRAGMENT = ""
             + "precision mediump float;\n"
             + "varying vec2 vP;\n"
-            + "uniform highp float uRadius;\n"
             + "uniform float uYaw;\n"
             + "uniform vec2 uFoot;\n"
-            + "uniform vec3 uAccent;\n"
-            + "uniform vec3 uPool;\n"
-            + "uniform float uTime;\n"
             + "uniform float uBeam;\n"
+            + "uniform float uStrength;\n"
             + "void main(){\n"
             + "  float cs=cos(uYaw),sn=sin(uYaw);\n"
             + "  vec2 l=vec2(cs*vP.x-sn*vP.y,sn*vP.x+cs*vP.y);\n"
-            // 车底核心实影（扎实贴地，消除悬浮感）
-            + "  float core=length(l/(uFoot*vec2(0.88,0.92)));\n"
-            + "  float sCore=(1.0-smoothstep(0.30,1.05,core))*0.76;\n"
-            // 车底外扩柔和环境漫影
-            + "  vec2 off=l-vec2(0.08,-0.06);\n"
-            + "  float soft=length(off/(uFoot*vec2(1.22,1.18)));\n"
-            + "  float sSoft=(1.0-smoothstep(0.45,1.28,soft))*0.30;\n"
-            // 四个轮胎精准接地深接触影（对齐真实轮距 ±0.68m、轴距 ±1.16m）
+            // 车身贴地软影：收在足迹内，边缘很快淡出，避免铺成渐变地坪
+            + "  float core=length(l/(uFoot*vec2(0.74,0.80)));\n"
+            + "  float sCore=(1.0-smoothstep(0.18,0.86,core))*0.46;\n"
+            // 四个轮胎接地接触影（对齐轮距 ±0.68m、轴距 ±1.16m）
             + "  vec2 wAbs=abs(l)-vec2(0.68,1.16);\n"
-            + "  float wheel=length(wAbs/vec2(0.24,0.34));\n"
-            + "  float sWheel=(1.0-smoothstep(0.15,1.10,wheel))*0.82;\n"
-            + "  float shadowA=clamp(max(sCore+sSoft,sWheel),0.0,0.92);\n"
+            + "  float wheel=length(wAbs/vec2(0.22,0.30));\n"
+            + "  float sWheel=(1.0-smoothstep(0.08,0.82,wheel))*0.58;\n"
+            + "  float shadowA=clamp(max(sCore,sWheel)*uStrength,0.0,0.40);\n"
             // 车头 (+Z) 远/近光双灯地面光锥：近光短宽柔白，远光长距高亮冷蓝白
             + "  float beamA=0.0;\n"
             + "  vec3 beamCol=vec3(0.0);\n"

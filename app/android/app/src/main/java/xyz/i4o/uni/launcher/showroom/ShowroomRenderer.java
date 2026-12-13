@@ -92,7 +92,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
     private int floorVbo;
     private int envSharpTex, envBlurTex;
     private final float[] view = new float[16], proj = new float[16], viewProj = new float[16],
-            model = new float[16], mirror = new float[16], tmp = new float[16], hinge = new float[16];
+            model = new float[16], hinge = new float[16];
     private final float[][] partModels = new float[CarMesh.GROUP_COUNT][16];
     private final float[] eye = new float[3];
     private float floorY, footW, footL, carHeight;
@@ -115,6 +115,23 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         footL = mesh.half[2];
         carHeight = mesh.half[1] * 2;
         handler.post(this::initGl);
+    }
+
+    /** Hits the live car geometry in normalized stage space [0,1]x[0,1] on the GL thread. */
+    void hitTest(float normX, float normY, java.util.function.Consumer<Boolean> callback) {
+        if (released) {
+            callback.accept(false);
+            return;
+        }
+        post(() -> {
+            if (released || width < 1 || height < 1) {
+                callback.accept(false);
+                return;
+            }
+            setupCamera();
+            computePartModels(model);
+            callback.accept(ShowroomHitTest.hitTest(viewProj, partModels, mesh, normX, normY));
+        });
     }
 
     void post(Runnable task) {
@@ -219,7 +236,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
             float ty = enabled ? 3.14159f : DEFAULT_YAW;
             float tp = enabled ? 1.43f : DEFAULT_PITCH;
             float tz = enabled ? 0.92f : DEFAULT_ZOOM;
-            float px = enabled ? 0.75f : DEFAULT_PAN_X;
+            float px = enabled ? 0.90f : DEFAULT_PAN_X;
             float py = enabled ? 0f : DEFAULT_PAN_Y;
             if (immediate) {
                 yaw = targetYaw = ty;
@@ -656,19 +673,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
         setupCamera();
 
-        // 1. 柔和地面倒影（让车轮实打实踩在反光展台地坪上，消除悬浮贴图感）
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
-        GLES20.glDepthFunc(GLES20.GL_LEQUAL);
-        GLES20.glDepthMask(false);
-        GLES20.glDisable(GLES20.GL_CULL_FACE);
-        GLES20.glEnable(GLES20.GL_BLEND);
-        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
-        Matrix.setIdentityM(mirror, 0);
-        Matrix.scaleM(mirror, 0, 1f, -1f, 1f);
-        Matrix.multiplyMM(tmp, 0, mirror, 0, model, 0);
-        drawCar(tmp, true, false);
-
-        // 2. 纯粹的车底自然接地阴影（叠加在倒影之上，牢牢压实四个轮胎接地点）
+        // 1. 轻量车底接触阴影：只压暗壁纸，不画倒影和展台色块
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
@@ -714,10 +719,12 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
 
     private void setupCamera() {
         float aspect = Math.max(0.5f, width / (float) Math.max(1, height));
-        // 竖直视场按「车高 + 倒影」留白计算；画面越宽越以高度为限
+        // 竖直视场按车高留白计算；俯视车辆信息模式改为按车长留白，避免宽屏下前后保险杠被视口裁切
         float fovY = 26f;
         float tanY = (float) Math.tan(Math.toRadians(fovY / 2));
-        float needY = carHeight * 1.05f, needX = footL * 2.35f;
+        float topDown = clamp((pitch - 0.45f) / 0.90f, 0f, 1f);
+        float needY = lerp(carHeight * 1.05f, footL * 1.22f, topDown);
+        float needX = footL * 2.35f;
         float dist = Math.max(needY / tanY, needX / (tanY * aspect)) / zoom;
         float cy = carHeight * 0.34f;
         eye[0] = 0;
@@ -747,10 +754,8 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         GLES20.glUniform1f(loc(floorProgram, "uRadius"), radius);
         GLES20.glUniform1f(loc(floorProgram, "uYaw"), yaw);
         GLES20.glUniform2f(loc(floorProgram, "uFoot"), footW, footL);
-        GLES20.glUniform3f(loc(floorProgram, "uAccent"), accent[0], accent[1], accent[2]);
-        float pool = dark ? 0.35f : 0.9f;
-        GLES20.glUniform3f(loc(floorProgram, "uPool"), pool, pool, pool * 1.04f);
-        GLES20.glUniform1f(loc(floorProgram, "uTime"), time);
+        // 亮色壁纸上阴影再轻一点，暗色壁纸略加重，避免一块发灰的地坪。
+        GLES20.glUniform1f(loc(floorProgram, "uStrength"), dark ? 1.0f : 0.72f);
         GLES20.glUniform1f(loc(floorProgram, "uBeam"), lightCurrent);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         GLES20.glDisableVertexAttribArray(aPos);
@@ -778,26 +783,7 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, envBlurTex);
         GLES20.glUniform1i(loc(p, "uEnvBlur"), 1);
 
-        // 预计算每个动件组的世界矩阵（车身 + 局部铰链旋转）
-        for (int g = 0; g < CarMesh.GROUP_COUNT; g++) {
-            CarMesh.Pivot pv = mesh.pivots[g];
-            float t = doorCurrent[g];
-            if (g == CarMesh.GROUP_BODY || pv.axis == CarMesh.AXIS_NONE || t <= 0.0001f) {
-                System.arraycopy(modelMatrix, 0, partModels[g], 0, 16);
-            } else {
-                float eased = 1f - (1f - t) * (1f - t) * (1f - t);
-                float deg = pv.maxDeg * eased;
-                Matrix.setIdentityM(hinge, 0);
-                Matrix.translateM(hinge, 0, pv.px, pv.py, pv.pz);
-                if (pv.axis == CarMesh.AXIS_X) {
-                    Matrix.rotateM(hinge, 0, deg, 1f, 0f, 0f);
-                } else if (pv.axis == CarMesh.AXIS_Y) {
-                    Matrix.rotateM(hinge, 0, deg, 0f, 1f, 0f);
-                }
-                Matrix.translateM(hinge, 0, -pv.px, -pv.py, -pv.pz);
-                Matrix.multiplyMM(partModels[g], 0, modelMatrix, 0, hinge, 0);
-            }
-        }
+        computePartModels(modelMatrix);
 
         int aPos = GLES20.glGetAttribLocation(p, "aPos"), aNrm = GLES20.glGetAttribLocation(p, "aNrm");
         GLES20.glEnableVertexAttribArray(aPos);
@@ -828,6 +814,29 @@ final class ShowroomRenderer implements Choreographer.FrameCallback {
         }
         GLES20.glDisableVertexAttribArray(aPos);
         GLES20.glDisableVertexAttribArray(aNrm);
+    }
+
+    private void computePartModels(float[] modelMatrix) {
+        // 预计算每个动件组的世界矩阵（车身 + 局部铰链旋转）
+        for (int g = 0; g < CarMesh.GROUP_COUNT; g++) {
+            CarMesh.Pivot pv = mesh.pivots[g];
+            float t = doorCurrent[g];
+            if (g == CarMesh.GROUP_BODY || pv.axis == CarMesh.AXIS_NONE || t <= 0.0001f) {
+                System.arraycopy(modelMatrix, 0, partModels[g], 0, 16);
+            } else {
+                float eased = 1f - (1f - t) * (1f - t) * (1f - t);
+                float deg = pv.maxDeg * eased;
+                Matrix.setIdentityM(hinge, 0);
+                Matrix.translateM(hinge, 0, pv.px, pv.py, pv.pz);
+                if (pv.axis == CarMesh.AXIS_X) {
+                    Matrix.rotateM(hinge, 0, deg, 1f, 0f, 0f);
+                } else if (pv.axis == CarMesh.AXIS_Y) {
+                    Matrix.rotateM(hinge, 0, deg, 0f, 1f, 0f);
+                }
+                Matrix.translateM(hinge, 0, -pv.px, -pv.py, -pv.pz);
+                Matrix.multiplyMM(partModels[g], 0, modelMatrix, 0, hinge, 0);
+            }
+        }
     }
 
     /** 程序化材质表：基色、(漫反射, 粗糙度, 金属度, 清漆)、自发光。 */

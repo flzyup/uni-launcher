@@ -32,6 +32,7 @@ final class CarMesh {
 
     static final class Part {
         int material, group, vertexCount, indexCount;
+        float minX, minY, minZ, maxX, maxY, maxZ;
         ByteBuffer vertices, indices;
     }
 
@@ -105,7 +106,39 @@ final class CarMesh {
         CarMesh mesh = new CarMesh(pivots, parts, triangles);
         System.arraycopy(center, 0, mesh.center, 0, 3);
         System.arraycopy(half, 0, mesh.half, 0, 3);
+        for (Part part : parts) {
+            part.minX = Float.POSITIVE_INFINITY;
+            part.minY = Float.POSITIVE_INFINITY;
+            part.minZ = Float.POSITIVE_INFINITY;
+            part.maxX = Float.NEGATIVE_INFINITY;
+            part.maxY = Float.NEGATIVE_INFINITY;
+            part.maxZ = Float.NEGATIVE_INFINITY;
+            for (int v = 0; v < part.vertexCount; v++) {
+                int base = v * STRIDE;
+                float x = center[0] + decodeShortNorm(part.vertices.getShort(base)) * half[0];
+                float y = center[1] + decodeShortNorm(part.vertices.getShort(base + 2)) * half[1];
+                float z = center[2] + decodeShortNorm(part.vertices.getShort(base + 4)) * half[2];
+                if (x < part.minX) part.minX = x;
+                if (y < part.minY) part.minY = y;
+                if (z < part.minZ) part.minZ = z;
+                if (x > part.maxX) part.maxX = x;
+                if (y > part.maxY) part.maxY = y;
+                if (z > part.maxZ) part.maxZ = z;
+            }
+        }
         return mesh;
+    }
+
+    static float decodeShortNorm(short s) {
+        float v = s / 32767f;
+        return v < -1f ? -1f : v;
+    }
+
+    void vertexPosition(Part part, int vertexIndex, float[] out) {
+        int base = vertexIndex * STRIDE;
+        out[0] = center[0] + decodeShortNorm(part.vertices.getShort(base)) * half[0];
+        out[1] = center[1] + decodeShortNorm(part.vertices.getShort(base + 2)) * half[1];
+        out[2] = center[2] + decodeShortNorm(part.vertices.getShort(base + 4)) * half[2];
     }
 
     private static ByteBuffer slice(ByteBuffer data, int length) throws IOException {

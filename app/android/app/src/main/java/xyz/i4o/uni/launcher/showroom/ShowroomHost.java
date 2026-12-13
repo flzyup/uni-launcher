@@ -165,6 +165,18 @@ public final class ShowroomHost {
                         result.success(resp);
                         return;
                     }
+                    case "hitTest": {
+                        Object rawX = call.argument("x");
+                        Object rawY = call.argument("y");
+                        if (renderer == null || !(rawX instanceof Number) || !(rawY instanceof Number)) {
+                            result.success(false);
+                            return;
+                        }
+                        float nx = ((Number) rawX).floatValue();
+                        float ny = ((Number) rawY).floatValue();
+                        renderer.hitTest(nx, ny, hit -> main.post(() -> result.success(hit)));
+                        return;
+                    }
                     case "log": {
                         String level = call.argument("level") instanceof String ? (String) call.argument("level") : "I";
                         String msg = call.argument("msg") instanceof String ? (String) call.argument("msg") : "";
