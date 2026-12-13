@@ -287,6 +287,7 @@ public final class MainActivity extends FlutterActivity {
                     }
                 }
                 else if("saveDesign".equals(call.method))result.success(rt.saveDesign((String)call.arguments));
+                else if("resumeOnlineSource".equals(call.method))result.success(rt.resumeOnlineMedia());
                 else if("pickWallpaper".equals(call.method)){
                     if(wallpaperResult!=null){result.error("busy","图片选择器已打开",null);return;}
                     Intent pick=new Intent(this,WallpaperPickerActivity.class);
@@ -776,7 +777,8 @@ public final class MainActivity extends FlutterActivity {
         if(ms>=32)UniLog.d(LogTags.APP,"快照打包耗时","ms",ms,"updateMs",updateMs,"emitMs",emitMs,
             "buildMs",splitBuildMs,"decorateMs",splitDecorateMs,"stringMs",splitStringMs,
             "insetsMs",splitInsetsMs,"geomMs",splitGeometryMs,"dockMs",splitDockMs,
-            "chars",engineState.cached==null?0:engineState.cached.length());
+            "chars",engineState.cached==null?0:engineState.cached.length(),
+            "sections",rt.lastTurnSections());
         long now=android.os.SystemClock.elapsedRealtime();
         if(packetWindowAt==0)packetWindowAt=now;
         else if(now-packetWindowAt>=30000){

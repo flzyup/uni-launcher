@@ -27,6 +27,6 @@ __pycache__/
 /tools/shot_preview.mjs
 _apk/
 analysis/
-android-helper/
+/android-helper/build/
 *.db
 app/tool/

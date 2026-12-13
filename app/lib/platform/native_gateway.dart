@@ -27,6 +27,7 @@ abstract class NativeGateway {
   void onHomeFirst(void Function() callback);
   Future<PickedWallpaper?> pickWallpaper() async => null;
   Future<void> setDesktopPage(int page) async {}
+  Future<bool> resumeOnlineMediaSource() async => false;
 }
 
 class AndroidGateway implements NativeGateway {
@@ -107,6 +108,16 @@ class AndroidGateway implements NativeGateway {
   @override
   Future<void> setDesktopPage(int page) =>
       methods.invokeMethod<void>('desktopPage', page);
+
+  @override
+  Future<bool> resumeOnlineMediaSource() async {
+    try {
+      return await methods.invokeMethod<bool>('resumeOnlineSource') == true;
+    } catch (_) {
+      // 引擎里没有这条通道（例如底栏引擎）时按「没续上」处理。
+      return false;
+    }
+  }
 
   @override
   void onHome(void Function() callback) {

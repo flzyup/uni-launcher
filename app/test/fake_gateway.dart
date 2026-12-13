@@ -36,6 +36,13 @@ class FakeGateway implements NativeGateway {
   String? saved;
   PickedWallpaper? wallpaper;
   final List<Map<String, dynamic>> commands = [];
+  bool onlineResume = false;
+  int onlineResumeCalls = 0;
+  @override
+  Future<bool> resumeOnlineMediaSource() async {
+    onlineResumeCalls++;
+    return onlineResume;
+  }
   @override
   Future<Map<String, dynamic>> bootstrap() async => Map.of(state);
   @override

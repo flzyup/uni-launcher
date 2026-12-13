@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
+import xyz.i4o.uni.launcher.core.MediaSourcePolicy;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
 
@@ -218,8 +219,7 @@ public final class OfficialMediaBridge {
         if(incomingBluetooth){
             // 蓝牙音乐由原车 com.tencent.wecarflow 独占媒体中心焦点：立刻让位并反注册，
             // 不能等 2.5s 延迟，否则用户点击播放时会与原车 BTMusicManager 冲突触发自动暂停。
-            main.removeCallbacks(emptySource);waitingForSource=false;sample=Sample.EMPTY;
-            if(running)worker.execute(this::release);
+            yieldToNativeSource();
             return;
         }
         Sample next=Sample.from(context,controller);
@@ -234,6 +234,13 @@ public final class OfficialMediaBridge {
         UniLog.d(LogTags.MEDIA,"原车媒体取样","available",next.available,"playing",next.playing,"source",next.source,"title",next.title,"running",running,"registered",registered);
         if(!running)return;
         worker.execute(()->publish(next));
+    }
+    void yieldToNativeSource(){
+        main.removeCallbacks(emptySource);
+        waitingForSource=false;
+        if(sample==Sample.EMPTY&&!registered)return;
+        sample=Sample.EMPTY;
+        if(running)worker.execute(()->{if(sample==Sample.EMPTY)release();});
     }
     static int internalTransactionFor(String action){
         if("play".equals(action))return INTERNAL_TX_PLAY;
@@ -395,6 +402,7 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
     }
     private void publish(Sample next){
         if(!running||!enabled)return;
+        if(next!=sample)return;
         if(shouldRejectSample(onlineLocked,next.type))return;
         if(!next.available){if(registered)release();return;}
         if(!initialized)initialize();
@@ -456,10 +464,11 @@ if(registered){registeredType=sample.type;invoke("updateMediaSourceTypeList",tok
                     main.post(()->{if(running&&session==generation)commands.send("select-online",source);});
                     return true;
                 }
-                if(selected==BLUETOOTH){
+                if(selected==BLUETOOTH||MediaSourcePolicy.isNativeCarOnlySource(selected)){
                     int session=generation;
-                    main.post(()->{if(running&&session==generation)commands.send("select-bluetooth","com.android.bluetooth");});
-                    return true;
+                    main.post(()->{if(running&&session==generation)commands.send("select-native",String.valueOf(selected));});
+                    // MediaCenter can forward an unhandled request to its default OEM client.
+                    return false;
                 }
                 if(!current.available)return false;
                 if(selected==current.type)return dispatch("play");

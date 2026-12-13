@@ -13,6 +13,7 @@ import shutil
 import zipfile
 from pathlib import Path
 from build_nav_insets import build as build_nav_insets
+from build_adb_bridge import build_bridge as build_adb_bridge
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--input', required=True, type=Path)
@@ -208,17 +209,34 @@ with tempfile.TemporaryDirectory(prefix='uni-car-sign-') as temp:
         signed_resource=temp/'insets.apk'
         subprocess.run([*signer,'sign',*sign_key,
             '--v4-signing-enabled','false','--out',str(signed_resource),str(resource)],check=True)
+        signed_bridge = temp / 'adb-bridge.apk'
+        bridge_src = REPO / 'android-helper' / 'adb-bridge'
+        bridge_dist = REPO / 'dist' / 'UNI-AdbBridge-1.0-IP753.apk'
+        if bridge_src.is_dir():
+            built_bridge = build_adb_bridge(
+                sdk=sdk,
+                toolchain=None if keystore is not None else toolchain,
+                ks=keystore,
+                ks_alias=args.ks_alias,
+                ks_pass=args.ks_pass,
+                out=temp / 'adb-bridge-raw.apk',
+            )
+            subprocess.run([*signer,'sign',*sign_key,
+                '--v1-signing-enabled','true','--v2-signing-enabled','true',
+                '--v4-signing-enabled','false','--out',str(signed_bridge),str(built_bridge)],check=True)
+        elif bridge_dist.is_file():
+            subprocess.run([*signer,'sign',*sign_key,
+                '--v1-signing-enabled','true','--v2-signing-enabled','true',
+                '--v4-signing-enabled','false','--out',str(signed_bridge),str(bridge_dist)],check=True)
         signing_source=temp/'launcher.apk'
-        shutil.copyfile(source,signing_source)
-        with zipfile.ZipFile(signing_source,'a',zipfile.ZIP_DEFLATED) as apk:
-            apk.write(signed_resource,'assets/uni-nav-insets.apk')
-            bridge_apk = REPO / 'dist' / 'UNI-AdbBridge-1.0-IP753.apk'
-            if bridge_apk.is_file():
-                signed_bridge = temp / 'adb-bridge.apk'
-                subprocess.run([*signer,'sign',*sign_key,
-                    '--v1-signing-enabled','true','--v2-signing-enabled','true',
-                    '--v4-signing-enabled','false','--out',str(signed_bridge),str(bridge_apk)],check=True)
-                apk.write(signed_bridge,'assets/uni-adb-bridge.apk')
+        replaced = {'assets/uni-nav-insets.apk', 'assets/uni-adb-bridge.apk'}
+        with zipfile.ZipFile(source, 'r') as src_apk, zipfile.ZipFile(signing_source, 'w', zipfile.ZIP_DEFLATED) as dst_apk:
+            for item in src_apk.infolist():
+                if item.filename not in replaced:
+                    dst_apk.writestr(item, src_apk.read(item.filename))
+            dst_apk.write(signed_resource, 'assets/uni-nav-insets.apk')
+            if signed_bridge.is_file():
+                dst_apk.write(signed_bridge, 'assets/uni-adb-bridge.apk')
     subprocess.run([*signer, 'sign', *sign_key,
                 '--v1-signing-enabled', 'true', '--v2-signing-enabled', 'true',
                 # v3 一并写入：与 Gradle 出的 release 包保持同一套方案。Android 9 车机认 v3，

@@ -41,6 +41,7 @@ android {
     sourceSets.getByName("main") {
         java.srcDirs("src/main/java/xyz/i4o/uni/launcher/integration", "src/main/java/xyz/i4o/uni/launcher/core")
         assets.srcDir(layout.buildDirectory.dir("generated/officialCatalog").get().asFile)
+        assets.srcDir(layout.buildDirectory.dir("generated/adbBridge").get().asFile)
     }
     signingConfigs {
         // 全项目只有一张证书：AOSP 测试签名（testkey）。
@@ -129,4 +130,28 @@ val syncOfficialCatalog by tasks.registering(Copy::class) {
     from("../../../analysis/official-widgets.json")
     into(layout.buildDirectory.dir("generated/officialCatalog"))
 }
-tasks.named("preBuild") { dependsOn(syncOfficialCatalog) }
+
+val buildAdbBridge by tasks.registering(Exec::class) {
+    val bridgeSrc = rootProject.file("../../android-helper/adb-bridge")
+    val outFile = layout.buildDirectory.file("generated/adbBridge/uni-adb-bridge.apk")
+    inputs.dir(bridgeSrc)
+    outputs.file(outFile)
+    val store = listOfNotNull(
+        System.getenv("UNI_SIGNING_STORE")?.let { File(it) },
+        rootProject.file("signing/uni-debug.keystore"),
+        File("/data/tools/linkco-android/uni-debug.keystore"),
+    ).first { it.isFile }
+    commandLine(
+        "python3",
+        rootProject.file("../../tools/build_adb_bridge.py").absolutePath,
+        "--ks",
+        store.absolutePath,
+        "--out",
+        outFile.get().asFile.absolutePath,
+    )
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncOfficialCatalog)
+    dependsOn(buildAdbBridge)
+}

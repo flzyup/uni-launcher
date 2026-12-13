@@ -9,6 +9,18 @@ public final class MediaSourcePolicy {
         return BLUETOOTH_PACKAGE.equals(pkg);
     }
 
+    /** IP753 media-center IDs for USB, FM, AM and the second USB slot. */
+    public static boolean isNativeCarOnlySource(int type) {
+        return type == 1 || type == 3 || type == 4 || type == 7;
+    }
+
+    public static boolean canResumeOnlineAtBoot(String saved, String candidate, String ownPackage,
+            boolean wasPlaying, boolean readyToPlay, boolean competingPlayback) {
+        return wasPlaying && readyToPlay && !competingPlayback
+                && isOnlineSource(saved, ownPackage) && saved.equals(candidate)
+                && !"com.tencent.wecarflow".equals(saved);
+    }
+
     /** Any real media player other than Bluetooth, the OEM mediacenter proxy, or the launcher itself. */
     public static boolean isOnlineSource(String pkg, String ownPackage) {
         if (pkg == null || pkg.isEmpty()) return false;

@@ -121,9 +121,32 @@ public final class LauncherRuntime {
     private final BroadcastReceiver packages=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             scheduleAppsRefresh();
+            homeAppsCache=null;homeAppsCacheAt=0;
+            wirelessAdb.onPackagesChanged();
             new Thread(()->{systemSettings.refresh();main.post(()->{settingsRevision++;trafficLights.navigationChanged();publish();});},"uni-packages").start();
         }
     };
+
+    /** 桌面应用列表每包都进 integrationPreferences，但只有装/卸载才会变。
+     *  queryIntentActivities 是一次 system_server IPC，820A 上单次数毫秒，是主线程
+     *  快照里最贵的一项之一；按 30 秒复用，包变更广播精确失效。 */
+    private static final long HOME_APPS_CACHE_MS=30000;
+    private JSONArray homeAppsCache;private long homeAppsCacheAt;
+    private JSONArray homeAppsSnapshot(){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(homeAppsCache!=null&&now-homeAppsCacheAt<HOME_APPS_CACHE_MS)return homeAppsCache;
+        homeAppsCache=installedHomeApps(context);homeAppsCacheAt=now;return homeAppsCache;
+    }
+
+    /** 最近一轮 obtainTurnSnapshot 里 ≥3 ms 的分段；慢包日志带上它，主线程时间花在哪一段一眼可见。 */
+    private final StringBuilder turnSections=new StringBuilder();
+    public String lastTurnSections(){return turnSections.toString();}
+    private long markTurn(String section,long since){
+        long now=android.os.SystemClock.elapsedRealtimeNanos();
+        long ms=(now-since)/1000000L;
+        if(ms>=3)turnSections.append(' ').append(section).append('=').append(ms);
+        return now;
+    }
 
     public static LauncherRuntime get(Context context){
         LauncherRuntime current=instance;
@@ -408,17 +431,16 @@ public final class LauncherRuntime {
 
     /** 全局底栏是否配置了独立的快捷应用（有配置时给底栏同步应用列表以显示图标）。 */
     public boolean hasDockShortcutApps(){
-        try{
-            String raw=prefs.getString("savedDesign","");
-            if(raw==null||raw.isEmpty())return false;
-            JSONObject data=new JSONObject(raw);
-            JSONObject p=data.optJSONObject("preferences");
-            JSONArray ds=p==null?null:p.optJSONArray("dockShortcutApps");
-            return ds!=null&&ds.length()>0;
-        }catch(Exception ignored){return false;}
+        return dockShortcutList().length()>0;
     }
 
     public boolean saveDesign(String raw){return onMain(()->saveDesignOnMain(raw));}
+    /** 负一屏「在线音乐」：回到在线通道并续播上次的播放器，不弹选单。 */
+    public boolean resumeOnlineMedia(){
+        boolean resumed=media.resumeOnlineSource();
+        publish();
+        return resumed;
+    }
 
     /**
      * Sample the media block for a surface that lives outside the launcher window.
@@ -459,22 +481,30 @@ public final class LauncherRuntime {
         if(inDeliver&&activeTurn!=null)return activeTurn;
         TurnSnapshot t=new TurnSnapshot();
         try{
+            turnSections.setLength(0);
+            long s=android.os.SystemClock.elapsedRealtimeNanos();
             SimulationMode mode=simulationMode();t.demo=mode.vehicleDemo;t.mediaDemo=mode.mediaDemo;
             t.hideNavigation=prefs.getBoolean("hideNavigation",false);
             t.globalNavigation=prefs.getBoolean("globalNavigation",false);
             t.globalNavigationGranted=context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")==android.content.pm.PackageManager.PERMISSION_GRANTED;
             t.dayNight=dayNight.snapshot();
             t.dark=t.dayNight.optBoolean("night",false);
+            s=markTurn("dayNight",s);
             JSONObject climate=new JSONObject().put("left",simulator.left).put("right",simulator.right).put("fan",simulator.fan).put("power",simulator.power)
                 .put("auto",simulator.auto).put("ac",simulator.ac).put("sync",simulator.sync).put("recirc",simulator.recirc).put("blowing",simulator.blowing)
                 .put("driverHeat",simulator.driverHeat).put("driverVent",simulator.driverVent).put("passengerHeat",simulator.passengerHeat);
             t.telemetry=t.demo?SimulatorTelemetry.snapshot(climate):vehicle.snapshot();
             if(!t.demo)climate=t.telemetry.optJSONObject("climate")==null?new JSONObject():t.telemetry.getJSONObject("climate");
             t.climate=climate;
+            s=markTurn("vehicle",s);
             t.systemStatus=systemStatus.snapshot();
+            s=markTurn("system",s);
             t.weather=weather.snapshot();
+            s=markTurn("weather",s);
             t.calendar=calendar.snapshot();
+            s=markTurn("calendar",s);
             t.navigation=navigation.snapshot();
+            s=markTurn("navigation",s);
             String homeTarget=prefs.getString("homeKeyTarget",context.getPackageName());
             if("uni".equals(homeTarget))homeTarget=context.getPackageName();
             else if("oem".equals(homeTarget))homeTarget="ecarx.launcher3";
@@ -489,7 +519,8 @@ public final class LauncherRuntime {
                 .put("dimClusterEnabled",prefs.getBoolean("dimClusterEnabled",false))
                 .put("bootAutostart",prefs.getBoolean("bootAutostart",true))
                 .put("homeKeyTarget",homeTarget)
-                .put("homeApps",installedHomeApps(context));
+                .put("homeApps",homeAppsSnapshot());
+            s=markTurn("homeApps",s);
             t.debugBridge=debugBridge.snapshot();
             JSONObject memory=new JSONObject();
             try{
@@ -506,11 +537,13 @@ public final class LauncherRuntime {
             t.trafficLights=trafficLights.snapshot();
             t.fullMedia=t.mediaDemo?demoMedia():media.snapshot().put("preferredPackage",prefs.getString("mediaPackage","auto"));
             t.strippedMedia=stripMediaPayload(t.fullMedia);
+            s=markTurn("services+media",s);
             t.appNames=storedAppNames();
             t.design=prefs.getString("savedDesign","");
             trackDesign(t.design,t.appNames);
             trackMedia(t.fullMedia);
             t.projectedKey=t.fullMedia.optString("source")+"|"+prefs.getString("mediaPackage","auto")+"|"+dockShortcutKey();
+            s=markTurn("design",s);
             t.transfer=transfer.snapshot();
             t.quark=quark.snapshot();
             t.cleaner=cleaner.snapshot();
@@ -525,6 +558,7 @@ public final class LauncherRuntime {
                 .put("lastEvent",MainActivity.lastHomeEvent())
                 .put("lastEventAtMs",MainActivity.lastHomeEventAtMs());
             automation.tick(buildAutomationSnapshot(t),this::executeAutomationRule);
+            markTurn("misc",s);
         }catch(Exception e){UniLog.e(LogTags.APP,"快照构建失败",e);}
         if(inDeliver)activeTurn=t;
         return t;
@@ -630,33 +664,38 @@ public final class LauncherRuntime {
     }
 
     /** 底栏快捷应用的组件 id。投影包也要带上这几张图标，否则底栏和快捷列表只能画占位块。 */
+    /** savedDesign 可能几十 KB，每包解析三次（ids/key/has）是纯支出；
+     *  SharedPreferences 在值未变时返回同一个 String 实例，按它做键缓存解析结果。 */
+    private String shortcutsDesign;private JSONArray shortcutsCache;
+    private JSONArray dockShortcutList(){
+        String raw=prefs.getString("savedDesign","");
+        if(raw==null)raw="";
+        if(raw==shortcutsDesign&&shortcutsCache!=null)return shortcutsCache;
+        JSONArray list=null;
+        try{
+            JSONObject preferences=new JSONObject(raw).optJSONObject("preferences");
+            list=preferences==null?null:preferences.optJSONArray("dockShortcutApps");
+        }catch(Exception ignored){}
+        shortcutsDesign=raw;
+        shortcutsCache=list==null?new JSONArray():list;
+        return shortcutsCache;
+    }
+
     private java.util.Set<String> dockShortcutIds(){
         java.util.Set<String> ids=new java.util.HashSet<>();
-        try{
-            String raw=prefs.getString("savedDesign","");
-            if(raw==null||raw.isEmpty())return ids;
-            JSONObject preferences=new JSONObject(raw).optJSONObject("preferences");
-            JSONArray shortcuts=preferences==null?null:preferences.optJSONArray("dockShortcutApps");
-            if(shortcuts==null)return ids;
-            for(int i=0;i<shortcuts.length();i++){
-                String id=shortcuts.optString(i,"");
-                if(!id.isEmpty())ids.add(id);
-            }
-        }catch(Exception ignored){}
+        JSONArray shortcuts=dockShortcutList();
+        for(int i=0;i<shortcuts.length();i++){
+            String id=shortcuts.optString(i,"");
+            if(!id.isEmpty())ids.add(id);
+        }
         return ids;
     }
 
     private String dockShortcutKey(){
-        try{
-            String raw=prefs.getString("savedDesign","");
-            if(raw==null||raw.isEmpty())return "";
-            JSONObject preferences=new JSONObject(raw).optJSONObject("preferences");
-            JSONArray shortcuts=preferences==null?null:preferences.optJSONArray("dockShortcutApps");
-            if(shortcuts==null)return "";
-            StringBuilder key=new StringBuilder();
-            for(int i=0;i<shortcuts.length();i++)key.append(shortcuts.optString(i,"")).append(',');
-            return key.toString();
-        }catch(Exception ignored){return "";}
+        JSONArray shortcuts=dockShortcutList();
+        StringBuilder key=new StringBuilder();
+        for(int i=0;i<shortcuts.length();i++)key.append(shortcuts.optString(i,"")).append(',');
+        return key.toString();
     }
 
     /** apps 组投影：默认只给 package/label/id；正在播放（或用户指定）的播放器，
@@ -706,6 +745,16 @@ public final class LauncherRuntime {
                 .put("lyricsSource","demo").put("durationMs",269000).put("positionMs",demoPosition()).put("positionKnown",true)
                 .put("sampledAtMs",System.currentTimeMillis()).put("speed",1);
     }catch(Exception e){UniLog.e(LogTags.MEDIA,"演示媒体状态失败",e);return new JSONObject();}}
+    /** 壁纸编号：内置预设（含 live_* 动态壁纸）、主题渐变、自定义图片。
+     *  以前只放行 12 个静态编号，选中动态壁纸后整份设计存不下去，重开就回到旧设置。 */
+    private static boolean acceptableWallpaperId(String id){
+        if(id==null||id.isEmpty()||id.length()>64)return false;
+        for(int i=0;i<id.length();i++){
+            char c=id.charAt(i);
+            if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'))return false;
+        }
+        return true;
+    }
     private boolean saveDesignOnMain(String raw){
             if(raw==null||raw.length()>65536)return false;
             try{
@@ -719,7 +768,14 @@ public final class LauncherRuntime {
                 if(!"none".equals(effect)&&!"fade".equals(effect)&&!"slide".equals(effect)&&!"zoom".equals(effect)&&!"depth".equals(effect))return false;
                 if(!"smart".equals(mode)&&!"system".equals(mode)&&!"dark".equals(mode)&&!"light".equals(mode))return false;
                 String wallpaper=p.optString("wallpaper","gradient");
-                if(!"gradient".equals(wallpaper)&&!"coastal".equals(wallpaper)&&!"graphite".equals(wallpaper)&&!"dawn".equals(wallpaper)&&!"neon".equals(wallpaper)&&!"precision".equals(wallpaper)&&!"terrain".equals(wallpaper)&&!"aurora".equals(wallpaper)&&!"cyber".equals(wallpaper)&&!"nebula".equals(wallpaper)&&!"alpine".equals(wallpaper)&&!"custom".equals(wallpaper))return false;
+                if(!acceptableWallpaperId(wallpaper)){
+                    UniLog.w(LogTags.APP,"壁纸编号无法保存","wallpaper",wallpaper);
+                    return false;
+                }
+                if(p.has("nightWallpaper")&&!acceptableWallpaperId(p.optString("nightWallpaper","gradient"))){
+                    UniLog.w(LogTags.APP,"夜间壁纸编号无法保存","wallpaper",p.optString("nightWallpaper"));
+                    return false;
+                }
                 if(p.optString("wallpaperPath","").length()>1024)return false;
                 if(p.has("wallpaperLuminance")){
                     double luminance=p.optDouble("wallpaperLuminance",Double.NaN);
@@ -771,10 +827,13 @@ public final class LauncherRuntime {
                 // 启动底色跟随外观：下次冷启动时窗口就能直接用这个色，
                 // 不必等 Flutter 把界面画出来才知道背景该是什么。
                 .putInt("bootCanvasArgb",designCanvasArgb(p,dayNight.isNight()));
-                // 异步写盘：内存立即生效，不阻塞主线程等待磁盘提交；布局变更由
-                // trackDesign 的内容指纹在下次快照时推进 designRevision。
-                editor.apply();
+                // apply 在进程马上被杀掉时会丢（重装、车机回收桌面都是这样），
+                // 设置必须同步落盘。
+                if(!editor.commit())return false;
             }catch(Exception e){return false;}
+            if(xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.enabled(context)){
+                xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.refresh(context);
+            }
             publish();return true;
         }
     private boolean handleOnMain(JSONObject request)throws Exception{
@@ -964,6 +1023,9 @@ public final class LauncherRuntime {
         if("wireless-adb-run".equals(action)){
             wirelessAdb.ensureNow();publish();return true;
         }
+        if("wireless-adb-install-bridge".equals(action)){
+            wirelessAdb.installBridge();publish();return true;
+        }
         // ---- 日夜联动 ----
         if("daynight-strategy".equals(action)){
             dayNight.setStrategy(value);publish();return true;
@@ -1080,6 +1142,24 @@ public final class LauncherRuntime {
             String selected=prefs.getString("mediaPackage","auto");
             if("auto".equals(selected))selected=media.snapshot().optString("source","ecarx.xsf.mediacenter");
             if(!apps.launchPackage(selected))toast("请选择已安装的音乐播放器");return true;
+        }
+        if("open-native-media-source".equals(action)){
+            if(!media.openNativeSource(value))toast("当前车机无法打开此原车音源");
+            publish();return true;
+        }
+        if("switch-online-media-source".equals(action)){
+            if("auto".equals(value)){
+                prefs.edit().putString("mediaPackage",value).apply();
+                media.setPreferredPackage(value);
+            }else if(media.switchToOnlineSource(value)){
+                prefs.edit().putString("mediaPackage",value).apply();
+            }else if(apps.launchPackage(value)){
+                prefs.edit().putString("mediaPackage",value).apply();
+                media.setPreferredPackage(value);
+            }else{
+                toast("当前无法打开所选播放器");
+            }
+            publish();return true;
         }
         if("refresh".equals(action)){refreshAppsInBackground();if(!listeners.isEmpty()){media.start();vehicle.stop();vehicle.start();}publish();return true;}
         if("debug-refresh".equals(action)){debugBridge.refresh();return true;}
@@ -1371,14 +1451,12 @@ public final class LauncherRuntime {
         else vehicle.command(action,zone,value);
     }
 
-    /** 开机后若开启「开机自动播放音乐」，恢复上次音源；只处理启动后 5 分钟内，
-     *  避免白天重新打开桌面时被误触发。 */
+    /** 授权媒体适配器在开机窗口内续播已保存且上次在播放的在线会话。 */
     public void scheduleBootAutoPlay(){
         onMain(()->{
             if(bootAutoPlayScheduled||!prefs.getBoolean("autoPlayMusic",false))return null;
             bootAutoPlayScheduled=true;
-            if(android.os.SystemClock.elapsedRealtime()>5*60*1000)return null;
-            main.postDelayed(this::autoPlayMusic,12000);
+            main.postDelayed(()->media.allowBootResume(prefs.getBoolean("autoPlayMusic",false)),12000);
             return null;
         });
     }
@@ -1399,27 +1477,6 @@ public final class LauncherRuntime {
             if(wirelessAdb.enabled())wirelessAdb.schedule();
             return null;
         });
-    }
-
-    private void autoPlayMusic(){
-        if(!prefs.getBoolean("autoPlayMusic",false))return;
-        JSONObject state=media.snapshot();
-        if(state.optBoolean("available")){
-            // 已有媒体会话：只补一次「播放」，绝不把播放器拉到前台。
-            if(!state.optBoolean("playing"))media.command("toggle-play");
-        }else{
-            // 播放器尚未建立会话：先拉起它（后台自建会话），随后回到桌面。
-            String selected=prefs.getString("mediaPackage","auto");
-            if("auto".equals(selected))selected=state.optString("source","ecarx.xsf.mediacenter");
-            if(apps.launchPackage(selected))main.postDelayed(this::backToLauncher,4000);
-        }
-        publish();
-    }
-
-    private void backToLauncher(){
-        try{context.startActivity(new Intent(context,MainActivity.class)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
-        catch(RuntimeException ignored){}
     }
 
     /** 包事件合并：连续安装/卸载/变更在 600ms 内只触发一次后台刷新。 */
@@ -1481,10 +1538,14 @@ public final class LauncherRuntime {
         }
     }
 
+    /** appNames 每包都要进快照；同一个原始串只解析一次。 */
+    private String appNamesRaw;private JSONObject appNamesCache;
     private JSONObject storedAppNames(){
         try{
             String raw=prefs.getString("appNames","");
-            if(raw!=null&&!raw.isEmpty())return new JSONObject(raw);
+            if(raw==null)raw="";
+            if(raw==appNamesRaw&&appNamesCache!=null)return appNamesCache;
+            if(!raw.isEmpty()){appNamesRaw=raw;appNamesCache=new JSONObject(raw);return appNamesCache;}
             JSONObject design=new JSONObject(prefs.getString("savedDesign","{}"));
             JSONObject migrated=design.optJSONObject("appNames");
             if(migrated!=null){prefs.edit().putString("appNames",migrated.toString()).apply();return new JSONObject(migrated.toString());}

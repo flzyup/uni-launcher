@@ -1,18 +1,24 @@
 package xyz.i4o.uni.launcher;
 
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.provider.Settings;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -20,6 +26,8 @@ import java.net.NetworkInterface;
 import java.net.Socket;
 import java.util.Collections;
 import java.util.Enumeration;
+
+import xyz.i4o.uni.launcher.integration.TransferFileProvider;
 
 /**
  * 开机自动启动无线 adb。
@@ -130,10 +138,14 @@ public final class WirelessAdb {
                         while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
                         session.fsync(out);
                     }
+                    int piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        piFlags |= android.app.PendingIntent.FLAG_MUTABLE;
+                    }
                     android.app.PendingIntent result = android.app.PendingIntent.getBroadcast(
                             context, 754,
                             new Intent(action).setPackage(context.getPackageName()),
-                            android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+                            piFlags);
                     session.commit(result.getIntentSender());
                 }
                 latch.await(15, java.util.concurrent.TimeUnit.SECONDS);
@@ -150,20 +162,148 @@ public final class WirelessAdb {
 
     /** 开机只排一次；开关打开、改完设置也会走这里。 */
     public void schedule() {
-        if (scheduled) { ensureOnce(); return; }
+        if (scheduled) { ensureOnce(false); return; }
         scheduled = true;
-        main.postDelayed(new Runnable() { public void run() { ensureOnce(); } }, 3000);
+        main.postDelayed(new Runnable() { public void run() { ensureOnce(false); } }, 3000);
     }
 
-    /** 设置页的「立即开启」。 */
+    /** 设置页的「立即开启」。即使开机自启开关关闭，也执行一次尝试。 */
     public void ensureNow() {
         running = false;
-        main.post(new Runnable() { public void run() { ensureOnce(); } });
+        main.post(new Runnable() { public void run() { ensureOnce(true); } });
     }
 
-    private void ensureOnce() {
+    /** 系统包列表变化时刷新桥安装状态，刚装好桥组件后立即解除 missing。 */
+    public void onPackagesChanged() {
+        boolean installed = bridgeInstalled();
+        String curState = state.optString("state", "");
+        if (installed && ("missing".equals(curState) || !state.optBoolean("bridge", true))) {
+            put("bridge", true);
+            put("state", enabled() ? "idle" : "off");
+            put("reason", "");
+            emit();
+            if (enabled()) ensureNow();
+        } else if (!installed && !"missing".equals(curState)) {
+            put("bridge", false);
+            put("state", "missing");
+            emit();
+        }
+    }
+
+    /** 安装内置 assets/uni-adb-bridge.apk（有 INSTALL_PACKAGES 则静默安装，否则拉起系统安装器）。 */
+    public void installBridge() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                if (isBridgeInstalled(context)) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            onPackagesChanged();
+                            emit();
+                        }
+                    });
+                    return;
+                }
+                if (context.checkSelfPermission("android.permission.INSTALL_PACKAGES")
+                        == PackageManager.PERMISSION_GRANTED && ensureBridgeInstalled(context)) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            onPackagesChanged();
+                            emit();
+                        }
+                    });
+                    return;
+                }
+                if (Build.VERSION.SDK_INT >= 26
+                        && !context.getPackageManager().canRequestPackageInstalls()) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:" + context.getPackageName()));
+                                perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                context.startActivity(perm);
+                                put("bridge", false);
+                                put("state", "missing");
+                                put("reason", "请先允许「安装未知来源应用」，授权后再点安装桥组件");
+                            } catch (Exception e) {
+                                put("bridge", false);
+                                put("state", "missing");
+                                put("reason", "无法打开未知来源安装权限设置：" + e.getClass().getSimpleName());
+                            }
+                            emit();
+                        }
+                    });
+                    return;
+                }
+                File dir = new File(context.getFilesDir(), "transfers");
+                if (!dir.exists() && !dir.mkdirs()) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            put("state", "missing");
+                            put("reason", "无法创建临时安装目录");
+                            emit();
+                        }
+                    });
+                    return;
+                }
+                File outFile = new File(dir, "uni-adb-bridge.apk");
+                File tmpFile = new File(dir, "uni-adb-bridge.apk.tmp");
+                try (InputStream in = context.getAssets().open("uni-adb-bridge.apk");
+                     FileOutputStream out = new FileOutputStream(tmpFile)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+                    out.getFD().sync();
+                } catch (final Exception e) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            put("state", "missing");
+                            put("reason", "读取内置桥组件失败：" + e.getClass().getSimpleName());
+                            emit();
+                        }
+                    });
+                    return;
+                }
+                if (outFile.exists()) outFile.delete();
+                if (!tmpFile.renameTo(outFile)) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            put("state", "missing");
+                            put("reason", "准备桥组件安装包失败");
+                            emit();
+                        }
+                    });
+                    return;
+                }
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            Uri uri = Uri.parse("content://" + TransferFileProvider.AUTHORITY + "/uni-adb-bridge.apk");
+                            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+                            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+                            intent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
+                            intent.putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.getPackageName());
+                            intent.setClipData(ClipData.newRawUri("APK", uri));
+                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            context.startActivity(intent);
+                            put("bridge", false);
+                            put("state", "missing");
+                            put("reason", "已拉起系统安装器，请确认安装 UNI-AdbBridge 组件");
+                        } catch (Exception e) {
+                            put("bridge", false);
+                            put("state", "missing");
+                            put("reason", "无法拉起系统安装器：" + e.getClass().getSimpleName());
+                        }
+                        emit();
+                    }
+                });
+            }
+        }, "wireless-adb-install").start();
+    }
+
+    private void ensureOnce(final boolean oneShot) {
         if (running) return;
-        if (!enabled()) {
+        if (!oneShot && !enabled()) {
             put("enabled", false); put("state", "off"); put("reason", "");
             emit();
             return;
@@ -192,22 +332,93 @@ public final class WirelessAdb {
                                 || "off".equals(state.optString("state"))
                                 || "missing".equals(state.optString("state"));
                         if (!settled && attempt < MAX_ATTEMPTS && enabled())
-                            main.postDelayed(new Runnable() { public void run() { ensureOnce(); } }, RETRY_MS);
+                            main.postDelayed(new Runnable() { public void run() { ensureOnce(false); } }, RETRY_MS);
                     }
                 });
             }
         }, "wireless-adb").start();
     }
 
-    /** 一轮：问桥 → 探测端口 → 汇总状态。工作线程。 */
+    /**
+     * 先尝试直接走 unified-adb 同款进程内开启路径（SystemProperties + ctl.restart / UsbManager）；
+     * 若因非 uid 1000 被 SELinux 拒绝，则回落到内置同签名桥组件（xyz.i4o.uni.adbbridge）。
+     */
+    private boolean tryDirectEnable() {
+        try {
+            ContentResolver resolver = context.getContentResolver();
+            try {
+                Settings.Global.putString(resolver, "development_settings_enabled", "1");
+                Settings.Global.putString(resolver, "adb_enabled", "1");
+            } catch (Exception | LinkageError ignored) {}
+
+            String serviceOrig = reflectGet("service.adb.tcp.port");
+            try {
+                reflectSet("service.adb.tcp.port", String.valueOf(PORT));
+            } catch (Exception denied) {
+                if (serviceOrig != null && !serviceOrig.isEmpty()) return false;
+                reflectSet("persist.adb.tcp.port", String.valueOf(PORT));
+            }
+            String effective = reflectGet("service.adb.tcp.port");
+            if (effective == null || effective.isEmpty()) {
+                effective = reflectGet("persist.adb.tcp.port");
+            }
+            if (!String.valueOf(PORT).equals(effective)) return false;
+
+            try {
+                reflectSet("ctl.restart", "adbd");
+            } catch (Exception controlDenied) {
+                if (context.checkSelfPermission("android.permission.MANAGE_USB")
+                        != PackageManager.PERMISSION_GRANTED) {
+                    return false;
+                }
+                Object manager = context.getSystemService(Context.USB_SERVICE);
+                if (manager == null) return false;
+                long orig = ((Long) manager.getClass().getMethod("getCurrentFunctions").invoke(manager)).longValue();
+                java.lang.reflect.Method setFn = manager.getClass().getMethod("setCurrentFunctions", long.class);
+                try {
+                    setFn.invoke(manager, orig == 4L ? 0L : 4L);
+                    Thread.sleep(1500);
+                } finally {
+                    setFn.invoke(manager, orig);
+                }
+            }
+            return waitForPort(6000);
+        } catch (Exception | LinkageError ignored) {
+            return false;
+        }
+    }
+
+    private static String reflectGet(String key) throws Exception {
+        Object val = Class.forName("android.os.SystemProperties")
+                .getMethod("get", String.class)
+                .invoke(null, key);
+        return val == null ? "" : val.toString();
+    }
+
+    private static void reflectSet(String key, String value) throws Exception {
+        Class.forName("android.os.SystemProperties")
+                .getMethod("set", String.class, String.class)
+                .invoke(null, key, value);
+    }
+
+    /** 一轮：优先直写（uid 1000 时）→ 桥安装/问桥 → 探测端口 → 汇总状态。工作线程。 */
     private JSONObject attempt() {
         JSONObject out = new JSONObject();
         int attempt = state.optInt("attempt", 0) + 1;
-        long started = System.currentTimeMillis();
+
+        if (listening()) {
+            return fill(out, "ready", "", attempt,
+                    isBridgeInstalled(context) || android.os.Process.myUid() == android.os.Process.SYSTEM_UID,
+                    true);
+        }
+
+        if (tryDirectEnable()) {
+            return fill(out, "ready", "", attempt, true, true);
+        }
 
         if (!ensureBridgeInstalled(context)) {
             return fill(out, "missing",
-                    "还没有安装无线 adb 桥（UNI-AdbBridge-1.0-IP753.apk），装好后这里会自动生效",
+                    "未安装无线 ADB 桥组件（UNI-AdbBridge），请点击「安装桥组件」完成安装",
                     attempt, false, false);
         }
 
@@ -240,7 +451,7 @@ public final class WirelessAdb {
     private JSONObject fill(JSONObject out, String stateValue, String reason,
                             int attempt, boolean bridge, boolean listening) {
         try {
-            out.put("enabled", true)
+            out.put("enabled", enabled())
                     .put("attempt", attempt)
                     .put("port", PORT)
                     .put("portProperty", globalString("uni_adb_state") == null ? "" : property())
