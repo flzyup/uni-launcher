@@ -295,7 +295,7 @@ void main() {
     final spec = specFor('trafficLight');
     // minH 1：一格高时不画卡头，读数撑满整卡。
     expect((spec.w, spec.h, spec.minW, spec.minH), (4, 2, 4, 1));
-    expect(defaultCards().any((c) => c.type == 'trafficLight'), isTrue);
+    expect(defaultCards().any((c) => c.type == 'trafficLight'), isFalse);
     for (final size in [(4, 1), (4, 2), (4, 3), (8, 3), (8, 6)]) {
       final card = LauncherCard(
           'signal', 'trafficLight', '路口', 0, 0, size.$1, size.$2, 0);
@@ -467,7 +467,7 @@ void main() {
     await t.pumpWidget(LauncherApp(controller: controller));
     await t.pumpAndSettle();
     controller.beginEdit();
-    controller.remove('traffic-light-1');
+    controller.remove('music-1');
     await t.pumpAndSettle();
     showCardLibrary(t.element(find.byType(EditableCard).first), controller);
     await t.pumpAndSettle();

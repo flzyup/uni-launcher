@@ -105,8 +105,7 @@ class LauncherCard {
 
 List<LauncherCard> defaultCards() => const [
       LauncherCard('nav-1', 'nav', '导航', 0, 0, 8, 6, 0),
-      LauncherCard('music-1', 'music', '正在播放', 8, 0, 4, 4, 0),
-      LauncherCard('traffic-light-1', 'trafficLight', '红绿灯', 8, 4, 4, 2, 0),
+      LauncherCard('music-1', 'music', '正在播放', 8, 0, 4, 6, 0),
       LauncherCard('body-1', 'body', '车况与胎压', 0, 0, 4, 3, 1),
       LauncherCard('battery-1', 'battery', '动力电池', 4, 0, 4, 3, 1),
       LauncherCard('clock-weather-1', 'clockWeather', '时钟与天气', 8, 0, 4, 3, 1,
@@ -128,6 +127,43 @@ List<LauncherCard> defaultCards() => const [
 /// 只在「第 3 页上全是这几张」时清掉——用户自己往里加过任何一张卡就整页保留，
 /// 那是他的布局，不该被我们顺手删掉。
 const legacyDefaultPage3Ids = {'clock-1', 'weather-1', 'calendar-1'};
+
+/// 若第一屏仍保持旧版默认三卡排布（nav 8×6 + music 4×4 + trafficLight 4×2），
+/// 升级为新版默认排布：去掉红绿灯卡片，音乐卡 4×6 撑满右侧；用户自行调整过则整页保留。
+List<LauncherCard> upgradeLegacyDefaultPage0(List<LauncherCard> cards) {
+  final onPage0 = cards.where((c) => c.page == 0).toList();
+  if (onPage0.length != 3) return cards;
+  final nav = onPage0.where((c) => c.id == 'nav-1').firstOrNull;
+  final music = onPage0.where((c) => c.id == 'music-1').firstOrNull;
+  final light = onPage0.where((c) => c.id == 'traffic-light-1').firstOrNull;
+  if (nav == null || music == null || light == null) return cards;
+  if (nav.type != 'nav' ||
+      nav.x != 0 ||
+      nav.y != 0 ||
+      nav.w != 8 ||
+      nav.h != 6 ||
+      music.type != 'music' ||
+      music.x != 8 ||
+      music.y != 0 ||
+      music.w != 4 ||
+      music.h != 4 ||
+      light.type != 'trafficLight' ||
+      light.x != 8 ||
+      light.y != 4 ||
+      light.w != 4 ||
+      light.h != 2) {
+    return cards;
+  }
+  return [
+    for (final c in cards)
+      if (c.page == 0 && c.id == 'traffic-light-1')
+        ...const []
+      else if (c.page == 0 && c.id == 'music-1')
+        c.copyWith(h: 6)
+      else
+        c,
+  ];
+}
 
 /// 返回清理后的卡片表；没有可清的就原样返回同一个 list。
 List<LauncherCard> stripLegacyDefaultPage3(List<LauncherCard> cards) {

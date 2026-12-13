@@ -89,14 +89,13 @@ void main() {
     expect(defaultCards().map((c) => c.type), [
       'nav',
       'music',
-      'trafficLight',
       'body',
       'battery',
       'clockWeather',
       'shortcuts',
       'vehicle',
       'air'
-      // 页 3（时钟 / 天气 / 日历）不再预置：默认只给两页
+      // 第一屏去掉红绿灯、音乐卡 4×6 撑满右侧；页 3（时钟 / 天气 / 日历）不再预置
     ]);
     for (final type in ['battery', 'air', 'vehicle']) {
       final spec = specFor(type);

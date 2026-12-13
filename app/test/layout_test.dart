@@ -144,11 +144,12 @@ void main() {
   });
   test('default OEM layout has no overlap', () {
     expect(validLayout(defaultCards()), true);
-    // 默认两页 9 张（页1 三张 + 页2 六张）；页 3 的时钟/天气/日历不再预置。
-    expect(defaultCards().length, 9);
+    // 默认两页 8 张（页1 两张：nav 8×6 + music 4×6 + 页2 六张）；第一屏去掉红绿灯卡片。
+    expect(defaultCards().length, 8);
     final firstPage = defaultCards().where((card) => card.page == 0).toList();
-    expect(
-        firstPage.map((card) => card.type), ['nav', 'music', 'trafficLight']);
+    expect(firstPage.map((card) => card.type), ['nav', 'music']);
+    final music = firstPage.last;
+    expect((music.x, music.y, music.w, music.h), (8, 0, 4, 6));
     final body = defaultCards().singleWhere((card) => card.type == 'body');
     expect((body.page, body.x, body.y, body.w, body.h), (1, 0, 0, 4, 3));
     expect(defaultCards().any((card) => card.type == 'tpms'), isFalse);
@@ -166,7 +167,7 @@ void main() {
     ), (1, 8, 0, 4, 3, 'combined'));
     // 页 3 那三张（时钟 / 天气 / 日历）不再预置——默认只给两页，
     // 想要的人从「添加卡片」自己加，所以默认布局里一张都不该有。
-    for (final type in ['clock', 'weather', 'calendar']) {
+    for (final type in ['clock', 'weather', 'calendar', 'trafficLight']) {
       expect(defaultCards().any((card) => card.type == type), isFalse,
           reason: '默认布局不该再预置 $type');
     }
@@ -174,15 +175,36 @@ void main() {
         defaultCards().singleWhere((card) => card.type == 'shortcuts');
     expect((shortcut.page, shortcut.x, shortcut.y, shortcut.w, shortcut.h),
         (1, 0, 3, 4, 3));
-    final signal = firstPage.last;
-    expect((signal.x, signal.y, signal.w, signal.h), (8, 4, 4, 2));
+  });
+  test('legacy untouched Page 0 upgrades to 4x6 music without traffic light',
+      () async {
+    final legacy = [
+      const LauncherCard('nav-1', 'nav', '导航', 0, 0, 8, 6, 0),
+      const LauncherCard('music-1', 'music', '正在播放', 8, 0, 4, 4, 0),
+      const LauncherCard('traffic-light-1', 'trafficLight', '红绿灯', 8, 4, 4, 2, 0),
+      ...defaultCards().where((c) => c.page != 0),
+    ];
+    final gateway = FakeGateway()
+      ..state['savedDesign'] = jsonEncode({
+        'preferences': <String, dynamic>{},
+        'cards': legacy.map((card) => card.toJson()).toList(),
+      });
+    final controller = LauncherController(gateway);
+    await controller.initialize();
+    expect(
+        controller.cards.any((card) => card.type == 'trafficLight'), isFalse);
+    final music = controller.cards.singleWhere((card) => card.id == 'music-1');
+    expect((music.x, music.y, music.w, music.h), (8, 0, 4, 6));
+    controller.dispose();
+    await gateway.dispose();
   });
   test('saved weather layout remains intact until reset', () async {
-    final previous = defaultCards()
-        .map((card) => card.id == 'traffic-light-1'
-            ? const LauncherCard('weather-saved', 'weather', '天气', 8, 4, 4, 2, 0)
-            : card)
-        .toList();
+    final previous = [
+      const LauncherCard('nav-1', 'nav', '导航', 0, 0, 8, 6, 0),
+      const LauncherCard('music-1', 'music', '正在播放', 8, 0, 4, 4, 0),
+      const LauncherCard('weather-saved', 'weather', '天气', 8, 4, 4, 2, 0),
+      ...defaultCards().where((c) => c.page != 0),
+    ];
     final gateway = FakeGateway()
       ..state['savedDesign'] = jsonEncode({
         'preferences': <String, dynamic>{},
@@ -194,7 +216,9 @@ void main() {
     expect(
         controller.cards.any((card) => card.type == 'trafficLight'), isFalse);
     controller.resetLayout();
-    expect(controller.cards.any((card) => card.type == 'trafficLight'), isTrue);
+    expect(controller.cards.any((card) => card.id == 'weather-saved'), isFalse);
+    expect(
+        controller.cards.singleWhere((card) => card.id == 'music-1').h, 6);
     controller.dispose();
     await gateway.dispose();
   });
@@ -218,10 +242,10 @@ void main() {
     final gateway = FakeGateway(), c = LauncherController(gateway);
     await c.initialize();
     c.beginEdit();
-    c.remove('traffic-light-1');
-    expect(c.cards.length, 8);
+    c.remove('music-1');
+    expect(c.cards.length, 7);
     c.cancelEdit();
-    expect(c.cards.length, 9);
+    expect(c.cards.length, 8);
     c.dispose();
     await gateway.dispose();
   });
@@ -243,17 +267,17 @@ void main() {
     final g = FakeGateway(), c = LauncherController(g);
     await c.initialize();
     c.beginEdit();
+    c.remove('clock-weather-1');
     c.remove('air-1');
-    expect(
-        c.moveToPage('traffic-light-1', 1, preferredX: 8, preferredY: 4), true);
-    final moved = c.cards.singleWhere((card) => card.id == 'traffic-light-1');
+    expect(c.moveToPage('music-1', 1, preferredX: 8, preferredY: 0), true);
+    final moved = c.cards.singleWhere((card) => card.id == 'music-1');
     expect(moved.page, 1);
     expect(moved.x, 8);
-    expect(moved.y, 4);
+    expect(moved.y, 0);
     expect(c.page, 1);
     expect(validLayout(c.cards), true);
     c.cancelEdit();
-    expect(c.cards.singleWhere((card) => card.id == 'traffic-light-1').page, 0);
+    expect(c.cards.singleWhere((card) => card.id == 'music-1').page, 0);
     c.dispose();
     await g.dispose();
   });

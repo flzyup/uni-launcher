@@ -13,6 +13,7 @@ import '../platform/native_gateway.dart';
 import '../platform/ambient_light.dart';
 import '../platform/ui_routes.dart';
 import '../platform/uni_log.dart';
+import '../theme/design_tokens.dart';
 
 class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   final NativeGateway gateway;
@@ -161,7 +162,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   ///
   /// 当用户位于负一屏（`-1`）或没有音乐卡的页面时，保持当前所在页面不动，
   /// 直接在当前屏上方以叠层方式弹出全屏音乐播放器，避免「先滑回第一屏、返回又回不到原屏」。
-  bool focusMusicCard({String? cardId, bool allowCloseSettings = false}) {
+  bool focusMusicCard(
+      {String? cardId, bool allowCloseSettings = false, bool toggle = false}) {
     if (editing) return false;
     if (settings) {
       if (!allowCloseSettings) return false;
@@ -175,6 +177,13 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
             .firstOrNull ??
         cards.where((item) => item.type == 'music').firstOrNull;
     if (card == null) return false;
+    final focusedIsMusic = focusedCard.value != null &&
+        cards.any((item) =>
+            item.id == focusedCard.value && item.type == 'music');
+    if (toggle && (focusedCard.value == card.id || focusedIsMusic)) {
+      unfocusCard();
+      return true;
+    }
     _focusReturnPage = null;
     focusCard(card.id);
     return true;
@@ -261,7 +270,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final visible = state == AppLifecycleState.resumed;
+    final visible = isLifecycleVisible(state);
     if (_appForeground == visible) return;
     _appForeground = visible;
     _syncWallpaperCarousel();
@@ -453,8 +462,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
           .onOpenSettings((tab) => openSettings(tab: tab));
       (gateway as AndroidGateway).onHostRebound(_hostRebound);
       // 底栏引擎没有桌面，点音乐只能请这一侧代开：原生转一条 focus-music-card 过来。
-      (gateway as AndroidGateway)
-          .onFocusMusicCard(() => focusMusicCard(allowCloseSettings: true));
+      (gateway as AndroidGateway).onFocusMusicCard(() => focusMusicCard(
+          allowCloseSettings: true, toggle: _appForeground));
       (gateway as AndroidGateway)
           .onOpenRecents(() => onOpenRecentsRequested?.call());
     }
@@ -555,7 +564,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       // 旧版本默认给过第 3 页（时钟 / 天气 / 日历）。那一页上如果只剩这三张
       // 默认卡，直接清掉：主屏默认只留两页，想要的人自己从「添加卡片」加。
       // 用户往里加过别的卡就整页保留，不碰他的布局。
-      final restored = stripLegacyDefaultPage3(parsed);
+      final restored =
+          upgradeLegacyDefaultPage0(stripLegacyDefaultPage3(parsed));
       if (validLayout(restored)) {
         cards = restored;
         // Empty trailing pages are editor scratch space, not persistent
