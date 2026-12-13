@@ -247,7 +247,7 @@ class _NavigationWaiting extends StatelessWidget {
     return _CardCanvas(
         minHeight: 280,
         child: Column(children: [
-          _Heading(card.title, '导航服务', 'nav'),
+          _Heading(card.title),
           Expanded(
               child: Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [

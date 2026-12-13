@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/embedded_navigation.dart';
+import 'package:uni_launcher/widgets/navigation_options.dart';
 import 'package:uni_launcher/widgets/page_transition.dart';
 import 'fake_gateway.dart';
 
@@ -152,6 +154,7 @@ void main() {
       'canEmbed': true
     };
     await h.controller.initialize();
+    await h.controller.switchPage(0);
     h.controller
         .setAppearance(const Appearance(mode: 'dark', wallpaper: 'graphite'));
     await t.pumpWidget(LauncherApp(controller: h.controller));
@@ -160,7 +163,7 @@ void main() {
     final texture =
         find.byKey(const ValueKey('map-live-texture'), skipOffstage: false);
     final original = t.element(texture);
-    for (final theme in ['classic', 'blueGlass', 'classic']) {
+    for (final theme in ['classic', 'blueGlass', 'nocturne', 'classic']) {
       h.controller.openSettings();
       await h.flush();
       expect(h.disposed, isEmpty,
@@ -327,4 +330,144 @@ void main() {
     expect(h.platformCalls, isEmpty);
     expect(t.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  // 「开机进入第 N 页」之所以能当成「不自动启动导航」的开关来用，靠的就是这条：
+  // 导航卡只在自己那一页可见时才向原生发 create，翻走之后只是 visible(false)。
+  testWidgets('开机停在别的页时导航卡不发 create，翻回去才拉起', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    final h = LiveMapHarness(t);
+    h.gateway.state['demo'] = false;
+    h.gateway.state['media'] = {'available': false, 'playing': false};
+    h.gateway.state['navigation'] = {
+      'package': 'test.map',
+      'label': '地图',
+      'canEmbed': true
+    };
+    // 导航卡在第 1 页，开机页指定第 2 页。
+    h.gateway.state['savedDesign'] = jsonEncode({
+      'version': 6,
+      'preferences': {'custom': '#38A4A0', 'bootPage': 1},
+      'ambientLight': <String, dynamic>{},
+      'cards': [
+        {
+          'id': 'nav-1',
+          'type': 'nav',
+          'title': '导航',
+          'x': 0,
+          'y': 0,
+          'w': 8,
+          'h': 6,
+          'page': 0
+        },
+        {
+          'id': 'music-1',
+          'type': 'music',
+          'title': '正在播放',
+          'x': 0,
+          'y': 0,
+          'w': 4,
+          'h': 4,
+          'page': 1
+        },
+      ],
+      'pageCount': 2,
+      'appNames': <String, dynamic>{},
+    });
+    await h.controller.initialize();
+    await t.pumpWidget(LauncherApp(controller: h.controller));
+    await h.flush();
+    expect(h.controller.page, 1);
+    expect(h.creates, isEmpty, reason: '卡在不可见的页上，不该拉起导航');
+    // 翻到导航卡那一页，它才接管地图。
+    await h.controller.switchPage(0);
+    await h.flush();
+    expect(h.creates, hasLength(1));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('unrendered map hides blank black texture and unavailable state exposes retry',
+      (t) async {
+    final h = LiveMapHarness(t);
+    h.nativeStatus = {
+      'id': 17,
+      'textureId': 71,
+      'phase': 'loading',
+      'ready': false,
+      'surfaceBlank': true,
+      'consumedFrames': 1,
+      'width': 600,
+      'height': 400,
+      'renderMode': 'realtime',
+    };
+    await h.show();
+    expect(find.byKey(const ValueKey('map-opaque-backdrop')), findsOneWidget);
+    expect(find.byKey(const ValueKey('map-live-texture')), findsOneWidget);
+    // Even if a splash frame incremented consumedFrames=1 while ready=false,
+    // the loading veil must keep hiding the white splash screen.
+    expect(find.byKey(const ValueKey('map-loading-veil')), findsOneWidget);
+
+    h.nativeStatus = {...h.nativeStatus, 'surfaceBlank': false};
+    await h.status(true);
+    expect(find.byKey(const ValueKey('map-loading-veil')), findsNothing);
+
+    // Simulate process death clearing the VirtualDisplay to transparent/black:
+    // surfaceBlank=true must immediately restore the themed veil instead of an empty card.
+    h.nativeStatus = {
+      ...h.nativeStatus,
+      'phase': 'loading',
+      'ready': false,
+      'surfaceBlank': true,
+      'reason': '正在重新连接实时地图',
+    };
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        LiveMapHarness.map.name,
+        const StandardMethodCodec()
+            .encodeMethodCall(MethodCall('status', h.nativeStatus)),
+        (_) {});
+    await h.flush();
+    expect(find.byKey(const ValueKey('map-loading-veil')), findsOneWidget);
+
+    h.nativeStatus = {
+      ...h.nativeStatus,
+      'phase': 'unavailable',
+      'ready': false,
+      'reason': '地图未输出画面，请重试或全屏打开',
+    };
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        LiveMapHarness.map.name,
+        const StandardMethodCodec()
+            .encodeMethodCall(MethodCall('status', h.nativeStatus)),
+        (_) {});
+    await h.flush();
+    expect(find.text('重新尝试嵌入'), findsOneWidget);
+    expect(find.text('切换导航应用'), findsOneWidget);
+    expect(find.text('全屏打开导航'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  test('navigationOptions disambiguates colliding app labels unless customized', () async {
+    final gateway = FakeGateway();
+    final controller = LauncherController(gateway);
+    addTearDown(() async {
+      controller.dispose();
+      await gateway.dispose();
+    });
+    final options = navigationOptions(controller, {
+      'apps': [
+        {'package': 'com.autonavi.amapauto', 'label': '高德地图'},
+        {'package': 'com.autonavi.amapautp.yh', 'label': '高德地图'},
+      ],
+      'navigation': {
+        'options': [
+          {'package': 'com.autonavi.amapauto', 'label': '高德地图 (车机版)'},
+          {'package': 'com.autonavi.amapautp.yh', 'label': '高德地图 (共存版)'},
+        ],
+      },
+    });
+    expect(options['com.autonavi.amapauto'], '高德地图 (车机版)');
+    expect(options['com.autonavi.amapautp.yh'], '高德地图 (共存版)');
+  });
 }

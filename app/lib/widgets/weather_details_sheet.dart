@@ -6,6 +6,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 import 'weather_icon.dart';
 
 Future<void> showWeatherDetails(
@@ -13,14 +14,14 @@ Future<void> showWeatherDetails(
   unawaited(controller.command('weather-forecast-refresh'));
   await showLauncherSheet<void>(context,
       title: '天气详情',
-      subtitle: '当前天气与未来预报',
       closeLabel: '关闭天气详情',
       width: Design.px(1320),
       height: Design.px(740),
       glowType: 'weather',
-      builder: (_) => ValueListenableBuilder<Map<String, dynamic>>(
+      builder: (_) => NativeSliceBuilder(
           valueListenable: controller.native,
-          builder: (context, native, __) => WeatherDetailsContent(
+          select: (n) => [n['weather'], n['demo'], n['simulationMode']],
+          builder: (context, native) => WeatherDetailsContent(
               weather: WeatherSnapshot.fromNative(native))));
 }
 
@@ -42,6 +43,11 @@ class WeatherDetailsContent extends StatelessWidget {
     return '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
   }
 
+  num? get _tonightLow =>
+      weather.forecasts.isEmpty ? null : weather.forecasts.first.minimum;
+  num? get _tomorrowHigh =>
+      weather.forecasts.length < 2 ? null : weather.forecasts[1].maximum;
+
   String _windDirection(num? degrees) {
     if (degrees == null) return '';
     const names = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
@@ -58,6 +64,7 @@ class WeatherDetailsContent extends StatelessWidget {
               key: const ValueKey('weather-current-detail'),
               tone: SurfaceTone.soft,
               shadow: false,
+              sampleBackdrop: false,
               padding: EdgeInsets.symmetric(
                   horizontal: Design.px(30), vertical: Design.px(24)),
               child: Row(children: [
@@ -92,7 +99,23 @@ class WeatherDetailsContent extends StatelessWidget {
                               ]),
                           SizedBox(height: Design.px(8)),
                           Text(weather.description,
-                              style: TextStyle(fontSize: Design.px(24)))
+                              style: TextStyle(fontSize: Design.px(24))),
+                          // 稿子 `#f8` 那一行「今夜最低 / 明日最高」：数据取自
+                          // forecasts[0].minimum 与 forecasts[1].maximum，读不到就不画
+                          // （用户 2026-11-14：稿子上源码读不到的信息去掉）。
+                          if (_tonightLow != null || _tomorrowHigh != null) ...[
+                            SizedBox(height: Design.px(8)),
+                            Text([
+                              if (_tonightLow != null)
+                                '今夜 ${_number(_tonightLow, suffix: '°')}',
+                              if (_tomorrowHigh != null)
+                                '明日 ${_number(_tomorrowHigh, suffix: '°')}',
+                            ].join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: Design.px(18), color: s.muted)),
+                          ]
                         ])),
                 Container(width: 1, height: Design.px(150), color: s.edge),
                 SizedBox(width: Design.px(34)),
@@ -220,6 +243,7 @@ class _ForecastDay extends StatelessWidget {
         key: ValueKey('weather-forecast-$index'),
         tone: SurfaceTone.soft,
         shadow: false,
+        sampleBackdrop: false,
         borderColor: index == 0 ? s.accent : null,
         padding: EdgeInsets.symmetric(
             horizontal: Design.px(12), vertical: Design.px(18)),
@@ -266,6 +290,7 @@ class _ForecastUnavailable extends StatelessWidget {
         key: const ValueKey('weather-forecast-unavailable'),
         tone: SurfaceTone.soft,
         shadow: false,
+        sampleBackdrop: false,
         child: Center(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.cloud_sync_outlined, size: Design.px(50), color: s.muted),

@@ -8,7 +8,6 @@ import android.media.AudioPlaybackConfiguration;
 import android.media.audiofx.Visualizer;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -18,6 +17,8 @@ import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.EventChannel;
 import io.flutter.plugin.common.MethodChannel;
 import xyz.i4o.uni.launcher.MainActivity;
+import xyz.i4o.uni.launcher.log.LogTags;
+import xyz.i4o.uni.launcher.log.UniLog;
 
 /** One output-mix Visualizer for all engines, only while visible music widgets
  * request it. No microphone/AudioRecord, raw PCM, disk writes, or general-state
@@ -55,6 +56,28 @@ public final class SpectrumBridge {
     /** 采集失败后隔多久重试（车机上的通道被占、权限迟到都属于暂时性的）。 */
     static final long RETRY_MS=3000;
 
+    /** 有声时的采集节拍：20 Hz，跟着常见灯的刷新感。 */
+    static final int POLL_MS=50;
+
+    /** 连续静音这么多帧之后降到 10 Hz：静音时 smoothing 已经落到接近 0，
+     *  眼睛看不出区别，主线程却少一半唤醒。 */
+    static final int QUIET_FRAMES=40;
+
+    /** 静音时用的采集间隔。 */
+    static final int QUIET_POLL_MS=100;
+
+    /** 电平变化小于这个量就不值得再推一包（约 0.8% 满量程）。 */
+    static final double PUBLISH_EPSILON=0.008;
+
+    /** 静音保活包间隔：界面靠它区分「还在采」和「没在采」。 */
+    static final long PUBLISH_KEEPALIVE_MS=500;
+
+    /** 拖动内嵌地图期间暂停主线程 FFT 采样与频谱分发，把帧预算优先让给 60fps 地图纹理。 */
+    private static volatile long touchActiveUntilMs;
+    public static void notifyMapTouch(boolean active){
+        touchActiveUntilMs=active?android.os.SystemClock.uptimeMillis()+250:0;
+    }
+
     private static Broker broker;
     private final Context context;
     private final MethodChannel methods;
@@ -65,6 +88,7 @@ public final class SpectrumBridge {
         this.context=context;
         if(broker==null)broker=new Broker(context.getApplicationContext());
         broker.clients.put(this,Boolean.TRUE);
+        UniLog.i(LogTags.SPECTRUM,"频谱客户端已接入","clients",broker.clients.size(),"tag",TAG);
         methods=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/spectrum-control");
         events=new EventChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/spectrum");
         methods.setMethodCallHandler((call,result)->{
@@ -79,12 +103,16 @@ public final class SpectrumBridge {
         });
     }
     public static SpectrumBridge attach(Context context,FlutterEngine engine){return new SpectrumBridge(context,engine);}
-    public static void permissionChanged(){if(broker!=null){broker.failed=false;broker.sync();broker.publish(null);}}
+    public static void permissionChanged(){
+        if(broker!=null){broker.failed=false;broker.sync();broker.publish(null);}
+        UniLog.i(LogTags.SPECTRUM,"频谱权限状态变更","granted",broker!=null&&broker.granted(),"tag",TAG);
+    }
     public static Map<String,Object> diagnostics(){return broker==null?new HashMap<>():broker.packet(null);}
     public void close(){
         if(closed)return;closed=true;active=false;sink=null;
         methods.setMethodCallHandler(null);events.setStreamHandler(null);
         broker.clients.remove(this);broker.sync();
+        UniLog.i(LogTags.SPECTRUM,"频谱客户端已退出","clients",broker.clients.size(),"tag",TAG);
     }
 
     private static final class Broker {
@@ -94,6 +122,12 @@ public final class SpectrumBridge {
         Visualizer visualizer;
         byte[] fft;
         double[] previous=new double[SpectrumBands.COUNT];
+        /** 采集复用缓冲区；每帧不再新建 double[]（见 capture）。 */
+        final double[] values=new double[SpectrumBands.COUNT];
+        /** 上一包推出去的电平，用来判断这一帧有没有值得推的变化。 */
+        final double[] lastPublished=new double[SpectrumBands.COUNT];
+        long lastPublishAt;
+        int quietFrames;
         volatile boolean running;
         volatile int generation;
         boolean failed;
@@ -113,25 +147,38 @@ public final class SpectrumBridge {
         volatile int captureSize,sampleRate;
         long startedAt;
         Runnable poll;
+        Runnable delayedRelease;
+        static final long RELEASE_GRACE_MS=3000;
         AudioManager audioManager;
         boolean sessionWarned;
+        boolean cachedGranted;
+        int cachedDemand;
+        String cachedHiddenApi="";
 
-        Broker(Context context){this.context=context;}
+        Broker(Context context){
+            this.context=context;
+            this.cachedGranted=granted();
+            this.cachedHiddenApi=xyz.i4o.uni.launcher.platform.HiddenApiCompat.status();
+        }
 
         boolean granted(){return context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
             &&context.checkSelfPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS)==PackageManager.PERMISSION_GRANTED;}
         int demand(){int n=0;for(SpectrumBridge c:clients.keySet())if(c.active&&c.sink!=null&&!c.closed)n++;return n;}
 
         Map<String,Object> packet(double[] levels){
-            Map<String,Object> data=new HashMap<>();
-            data.put("granted",granted());data.put("available",running&&!failed&&"listening".equals(reason));
+            final boolean isStatePacket=(levels==null);
+            final boolean permitted=isStatePacket?(cachedGranted=granted()):cachedGranted;
+            final int consumers=isStatePacket?(cachedDemand=demand()):cachedDemand;
+            final String hiddenApi=isStatePacket?(cachedHiddenApi=xyz.i4o.uni.launcher.platform.HiddenApiCompat.status()):cachedHiddenApi;
+            Map<String,Object> data=new HashMap<>(20);
+            data.put("granted",permitted);data.put("available",running&&!failed&&"listening".equals(reason));
             data.put("running",running);data.put("source",source);
-            data.put("status",!granted()?"permission-required":reason);
+            data.put("status",!permitted?"permission-required":reason);
             data.put("detail",detail);
-            data.put("hiddenApi",xyz.i4o.uni.launcher.platform.HiddenApiCompat.status());
-            data.put("activeConsumers",demand());data.put("clients",clients.size());
+            data.put("hiddenApi",hiddenApi);
+            data.put("activeConsumers",consumers);data.put("clients",clients.size());
             data.put("captureSize",captureSize);data.put("sampleRateHz",sampleRate);
-            data.put("sequence",sequence);data.put("captureHz",10);
+            data.put("sequence",sequence);data.put("captureHz",1000/POLL_MS);
             data.put("peakLevel",running?peakLevel:0d);data.put("signalFrames",signalFrames);data.put("frames",frames);
             if(levels!=null){ArrayList<Double> values=new ArrayList<>(levels.length);for(double v:levels)values.add(v);data.put("levels",values);}
             return data;
@@ -139,7 +186,11 @@ public final class SpectrumBridge {
 
         void publish(double[] levels){
             Map<String,Object> data=packet(levels);
-            for(SpectrumBridge c:new ArrayList<>(clients.keySet()))if(c.sink!=null&&!c.closed&&(levels==null||c.active))c.sink.success(data);
+            if(levels!=null){
+                for(SpectrumBridge c:clients.keySet())if(c.active&&c.sink!=null&&!c.closed)c.sink.success(data);
+                return;
+            }
+            for(SpectrumBridge c:new ArrayList<>(clients.keySet()))if(c.sink!=null&&!c.closed)c.sink.success(data);
         }
 
         /**
@@ -152,7 +203,13 @@ public final class SpectrumBridge {
         void publishState(){publish(null);}
 
         void sync(){
-            boolean needed=demand()>0&&granted();
+            int consumers=demand();
+            boolean permitted=granted();
+            cachedDemand=consumers;
+            cachedGranted=permitted;
+            cachedHiddenApi=xyz.i4o.uni.launcher.platform.HiddenApiCompat.status();
+            if(consumers>0&&!permitted)UniLog.w(LogTags.SPECTRUM,"频谱权限未授予，采集不会启动","consumers",consumers,"tag",TAG);
+            boolean needed=consumers>0&&permitted;
             if(needed&&!running&&!failed){
                 startCapture();
             }else if(!needed&&running){
@@ -163,14 +220,33 @@ public final class SpectrumBridge {
         }
 
         void stopCapture(){
+            // The signal flag is cleared below, so the summary needs its own copy.
+            boolean hadSignal=signalSeen;
+            long capturedFrames=frames;
+            long capturedSignalFrames=signalFrames;
+            double capturedPeak=peakLevel;
             running=false;reason="idle";source="none";signalSeen=false;peakLevel=0;generation++;
-            main.post(this::releaseVisualizer);
+            quietFrames=0;
+            if(poll!=null){main.removeCallbacks(poll);poll=null;}
+            if(delayedRelease!=null)main.removeCallbacks(delayedRelease);
+            delayedRelease=()->{
+                delayedRelease=null;
+                if(!running&&demand()==0)releaseVisualizer();
+            };
+            main.postDelayed(delayedRelease,RELEASE_GRACE_MS);
             publishState();
+            if(!hadSignal)UniLog.w(LogTags.SPECTRUM,"频谱采集已停止但没有采到信号","frames",capturedFrames,"signalFrames",capturedSignalFrames,"tag",TAG);
+            UniLog.done(LogTags.SPECTRUM,"spectrum/capture","action","stop","frames",capturedFrames,"signalFrames",capturedSignalFrames,"peakLevel",capturedPeak,"tag",TAG);
         }
 
         void startCapture(){
+            if(delayedRelease!=null){main.removeCallbacks(delayedRelease);delayedRelease=null;}
             running=true;reason="starting";detail="";signalSeen=false;startedAt=System.currentTimeMillis();
+            quietFrames=0;
+            // 新的一轮采集：上一包的电平不再有参考意义，第一帧必须推出去。
+            java.util.Arrays.fill(lastPublished,0d);
             int epoch=++generation;
+            UniLog.enter(LogTags.SPECTRUM,"spectrum/capture","action","start","consumers",demand(),"tag",TAG);
             watchPlayback();
             // 采集全程在主线程（车机 ROM 的 Visualizer 要求主线程）。
             main.post(()->attachOutputMix(epoch));
@@ -180,10 +256,16 @@ public final class SpectrumBridge {
         void attachOutputMix(int epoch){
             if(!running||epoch!=generation)return;
             try{
-                openVisualizer(0);
+                if(visualizer==null||attachedSessionId!=0){
+                    if(visualizer!=null)releaseVisualizer();
+                    openVisualizer(0);
+                }else{
+                    startedAt=System.currentTimeMillis();
+                }
                 source="output-mix";
                 reason="listening";detail="";
                 publishState();
+                UniLog.done(LogTags.SPECTRUM,"spectrum/capture","source","output-mix","captureSize",captureSize,"sampleRateHz",sampleRate,"tag",TAG);
                 schedulePoll(epoch);
             }catch(RuntimeException error){
                 // 主路径挂不上就退到播放会话（参照工程实机验证过的次选路径）。
@@ -207,6 +289,7 @@ public final class SpectrumBridge {
                     sessionId=id;source="session";
                     reason="listening";detail="";
                     publishState();
+                    UniLog.done(LogTags.SPECTRUM,"spectrum/capture","source","session","sessionId",id,"captureSize",captureSize,"sampleRateHz",sampleRate,"tag",TAG);
                     schedulePoll(epoch);
                 }catch(RuntimeException error){
                     detail="播放会话挂载失败："+message(error);
@@ -260,10 +343,19 @@ public final class SpectrumBridge {
          * say why — the light would simply never react.
          */
         int resolveSampleRate(Visualizer v){
-            int fromVisualizer=SpectrumBands.normalizeSampleRate(v.getSamplingRate());
-            if(SpectrumBands.isPlausibleSampleRate(fromVisualizer))return fromVisualizer;
+            int raw=v.getSamplingRate();
+            int fromVisualizer=SpectrumBands.normalizeSampleRate(raw);
+            if(SpectrumBands.isPlausibleSampleRate(fromVisualizer)){
+                // The head unit ROM reports millihertz, a stock device hertz.
+                if(raw!=fromVisualizer)UniLog.i(LogTags.SPECTRUM,"采样率单位不是赫兹","raw",raw,"rawUnit","millihertz","hz",fromVisualizer,"tag",TAG);
+                return fromVisualizer;
+            }
             int fromManager=SpectrumBands.normalizeSampleRate(outputSampleRate());
-            if(SpectrumBands.isPlausibleSampleRate(fromManager))return fromManager;
+            if(SpectrumBands.isPlausibleSampleRate(fromManager)){
+                UniLog.w(LogTags.SPECTRUM,"Visualizer 采样率不可用，改用音频输出采样率","raw",raw,"hz",fromManager,"tag",TAG);
+                return fromManager;
+            }
+            UniLog.w(LogTags.SPECTRUM,"采样率读不出来，使用默认值","raw",raw,"hz",SpectrumBands.DEFAULT_SAMPLE_RATE,"tag",TAG);
             return SpectrumBands.DEFAULT_SAMPLE_RATE;
         }
 
@@ -289,31 +381,64 @@ public final class SpectrumBridge {
          * thread"} when it is called from a worker. Stock AOSP expects the
          * opposite, but the head unit is what counts here.
          *
-         * <p>The work per frame is tiny (one native read of a kilobyte plus
-         * 24 band sums), so the main thread can afford it at ten frames a
-         * second. Doing it on one thread also removes the race between the
-         * poll and the release of the handle.
+         * <p>The work per frame is one native read of a kilobyte plus 24 band
+         * sums over a cached table, so the main thread can afford it at twenty
+         * frames a second. Doing it on one thread also removes the race between
+         * the poll and the release of the handle.
          */
         void schedulePoll(int epoch){
-            poll=()->capture(epoch);main.postDelayed(poll,50);
+            poll=()->capture(epoch);main.postDelayed(poll,POLL_MS);
         }
 
         void capture(int epoch){
             if(!running||epoch!=generation||visualizer==null)return;
+            if(android.os.SystemClock.uptimeMillis()<touchActiveUntilMs){
+                main.postDelayed(poll,POLL_MS);
+                return;
+            }
             try{
                 if(visualizer.getFft(fft)!=Visualizer.SUCCESS)throw new IllegalStateException("fft-unavailable");
-                double[] values=SpectrumBands.decode(fft,sampleRate);
+                // 复用同一块缓冲区：20 Hz 的采集不该每秒堆出 20 个 double[]。
+                SpectrumBands.decodeInto(fft,sampleRate,values);
                 for(int i=0;i<values.length;i++){values[i]=Math.max(values[i],previous[i]*.70);previous[i]=values[i];}
                 peakLevel=0;for(double value:values)peakLevel=Math.max(peakLevel,value);
                 frames++;
-                if(peakLevel>.02){signalFrames++;signalSeen=true;}
+                if(peakLevel>.02){signalFrames++;if(!signalSeen)onSignalSeen();signalSeen=true;quietFrames=0;}
+                else if(quietFrames<QUIET_FRAMES)quietFrames++;
                 sequence++;
                 // 静音的帧也要推：不然界面分不清「在采但没声音」和「没在采」，
-                // 而且灯也不会按快起慢落慢慢暗下去。
-                publish(values);
+                // 而且灯也不会按快起慢落慢慢暗下去。电平没有可察觉变化时只保留
+                // 每半秒一次的保活包，剩下的帧不再跨通道、不再通知界面重画。
+                if(levelsChanged())
+                    publish(levelsSnapshot());
+                else if(System.currentTimeMillis()-lastPublishAt>=PUBLISH_KEEPALIVE_MS)
+                    publish(levelsSnapshot());
                 maybeSwitchToSession(epoch);
-                main.postDelayed(poll,50);
+                main.postDelayed(poll,quietFrames>=QUIET_FRAMES?QUIET_POLL_MS:POLL_MS);
             }catch(RuntimeException error){fail(epoch,error);}
+        }
+
+        /** 这一帧和上一包之间有没有能被眼睛看出来的变化。 */
+        boolean levelsChanged(){
+            for(int i=0;i<values.length;i++)
+                if(Math.abs(values[i]-lastPublished[i])>PUBLISH_EPSILON)return true;
+            return false;
+        }
+
+        /** 记下这一包的电平；返回给 publish() 的快照（publish 会同步拷进包）。 */
+        double[] levelsSnapshot(){
+            System.arraycopy(values,0,lastPublished,0,values.length);
+            lastPublishAt=System.currentTimeMillis();
+            return values;
+        }
+
+        /**
+         * The first frame with a signal ends the "no signal" state. It is
+         * logged once per capture cycle: the capture itself runs at frame
+         * rate and UniLog writes to a file.
+         */
+        void onSignalSeen(){
+            UniLog.i(LogTags.SPECTRUM,"频谱已采到信号","peakLevel",peakLevel,"captureSize",captureSize,"sampleRateHz",sampleRate,"source",source,"tag",TAG);
         }
 
         /**
@@ -333,6 +458,8 @@ public final class SpectrumBridge {
             failed=true;running=false;signalSeen=false;peakLevel=0;
             reason=isPermissionError(error)?"permission-required":"unavailable";
             detail=message(error);
+            UniLog.w(LogTags.SPECTRUM,"频谱采集失败","reason",reason,"detail",detail,"error",error.getClass().getSimpleName(),"source",source,"tag",TAG);
+            UniLog.fail(LogTags.SPECTRUM,"spectrum/capture","reason",reason,"detail",detail,"error",error.getClass().getSimpleName(),"tag",TAG);
             main.post(()->{if(epoch==generation){publish(new double[SpectrumBands.COUNT]);scheduleRetry(epoch);}});
         }
 
@@ -352,6 +479,7 @@ public final class SpectrumBridge {
          * whole process down — the capture is already broken at that point.
          */
         void releaseVisualizer(){
+            if(delayedRelease!=null){main.removeCallbacks(delayedRelease);delayedRelease=null;}
             if(poll!=null)main.removeCallbacks(poll);poll=null;
             if(visualizer!=null){
                 try{visualizer.setEnabled(false);}catch(Throwable ignored){}
@@ -378,7 +506,7 @@ public final class SpectrumBridge {
                         main.post(()->onPlaybackSession(session));
                     }
                 },main);
-            }catch(Throwable error){Log.w(TAG,"注册播放配置监听失败（不影响输出混音主路径）",error);}
+            }catch(Throwable error){UniLog.w(LogTags.SPECTRUM,"注册播放配置监听失败（不影响输出混音主路径）",error,"tag",TAG);}
         }
 
         void onPlaybackSession(int id){
@@ -419,7 +547,7 @@ public final class SpectrumBridge {
                 Object value=method.invoke(config);
                 return value instanceof Integer?((Integer)value).intValue():0;
             }catch(Throwable error){
-                if(!sessionWarned){sessionWarned=true;Log.w(TAG,"取 audioSessionId 失败（隐藏 API 没放开？）",error);}
+                if(!sessionWarned){sessionWarned=true;UniLog.w(LogTags.SPECTRUM,"取 audioSessionId 失败（隐藏 API 没放开？）",error,"tag",TAG);}
                 return 0;
             }
         }

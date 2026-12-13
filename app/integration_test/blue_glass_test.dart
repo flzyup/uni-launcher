@@ -147,6 +147,8 @@ void main() {
                 .byKey(const ValueKey('navigation-source'))
                 .evaluate()
                 .isNotEmpty);
+    await t.tap(find.byKey(const ValueKey('tab-appearance')));
+    await settle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('global-dock')), 300,
         scrollable: find.byType(Scrollable).first);
     await settle();

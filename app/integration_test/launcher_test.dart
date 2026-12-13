@@ -100,8 +100,8 @@ void main() {
                         14.9333)
                     .abs() <
                 .03);
-    verify('Settings previews the actual desktop renderer',
-        find.byType(DesktopPreview).evaluate().length == 1);
+    verify('Settings renders theme sub-switch without desktop preview pane',
+        find.byType(AppearanceSettings).evaluate().length == 1);
     await binding.takeScreenshot('flutter-settings-dark');
     c.tab('motion');
     await settle();
@@ -221,13 +221,6 @@ void main() {
             (c.native.value['media'] as Map)['lyricsSource'] == 'demo');
     await binding.takeScreenshot('flutter-music');
     await tester.tap(find.byTooltip('关闭音乐详情'));
-    await settle();
-    await tester.tap(find.byKey(const ValueKey('uni-menu')));
-    await settle();
-    await tester.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
-    await settle();
-    await binding.takeScreenshot('flutter-vehicle');
-    await tester.tap(find.byTooltip('关闭车辆信息'));
     await settle();
     await tester.tap(find.byKey(const ValueKey('camera')));
     await settle();
@@ -419,6 +412,8 @@ void main() {
     c.tab('system');
     await settle();
     await binding.takeScreenshot('flutter-integration-settings');
+    c.tab('appearance');
+    await settle();
     await tester.scrollUntilVisible(
         find.byKey(const ValueKey('system-navigation-hidden')), 300,
         scrollable: find.byType(Scrollable).first);

@@ -9,6 +9,7 @@ import 'package:uni_launcher/screens/global_panel_app.dart';
 import 'package:uni_launcher/widgets/scene_background.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
+import 'package:uni_launcher/theme/contrast.dart';
 import 'package:uni_launcher/theme/technical_frame.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/bottom_dock.dart';
@@ -64,7 +65,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('global dock extends wallpaper and adapts only climate width',
+  testWidgets('global dock extends wallpaper and shares leftover dock width',
       (t) async {
     t.view.physicalSize = const Size(1920, 1080);
     t.view.devicePixelRatio = 1;
@@ -78,7 +79,8 @@ void main() {
       t.view.resetDevicePixelRatio();
     });
     controller.setAppearance(
-        controller.appearance.copyWith(wallpaper: 'coastal'),
+        controller.appearance
+            .copyWith(wallpaper: 'coastal', dockMusicVisual: true),
         save: false);
     await t.pumpWidget(GlobalDockApp(controller: controller));
     await t.pumpAndSettle();
@@ -102,9 +104,11 @@ void main() {
     final music = t.getRect(find.byKey(const ValueKey('dock-music-frame'))),
         climate = t.getRect(find.byKey(const ValueKey('dock-climate-frame'))),
         uni = t.getRect(find.byKey(const ValueKey('uni-menu')));
-    expect(music.width, closeTo(722.051, .1));
+    // 保证媒体区域有足够宽度，并在窗口变窄时吸收宽度变化。
+    expect(music.width, greaterThan(500));
     await t.pumpWidget(dockAt(1420));
-    await t.pumpAndSettle();
+    // 媒体区收窄后歌名进入跑马灯滚动（持续动画），不能用 pumpAndSettle。
+    await t.pump(const Duration(milliseconds: 300));
     final narrowMusic =
             t.getRect(find.byKey(const ValueKey('dock-music-frame'))),
         narrowClimate =
@@ -112,7 +116,9 @@ void main() {
         narrowUni = t.getRect(find.byKey(const ValueKey('uni-menu')));
     expect(narrowMusic.width, lessThan(music.width));
     expect(narrowUni.width, closeTo(uni.width, .1));
-    expect(climate.width - narrowClimate.width, closeTo(69.231, .1));
+    // 快捷应用少时，多出来的宽度由空调栏和音乐栏一起用掉；窗口变窄时两边一起收回。
+    expect(narrowClimate.width, lessThan(climate.width));
+    expect(narrowClimate.width, greaterThan(Design.px(644) - 1));
 
     await t.pumpWidget(dockAt(1600));
     await t.pumpAndSettle();
@@ -121,22 +127,52 @@ void main() {
         save: false);
     await t.pumpWidget(dockAt(1600));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('dock-music-visual-pages')), findsNothing);
-    final compactMusic =
-        t.getRect(find.byKey(const ValueKey('dock-music-frame')));
+    expect(find.byKey(const ValueKey('dock-music-spectrum')), findsNothing);
     final expandedClimate =
         t.getRect(find.byKey(const ValueKey('dock-climate-frame')));
-    expect(compactMusic.width, lessThan(music.width));
-    expect(expandedClimate.width, greaterThan(climate.width));
+    // 频谱开关只影响音乐栏内部，两栏外宽按剩余空间分配，不随频谱开关变化。
+    expect(expandedClimate.width, closeTo(climate.width, .1));
     expect(Appearance.fromJson(controller.appearance.toJson()).dockMusicVisual,
         isFalse);
     expect(t.takeException(), isNull);
   });
 
-  test('new defaults use square blue glass; old preferences and styles survive',
+  test('new defaults use rounded liquid glass and dark 30s wallpaper carousel; old preferences survive',
       () {
-    expect(const Appearance().themeStyle, 'blueGlass');
-    expect(const Appearance().radius, 0);
+    const fresh = Appearance();
+    expect(fresh.themeStyle, 'blueGlass');
+    expect(fresh.glass, isTrue);
+    expect(fresh.radius, 24);
+    expect(fresh.dockLayout, 'floating');
+    expect(fresh.wallpaper, 'live_starrails');
+    expect(fresh.nightWallpaper, 'live_starrails');
+    expect(fresh.defaultHomePage, 'minusOne');
+    expect(Appearance.defaultWallpaperForTheme('blueGlass'), 'live_starrails');
+    expect(Appearance.defaultWallpaperForTheme('nocturne'), 'live_horizon');
+    expect(Appearance.defaultWallpaperForTheme('classic'), 'live_velvet');
+    final nocturne = fresh.withThemeStyle('nocturne');
+    expect(nocturne.wallpaper, 'live_horizon');
+    expect(nocturne.nightWallpaper, 'live_horizon');
+    expect(nocturne.carouselWallpapers.first, 'live_horizon');
+    expect(nocturne.carouselWallpapers.skip(1),
+        fresh.carouselWallpapers.skip(1));
+    final classic = nocturne.withThemeStyle('classic');
+    expect(classic.wallpaper, 'live_velvet');
+    expect(classic.carouselWallpapers.first, 'live_velvet');
+    final custom = const Appearance(
+            wallpaper: 'coastal',
+            nightWallpaper: 'neon',
+            carouselWallpapers: ['coastal'])
+        .withThemeStyle('nocturne');
+    expect(custom.themeStyle, 'nocturne');
+    expect(custom.wallpaper, 'coastal');
+    expect(custom.nightWallpaper, 'neon');
+    expect(custom.carouselWallpapers, ['coastal']);
+    expect(classic.withThemeStyle('blueGlass').wallpaper, 'live_starrails');
+    expect(fresh.wallpaperTransition, 'zoom');
+    expect(fresh.wallpaperCarousel, isTrue);
+    expect(fresh.effectiveCarouselSeconds, 30);
+    expect(fresh.carouselWallpapers, Appearance.defaultDarkWallpapers);
     expect(Appearance.fromJson({}).themeStyle, 'classic');
     expect(
         Appearance.fromJson({'themeStyle': 'unknown'}).themeStyle, 'classic');
@@ -174,8 +210,8 @@ void main() {
       final contrast =
           (fg > bg ? (fg + .05) / (bg + .05) : (bg + .05) / (fg + .05));
       expect(contrast, greaterThan(7));
-      expect(style.controlRadius, Design.px(16));
-      expect(style.liveBlur, false);
+      expect(style.controlRadius, closeTo(style.radius * .64, .01));
+      expect(style.liveBlur, true);
       expect(style.background,
           dark ? const Color(0xFF07111F) : const Color(0xFFE8EEF5));
     }
@@ -258,10 +294,20 @@ void main() {
     expect(restored.appearance.themeStyle, 'blueGlass');
     expect(jsonEncode(restored.cards.map((c) => c.toJson()).toList()), layout);
     restored.dispose();
+    await t.tap(find.byKey(const ValueKey('theme-style-nocturne')));
+    await t.pumpAndSettle();
+    expect(c.appearance.themeStyle, 'nocturne');
+    expect(c.appearance.wallpaper, 'live_horizon');
+    await t.tap(find.byKey(const ValueKey('theme-style-classic')));
+    await t.pumpAndSettle();
+    expect(c.appearance.wallpaper, 'live_velvet');
+    await t.tap(find.byKey(const ValueKey('theme-style-blueGlass')));
+    await t.pumpAndSettle();
+    expect(c.appearance.wallpaper, 'live_starrails');
     expect(t.takeException(), null);
   });
 
-  testWidgets('dark light radius and static glass fit home, settings and modal',
+  testWidgets('dark light radius and live glass fit home, settings and modal',
       (t) async {
     final (c, _) = await launch(t);
     for (final mode in ['dark', 'light']) {
@@ -279,7 +325,7 @@ void main() {
         expect(dock.height, 96);
         await t.tap(find.byKey(const ValueKey('climate')));
         await t.pumpAndSettle();
-        expect(find.byType(BackdropFilter), findsNothing);
+        expect(find.byType(BackdropFilter), findsWidgets);
         expect(t.takeException(), null);
         await t.tap(find.byTooltip('关闭空调'));
         await t.pumpAndSettle();
@@ -288,19 +334,17 @@ void main() {
         final option = find.byKey(ValueKey('mode-$mode'));
         final material = t.widget<Material>(
             find.descendant(of: option, matching: find.byType(Material)).first);
-        expect(material.shape, isA<TechnicalFrameBorder>());
-        final frame = material.shape! as TechnicalFrameBorder;
-        expect(frame.radius, Design.px(radius * .5).clamp(0, Design.px(16)));
-        expect(frame.cornerColor, SurfaceStyle.of(t.element(option)).accent);
-        expect(find.byType(BackdropFilter), findsNothing);
+        expect(material.shape, isA<RoundedRectangleBorder>());
+        final frame = material.shape! as RoundedRectangleBorder;
+        expect(frame.borderRadius.resolve(TextDirection.ltr).topLeft.x,
+            SurfaceStyle.of(t.element(option)).controlRadius);
+        expect(find.byType(BackdropFilter), findsWidgets);
         expect(t.takeException(), null);
       }
     }
   });
 
-  testWidgets(
-      'every settings selection shares weak outline and short arc geometry',
-      (t) async {
+  testWidgets('settings selections share rounded glass geometry', (t) async {
     final (c, _) = await launch(t);
     c.setAppearance(c.appearance.copyWith(
         themeStyle: 'blueGlass', mode: 'dark', palette: 'blue', radius: 40));
@@ -313,27 +357,19 @@ void main() {
       final material = t.widget<Material>(descendants.evaluate().isNotEmpty
           ? descendants.first
           : find.ancestor(of: option, matching: find.byType(Material)).first);
-      final frame = material.shape! as TechnicalFrameBorder;
-      final s = SurfaceStyle.of(t.element(option));
-      expect(frame.cornerColor, s.accent, reason: key);
-      expect(frame.side.color, s.controlSide(true).color, reason: key);
-      expect(frame.side.color, isNot(s.accent),
-          reason:
-              'continuous outline must stay weaker than corner marks: $key');
-      for (final path
-          in frame.cornerPaths(const Rect.fromLTWH(0, 0, 150, 80))) {
-        expect(path.computeMetrics().single.length,
-            lessThanOrEqualTo(frame.cornerLength + .1),
-            reason: key);
-      }
+      final frame = material.shape! as RoundedRectangleBorder;
+      final style = SurfaceStyle.of(t.element(option));
+      expect(frame.borderRadius.resolve(TextDirection.ltr).topLeft.x,
+          closeTo(style.controlRadius, .01),
+          reason: key);
     }
 
     for (final key in ['theme-style-blueGlass', 'mode-dark', 'palette-blue'])
       inspect(key);
-    final wallpaper = find.byKey(const ValueKey('wallpaper-gradient'));
+    final wallpaper = find.byKey(const ValueKey('wallpaper-setting-entry'));
     await t.ensureVisible(wallpaper);
     await t.pumpAndSettle();
-    inspect('wallpaper-gradient');
+    inspect('wallpaper-setting-entry');
     c.tab('motion');
     await t.pumpAndSettle();
     inspect('transition-slide');
@@ -346,9 +382,48 @@ void main() {
     final selected = style.selectionStyle(true);
     expect(selected.foregroundColor?.resolve({}), style.accent);
     expect(selected.backgroundColor?.resolve({}),
-        style.accent.withValues(alpha: .11));
-    expect(
-        selected.side?.resolve({})?.color, style.accent.withValues(alpha: .55));
+        style.accent.withValues(alpha: .14));
+    expect(selected.side?.resolve({})?.color, style.controlSide(true).color);
+  });
+
+  test('a solid selected pill keeps its label readable', () {
+    final classic =
+        SurfaceStyle.from(const Appearance(themeStyle: 'classic'), false);
+    // 经典主题选中态是实心主题色底：字色一旦也用 accent，就是主题色压主题色，
+    // 侧边栏选中的那一项只剩图标、字整个消失。
+    expect(classic.technicalFrame, false);
+    expect(classic.selectedText, classic.accentText);
+    expect(classic.selectedText, isNot(classic.accent));
+    expect(classic.selectionStyle(true).foregroundColor?.resolve({}),
+        classic.selectedText);
+    expect(classic.selectionStyle(true).backgroundColor?.resolve({}),
+        classic.accent);
+    // 暗夜与科技框不铺实底，accent 才是对的那个字色。
+    final nocturne = SurfaceStyle.from(
+        const Appearance(themeStyle: 'nocturne', palette: 'mint'), true);
+    expect(nocturne.selectedText, nocturne.accent);
+    final glass =
+        SurfaceStyle.from(const Appearance(themeStyle: 'blueGlass'), false);
+    expect(glass.liquidGlass, true);
+    expect(contrastRatio(glass.selectedText, glass.selectionBase),
+        greaterThanOrEqualTo(4.5));
+  });
+
+  testWidgets('the selected settings tab label is not painted in the fill',
+      (t) async {
+    final (c, _) = await launch(t);
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic'));
+    c.openSettings();
+    await t.pumpAndSettle();
+    Finder tab(String id) => find.byKey(ValueKey('tab-$id'));
+    final style = SurfaceStyle.of(t.element(tab('appearance')));
+    Text labelIn(String id) => t.widget<Text>(
+        find.descendant(of: tab(id), matching: find.byType(Text)));
+    // 选中页签和未选中页签各查一个：前者必须是实心底上的字色，后者是正文色。
+    expect(style.technicalFrame, false);
+    expect(labelIn('appearance').style?.color, style.selectedText);
+    expect(labelIn('appearance').style?.color, isNot(style.accent));
+    expect(labelIn('dock').style?.color, style.text);
   });
 
   testWidgets(
@@ -393,10 +468,12 @@ void main() {
     await t.pumpAndSettle();
     final tabIds = [
       'appearance',
-      'dock',
-      'connections',
       'motion',
       'ambient',
+      'cluster',
+      'memory',
+      'cleaner',
+      'dock',
       'system',
       'about'
     ];
@@ -409,24 +486,21 @@ void main() {
     }
     expect(t.getRect(find.byKey(const ValueKey('tab-appearance'))).left,
         lessThan(Design.px(260)));
-    expect(find.byKey(const ValueKey('dock-layout-floating')), findsNothing);
-
-    await t.tap(find.byKey(const ValueKey('tab-dock')));
-    await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock-layout-floating')), findsOneWidget);
     expect(find.byKey(const ValueKey('dock-size-large')), findsOneWidget);
     expect(
         find.byKey(const ValueKey('dock-music-visual-switch')), findsOneWidget);
     expect(find.byKey(const ValueKey('global-dock')), findsOneWidget);
-    expect(find.byKey(const ValueKey('media-source')), findsNothing);
+    expect(find.byKey(const ValueKey('system-navigation-hidden')), findsOneWidget);
     await t.ensureVisible(find.byKey(const ValueKey('global-dock')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('global-dock')));
     await t.pumpAndSettle();
     expect(g.commands, contains(containsPair('action', 'global-dock')));
 
-    await t.tap(find.byKey(const ValueKey('tab-connections')));
+    await t.tap(find.byKey(const ValueKey('tab-dock')));
     await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dock-layout-floating')), findsNothing);
     expect(find.byKey(const ValueKey('media-source')), findsOneWidget);
     expect(find.byKey(const ValueKey('navigation-source')), findsOneWidget);
     expect(find.byKey(const ValueKey('global-dock')), findsNothing);
@@ -441,7 +515,7 @@ void main() {
         find.byKey(const ValueKey('refresh-system-settings')), 260,
         scrollable: find.byType(Scrollable).first);
     await t.pumpAndSettle();
-    expect(find.text('原车系统设置&安卓设置'), findsOneWidget);
+    expect(find.text('原车系统 / 安卓设置'), findsOneWidget);
 
     await t.tap(find.byKey(const ValueKey('tab-motion')));
     await t.pumpAndSettle();
@@ -449,6 +523,8 @@ void main() {
     expect(find.byKey(const ValueKey('spectrum-style-bars')), findsOneWidget);
     expect(
         find.byKey(const ValueKey('dock-music-visual-switch')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('dock-music-progress-switch')), findsNothing);
     expect(t.takeException(), null);
   });
   testWidgets(
@@ -473,15 +549,15 @@ void main() {
     await t.pumpAndSettle();
     final style =
         SurfaceStyle.of(t.element(find.byKey(const ValueKey('bottom-dock'))));
-    expect(style.technicalFrame, true);
+    expect(style.liquidGlass, true);
     expect(style.dark, isFalse);
     expect(t.getRect(find.byKey(const ValueKey('bottom-dock'))),
         const Rect.fromLTWH(0, 0, 1920, 96));
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byType(BackdropFilter), findsWidgets);
     await t.pumpWidget(const SizedBox.shrink());
     dock.dispose();
     g.state['hostMode'] = 'global-panel';
-    g.state['globalDock'] = {'panel': 'media', 'panelRevision': 1};
+    g.state['globalDock'] = {'panel': 'climate', 'panelRevision': 1};
     final panel = LauncherController(g);
     await panel.initialize();
     panel.setAppearance(appearance);
@@ -490,8 +566,13 @@ void main() {
     await t.pumpAndSettle();
     expect(
         SurfaceStyle.of(t.element(find.byType(Scaffold).first)).dark, isFalse);
-    expect(find.byTooltip('关闭音乐详情'), findsOneWidget);
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byTooltip('关闭空调'), findsOneWidget);
+    // 实时玻璃默认降级，不挂正在采样的模糊层。
+    expect(
+        t
+            .widgetList<BackdropFilter>(find.byType(BackdropFilter))
+            .where((filter) => filter.enabled),
+        isEmpty);
     expect(t.takeException(), null);
     await t.pumpWidget(const SizedBox.shrink());
     await g.dispose();

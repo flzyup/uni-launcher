@@ -43,8 +43,8 @@ void main() {
 
       final home =
           tester.widget<IconAction>(find.byKey(const ValueKey('home')));
-      expect(home.size, Design.px(72));
-      expect(home.iconSize, moreOrLessEquals(Design.px(29 * scale)));
+      expect(home.size, Design.px(56));
+      expect(home.iconSize, moreOrLessEquals(Design.px(36 * scale)));
 
       final title = tester.widget<Text>(find
           .descendant(
@@ -53,7 +53,7 @@ void main() {
           .first);
       expect(
         title.style?.fontSize,
-        moreOrLessEquals(Design.px(23 * scale)),
+        moreOrLessEquals(Design.px(17 * scale)),
       );
       expect(tester.takeException(), isNull);
     }

@@ -56,7 +56,7 @@ void main() {
     expect(label('charging'), '待同步');
     field(native, 'driveMode')['value'] = 'UNKNOWN';
     expect(label('driveMode'), '待同步');
-    field(native, 'driveMode')['updatedAtMs'] = vehicleGalleryNow - 6000;
+    field(native, 'driveMode')['updatedAtMs'] = vehicleGalleryNow + 2000;
     expect(label('driveMode'), '等待更新');
     field(native, 'energyFlow')['updatedAtMs'] = 'bad';
     expect(label('energyFlow'), '待同步');
@@ -89,13 +89,13 @@ void main() {
     expect(defaultCards().map((c) => c.type), [
       'nav',
       'music',
-      'trafficLight',
       'body',
       'battery',
       'clockWeather',
       'shortcuts',
       'vehicle',
       'air'
+      // 第一屏去掉红绿灯、音乐卡 4×6 撑满右侧；页 3（时钟 / 天气 / 日历）不再预置
     ]);
     for (final type in ['battery', 'air', 'vehicle']) {
       final spec = specFor(type);
@@ -130,15 +130,33 @@ void main() {
     expect(reading(native, 'range').unit, 'km');
     field(native, 'speed')['unit'] = 'mph';
     expect(reading(native, 'speed').unit, 'mph');
+    // Scheme B: vehicle speed km/h cluster offset, zero deadband and integer rounding
+    field(native, 'speed').addAll({'value': 0.0, 'unit': 'km/h'});
+    expect(reading(native, 'speed').display, '0');
+    field(native, 'speed')['value'] = 0.4;
+    expect(reading(native, 'speed').display, '0');
+    field(native, 'speed')['value'] = 1.2;
+    expect(reading(native, 'speed').display, '2');
+    field(native, 'speed')['value'] = 10.0;
+    expect(reading(native, 'speed').display, '12');
+    field(native, 'speed')['value'] = 38.1;
+    expect(reading(native, 'speed').display, '40');
+    field(native, 'speed')['value'] = 58.2;
+    expect(reading(native, 'speed').display, '60');
+    field(native, 'speed')['value'] = 117.8;
+    expect(reading(native, 'speed').display, '120');
   });
 
   test(
-      'freshness is per field with the existing five second and clock tolerance',
+      'freshness retains live readings while connected and respects clock skew and disconnects',
       () {
     final native = vehicleGalleryFixture();
     field(native, 'batteryPercent')['updatedAtMs'] = vehicleGalleryNow - 5000;
     expect(reading(native, 'batteryPercent').available, isTrue);
     expect(reading(native, 'batteryPercent', now: vehicleGalleryNow + 1).state,
+        VehicleReadingState.live);
+    field(native, 'batteryPercent')['stale'] = true;
+    expect(reading(native, 'batteryPercent').state,
         VehicleReadingState.stale);
     expect(reading(native, 'pm25').available, isTrue);
     field(native, 'speed')['updatedAtMs'] = vehicleGalleryNow + 1000;
@@ -196,22 +214,24 @@ void main() {
     expect(reading(native, 'pm25').display, '12');
   });
 
-  testWidgets('battery 0 95 100 and fractional levels occupy exact track width',
-      (t) async {
+  testWidgets('battery ring shows the level and the mode rows', (t) async {
     for (final value in [0.0, 95.0, 100.0, 95.5]) {
       final native = vehicleGalleryFixture();
       field(native, 'batteryPercent')['value'] = value;
       await t.pumpWidget(
           surface(BatteryCard(native: native, nowMs: () => vehicleGalleryNow)));
       await t.pumpAndSettle();
-      final track =
-          t.getSize(find.byKey(const ValueKey('battery-track'))).width;
-      final fill = t.getSize(find.byKey(const ValueKey('battery-fill'))).width;
-      expect(fill, closeTo(track * value / 100, .001));
+      // 稿子 f2 用 198 环形表表示 SOC，条形条已经去掉。
+      final ring = t.widget<CardRing>(find.byType(CardRing));
+      expect(ring.fraction, closeTo(value / 100, .001));
+      // 稿子 f2 的右列只有四段：综合续航 / 能量流 + 电力驱动 / 驾驶模式 / 总里程。
+      // 「外接充电」稿子里没有，已经删掉（有测试盯着别再长回来）。
+      expect(find.text('综合续航'), findsOneWidget);
       expect(find.text('驾驶模式'), findsOneWidget);
       expect(find.text('混动'), findsOneWidget);
       expect(find.text('电力驱动'), findsOneWidget);
-      expect(find.text('外接充电'), findsOneWidget);
+      expect(find.text('总里程'), findsOneWidget);
+      expect(find.text('外接充电'), findsNothing);
       expect(find.text('待同步'), findsNothing);
       expect(find.text('已同步'), findsNothing);
       expect(find.textContaining('充电中'), findsNothing);
@@ -222,12 +242,12 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('vehicle-value-batteryPercent')),
         findsOneWidget);
-    expect(t.getSize(find.byKey(const ValueKey('battery-fill'))).width, 0);
+    expect(t.widget<CardRing>(find.byType(CardRing)).fraction, 0);
     await t.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets(
-      'readings expire without a new event and recover on a fresh snapshot',
+      'readings remain steady across idle ticks and disconnect on signal loss',
       (t) async {
     var now = vehicleGalleryNow;
     final native = vehicleGalleryFixture();
@@ -240,15 +260,47 @@ void main() {
     await t.pump(const Duration(milliseconds: 101));
     expect(
         t.widget<Text>(find.byKey(const ValueKey('vehicle-value-pm25'))).data,
-        '—');
+        '12');
     expect(find.text('等待更新'), findsNothing);
     expect(find.text('28'), findsOneWidget);
+    native['vehicle']['connected'] = false;
+    await t.pumpWidget(surface(AirQualityCard(native: native, nowMs: () => now)));
+    await t.pumpAndSettle();
+    expect(
+        t.widget<Text>(find.byKey(const ValueKey('vehicle-value-pm25'))).data,
+        '—');
     final next = vehicleGalleryFixture();
     field(next, 'pm25').addAll({'value': 7, 'updatedAtMs': now});
     await t.pumpWidget(surface(AirQualityCard(native: next, nowMs: () => now)));
     await t.pumpAndSettle();
     expect(find.text('7'), findsOneWidget);
     expect(find.text('等待更新'), findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('two-row ring cards keep a readout beside the ring', (t) async {
+    final native = vehicleGalleryFixture();
+    // 2 行高（compact）：右列以前整块不画，只剩左边一个环。
+    await t.pumpWidget(surface(
+        BatteryCard(native: native, nowMs: () => vehicleGalleryNow),
+        size: const Size(480, 220)));
+    await t.pumpAndSettle();
+    expect(find.text('综合续航'), findsOneWidget);
+    expect(find.text('426'), findsOneWidget);
+    expect(find.text('总里程'), findsOneWidget);
+    // 明细行仍然只在 3 行档出现，别把 2 行卡塞满。
+    expect(find.text('驾驶模式'), findsNothing);
+
+    await t.pumpWidget(surface(
+        AirQualityCard(native: native, nowMs: () => vehicleGalleryNow),
+        size: const Size(480, 220)));
+    await t.pumpAndSettle();
+    expect(
+        t.widget<Text>(find.byKey(const ValueKey('vehicle-value-pm25'))).data,
+        '12');
+    expect(find.text('净化'), findsOneWidget);
+    expect(find.text('温度'), findsNothing);
+    expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox.shrink());
   });
 
@@ -400,7 +452,7 @@ void main() {
     await t.pumpWidget(VehicleCardGallery(
         fontFamily: output.isEmpty ? null : 'VehicleGalleryReview'));
     await t.runAsync(() => precacheImage(
-        const AssetImage('assets/art/lynk-05-top-line.png'),
+        const AssetImage('assets/art/lynk-05-top-line.webp'),
         t.element(find.byType(VehicleCardGallery))));
     await t.pumpAndSettle();
     for (final (appearance, state, suffix) in cases) {
@@ -473,9 +525,9 @@ void main() {
     await t.pump();
     expect(find.byType(FuelCard), findsOneWidget);
     expect(find.text('78.5'), findsOneWidget);
-    expect(find.text('42.4 L'), findsOneWidget);
+    expect(find.text('42.4'), findsOneWidget);
     expect(find.text('54 L'), findsOneWidget);
-    expect(find.text('480 km'), findsOneWidget);
+    expect(find.text('480'), findsOneWidget);
 
     final nativeRangeOnly = {
       'vehicle': {

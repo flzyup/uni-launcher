@@ -52,12 +52,15 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
   bool desiredVisible = false;
   bool? sentVisible;
   bool scheduled = false, syncing = false;
+  bool _hasRenderedFrame = false;
   Size? desiredSize, sentSize;
   double? sentScale;
   Map<String, dynamic> status = {};
   final Map<int, Offset> pointers = {};
   final Map<int, int> pointerIds = {};
   Future<void> cleanup = Future<void>.value();
+  /// 上一次见到的窗口 epoch（见 [LauncherController.hostEpoch]）。
+  int _hostEpoch = -1;
   String get package => '${widget.navigation['package'] ?? ''}';
 
   /// 设置「嵌入地图缩放」关闭时按 1:1 渲染，开启时用 [mapTextureScale] 降分辨率。
@@ -75,6 +78,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
     channel?.setMethodCallHandler(null);
     channel = null;
     nativeId = textureId = null;
+    _hasRenderedFrame = false;
     sentVisible = null;
     sentSize = null;
     sentScale = null;
@@ -84,6 +88,20 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
           .then((_) => host.invokeMethod<void>('dispose', id))
           .catchError((Object _) {});
     }
+  }
+
+  /// 丢掉本地的原生句柄：窗口重建之后它们已经不存在了，这里不向原生发任何
+  /// 消息（旧宿主连同一个窗口一起关掉了），下一帧按新宿主重新 create。
+  void _forgetNative() {
+    generation++;
+    channel?.setMethodCallHandler(null);
+    channel = null;
+    nativeId = textureId = null;
+    _hasRenderedFrame = false;
+    sentVisible = sentSize = sentScale = null;
+    status = {};
+    pointers.clear();
+    pointerIds.clear();
   }
 
   @override
@@ -207,10 +225,20 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
 
   void updateStatus(Map<String, dynamic> value) {
     final nextTexture = value['textureId'];
+    final nextPhase = value['phase'];
+    final nextReady = value['ready'] == true;
+    final surfaceBlank = value['surfaceBlank'] == true;
+    final nextRendered = (nextPhase == 'failed' ||
+            nextPhase == 'unavailable' ||
+            surfaceBlank)
+        ? false
+        : (_hasRenderedFrame || nextReady);
     if (mapEquals(status, value) &&
+        _hasRenderedFrame == nextRendered &&
         (nextTexture is! num || textureId == nextTexture.toInt())) return;
     setState(() {
       status = value;
+      _hasRenderedFrame = nextRendered;
       if (nextTexture is num) textureId = nextTexture.toInt();
     });
   }
@@ -301,10 +329,40 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
         onPointerUp: (e) => touch(e, size, 1),
         onPointerCancel: (e) => touch(e, size, 3),
         child: Stack(fit: StackFit.expand, children: [
+          ColoredBox(
+              key: const ValueKey('map-opaque-backdrop'),
+              color: SurfaceStyle.of(context).snapshotBase),
           if (textureId != null)
             Texture(
                 key: const ValueKey('map-live-texture'), textureId: textureId!),
-          if (status['ready'] != true)
+          if (status['ready'] != true && !_hasRenderedFrame)
+            Positioned.fill(
+                child: IgnorePointer(
+                    child: DecoratedBox(
+                        key: const ValueKey('map-loading-veil'),
+                        decoration: BoxDecoration(
+                            color: SurfaceStyle.of(context).snapshotBase),
+                        child: Center(
+                            child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                              UniIcon('nav',
+                                  size: Design.px(44),
+                                  color: SurfaceStyle.of(context).accent),
+                              SizedBox(height: Design.px(14)),
+                              Text(
+                                  status['reason']?.toString() ?? '正在载入实时地图',
+                                  style: TextStyle(
+                                      fontSize: Design.px(18),
+                                      color: SurfaceStyle.of(context).muted)),
+                              SizedBox(height: Design.px(14)),
+                              const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2)),
+                            ])))))
+          else if (status['ready'] != true)
             const Positioned(
                 right: 12,
                 top: 12,
@@ -321,6 +379,13 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context), c = widget.controller;
+    // 窗口重建、引擎被新窗口接管：实时地图归旧窗口所有，已经关掉了。这里只把
+    // 本地句柄作废，下面的 scheduleSync() 会照新的原生宿主重建一张。
+    final hostEpoch = c.hostEpoch;
+    if (_hostEpoch != hostEpoch) {
+      _hostEpoch = hostEpoch;
+      if (channel != null) _forgetNative();
+    }
     final displayName = c.appName(
         {'package': package, 'label': widget.navigation['label'] ?? '高德地图'});
     final allowed = EmbeddedContentPolicy.allowed(context);
@@ -370,7 +435,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                   onTap: () => c.command('launch-navigation')),
             ])),
       Expanded(
-          child: canEmbed && (!failed || textureId != null)
+          child: canEmbed && !failed
               ? LayoutBuilder(
                   builder: (context, constraints) => liveMap(constraints))
               : Center(
@@ -396,9 +461,18 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                               onPressed: () => c.command('launch-navigation'),
                               child: const Text('全屏打开导航')),
                         if (failed && allowed)
-                          TextButton(
-                              onPressed: () => setState(releaseNative),
-                              child: const Text('重新尝试嵌入')),
+                          Wrap(
+                              spacing: Design.px(12),
+                              alignment: WrapAlignment.center,
+                              children: [
+                                TextButton(
+                                    onPressed: () => setState(releaseNative),
+                                    child: const Text('重新尝试嵌入')),
+                                TextButton(
+                                    onPressed: () =>
+                                        showNavigationPicker(context, c),
+                                    child: const Text('切换导航应用')),
+                              ]),
                       ]))))
     ]);
   }

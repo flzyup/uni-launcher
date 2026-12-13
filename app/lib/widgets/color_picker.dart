@@ -32,7 +32,7 @@ String colorHex(Color color) =>
 Future<String?> showCustomColorPicker(
   BuildContext context, {
   required String title,
-  required String subtitle,
+  String? subtitle,
   required Color initial,
   List<Color> presets = const [],
 }) async {
@@ -148,11 +148,7 @@ class _ColorSwatch extends StatelessWidget {
               shape: BoxShape.circle,
               border: Border.all(
                   color: selected ? Colors.white : Colors.white24,
-                  width: selected ? Design.px(3) : Design.px(1))),
-          child: selected
-              ? const Center(
-                  child: Icon(Icons.check, color: Colors.white, size: 18))
-              : null));
+                  width: selected ? Design.px(3) : Design.px(1)))));
 }
 
 class _SaturationValueField extends StatelessWidget {

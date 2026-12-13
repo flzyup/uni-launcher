@@ -8,19 +8,20 @@ import 'package:uni_launcher/screens/global_dock_app.dart';
 import 'package:uni_launcher/screens/global_panel_app.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
-import 'package:uni_launcher/theme/technical_frame.dart';
 import 'package:uni_launcher/widgets/bottom_dock.dart';
 import 'package:uni_launcher/widgets/launcher_dialog.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/audio_spectrum.dart';
 import 'package:uni_launcher/widgets/card_content.dart';
+import 'package:uni_launcher/widgets/dock_nav_icons.dart';
 import 'package:uni_launcher/widgets/media_artwork.dart';
 import 'package:uni_launcher/widgets/integration_settings.dart';
 import 'package:uni_launcher/model/card_layout.dart';
 import 'package:uni_launcher/widgets/lyrics_view.dart';
+import 'package:uni_launcher/widgets/liquid_material.dart';
 import 'fake_gateway.dart';
 import 'package:uni_launcher/widgets/recent_tasks_panel.dart';
-import 'package:uni_launcher/widgets/uni_icon.dart';
+import 'package:uni_launcher/widgets/scene_background.dart';
 import 'package:uni_launcher/widgets/desktop.dart';
 import 'package:uni_launcher/widgets/editable_card.dart';
 
@@ -70,6 +71,102 @@ void main() {
     });
     return (c, g);
   }
+
+  testWidgets('inline dock follows global visibility after system mode changes',
+      (t) async {
+    final (c, g) = await setup(t);
+    g.state['globalDock'] = {
+      'enabled': true,
+      'running': true,
+      'visible': true,
+      'allowed': true
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    expect(find.byType(BottomDock), findsNothing);
+
+    // A mode/configuration change can temporarily hide the overlay and then
+    // restore it without any other controller-level setting changing.
+    g.state['dark'] = false;
+    g.state['globalDock'] = {
+      'enabled': true,
+      'running': false,
+      'visible': false,
+      'allowed': true
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.byType(BottomDock), findsOneWidget);
+
+    g.state['globalDock'] = {
+      'enabled': true,
+      'running': true,
+      'visible': true,
+      'allowed': true
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.byType(BottomDock), findsNothing);
+
+    g.state['globalDock'] = {
+      'enabled': false,
+      'running': false,
+      'visible': false,
+      'allowed': true
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.byType(BottomDock), findsOneWidget);
+  });
+
+  testWidgets('dock keeps climate space and fixed height across icon sizes',
+      (t) async {
+    final (c, g) = await setup(t, host: 'global-dock', global: true);
+    // The overlay engine receives only the physical 96px strip.
+    t.view.physicalSize = const Size(1920, 96);
+    g.state['demo'] = true;
+    g.state['climate'] = {
+      'left': 22.5,
+      'right': 31.0,
+      'fan': 7,
+      'blowing': 'auto'
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpWidget(GlobalDockApp(controller: c));
+    for (final layout in ['floating', 'full']) {
+      for (final size in Appearance.dockSizes) {
+        c.setAppearance(
+            c.appearance.copyWith(dockLayout: layout, dockSize: size));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull, reason: '$layout / $size');
+        final dock = t.getRect(find.byKey(const ValueKey('bottom-dock')));
+        expect(dock.height, closeTo(96, .1));
+        final controls = [
+          'dock-ac-indicator',
+          'dock-temperature-left',
+          'dock-airflow',
+          'climate',
+          'dock-circulation-indicator',
+          'dock-temperature-right',
+          'climate-power'
+        ].map((key) => t.getRect(find.byKey(ValueKey(key)))).toList();
+        for (final control in controls) {
+          // 85 而不是 90：空调栏从 700 收到 644（用户 2026-12-07「整条短一点、
+          // 间距小一点」），七等分后每格 88.6。温度块 maxWidth 84、其余文字都走
+          // FittedBox.scaleDown，88.6 仍然够，不会裁字。
+          expect(control.width, greaterThan(85));
+          expect(control.width, closeTo(controls.first.width, .1));
+          expect(control.center.dy, closeTo(controls.first.center.dy, .1));
+        }
+        expect(find.byKey(const ValueKey('dock-sep')), findsNothing);
+        expect(t.getSize(find.byKey(const ValueKey('previous'))),
+            t.getSize(find.byKey(const ValueKey('play-pause'))));
+        expect(t.getSize(find.byKey(const ValueKey('next'))),
+            t.getSize(find.byKey(const ValueKey('play-pause'))));
+      }
+    }
+  });
 
   testWidgets('header transfer icon follows service and opens global popup',
       (t) async {
@@ -121,6 +218,11 @@ void main() {
                 height: 984,
                 child: RecentTasksPanel(controller: c)))));
     await t.pumpAndSettle();
+    final page = t.widget<GlassSurface>(
+        find.byKey(const ValueKey('recents-page-material')));
+    expect(page.sheet, isTrue, reason: '最近任务与全部应用同为整页玻璃');
+    expect(page.page, isFalse);
+    expect(find.byType(SceneBackground), findsOneWidget);
     expect(find.text('已用 2.00 GB / 4.00 GB'), findsOneWidget);
     expect(find.text('测试播放器'), findsOneWidget);
     expect(find.text('自选导航'), findsOneWidget);
@@ -137,7 +239,7 @@ void main() {
     expect(t.takeException(), isNull);
     c.dispose();
   });
-  testWidgets('all-app pressed material exactly matches the icon frame',
+  testWidgets('all-app tile is a bare icon: hit area matches the icon, no plate',
       (t) async {
     final (c, _) = await setup(t);
     c.beginEdit();
@@ -151,14 +253,22 @@ void main() {
     final ink = find.byKey(const ValueKey('app-icon-ink-test.player'));
     expect(frame, findsOneWidget);
     expect(ink, findsOneWidget);
-    expect(t.widget<Material>(frame).shape, isA<TechnicalFrameBorder>());
+    // 图标本体就是命中区：外面不再有底板，所以底板必须是全透明的 Material。
+    final plate = t.widget<Material>(frame);
+    expect(plate.shape, isA<RoundedRectangleBorder>());
+    expect(plate.color, Colors.transparent);
     expect(t.getSize(frame).width, t.getSize(frame).height);
-    expect(t.getSize(frame).width, greaterThan(80));
+    expect(t.getSize(frame).width, greaterThan(90));
     expect(t.getSize(ink), t.getSize(frame));
     expect(t.getTopLeft(ink), t.getTopLeft(frame));
     expect(t.getBottomRight(ink), t.getBottomRight(frame));
     expect(t.getTopLeft(find.text('测试播放器')).dy,
         greaterThan(t.getBottomRight(ink).dy));
+    // 液态玻璃皮肤下也只剩图标：这层磨砂壳就是被去掉的那个「框」。
+    expect(
+        find.descendant(
+            of: frame, matching: find.byType(LiquidMaterial)),
+        findsNothing);
     expect(t.takeException(), isNull);
   });
   testWidgets('all-app grid ignores unrelated telemetry updates', (t) async {
@@ -208,9 +318,12 @@ void main() {
     expect(t.takeException(), isNull);
   });
   testWidgets(
-      'dock button order, recents command and centered current lyric with two-line limit',
+      'dock button order, recents command and wrapped current lyric without ellipsis',
       (t) async {
     final (c, g) = await setup(t);
+    // 底栏歌词与频谱默认关闭，这条测的是两者都开启时底栏的完整排布顺序。
+    c.appearance = c.appearance
+        .copyWith(dockMusicLyrics: true, dockMusicVisual: true);
     await t.pumpWidget(MaterialApp(
         theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
         home: Scaffold(
@@ -225,10 +338,12 @@ void main() {
       'recents',
       'camera',
       'climate',
+      'dock-music-artwork',
+      'dock-track-title',
       'previous',
       'play-pause',
       'next',
-      'music-info',
+      'dock-music-spectrum',
       'uni-menu'
     ];
     for (var i = 1; i < order.length; i++) {
@@ -237,29 +352,34 @@ void main() {
     }
     await t.tap(find.byKey(const ValueKey('recents')));
     expect(g.commands.last['action'], 'show-recents');
-    final cameraIcon = t.widget<UniIcon>(find.descendant(
-        of: find.byKey(const ValueKey('camera')),
-        matching: find.byType(UniIcon)));
-    expect(cameraIcon.name, 'camera-360');
-    final title = t.getCenter(find.byKey(const ValueKey('dock-track-title')));
+    // 设计稿复刻图标（circle + 360 字样）替代原 UniIcon 资产。
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('camera')),
+            matching: find.byType(NavCamera360Icon)),
+        findsOneWidget);
     expect(find.byKey(const ValueKey('dock-lyrics')).hitTestable(),
         findsOneWidget);
-    expect(find.text('当前句').hitTestable(), findsOneWidget);
-    final lyrics = t.widget<LyricsView>(find.byType(LyricsView));
-    expect(lyrics.visibleLines, 1);
-    expect(lyrics.currentLineMaxLines, 2);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('dock-lyrics')),
+            matching: find.text('当前句')),
+        findsOneWidget);
+    final lyricText = t.widget<Text>(find.descendant(
+        of: find.byKey(const ValueKey('dock-lyrics')),
+        matching: find.byType(Text)));
+    expect(lyricText.softWrap, isTrue);
+    expect(lyricText.overflow, isNot(TextOverflow.ellipsis));
     final lyric = t.getCenter(find.byKey(const ValueKey('dock-lyrics')));
-    expect(lyric.dx, greaterThan(title.dx));
-    expect(lyric.dy, closeTo(title.dy, .1));
-    await t.drag(find.byKey(const ValueKey('dock-music-visual-pages')),
-        const Offset(-400, 0));
-    await t.pumpAndSettle();
+    final marquee =
+        t.getCenter(find.byKey(const ValueKey('dock-track-marquee')));
+    expect(lyric.dy, lessThan(marquee.dy));
     expect(find.byKey(const ValueKey('audio-spectrum-paint')).hitTestable(),
         findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('UNI dock menu opens vehicle details and desktop settings',
+  testWidgets('UNI dock menu opens desktop settings without a vehicle entry',
       (t) async {
     final (c, g) = await setup(t);
     await t.pumpWidget(MaterialApp(
@@ -272,18 +392,46 @@ void main() {
     await t.tap(find.byKey(const ValueKey('uni-menu')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('uni-popup-panel')), findsOneWidget);
-    expect(find.text('车辆信息'), findsOneWidget);
-    expect(find.text('UNI桌面设置'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
-    await t.pumpAndSettle();
-    expect(find.byTooltip('关闭车辆信息'), findsOneWidget);
-    await t.tap(find.byTooltip('关闭车辆信息'));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('uni-menu')));
-    await t.pumpAndSettle();
+    // 设计稿 sim 的四行是「标题 + 说明」两行；实车菜单把说明整行去掉了，标题
+    // 从 17.6 抬到 20（行高仍是稿子的 58.5，不随 dock 档位缩放）。文案和副标题
+    // 以前全跑偏过，所以两边都钉住。
+    expect(find.text('车辆信息'), findsNothing);
+    for (final title in ['传文件 / 通网盘', '垃圾清理', 'UNI 桌面设置']) {
+      expect(find.text(title), findsOneWidget, reason: '$title 标题文案');
+    }
+    expect(find.text('只读 · 胎压 / 座舱 / 能量'), findsNothing,
+        reason: '说明行已去掉，不该再渲染副标题');
+    expect(find.text('扫码上传 · 夸克网盘'), findsNothing, reason: '说明行已去掉');
+    expect(find.text('缓存 · 日志 · 残留'), findsNothing, reason: '说明行已去掉');
+    expect(find.text('外观 · 应用 · 动画'), findsNothing, reason: '说明行已去掉');
+    expect(t.getRect(find.byKey(const ValueKey('uni-menu-transfer'))).height,
+        closeTo(58.5, .5),
+        reason: '行高应为设计稿的 58.5 画布，不随 dock 档位缩放');
     await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
     await t.pumpAndSettle();
     expect(c.settings, isTrue);
+    expect(g.commands, isEmpty);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('UNI menu cleaner jumps into the settings cleaner tab',
+      (t) async {
+    final (c, g) = await setup(t);
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+        home: Scaffold(
+            body: Align(
+                alignment: Alignment.bottomCenter,
+                child: BottomDock(controller: c)))));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('uni-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('uni-menu-cleaner')));
+    await t.pumpAndSettle();
+    // 不再弹独立的清理窗口，而是打开设置并落在「垃圾清理」那一栏。
+    expect(c.settings, isTrue);
+    expect(c.settingsTab, 'cleaner');
+    expect(find.text('扫全机缓存、临时文件与残留；照片、导航离线地图和行车记录不动'), findsNothing);
     expect(g.commands, isEmpty);
     expect(t.takeException(), isNull);
   });
@@ -377,7 +525,7 @@ void main() {
     g.stream.add(Map.of(g.state));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('uni-popup-panel')), findsOneWidget);
-    expect(find.byKey(const ValueKey('uni-menu-vehicle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uni-menu-vehicle')), findsNothing);
     expect(find.byKey(const ValueKey('uni-menu-settings')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
     await t.pumpAndSettle();
@@ -434,33 +582,61 @@ void main() {
                   height: size.$4,
                   child: CardContent(card: card, controller: c)))));
       await t.pumpAndSettle();
-      expect(find.text('测试播放器'), findsOneWidget);
-      expect(find.text('正在播放'), findsOneWidget);
+      // 大卡档（w ≥ 8 且 h ≥ 5）：整块换播放页版式，卡头、歌词窗与频谱的 key
+      // 都换成 `music-player-*` 那一套（见 _MusicCardFull 的 stageOnly）。
+      if (size.$1 >= 8 && size.$2 >= 5) {
+        expect(find.text('正在播放'), findsNothing);
+        expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
+        expect(find.byKey(const ValueKey('music-player-lyrics')), findsOneWidget);
+        expect(find.byType(AudioSpectrum), findsOneWidget);
+        expect(find.byType(MediaArtwork), findsWidgets);
+        // 播放页那套圆键（54 / 72）而不是卡片的三颗小键。
+        expect(find.byKey(const ValueKey('music-player-toggle')), findsOneWidget);
+        expect(t.takeException(), isNull);
+        continue;
+      }
+      final draft = size.$1 == 4 && size.$2 >= 4;
+      // 所有的音乐卡片都不出现卡片标题（来源标识与「正在播放」副标题）。
+      expect(find.text('正在播放'), findsNothing);
+      expect(find.text('测试播放器'), findsNothing);
+      expect(find.byKey(const ValueKey('media-source-entry')), findsNothing);
       if (size.$2 <= 3) {
+        // 矮卡只放封面 + 曲名，没有歌词位。
         expect(find.byType(LyricsView), findsNothing);
         if (size.$2 == 2) expect(find.byType(AudioSpectrum), findsNothing);
-        await t.tap(find.byKey(const ValueKey('media-source-entry')));
-        expect(c.gateway, isA<FakeGateway>());
-        expect((c.gateway as FakeGateway).commands.last['action'],
-            'launch-player');
       } else {
         expect(find.byKey(const ValueKey('music-card-lyrics')), findsOneWidget);
-        final lyricView = t.widget<LyricsView>(find.byType(LyricsView));
-        expect(lyricView.lineHeight, 44);
-        expect(lyricView.fontSize, 26);
-        expect(lyricView.textAlign, TextAlign.center);
-        expect(lyricView.visibleLines!.isOdd, isTrue);
         expect(find.byKey(const ValueKey('music-card-lyrics-fade')),
             findsOneWidget);
         expect(find.byType(AudioSpectrum), findsOneWidget);
+        final lyricView = t.widget<LyricsView>(find.byType(LyricsView));
+        if (draft) {
+          // 稿子 f1：无卡片头，歌词是迷你窗——当前行放大 + 水平居中 + 按可用高度自适应行数。
+          expect(lyricView.mini, isTrue);
+          expect(lyricView.textAlign, TextAlign.center);
+          expect(lyricView.visibleLines, greaterThanOrEqualTo(3));
+          expect(lyricView.activeFontSize, greaterThan(lyricView.fontSize!));
+          // 已移除 VIP / SQ / Hi-Res 静态标签，改为歌名 / 歌手 / 专辑纵向层级居中排布。
+          for (final tag in ['VIP', 'SQ', 'Hi-Res']) {
+            expect(find.byKey(ValueKey('music-quality-$tag')), findsNothing,
+                reason: '$size $tag');
+          }
+          expect(
+              find.byKey(const ValueKey('music-card-album')), findsOneWidget);
+        } else {
+          expect(lyricView.mini, isFalse);
+          expect(lyricView.lineHeight, 44);
+          expect(lyricView.fontSize, 26);
+          expect(lyricView.textAlign, TextAlign.center);
+        }
         final lyrics =
             t.getCenter(find.byKey(const ValueKey('music-card-lyrics')));
-        final metadata =
-            t.getCenter(find.byKey(const ValueKey('music-card-metadata')));
-        if (size.$1 == 4 && size.$2 >= 5) {
-          expect(lyrics.dy, greaterThan(metadata.dy));
+        final cover = t.getRect(find.byType(MediaArtwork).first);
+        // 稿子版式：封面在上、歌词在下；8×6 宽卡仍是左右两列。
+        if (draft) {
+          expect(cover.bottom, lessThan(lyrics.dy));
         } else {
-          expect(lyrics.dx, greaterThan(metadata.dx));
+          expect(lyrics.dx, greaterThan(cover.right));
         }
         expect(
             t.getCenter(find.byType(AudioSpectrum)).dy, greaterThan(lyrics.dy));
@@ -469,12 +645,13 @@ void main() {
     }
   });
 
-  testWidgets('4x4 music metadata stays left under the cover', (t) async {
+  testWidgets('4x4 music title sits beside the cover, lyrics below it',
+      (t) async {
     final (c, g) = await setup(t);
     g.state['media'] = {
       ...(g.state['media'] as Map<String, dynamic>),
-      'title': '这是一首特别长的歌曲名称用来验证左侧区域跑马灯布局',
-      'collection': '这是一张特别长的专辑名称用来验证左侧区域跑马灯布局'
+      'title': '这是一首特别长的歌曲名称用来验证右侧区域跑马灯布局',
+      'collection': '这是一张特别长的专辑名称用来验证右侧区域跑马灯布局'
     };
     g.stream.add(Map.of(g.state));
     await t.pumpWidget(MaterialApp(
@@ -489,33 +666,126 @@ void main() {
                     controller: c)))));
     await t.pump(const Duration(milliseconds: 100));
 
-    final metadata =
-        t.getRect(find.byKey(const ValueKey('music-card-metadata')));
     final title = t.getRect(find.byKey(const ValueKey('music-card-title')));
+    final artist = t.getRect(find.byKey(const ValueKey('music-card-artist')));
     final album = t.getRect(find.byKey(const ValueKey('music-card-album')));
     final lyrics = t.getRect(find.byKey(const ValueKey('music-card-lyrics')));
     final cover = t.getRect(find.byType(MediaArtwork).first);
-    final left =
-        t.getRect(find.byKey(const ValueKey('music-card-left-column')));
-    final right =
-        t.getRect(find.byKey(const ValueKey('music-card-right-column')));
-    expect(left.width / right.width, closeTo(2 / 3, .01));
-    expect(title.left, closeTo(metadata.left, .1));
-    expect(album.left, closeTo(metadata.left, .1));
-    expect(title.top, greaterThan(cover.bottom));
-    expect(album.top, greaterThan(title.bottom));
-    expect(lyrics.left, greaterThan(title.right));
+    // 去掉标签后：标题 / 歌手 / 专辑在封面右侧居中三行排布，无独立 VIP 标签。
+    expect(title.left, greaterThan(cover.right));
+    expect(title.right, lessThanOrEqualTo(lyrics.right + .1));
+    expect(title.top, greaterThanOrEqualTo(cover.top - .1));
+    expect(title.top, lessThan(cover.bottom));
+    expect(artist.left, closeTo(title.left, .1));
+    expect(artist.top, greaterThan(title.bottom));
+    expect(album.left, closeTo(title.left, .1));
+    expect(album.top, greaterThan(artist.bottom));
+    expect(album.bottom, lessThanOrEqualTo(cover.bottom + .1));
+    expect(lyrics.top, greaterThan(cover.bottom));
+    for (final tag in ['VIP', 'SQ', 'Hi-Res']) {
+      expect(find.byKey(ValueKey('music-quality-$tag')), findsNothing);
+    }
+    for (final key in ['music-card-title', 'music-card-album']) {
+      expect(
+          find.descendant(
+              of: find.byKey(ValueKey(key)), matching: find.byType(ShaderMask)),
+          findsOneWidget,
+          reason: key);
+    }
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('two-row music card exposes a play/pause button on the right',
+      (t) async {
+    final (c, g) = await setup(t);
+    g.state['demo'] = false;
+    g.state['media'] = {
+      ...(g.state['media'] as Map<String, dynamic>),
+      'available': true,
+      'canToggle': true,
+      'playing': true
+    };
+    g.stream.add(Map.of(g.state));
+    Future<void> pumpCard(LauncherCard card, double height) =>
+        t.pumpWidget(MaterialApp(
+            theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+            home: Scaffold(
+                body: SizedBox(
+                    width: 600,
+                    height: height,
+                    child: CardContent(card: card, controller: c)))));
+
+    final compact = LauncherCard('music', 'music', '音乐', 0, 0, 4, 2, 0);
+    await pumpCard(compact, 240);
+    await t.pump(const Duration(milliseconds: 100));
+
+    const key = ValueKey('music-card-compact-play');
+    expect(find.byKey(key), findsOneWidget);
+    // 正在播放 → 暂停图标；按钮排在封面右边、卡片靠右那一侧。
     expect(
         find.descendant(
-            of: find.byKey(const ValueKey('music-card-title')),
-            matching: find.byType(ShaderMask)),
+            of: find.byKey(key), matching: find.byIcon(Icons.pause)),
         findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byKey(const ValueKey('music-card-album')),
-            matching: find.byType(ShaderMask)),
+    final cover = t.getRect(find.byType(MediaArtwork).first);
+    final button = t.getRect(find.byKey(key));
+    expect(button.left, greaterThan(cover.right));
+    expect(button.center.dx, greaterThan(300));
+
+    await t.tap(find.byKey(key));
+    await t.pump();
+    expect(g.commands.last['action'], 'toggle-play');
+
+    // 卡片变高走别的版式，这颗键不该再出现。
+    await pumpCard(LauncherCard('music', 'music', '音乐', 0, 0, 4, 4, 0), 530);
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(key), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  // 一格高（4×1）是 2026-11-15 新放开的档：卡高 ~100 px，卡头和 86 的封面
+  // 都放不下，所以这一档只留「封面 + 曲目 + 播放键」一行。
+  testWidgets('one-row music card drops the source header and stays in bounds',
+      (t) async {
+    final (c, g) = await setup(t);
+    Future<void> pumpCard(int h, double height) => t.pumpWidget(MaterialApp(
+        theme: launcherTheme(SurfaceStyle.from(const Appearance(), true)),
+        home: Scaffold(
+            body: SizedBox(
+                width: 608,
+                height: height,
+                child: CardContent(
+                    card: LauncherCard('music', 'music', '音乐', 0, 0, 4, h, 0),
+                    controller: c)))));
+
+    await pumpCard(1, 100);
+    await t.pump(const Duration(milliseconds: 100));
+    expect(t.takeException(), isNull);
+    // 卡头是来源徽标（显示 '测试播放器'）：一格档整行不画。
+    expect(find.text('测试播放器'), findsNothing);
+    expect(find.byKey(const ValueKey('music-card-title')), findsOneWidget);
+    expect(find.byKey(const ValueKey('music-card-artist')), findsOneWidget);
+    final key = const ValueKey('music-card-compact-play');
+    expect(find.byKey(key), findsOneWidget);
+
+    final cover = t.getRect(find.byType(MediaArtwork).first);
+    final button = t.getRect(find.byKey(key));
+    // 封面按卡高算（吃掉 ~九成高度），按钮排在它右边，两者都不出卡。
+    expect(cover.height, greaterThan(80));
+    expect(cover.bottom, lessThanOrEqualTo(100));
+    expect(button.left, greaterThan(cover.right));
+    expect(button.top, greaterThanOrEqualTo(0));
+    expect(button.bottom, lessThanOrEqualTo(100));
+
+    // 4×2 同样不显示卡片头，并补齐上一首/下一首控制键。
+    await pumpCard(2, 240);
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('测试播放器'), findsNothing);
+    expect(find.byKey(const ValueKey('music-card-transport-previous')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('music-card-transport-next')),
         findsOneWidget);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('long titles and albums are clipped in every music card size',
@@ -548,6 +818,16 @@ void main() {
                           'music', 'music', '音乐', 0, 0, size.$1, size.$2, 0),
                       controller: c)))));
       await t.pump(const Duration(milliseconds: 200));
+      // 大卡档走播放页版式：标题是 `music-player-title`（单行 ellipsis），
+      // 没有跑马灯那套 `music-card-*` key。
+      if (size.$1 >= 8 && size.$2 >= 5) {
+        final title = t.widget<Text>(find.byKey(const ValueKey('music-player-title')));
+        expect(title.maxLines, 1);
+        expect(title.overflow, TextOverflow.ellipsis);
+        expect(t.takeException(), isNull);
+        continue;
+      }
+      // 去掉 VIP 标签后，4×4+ 同样展示独立的 music-card-album。
       for (final key in [
         'music-card-title',
         'music-card-artist',
@@ -601,7 +881,7 @@ void main() {
     }
   });
 
-  testWidgets('music edit strip retains source and playing title', (t) async {
+  testWidgets('music edit strip hides card title and source badge', (t) async {
     final (c, _) = await setup(t);
     c.beginEdit();
     await t.pumpWidget(MaterialApp(
@@ -617,10 +897,10 @@ void main() {
                     unitX: 150,
                     unitY: 100)))));
     await t.pumpAndSettle();
-    expect(find.text('测试播放器'), findsOneWidget);
-    expect(find.text('正在播放'), findsOneWidget);
-    final title = t.getRect(find.byKey(const ValueKey('media-source-entry')));
-    expect(title.top, lessThan(70));
+    expect(find.text('测试播放器'), findsNothing);
+    expect(find.text('正在播放'), findsNothing);
+    expect(find.byKey(const ValueKey('media-source-entry')), findsNothing);
+    expect(find.text('4 × 3'), findsOneWidget);
     expect(find.byKey(const ValueKey('music-app-picker')).hitTestable(),
         findsNothing);
     expect(t.takeException(), isNull);
@@ -733,7 +1013,8 @@ void main() {
     expect(g.commands.last['value'], 'disabled.map');
   });
 
-  testWidgets('applications page filters system apps and centers sidebar',
+  testWidgets(
+      'applications page lists system apps and keeps filters above the grid',
       (t) async {
     final (c, g) = await setup(t);
     (g.state['apps'] as List).addAll(<Map<String, dynamic>>[
@@ -764,46 +1045,53 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('all-apps')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('apps-show-system')), findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byKey(const ValueKey('apps-show-system')),
-            matching: find.byType(DesignToggle)),
-        findsOneWidget);
-    expect(find.text('系统应用'), findsNothing);
-    expect(find.text('com.ecars.mycar.inter'), findsNothing);
-    final sidebar = t.getRect(find.byKey(const ValueKey('apps-sidebar')));
-    final grid = t.getRect(find.byKey(const ValueKey('apps-enabled-grid')));
-    expect(sidebar.center.dy, closeTo(grid.center.dy, .1));
-    expect(sidebar.height, lessThan(grid.height));
-    await t.tap(find.byKey(const ValueKey('apps-show-system')));
-    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('apps-show-system')), findsNothing);
+    expect(find.text('显示系统应用'), findsNothing);
     expect(find.text('系统应用'), findsOneWidget);
     expect(find.text('com.ecars.mycar.inter'), findsNothing);
+    // 已启用 / 已禁用在标题栏最右，网格在标题下方并与标题同属整页面板。
+    final pills = t.getRect(find.byKey(const ValueKey('apps-enabled')));
+    final grid = t.getRect(find.byKey(const ValueKey('apps-enabled-grid')));
+    final title = t.getRect(find.text('全部应用'));
+    expect(pills.left, greaterThan(title.right), reason: '已启用放在标题栏右侧');
+    expect(pills.center.dy, closeTo(title.center.dy, 8));
+    expect(pills.bottom, lessThan(grid.top), reason: '筛选条应在网格上方');
+    final page = t.getRect(find.byKey(const ValueKey('apps-page-material')));
+    expect(page.contains(pills.center), isTrue);
+    expect(page.contains(grid.topLeft), isTrue);
+    expect(find.text('长按图标可编辑'), findsNothing);
+    final dock = t.getRect(find.byKey(const ValueKey('bottom-dock')));
+    final sheet = t.getRect(find.byType(Scaffold).last);
+    expect(sheet.bottom, lessThanOrEqualTo(dock.top + 1),
+        reason: '全部应用停在底栏上沿');
+    expect(find.byKey(const ValueKey('bottom-dock')).hitTestable(),
+        findsOneWidget);
     await t.tap(find.byKey(const ValueKey('apps-disabled')));
     await t.pumpAndSettle();
     expect(find.text('已禁用系统应用'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('apps-show-system')));
-    await t.pumpAndSettle();
-    expect(find.text('已禁用系统应用'), findsNothing);
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('music title opens player and bottom dock selects global panel',
+  testWidgets('music card hides title and bottom dock selects global panel',
       (t) async {
     final (c, g) = await setup(t, global: true);
+    // 所有的音乐卡片都不显示卡片头。
+    c.cards = [const LauncherCard('music-1', 'music', '音乐', 0, 0, 4, 3, 0)];
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('media-source-entry')).first);
-    await t.pumpAndSettle();
-    expect(g.commands.last['action'], 'launch-player');
+    expect(find.byKey(const ValueKey('media-source-entry')), findsNothing);
     expect(find.byType(LauncherSheet), findsNothing);
+    // 底栏引擎（hostMode=global-dock）：点音乐块不再弹旧的媒体面板，而是请桌面
+    // 把音乐卡铺满（2026-11-13 实车反馈：那个面板是另一套窗口，关掉还会卡桌面）。
+    g.state['hostMode'] = 'global-dock';
+    g.stream.add(Map.of(g.state));
     await t.pumpWidget(GlobalDockApp(controller: c));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('music-info')));
     await t.pumpAndSettle();
-    expect(g.commands.last['action'], 'show-dock-panel');
-    expect(g.commands.last['value'], 'media');
+    expect(g.commands.last['action'], 'focus-music-card');
+    expect(
+        g.commands.map((e) => e['action']), isNot(contains('show-dock-panel')));
     expect(find.byType(LauncherSheet), findsNothing);
   });
 
@@ -811,7 +1099,7 @@ void main() {
       'global panel replacement, close revision, source badge and glass setting',
       (t) async {
     final (c, g) = await setup(t, host: 'global-panel', global: true);
-    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic', glass: true),
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass', glass: true),
         save: false);
     await t.pumpWidget(GlobalPanelApp(controller: c));
     await t.pumpAndSettle();
@@ -828,26 +1116,15 @@ void main() {
     panel('climate', 1);
     await t.pumpAndSettle();
     expect(find.text('空调与座椅'), findsOneWidget);
-    panel('media', 2);
+    panel('vehicle', 2);
     await t.pumpAndSettle();
     expect(find.text('空调与座椅'), findsNothing);
-    expect(find.text('正在播放'), findsOneWidget);
-    expect(find.text('打开关联播放器'), findsNothing);
-    expect(find.text('测试播放器'), findsOneWidget);
-    expect(t.getCenter(find.byKey(const ValueKey('media-source-entry'))).dy,
-        lessThan(t.getCenter(find.text('曲名')).dy));
-    expect(
-        t.getCenter(find.byKey(const ValueKey('media-transport-controls'))).dx,
-        closeTo(
-            t.getCenter(find.byKey(const ValueKey('media-panel-content'))).dx,
-            .1));
+    expect(find.text('车辆信息'), findsOneWidget);
     expect(find.byType(BackdropFilter), findsWidgets);
     expect(
         g.commands.where((a) => a['action'] == 'dismiss-dock-panel'), isEmpty,
         reason: 'the old route must not close the new panel');
-    await t.tap(find.byKey(const ValueKey('media-source-entry')));
-    expect(g.commands.last['action'], 'launch-player');
-    await t.tap(find.byTooltip('关闭音乐详情'));
+    await t.tap(find.byTooltip('关闭车辆信息'));
     await t.pumpAndSettle();
     expect(g.commands.last['action'], 'dismiss-dock-panel');
     expect(g.commands.last['value'], '2');
@@ -859,6 +1136,7 @@ void main() {
       'navigation binding uses discovered maps and excludes unrelated apps',
       (t) async {
     final (c, g) = await setup(t);
+    await c.switchPage(0);
     (g.state['apps'] as List).add({
       'id': 'only.map/.MainActivity',
       'package': 'only.map',
@@ -891,7 +1169,8 @@ void main() {
     expect(find.text('选择导航应用'), findsOneWidget);
     expect(find.text('通勤导航'), findsWidgets);
     expect(find.text('唯一地图'), findsNothing);
-    expect(find.byKey(const ValueKey('nav-show-all')), findsNothing);
+    // 无关应用不进主列表，只在「其他已安装应用」展开后才出现。
+    expect(find.byKey(const ValueKey('nav-show-all')), findsOneWidget);
     expect(find.byKey(const ValueKey('nav-option-test.player')), findsNothing);
     await t.tap(find.byKey(const ValueKey('nav-option-custom.map')));
     await t.pumpAndSettle();
@@ -943,27 +1222,37 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('local music sheet disables backdrop filters when glass is off',
+  testWidgets('focused music card fills the page without a backdrop filter',
       (t) async {
     final (c, _) = await setup(t);
+    c.setAppearance(c.appearance.copyWith(glass: false), save: false);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
+    // 稿子 f5：底栏音乐块点进去把那张音乐卡铺满整页（头部与底栏仍在）。
     await t.tap(find.byKey(const ValueKey('music-info')));
     await t.pumpAndSettle();
-    expect(find.byType(LauncherSheet), findsOneWidget);
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isTrue);
+    expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
+    expect(find.byType(Header), findsOneWidget);
+    // 铺满的卡片自己是不透明底，玻璃开关下都不挂 BackdropFilter。
     expect(
         find.descendant(
-            of: find.byType(LauncherSheet), matching: find.text('测试播放器')),
-        findsOneWidget);
-    await t.tap(find.byTooltip('关闭音乐详情'));
+            of: find.byType(GlassSurface),
+            matching: find.byType(BackdropFilter)),
+        findsNothing);
+    await t.tap(find.byKey(const ValueKey('card-focus-close')));
     await t.pumpAndSettle();
-    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic', glass: true),
+    expect(c.musicDialogOpen, isFalse);
+    expect(c.focusedCard.value, isNull);
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass', glass: true),
         save: false);
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('music-info')));
     await t.pumpAndSettle();
-    expect(find.byType(BackdropFilter), findsWidgets);
+    expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('card-focus-close')));
+    await t.pumpAndSettle();
   });
 
   testWidgets('long music card lyric wraps instead of ellipsizing', (t) async {
@@ -993,6 +1282,72 @@ void main() {
     expect(paragraph.maxLines, isNull);
     expect(paragraph.overflow, isNot(TextOverflow.ellipsis));
     expect(paragraph.size.height, greaterThan(44));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('dock shortcut picker loads icons instead of the placeholder',
+      (t) async {
+    const pixel =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
+    final (c, g) = await setup(t, host: 'global-panel', global: true);
+    g.state['apps'] = [
+      {
+        'id': 'app.1/.Main',
+        'package': 'app.1',
+        'label': '应用一',
+        'enabled': true,
+        'launchable': true,
+      }
+    ];
+    g.state['globalDock'] = {
+      'enabled': true,
+      'running': true,
+      'visible': true,
+      'allowed': true,
+      'panel': 'uni-menu',
+      'panelRevision': 1,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpWidget(GlobalPanelApp(controller: c));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('uni-menu-dock-shortcuts')), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('uni-menu-dock-shortcuts')));
+    await t.pumpAndSettle();
+    expect(
+        g.commands.any((entry) =>
+            entry['action'] == 'show-dock-panel' &&
+            entry['value'] == 'dock-shortcuts-picker'),
+        isTrue);
+    expect(find.byKey(const ValueKey('dock-shortcut-picker-save')), findsNothing);
+
+    g.state['globalDock'] = {
+      'enabled': true,
+      'running': true,
+      'visible': true,
+      'allowed': true,
+      'panel': 'dock-shortcuts-picker',
+      'panelRevision': 2,
+    };
+    g.state['apps'] = [
+      {
+        'id': 'app.1/.Main',
+        'package': 'app.1',
+        'label': '应用一',
+        'enabled': true,
+        'launchable': true,
+        'icon': pixel,
+      }
+    ];
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+
+    final option = find.byKey(const ValueKey('dock-shortcut-option-app.1/.Main'));
+    expect(option, findsOneWidget);
+    expect(find.descendant(of: option, matching: find.byType(Image)),
+        findsOneWidget);
+    expect(find.descendant(of: option, matching: find.byIcon(Icons.apps)),
+        findsNothing);
     expect(t.takeException(), isNull);
   });
 }

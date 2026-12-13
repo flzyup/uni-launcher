@@ -4,13 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/model/card_layout.dart';
+import 'package:uni_launcher/model/minus_one_layout.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'fake_gateway.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('glass defaults off and migrates missing old preference', () {
-    expect(const Appearance().glass, false);
+  test('glass defaults on for fresh install and migrates missing old preference',
+      () {
+    expect(const Appearance().glass, true);
     expect(Appearance.fromJson({'radius': 0}).glass, false);
   });
   test('radius accepts square corners and clamps range', () {
@@ -122,7 +124,7 @@ void main() {
     final g = _DelayedPageGateway(), c = LauncherController(g);
     await c.initialize();
     final first = c.switchPage(1);
-    expect(c.page, 0,
+    expect(c.page, -1,
         reason: 'native map must be hidden before Flutter paints another page');
     g.pending.single.complete();
     await first;
@@ -131,24 +133,38 @@ void main() {
     c.home();
     g.pending.last.complete();
     await second;
-    expect(c.page, 0);
-    final cancelled = c.switchPage(1);
+    expect(c.page, 1,
+        reason: 'Home keeps the page the user left on instead of flipping back');
+    final cancelled = c.switchPage(0);
     c.home();
     g.pending.last.complete();
     await cancelled;
-    expect(c.page, 0, reason: 'a delayed platform reply cannot undo Home');
+    expect(c.page, 1, reason: 'a delayed platform reply cannot undo Home');
+    c.dispose();
+    await g.dispose();
+  });
+  test('a saved showroom page opens minus-one in 3D car mode', () async {
+    final g = FakeGateway(), c = LauncherController(g);
+    g.state['lastDesktopPage'] = -2;
+    await c.initialize();
+    expect(c.page, -1);
+    expect(c.minusOne.centerMode, MinusOneCenterMode.showroom);
     c.dispose();
     await g.dispose();
   });
   test('default OEM layout has no overlap', () {
     expect(validLayout(defaultCards()), true);
-    expect(defaultCards().length, 9);
+    // 默认两页 8 张（页1 两张：nav 8×6 + music 4×6 + 页2 六张）；第一屏去掉红绿灯卡片。
+    expect(defaultCards().length, 8);
     final firstPage = defaultCards().where((card) => card.page == 0).toList();
-    expect(
-        firstPage.map((card) => card.type), ['nav', 'music', 'trafficLight']);
+    expect(firstPage.map((card) => card.type), ['nav', 'music']);
+    final music = firstPage.last;
+    expect((music.x, music.y, music.w, music.h), (8, 0, 4, 6));
     final body = defaultCards().singleWhere((card) => card.type == 'body');
     expect((body.page, body.x, body.y, body.w, body.h), (1, 0, 0, 4, 3));
     expect(defaultCards().any((card) => card.type == 'tpms'), isFalse);
+    // 页 3（eclipse f3）：时钟吃满 8×6，右侧上下分天气与日历。
+    // 页 2 的组合卡保持原样，设计稿 f2 用的就是组合卡。
     final clockWeather =
         defaultCards().singleWhere((card) => card.type == 'clockWeather');
     expect((
@@ -158,27 +174,47 @@ void main() {
       clockWeather.w,
       clockWeather.h,
       clockWeather.layout
-    ), (
-      1,
-      8,
-      0,
-      4,
-      3,
-      'combined'
-    ));
+    ), (1, 8, 0, 4, 3, 'combined'));
+    // 页 3 那三张（时钟 / 天气 / 日历）不再预置——默认只给两页，
+    // 想要的人从「添加卡片」自己加，所以默认布局里一张都不该有。
+    for (final type in ['clock', 'weather', 'calendar', 'trafficLight']) {
+      expect(defaultCards().any((card) => card.type == type), isFalse,
+          reason: '默认布局不该再预置 $type');
+    }
     final shortcut =
         defaultCards().singleWhere((card) => card.type == 'shortcuts');
     expect((shortcut.page, shortcut.x, shortcut.y, shortcut.w, shortcut.h),
         (1, 0, 3, 4, 3));
-    final signal = firstPage.last;
-    expect((signal.x, signal.y, signal.w, signal.h), (8, 4, 4, 2));
+  });
+  test('legacy untouched Page 0 upgrades to 4x6 music without traffic light',
+      () async {
+    final legacy = [
+      const LauncherCard('nav-1', 'nav', '导航', 0, 0, 8, 6, 0),
+      const LauncherCard('music-1', 'music', '正在播放', 8, 0, 4, 4, 0),
+      const LauncherCard('traffic-light-1', 'trafficLight', '红绿灯', 8, 4, 4, 2, 0),
+      ...defaultCards().where((c) => c.page != 0),
+    ];
+    final gateway = FakeGateway()
+      ..state['savedDesign'] = jsonEncode({
+        'preferences': <String, dynamic>{},
+        'cards': legacy.map((card) => card.toJson()).toList(),
+      });
+    final controller = LauncherController(gateway);
+    await controller.initialize();
+    expect(
+        controller.cards.any((card) => card.type == 'trafficLight'), isFalse);
+    final music = controller.cards.singleWhere((card) => card.id == 'music-1');
+    expect((music.x, music.y, music.w, music.h), (8, 0, 4, 6));
+    controller.dispose();
+    await gateway.dispose();
   });
   test('saved weather layout remains intact until reset', () async {
-    final previous = defaultCards()
-        .map((card) => card.id == 'traffic-light-1'
-            ? const LauncherCard('weather-1', 'weather', '天气', 8, 4, 4, 2, 0)
-            : card)
-        .toList();
+    final previous = [
+      const LauncherCard('nav-1', 'nav', '导航', 0, 0, 8, 6, 0),
+      const LauncherCard('music-1', 'music', '正在播放', 8, 0, 4, 4, 0),
+      const LauncherCard('weather-saved', 'weather', '天气', 8, 4, 4, 2, 0),
+      ...defaultCards().where((c) => c.page != 0),
+    ];
     final gateway = FakeGateway()
       ..state['savedDesign'] = jsonEncode({
         'preferences': <String, dynamic>{},
@@ -186,11 +222,13 @@ void main() {
       });
     final controller = LauncherController(gateway);
     await controller.initialize();
-    expect(controller.cards.any((card) => card.id == 'weather-1'), isTrue);
+    expect(controller.cards.any((card) => card.id == 'weather-saved'), isTrue);
     expect(
         controller.cards.any((card) => card.type == 'trafficLight'), isFalse);
     controller.resetLayout();
-    expect(controller.cards.any((card) => card.type == 'trafficLight'), isTrue);
+    expect(controller.cards.any((card) => card.id == 'weather-saved'), isFalse);
+    expect(
+        controller.cards.singleWhere((card) => card.id == 'music-1').h, 6);
     controller.dispose();
     await gateway.dispose();
   });
@@ -214,10 +252,10 @@ void main() {
     final gateway = FakeGateway(), c = LauncherController(gateway);
     await c.initialize();
     c.beginEdit();
-    c.remove('traffic-light-1');
-    expect(c.cards.length, 8);
+    c.remove('music-1');
+    expect(c.cards.length, 7);
     c.cancelEdit();
-    expect(c.cards.length, 9);
+    expect(c.cards.length, 8);
     c.dispose();
     await gateway.dispose();
   });
@@ -239,17 +277,17 @@ void main() {
     final g = FakeGateway(), c = LauncherController(g);
     await c.initialize();
     c.beginEdit();
+    c.remove('clock-weather-1');
     c.remove('air-1');
-    expect(
-        c.moveToPage('traffic-light-1', 1, preferredX: 8, preferredY: 4), true);
-    final moved = c.cards.singleWhere((card) => card.id == 'traffic-light-1');
+    expect(c.moveToPage('music-1', 1, preferredX: 8, preferredY: 0), true);
+    final moved = c.cards.singleWhere((card) => card.id == 'music-1');
     expect(moved.page, 1);
     expect(moved.x, 8);
-    expect(moved.y, 4);
+    expect(moved.y, 0);
     expect(c.page, 1);
     expect(validLayout(c.cards), true);
     c.cancelEdit();
-    expect(c.cards.singleWhere((card) => card.id == 'traffic-light-1').page, 0);
+    expect(c.cards.singleWhere((card) => card.id == 'music-1').page, 0);
     c.dispose();
     await g.dispose();
   });
@@ -293,6 +331,48 @@ void main() {
     loaded.dispose();
     await g.dispose();
     await next.dispose();
+  });
+  test('旧布局里预置的第 3 页被清掉，主屏回到两页', () async {
+    // 旧版本存下来的布局：默认两页 + 页 3 那三张预置卡。
+    final legacy = [
+      ...defaultCards(),
+      const LauncherCard('clock-1', 'clock', '时钟', 0, 0, 8, 6, 2),
+      const LauncherCard('weather-1', 'weather', '天气', 8, 0, 4, 3, 2),
+      const LauncherCard('calendar-1', 'calendar', '日历', 8, 3, 4, 3, 2),
+    ];
+    final saved = jsonEncode({
+      'preferences': const Appearance().toJson(),
+      'cards': legacy.map((card) => card.toJson()).toList(),
+    });
+    final g = FakeGateway()..state['savedDesign'] = saved;
+    final c = LauncherController(g);
+    await c.initialize();
+
+    expect(c.pageCount, 2, reason: '页 3 只有预置卡，应该整页清掉');
+    expect(c.cards.any((card) => card.page >= 2), isFalse);
+    expect(c.cards.length, defaultCards().length, reason: '前两页一张不能少');
+    c.dispose();
+    await g.dispose();
+  });
+
+  test('页 3 有用户自己加的卡就整页保留', () async {
+    final legacy = [
+      ...defaultCards(),
+      const LauncherCard('clock-1', 'clock', '时钟', 0, 0, 8, 6, 2),
+      const LauncherCard('shortcuts-2', 'shortcuts', '快捷应用', 8, 0, 4, 3, 2),
+    ];
+    final saved = jsonEncode({
+      'preferences': const Appearance().toJson(),
+      'cards': legacy.map((card) => card.toJson()).toList(),
+    });
+    final g = FakeGateway()..state['savedDesign'] = saved;
+    final c = LauncherController(g);
+    await c.initialize();
+
+    expect(c.pageCount, 3, reason: '用户动过这一页，不能替他删');
+    expect(c.cards.where((card) => card.page == 2).length, 2);
+    c.dispose();
+    await g.dispose();
   });
 }
 

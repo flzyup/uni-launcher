@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../platform/uni_log.dart';
+
 /// Production API and download endpoints; builds may override these explicitly.
 const otaBase =
     String.fromEnvironment('UNI_OTA_URL', defaultValue: 'https://ota.i4o.xyz');
@@ -26,7 +28,8 @@ const defaultContributors = [
   '十一',
   'ChainStrong',
   '冰点',
-  '是鱿鱼不是犹豫'
+  '是鱿鱼不是犹豫',
+  '肥肥'
 ];
 
 @visibleForTesting
@@ -37,6 +40,10 @@ bool isTrustedDownload(Uri uri, Set<String> hosts, Set<String> httpHosts) =>
         (uri.scheme == 'http' && httpHosts.contains(uri.host.toLowerCase())));
 
 class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
+  static const channelStable = 'stable';
+  static const channelDev = 'dev';
+  static const channels = [channelStable, channelDev];
+
   @visibleForTesting
   final bool allowHttpForTesting;
   @visibleForTesting
@@ -45,7 +52,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic> info = {};
   Map<String, dynamic>? release;
   List<String> contributors = List.of(defaultContributors);
-  String state = 'idle', error = '';
+  String state = 'idle', error = '', channel = channelStable;
   double progress = 0;
   bool enabled = false,
       cancelled = false,
@@ -91,6 +98,8 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
       intervalMinutes = const [30, 120, 720, 1440].contains(savedInterval)
           ? savedInterval!
           : 30;
+      final savedChannel = info['channel']?.toString();
+      channel = channels.contains(savedChannel) ? savedChannel! : channelStable;
       final dismissedMs = (info['dismissedAt'] as num?)?.toInt() ?? 0;
       dismissedVersion = (info['dismissedVersion'] as num?)?.toInt();
       if (dismissedMs > 0)
@@ -188,6 +197,23 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
     await _bridge.invokeMethod<void>('otaInterval', minutes);
   }
 
+  Future<void> setChannel(String next) async {
+    if (!channels.contains(next) ||
+        next == channel ||
+        state == 'downloading' ||
+        state == 'verifying') return;
+    channel = next;
+    release = null;
+    state = 'idle';
+    error = '';
+    dismissedVersion = null;
+    dismissedAt = null;
+    notifyListeners();
+    try {
+      await _bridge.invokeMethod<void>('otaChannel', next);
+    } catch (_) {/* Keep in-memory channel selection in non-Android tests. */}
+  }
+
   Future<Map<String, dynamic>> _get(Uri uri) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
@@ -218,6 +244,8 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
     _checking = true;
     _silentResult = silent;
     lastAttempt = DateTime.now();
+    UniLog.enter(UniLogTags.ota, 'ota/check',
+        fields: {'manual': manual, 'silent': silent, 'channel': channel});
     if (manual) {
       state = 'checking';
       notifyListeners();
@@ -228,7 +256,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         'version_code': '${info['versionCode']}',
         'sdk': '${info['sdk']}',
         'abis': (info['abis'] as List).join(','),
-        'channel': 'stable',
+        'channel': channel,
         'platform': otaPlatform,
       }));
       if (data['schema_version'] != 1 || data['update_available'] is! bool)
@@ -249,6 +277,14 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
           throw const FormatException('更新信息无效');
         release = r;
         state = 'found';
+        // 期望版本与当前版本都要记下来：装不上的时候，先确认装的是不是同一个包。
+        UniLog.done(UniLogTags.ota, 'ota/check',
+            fields: {
+              'currentVersion': info['versionCode'],
+              'releaseVersion': code,
+              'abi': a['abi'],
+              'sizeBytes': size,
+            });
         if (!_disposed &&
             !manual &&
             !silent &&
@@ -260,10 +296,17 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         state = data['reason'] == 'no_compatible_release'
             ? 'incompatible'
             : 'latest';
+        UniLog.done(UniLogTags.ota, 'ota/check',
+            fields: {
+              'currentVersion': info['versionCode'],
+              'reason': data['reason'],
+            });
       }
       error = '';
     } catch (e) {
       debugPrint('UNI OTA check failed: ${e.runtimeType}');
+      UniLog.fail(UniLogTags.ota, 'ota/check',
+          fields: {'error': '${e.runtimeType}', 'base': otaBase});
       if (manual) {
         state = 'error';
         error = otaBase.isEmpty ? '更新服务尚未配置' : '检查失败，请检查网络或稍后重试';
@@ -381,10 +424,13 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
           progress = 1;
           state = 'install';
           notifyListeners();
-          await install();
-          return;
+          if (await install()) return;
+          if (state != 'invalid-package') return;
+          state = 'downloading';
+          error = '';
+          notifyListeners();
         }
-        await target.delete();
+        if (await target.exists()) await target.delete();
         state = 'downloading';
         notifyListeners();
       }
@@ -480,6 +526,9 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
       if (await identity.exists()) await identity.delete();
       state = 'install';
       notifyListeners();
+      // 大小与 SHA-256 都要落日志：装不上的时候，先确认下载到的是不是同一个包。
+      UniLog.done(UniLogTags.ota, 'ota/download',
+          fields: {'sizeBytes': size, 'sha256': expected});
       await install();
     } on _ExpiredUpdateUrl {
       if (!refreshed && !cancelled) {
@@ -504,23 +553,43 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         state = 'error';
         error = '下载或校验失败，请重新检查后重试';
       }
+      UniLog.fail(UniLogTags.ota, 'ota/download',
+          fields: {'error': '$e', 'cancelled': cancelled});
       notifyListeners();
     }
   }
 
-  Future<void> install() async {
+  Future<bool> install() async {
+    UniLog.enter(UniLogTags.ota, 'ota/install');
     try {
       final result = await _bridge.invokeMethod<String>('otaInstall');
-      if (result == 'permission') {
+      if (result == 'invalid-package') {
+        final dir = info['directory'];
+        if (dir is String && dir.isNotEmpty) {
+          for (final name in ['update.apk', 'update.part', 'update.identity']) {
+            final file = File('$dir/$name');
+            if (await file.exists()) await file.delete();
+          }
+        }
+        state = 'invalid-package';
+        error = '安装包不兼容或签名不一致，缓存已清理；请重新检查更新。若再次出现，请联系发布方核对签名。';
+        UniLog.fail(UniLogTags.ota, 'ota/install', fields: {'reason': 'package-identity'});
+        notifyListeners();
+        return false;
+      } else if (result == 'permission') {
         state = 'permission';
       } else {
         state = 'install';
       }
+      UniLog.done(UniLogTags.ota, 'ota/install', fields: {'result': result});
       notifyListeners();
-    } catch (_) {
+      return true;
+    } catch (e) {
       state = 'error';
-      error = '安装包不兼容或签名不一致';
+      error = '无法打开安装界面，请重试';
+      UniLog.fail(UniLogTags.ota, 'ota/install', fields: {'error': '$e'});
       notifyListeners();
+      return false;
     }
   }
 

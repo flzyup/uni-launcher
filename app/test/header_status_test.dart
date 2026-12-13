@@ -73,6 +73,56 @@ void main() {
     t.view.resetPhysicalSize();
     t.view.resetDevicePixelRatio();
   });
+
+  testWidgets('header reads brand and vehicle model from native vehicle info',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final g = FakeGateway();
+    g.state['vehicle'] = {
+      'connected': true,
+      'brand': 'LYNK & CO',
+      'model': '01',
+      'displayName': 'LYNK & CO / 01',
+    };
+    final c = LauncherController(g);
+    await c.initialize();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    expect(find.text('LYNK & CO / 01'), findsOneWidget);
+
+    // Updating vehicle info live updates header title when not customized
+    g.state['vehicle'] = {
+      'connected': true,
+      'brand': 'GEELY',
+      'model': '星越L',
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpAndSettle();
+    expect(find.text('GEELY / 星越L'), findsOneWidget);
+
+    // Custom long-press name overrides vehicle title, reset restores vehicle title
+    await t.longPress(find.byKey(const ValueKey('desktop-name')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('desktop-name-input')), '自定义车名');
+    await t.tap(find.byKey(const ValueKey('desktop-name-save')));
+    await t.pumpAndSettle();
+    expect(find.text('自定义车名'), findsOneWidget);
+
+    await t.longPress(find.byKey(const ValueKey('desktop-name')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('desktop-name-reset')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('desktop-name-save')));
+    await t.pumpAndSettle();
+    expect(find.text('GEELY / 星越L'), findsOneWidget);
+
+    await t.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await g.dispose();
+    t.view.resetPhysicalSize();
+    t.view.resetDevicePixelRatio();
+  });
   testWidgets('member card reuses the same live account as the header',
       (t) async {
     final g = FakeGateway();
@@ -93,8 +143,10 @@ void main() {
                         LauncherCard('account', 'member', '账号', 0, 0, 4, 4, 0),
                     controller: c)))));
     await t.pumpAndSettle();
-    expect(find.text('我的账号'), findsOneWidget);
-    expect(find.text('已登录'), findsOneWidget);
+    // 稿子 `#f24` 的账号卡：姓名与登录状态各出现两次（头像旁大字 / 徽章，以及
+    // 键值块里的「账号名称」「登录状态」两行）——稿子本来就是这么排的。
+    expect(find.text('我的账号'), findsNWidgets(2));
+    expect(find.text('已登录'), findsNWidgets(2));
     expect(find.text('账号状态未同步'), findsNothing);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox.shrink());

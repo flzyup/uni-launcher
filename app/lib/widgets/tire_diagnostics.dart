@@ -4,6 +4,7 @@ import '../model/vehicle_data.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
+import 'native_slice_builder.dart';
 
 /// Read-only view of already collected OEM fields; no extra vehicle calls.
 class TireDiagnostics extends StatelessWidget {
@@ -16,10 +17,21 @@ class TireDiagnostics extends StatelessWidget {
     ('pressureRearRight', '右后')
   ];
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<Map<String, dynamic>>(
+  Widget build(BuildContext context) => NativeSliceBuilder(
           valueListenable: controller.native,
-          builder: (context, native, _) {
+          select: (native) {
+            final veh = native['vehicle'];
+            final fields = veh is Map ? veh['fields'] : null;
+            final fMap = fields is Map ? fields : null;
+            return [
+              native['demo'],
+              fMap?['pressureFrontLeft'],
+              fMap?['pressureFrontRight'],
+              fMap?['pressureRearLeft'],
+              fMap?['pressureRearRight'],
+            ];
+          },
+          builder: (context, native) {
             final s = SurfaceStyle.of(context);
             final vehicle =
                 native['vehicle'] is Map ? native['vehicle'] as Map : const {};

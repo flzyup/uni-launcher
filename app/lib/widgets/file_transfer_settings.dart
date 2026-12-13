@@ -4,6 +4,7 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
+import 'native_slice_builder.dart';
 
 /// 局域网传文件：开启后本机起一个微型 HTTP 服务器，把地址编进二维码，
 /// 手机扫码后在浏览器里把 APK 上传到车机，车机端可选择安装或删除。
@@ -36,9 +37,10 @@ class FileTransferSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Map<String, dynamic>>(
+    return NativeSliceBuilder(
         valueListenable: controller.native,
-        builder: (context, n, _) {
+        select: (n) => n['transfer'],
+        builder: (context, n) {
           final c = controller, s = SurfaceStyle.of(context);
           final t = _map(n['transfer']);
           final running = t['running'] == true;

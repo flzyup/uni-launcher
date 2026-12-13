@@ -13,18 +13,17 @@ class SeatControlState {
         : {};
     final capability = capabilities[key] is Map ? capabilities[key] as Map : {};
     final climate = native['climate'] is Map ? native['climate'] as Map : {};
+    final field = VehicleField.fromNative(native, key);
     final raw = demo
         ? climate[key]
         : vehicle['fields'] is Map
-            ? VehicleField.fromNative(native, key).value
+            ? (field.valid ? field.value : climate[key])
             : climate[key];
     final readable = demo ||
         (capability['supported'] == true && capability['readable'] == true);
     return SeatControlState(
         writable: demo ||
-            (!vehicleCommandPending(native) &&
-                capability['supported'] == true &&
-                capability['writable'] == true),
+            (capability['supported'] == true && capability['writable'] == true),
         level: readable && raw is int && raw >= 0 && raw <= 3 ? raw : null);
   }
 }

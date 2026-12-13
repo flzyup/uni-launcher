@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+  <!-- 只读前台窗口原始沉浸标志，避免把全局隐藏原车栏的策略误当作应用请求。 -->
+  <uses-permission android:name="android.permission.DUMP"/>
+  <!-- 无线 adb 桥（xyz.i4o.uni.adbbridge，uid 1000）的 signature 权限，只有同签名能发 SET -->
+  <uses-permission android:name="xyz.i4o.uni.adb.BRIDGE"/>
   <uses-permission android:name="android.permission.CHANGE_COMPONENT_ENABLED_STATE"/>
   <uses-permission android:name="android.permission.MANAGE_USB"/>
   <uses-permission android:name="android.permission.BIND_APPWIDGET"/>
@@ -14,8 +18,13 @@
   <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW"/>
   <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL"/>
   <uses-permission android:name="android.car.permission.CAR_VENDOR_EXTENSION"/>
+  <uses-permission android:name="android.car.permission.CAR_POWERTRAIN"/>
   <uses-permission android:name="ecarx.oem.permission.USER"/>
   <uses-permission android:name="ecarx.oem.permission.OPENAPI_MEDIACENTER_PERMISSION"/>
+  <!-- 领克 05（IP753）没有亿咖通媒体中心（ecarx.xsf.mediacenter 被禁用），仪表媒体走
+       se.cevt.dimsupportservice 的 DIM_MESSAGING（签名级）。本机对 UNI 的签名权限放行，
+       声明后实测 granted=true。 -->
+  <uses-permission android:name="android.cevt.dimsupportservice.permission.DIM_MESSAGING"/>
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -26,21 +35,53 @@
   <uses-permission android:name="android.permission.REORDER_TASKS"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+  <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+  <uses-permission android:name="android.permission.TETHER_PRIVILEGED"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.BLUETOOTH"/>
   <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
   <uses-permission android:name="android.permission.READ_CALENDAR"/>
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+  <!-- 诊断日志导出到 Download/UNI/：Android 9 及以下需要写外部存储权限；
+       Android 10+ 走 MediaStore，不需要该权限。
+       读权限（上面的 READ_EXTERNAL_STORAGE）是写权限的对应面：导出本身只要写权限，
+       但「清理旧诊断包」要读 MediaStore 集合才能列出自己导出的包，没有它旧包会一直堆着。 -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE"/>
   <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <!-- 垃圾清理。前三个是 signature|privileged，只有车机平台签名包才拿得到；拿不到时
+       面板把对应类目显示成「不可用」并写明原因，不会假装清掉了。 -->
+  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+  <uses-permission android:name="android.permission.DELETE_CACHE_FILES"/>
+  <uses-permission android:name="android.permission.CLEAR_APP_CACHE"/>
+  <!-- 公开目录规则清理需要写外部存储；Android 9 上仍是运行时权限，缺失时引导授权。 -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
   <!-- 明文只放行「传文件」里用户自己填的下载地址：局域网 NAS、内网发布页和旧站点
        基本都是 http://，系统默认会直接拒连。应用自身不发起任何其他明文请求。 -->
   <application android:label="UNI 桌面" android:name="${applicationName}" android:icon="@drawable/uni_icon" android:allowBackup="false" android:usesCleartextTraffic="true">
-    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleInstance" android:screenOrientation="landscape" android:theme="@style/LaunchTheme" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize">
+    <!-- 渲染后端 A/B 开关：默认两条都注释掉 = Flutter 3.47 的默认值（Impeller + Vulkan）。
+         820A 的 Adreno 530 是 2016 年的芯片，Vulkan 驱动很老，Impeller 可能掉进慢路径。
+         换一档只需取消对应一条注释，一次只开一条：
+
+           ② Impeller 跑 GLES3（绕开老 Vulkan 驱动，优先试这条）：
+           <meta-data android:name="io.flutter.embedding.android.ImpellerBackend" android:value="opengles" />
+
+           ③ 退回 Skia/GLES：
+           <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />
+
+         怎么比：同一首歌、同一页面，看每次启动的基线日志
+         `UniQuality baseline avg=XX.Xms worst=XX.Xms`（adaptive_quality.dart 打的），
+         同时重点看底栏流体与卡片阴影边缘——这两处最容易出现后端差异。 -->
+    <!-- HOME 返回路径：resumeWhilePausing 让本窗口在上一个 Activity 还在 pausing
+         时就开始 resume（Android 7+ 给 launcher 的专用开关），省掉转场里的那段
+         等待；stateNotNeeded 避免系统为了恢复状态而重建 home；launchMode 用
+         singleTask（AOSP Launcher3 同款），singleInstance 会让某些 ROM 在 HOME
+         拉起时另起一个 task 再走转场，表现为「回来时闪一下」。 -->
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:resumeWhilePausing="true" android:stateNotNeeded="true" android:screenOrientation="landscape" android:theme="@style/LaunchTheme" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize">
       <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme"/>
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
@@ -55,18 +96,33 @@
     <activity android:name=".WallpaperPickerActivity" android:exported="false" android:screenOrientation="landscape"/>
     <service android:name=".integration.MediaAccessService" android:label="UNI 媒体访问" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
     <service android:name=".GlobalDockService" android:exported="false"/>
+    <service android:name=".integration.display.ClusterLyricsService" android:exported="false"/>
     <service android:name=".OtaBootService" android:exported="false"/>
     <receiver android:name=".OtaBootReceiver" android:exported="true">
       <intent-filter><action android:name="com.ecarx.intent.action.EAS_LAUNCH_BAT_3RD"/></intent-filter>
     </receiver>
     <provider android:name=".integration.OtaFileProvider" android:authorities="xyz.i4o.uni.launcher.ota" android:exported="false" android:grantUriPermissions="true"/>
     <provider android:name=".integration.TransferFileProvider" android:authorities="xyz.i4o.uni.launcher.transfer" android:exported="false" android:grantUriPermissions="true"/>
+    <!-- 原车 IMusicPlaybackInfo.getArtwork() 要的是 Uri，封面由此只读暴露。 -->
+    <provider android:name=".integration.ArtworkFileProvider" android:authorities="xyz.i4o.uni.launcher.artwork" android:exported="false" android:grantUriPermissions="true"/>
     <receiver android:name=".GlobalDockBootReceiver" android:exported="true" android:directBootAware="true">
       <intent-filter><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.USER_UNLOCKED"/></intent-filter>
     </receiver>
     <receiver android:name=".DefaultHomeAlarmReceiver" android:exported="false"/>
+    <!-- 按键增强：全局静态接收方向盘有序广播（桌面不在前台也能收；未配动作一律放行原厂）。 -->
+    <receiver android:name=".integration.OemKeyReceiver" android:enabled="true" android:exported="true">
+      <intent-filter android:priority="2147483647">
+        <category android:name="android.intent.category.DEFAULT"/>
+        <action android:name="android.intent.action.MEDIA_BUTTON"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_RVOICEASSIST_EVENT"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_CUSTOM_EVENT"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_RSRC_EVENT"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_RCALL_EVENT"/>
+        <action android:name="ecarx.intent.action.ECARX_KEY_RMULTIFUNCTION_EVENT"/>
+      </intent-filter>
+    </receiver>
         <meta-data android:name="flutterEmbedding" android:value="2"/>
   </application>
 </manifest>

@@ -1,8 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import 'canvas_scope.dart';
 import 'glass_surface.dart';
 import 'dock_window_scope.dart';
 
@@ -15,8 +15,27 @@ Future<T?> showLauncherSheet<T>(
   String closeLabel = '关闭面板',
   required double width,
   double? height,
+
   /// 暗夜主题下弹层的底部光晕取自哪张卡片（沿用一卡一色）。null 用强调色。
   String? glowType,
+
+  /// 选择器类弹层用设计稿自己那套紧凑规格（标题 19 / 关闭 36 / 内边距
+  /// 26·28·22 / 头部间距 12）。其余弹层不传，保持原来的 40·34 那一套。
+  bool compact = false,
+
+  /// 弹层自带头部时传 false：不再画标题行与关闭键，正文拿到整块面板。
+  /// 设计稿里 f20 桌面命名、f29 车辆信息都是自绘头部（居中标题 / vh-head）。
+  bool showHeader = true,
+
+  /// 覆盖面板内边距；null 时按 [compact] 取默认值。
+  EdgeInsets? padding,
+
+  /// 头部右侧、关闭键左边的附加动作（音乐弹层的「选择音乐应用」走这里）。
+  Widget? actions,
+
+  /// 音乐弹层里有实时频谱。弹层玻璃和背后的整屏模糊都盖住频谱时，
+  /// 音柱每帧都会让整屏重新采样。这种弹层只留静态底。
+  bool sampleBackdrop = true,
   required WidgetBuilder builder,
 }) async {
   final dock = DockWindowScope.of(context);
@@ -34,20 +53,34 @@ Future<T?> showLauncherSheet<T>(
         barrierDismissible: true,
         barrierLabel: closeLabel,
         barrierColor: Colors.transparent,
-        transitionDuration: const Duration(milliseconds: 180),
-        pageBuilder: (context, _, __) => AnimatedPadding(
-            duration: const Duration(milliseconds: 180),
+        transitionDuration: const Duration(milliseconds: 140),
+        transitionBuilder: (context, animation, _, child) => FadeTransition(
+            opacity: CurvedAnimation(
+                parent: animation,
+                curve: Curves.easeOutCubic,
+                reverseCurve: Curves.easeInCubic),
+            child: child),
+        pageBuilder: (context, _, __) => Padding(
             padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(context).bottom),
-            child: LauncherSheet(
-                title: title,
-                titleWidget: titleWidget,
-                subtitle: subtitle,
-                closeLabel: closeLabel,
-                width: width,
-                height: height,
-                glowType: glowType,
-                child: Builder(builder: builder))));
+            child: RepaintBoundary(
+                // 与桌面同一套 1600 画布坐标系：车机上是恒等变换，
+                // 模拟器/小窗下按同比例缩，不会被裁。
+                child: CanvasScope(
+                    child: LauncherSheet(
+                        title: title,
+                        titleWidget: titleWidget,
+                        subtitle: subtitle,
+                        closeLabel: closeLabel,
+                        width: width,
+                        height: height,
+                        glowType: glowType,
+                        compact: compact,
+                        showHeader: showHeader,
+                        padding: padding,
+                        actions: actions,
+                        sampleBackdrop: sampleBackdrop,
+                        child: Builder(builder: builder))))));
     if (dock?.onPresented != null) {
       await WidgetsBinding.instance.endOfFrame;
       if (context.mounted) await dock!.onPresented!();
@@ -99,6 +132,11 @@ class LauncherSheet extends StatelessWidget {
   final double width;
   final double? height;
   final String? glowType;
+  final bool compact;
+  final bool showHeader;
+  final EdgeInsets? padding;
+  final Widget? actions;
+  final bool sampleBackdrop;
   final Widget child;
   const LauncherSheet(
       {super.key,
@@ -109,6 +147,11 @@ class LauncherSheet extends StatelessWidget {
       this.subtitle,
       this.height,
       this.glowType,
+      this.compact = false,
+      this.showHeader = true,
+      this.padding,
+      this.actions,
+      this.sampleBackdrop = true,
       required this.child});
   @override
   Widget build(BuildContext context) {
@@ -122,12 +165,14 @@ class LauncherSheet extends StatelessWidget {
                   child: ColoredBox(
                       color: s.dark
                           ? const Color(0x8007151D)
-                          : const Color(0x3361716B)))),
-          if (s.liveBlur)
+                          : (s.samplesBackdrop
+                              ? const Color(0x3361716B)
+                              : const Color(0x52394A4D))))),
+          if (sampleBackdrop && s.samplesBackdrop && !s.liquidGlass)
             Positioned.fill(
                 child: IgnorePointer(
                     child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                        filter: sharedBlur(10),
                         child: const SizedBox.expand()))),
           Positioned.fill(
               child: SafeArea(
@@ -136,72 +181,132 @@ class LauncherSheet extends StatelessWidget {
                   child: LayoutBuilder(builder: (context, box) {
                     final scale = box.maxWidth / Design.canvasWidth;
                     final canvasHeight = box.maxHeight / scale;
+                    final panel = ConstrainedBox(
+                        constraints: BoxConstraints(
+                            maxWidth: width,
+                            maxHeight:
+                                math.max(120, canvasHeight - Design.px(64))),
+                        child: SizedBox(
+                            width: width,
+                            height: height,
+                            child: GlassSurface(
+                                tone: SurfaceTone.strong,
+                                sheet: true,
+                                sampleBackdrop:
+                                    s.liquidGlass ? sampleBackdrop : false,
+                                // 弹层沿用来源卡片的一卡一色光晕，
+                                // 暗夜下才有；其他主题返回 null。
+                                // 稿子里 `.dlg.pick` 是实色无光晕，
+                                // 选择器弹层不传 glowType 即关闭。
+                                glow: glowType == null
+                                    ? null
+                                    : s.cardGlow(glowType!),
+                                padding: padding ??
+                                    (compact
+                                        ? EdgeInsets.only(
+                                            left: Design.dz(28),
+                                            right: Design.dz(28),
+                                            top: Design.dz(26),
+                                            bottom: Design.dz(22))
+                                        : EdgeInsets.symmetric(
+                                            horizontal: Design.px(40),
+                                            vertical: Design.px(34))),
+                                child: !showHeader
+                                    ? child
+                                    : Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                            Row(children: [
+                                              Expanded(
+                                                  child: titleWidget ??
+                                                      Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            Text(title,
+                                                                style: TextStyle(
+                                                                    fontSize: compact
+                                                                        ? Design
+                                                                            .dz(
+                                                                                19)
+                                                                        : Design.px(
+                                                                            34),
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w500,
+                                                                    letterSpacing: compact
+                                                                        ? Design.dz(19) *
+                                                                            .04
+                                                                        : null)),
+                                                            if (subtitle !=
+                                                                null) ...[
+                                                              SizedBox(
+                                                                  height:
+                                                                      Design.px(
+                                                                          12)),
+                                                              Text(subtitle!,
+                                                                  style: TextStyle(
+                                                                      fontSize:
+                                                                          Design.px(
+                                                                              20),
+                                                                      color: s
+                                                                          .muted))
+                                                            ],
+                                                          ])),
+                                              if (actions != null) ...[
+                                                actions!,
+                                                SizedBox(
+                                                    width: Design.px(
+                                                        compact ? 12 : 16))
+                                              ],
+                                              if (compact)
+                                                _CompactClose(
+                                                    label: closeLabel,
+                                                    onTap: () =>
+                                                        Navigator.pop(context))
+                                              else
+                                                IconAction(
+                                                    icon: Icons.close,
+                                                    label: closeLabel,
+                                                    size: Design.px(54),
+                                                    iconSize: Design.px(25),
+                                                    soft: true,
+                                                    onTap: () =>
+                                                        Navigator.pop(context))
+                                            ]),
+                                            SizedBox(
+                                                height: compact
+                                                    ? Design.dz(12)
+                                                    : Design.px(28)),
+                                            Flexible(child: child),
+                                          ]))));
+
                     return SizedBox.expand(
                         child: FittedBox(
                             fit: BoxFit.fill,
                             child: SizedBox(
                                 width: Design.canvasWidth,
                                 height: canvasHeight,
-                                child: Center(
-                                    child: ConstrainedBox(
-                                        constraints: BoxConstraints(
-                                            maxWidth: width,
-                                            maxHeight: math.max(120,
-                                                canvasHeight - Design.px(64))),
-                                        child: SizedBox(
-                                            width: width,
-                                            height: height,
-                                            child: GlassSurface(
-                                                tone: SurfaceTone.strong,
-                                                sheet: true,
-                                                // 弹层沿用来源卡片的一卡一色光晕，
-                                                // 暗夜下才有；其他主题返回 null。
-                                                glow: s.cardGlow(glowType ?? ''),
-                                                padding: EdgeInsets.symmetric(
-                                                    horizontal: Design.px(40),
-                                                    vertical: Design.px(34)),
-                                                child: Column(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .stretch,
-                                                    children: [
-                                                      Row(children: [
-                                                        Expanded(
-                                                            child:
-                                                                titleWidget ??
-                                                                    Column(
-                                                                        crossAxisAlignment:
-                                                                            CrossAxisAlignment.start,
-                                                                        children: [
-                                                                          Text(
-                                                                              title,
-                                                                              style: TextStyle(fontSize: Design.px(34), fontWeight: FontWeight.w500)),
-                                                                          if (subtitle !=
-                                                                              null) ...[
-                                                                            SizedBox(height: Design.px(12)),
-                                                                            Text(subtitle!,
-                                                                                style: TextStyle(fontSize: Design.px(20), color: s.muted))
-                                                                          ],
-                                                                        ])),
-                                                        IconAction(
-                                                            icon: Icons.close,
-                                                            label: closeLabel,
-                                                            size: Design.px(54),
-                                                            iconSize:
-                                                                Design.px(25),
-                                                            soft: true,
-                                                            onTap: () =>
-                                                                Navigator.pop(
-                                                                    context))
-                                                      ]),
-                                                      SizedBox(
-                                                          height:
-                                                              Design.px(28)),
-                                                      Flexible(child: child),
-                                                    ]))))))));
+                                child: Center(child: panel))));
                   }))),
         ]));
   }
+}
+
+/// 设计稿 `.sheet-h .x`：36 关闭键，按当前主题渲染。
+class _CompactClose extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  const _CompactClose({required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) => IconAction(
+      icon: Icons.close,
+      label: label,
+      size: Design.dz(36),
+      iconSize: Design.dz(17),
+      soft: true,
+      onTap: onTap);
 }

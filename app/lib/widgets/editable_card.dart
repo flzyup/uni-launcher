@@ -4,10 +4,13 @@ import '../model/card_layout.dart';
 import '../theme/launcher_theme.dart';
 import '../theme/design_tokens.dart';
 import 'card_content.dart';
+import 'card_glyph.dart';
+import 'choice_button.dart';
 import 'clock_weather_card.dart';
 import 'glass_surface.dart';
 import 'launcher_dialog.dart';
-import 'media_source_badge.dart';
+import 'liquid_material.dart';
+import 'liquid_press.dart';
 import 'uni_icon.dart';
 
 part 'card_editor_sheet.dart';
@@ -52,65 +55,75 @@ class _EditableCardState extends State<EditableCard> {
         card = widget.card;
     return GestureDetector(
         onLongPressStart: (d) => start(false, d.globalPosition),
-        child: GlassSurface(
+        child: LiquidPress(
+            enabled: !c.editing && s.liquidOpticsMotion,
+            borderRadius: BorderRadius.circular(s.radius),
+            scaleAmount: .012,
+            child: GlassSurface(
             padding: EdgeInsets.zero,
+            // 只有桌面卡片要卡底压暗带；面板、弹窗、设置块不要。
+            card: true,
+            // 音乐卡里的频谱叠在玻璃上。实时采样会让整屏跟着音柱闪。
+            sampleBackdrop: card.type != 'music',
             glow: s.cardGlow(card.type),
-            borderColor: c.editing ? s.accent : null,
+            borderColor: c.editing ? s.accent.withValues(alpha: .72) : null,
             child: Stack(children: [
+              // Zero-shift in-place edit mode: CardContent always stays at top: 0
+              // so entering edit mode never shifts or compresses card layouts.
               Positioned.fill(
-                  top: c.editing ? Design.px(64) : 0,
-                  // Lyrics, gauges and map textures update independently from
-                  // the large rounded surface, border and blurred shadow.
                   child: RepaintBoundary(
                       child: ClipRect(
                           child: IgnorePointer(
                               ignoring: c.editing,
                               child: CardContent(card: card, controller: c))))),
               if (c.editing) ...[
+                // Top-left floating delete badge
                 Positioned(
-                    top: Design.px(8),
-                    left: Design.px(14),
-                    right: Design.px(12),
-                    height: Design.px(46),
-                    child: Row(children: [
-                      Expanded(
-                          child: GestureDetector(
-                              key: ValueKey('move-${card.id}'),
-                              behavior: HitTestBehavior.opaque,
-                              onPanStart: (d) => start(false, d.globalPosition),
-                              onPanUpdate: (_) {},
-                              child: Row(children: [
-                                UniIcon('move',
-                                    color: s.accent, size: Design.px(23)),
-                                SizedBox(width: Design.px(9)),
-                                Expanded(
-                                    child: card.type == 'music'
-                                        ? MediaSourceBadge(
-                                            controller: c,
-                                            titleBar: true,
-                                            compact: true,
-                                            enabled: false)
-                                        : Text(card.title,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                                fontSize: Design.px(21),
-                                                color: s.accent))),
-                                SizedBox(width: Design.px(9)),
-                                Text('${card.w} × ${card.h}',
-                                    style: TextStyle(
-                                        color: s.muted,
-                                        fontSize: Design.px(15)))
-                              ]))),
-                      IconAction(
-                          icon: Icons.edit_outlined,
-                          label: '编辑${card.title}',
-                          size: Design.px(44),
-                          iconSize: Design.px(22),
-                          soft: true,
-                          onTap: () => editCard(context, c, card)),
-                      SizedBox(width: Design.px(9)),
-                      _DeleteCardAction(card: card, controller: c),
-                    ])),
+                    top: Design.px(10),
+                    left: Design.px(10),
+                    child: _DeleteCardAction(card: card, controller: c)),
+                // Top-center floating drag pill (preserves move-<id> pan target
+                // while leaving the card body free for horizontal page swipes)
+                Positioned(
+                    top: Design.px(10),
+                    left: Design.px(56),
+                    right: Design.px(56),
+                    child: Center(
+                        child: GestureDetector(
+                            key: ValueKey('move-${card.id}'),
+                            behavior: HitTestBehavior.opaque,
+                            onPanStart: (d) => start(false, d.globalPosition),
+                            onPanUpdate: (_) {},
+                            child: Container(
+                                height: Design.px(36),
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: Design.px(12)),
+                                decoration: BoxDecoration(
+                                    color: s.strong.withValues(alpha: .82),
+                                    borderRadius:
+                                        BorderRadius.circular(s.controlRadius),
+                                    border: Border.all(
+                                        color: s.edge.withValues(alpha: .85))),
+                                child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      UniIcon('move',
+                                          color: s.accent,
+                                          size: Design.px(17)),
+                                      SizedBox(width: Design.px(6)),
+                                      Text('${card.w} × ${card.h}',
+                                          style: TextStyle(
+                                              color: s.text,
+                                              fontSize: Design.px(13.5),
+                                              fontWeight: FontWeight.w500)),
+                                    ]))))),
+                // Top-right floating edit button
+                Positioned(
+                    top: Design.px(10),
+                    right: Design.px(10),
+                    child: _EditCardBadge(
+                        card: card,
+                        onTap: () => editCard(context, c, card))),
                 Positioned(
                     bottom: 0,
                     right: 0,
@@ -124,31 +137,57 @@ class _EditableCardState extends State<EditableCard> {
                         child: Align(
                             alignment: Alignment.bottomRight,
                             child: Container(
-                                width: Design.px(44),
-                                height: Design.px(44),
+                                width: Design.px(40),
+                                height: Design.px(40),
                                 decoration: BoxDecoration(
-                                    // 暗夜卡面是近黑，原来的 s.strong(.70) 手柄
-                                    // 贴上去几乎看不见，用户会以为「没有大小手柄、
-                                    // 拖不动」。这里换成主题强调色的淡底＋描边。
                                     color: s.nocturne
-                                        ? s.accent.withValues(alpha: .18)
-                                        : s.strong.withValues(alpha: .70),
-                                    border: s.nocturne
-                                        ? Border.all(
-                                            color:
-                                                s.accent.withValues(alpha: .45))
-                                        : null,
+                                        ? s.accent.withValues(alpha: .20)
+                                        : s.strong.withValues(alpha: .80),
+                                    border: Border.all(
+                                        color: s.nocturne
+                                            ? s.accent.withValues(alpha: .48)
+                                            : s.edge.withValues(alpha: .8)),
                                     borderRadius: BorderRadius.only(
                                         topLeft:
                                             Radius.circular(s.controlRadius))),
                                 child: Center(
                                     child: UniIcon('resize',
-                                        size: Design.px(24),
+                                        size: Design.px(21),
                                         color: s.nocturne
                                             ? s.accent
-                                            : s.muted)))))),
+                                            : s.text.withValues(
+                                                alpha: .85))))))),
               ]
-            ])));
+            ]))));
+  }
+}
+
+class _EditCardBadge extends StatelessWidget {
+  final LauncherCard card;
+  final VoidCallback onTap;
+  const _EditCardBadge({required this.card, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final dim = Design.px(36);
+    return Tooltip(
+        message: '编辑${card.title}',
+        child: Semantics(
+            button: true,
+            label: '编辑${card.title}',
+            child: Material(
+                color: s.strong.withValues(alpha: .84),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(s.controlRadius),
+                    side: BorderSide(color: s.edge.withValues(alpha: .85))),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                    onTap: onTap,
+                    child: SizedBox.square(
+                        dimension: dim,
+                        child: Icon(Icons.edit_outlined,
+                            size: Design.px(18), color: s.text))))));
   }
 }
 
@@ -159,26 +198,30 @@ class _DeleteCardAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
+    final dim = Design.px(36);
     return Tooltip(
         message: '删除${card.title}',
-        child: Semantics(
-            button: true,
-            label: '删除${card.title}',
-            child: SizedBox(
-                width: Design.px(44),
-                height: Design.px(44),
+        child: LiquidPress(
+            child: Semantics(
+                button: true,
+                label: '删除${card.title}',
                 child: Material(
-                    color: s.soft,
-                    borderRadius: BorderRadius.circular(s.controlRadius),
+                    color: const Color(0xFFE05252),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(s.controlRadius),
+                        side: BorderSide(
+                            color: Colors.white.withValues(alpha: .35))),
+                    elevation: 2,
+                    clipBehavior: Clip.antiAlias,
                     child: InkWell(
                         key: ValueKey('delete-${card.id}'),
-                        borderRadius: BorderRadius.circular(s.controlRadius),
                         onTap: () {
                           controller.remove(card.id);
                           showLauncherToast(context, '卡片已移除');
                         },
-                        child: Center(
-                            child: UniIcon('trash',
-                                size: Design.px(22), color: s.text)))))));
+                        child: SizedBox.square(
+                            dimension: dim,
+                            child: Icon(Icons.remove_rounded,
+                                size: Design.px(22), color: Colors.white)))))));
   }
 }

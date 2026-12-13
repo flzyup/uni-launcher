@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
+import xyz.i4o.uni.launcher.log.LogTags;
+import xyz.i4o.uni.launcher.log.UniLog;
 
 public final class AppRepository {
     private final Context context;
@@ -36,6 +38,7 @@ public final class AppRepository {
     }
 
     public Refresh refresh() {
+        UniLog.enter(LogTags.APPS,"apps/scan");
         long traceStart=android.os.SystemClock.uptimeMillis();
         Map<String, ComponentName> nextAllowed = new LinkedHashMap<String, ComponentName>();
         JSONArray result=new JSONArray();
@@ -84,32 +87,41 @@ public final class AppRepository {
                     .put("isSystem",!self.equals(pkg)&&(info.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0)
                     .put("canUninstall",uninstallable).put("isMusic",players.contains(pkg))
                     .put("icon","data:image/webp;base64,"+iconBase64(app,info,pkg,pm)));
-            }catch(Exception e){android.util.Log.w("UniApps","Unable to read app icon",e);}
+            }catch(Exception e){UniLog.w(LogTags.APPS,"Unable to read app icon",e,"tag","UniApps");}
         }
         long end=android.os.SystemClock.uptimeMillis();
-        android.util.Log.i("UNI-Startup","apps="+result.length()
+        UniLog.i(LogTags.APPS,"apps="+result.length()
             +" query="+(afterQuery-traceStart)+" labels="+(afterLabels-afterQuery)
-            +" icons="+(end-afterLabels)+" refresh="+(end-traceStart));
+            +" icons="+(end-afterLabels)+" refresh="+(end-traceStart),
+            "tag","UNI-Startup","count",result.length()
+            ,"queryMs",afterQuery-traceStart,"labelsMs",afterLabels-afterQuery
+            ,"iconsMs",end-afterLabels,"totalMs",end-traceStart);
+        UniLog.done(LogTags.APPS,"apps/scan","count",result.length());
         return new Refresh(result, nextAllowed);
     }
 
     /** 主线程一次性替换 allowed 映射。 */
     public void applyAllowed(Map<String, ComponentName> next){allowed=next;}
 
-    /** Icons dominate start-up: each app costs an inflate, a 72x72 draw and an
+    /** 图标边长（物理像素）。「全部应用」网格里最大显示到 96 画布 = 115 物理像素，
+     * 取 128 留一点余量；原来 72 的画布放大 1.6 倍会发虚。 */
+    private static final int ICON_PX=128;
+
+    /** Icons dominate start-up: each app costs an inflate, an ICON_PX draw and an
      * encode. Encode once per installed build and keep the bytes on disk, so a
-     * later start only reads a few KB instead of touching package resources. */
+     * later start only reads a few KB instead of touching package resources.
+     * 缓存名带上边长：换尺寸后老文件不会被命中，否则启动就是旧尺寸的糊图。 */
     private String iconBase64(ResolveInfo app,ApplicationInfo info,String pkg,PackageManager pm)throws Exception{
         long stamp=info==null||info.sourceDir==null?0:new java.io.File(info.sourceDir).lastModified();
-        String name=pkg.replaceAll("[^A-Za-z0-9._]","_")+"-"+stamp+".img";
+        String name=pkg.replaceAll("[^A-Za-z0-9._]","_")+"-"+stamp+"-"+ICON_PX+".img";
         java.io.File cached=new java.io.File(iconCacheDir(),name);
         byte[] bytes=null;
         try{if(cached.isFile()&&cached.length()>0)bytes=java.nio.file.Files.readAllBytes(cached.toPath());}catch(Exception ignored){}
         if(bytes==null||bytes.length==0){
             Drawable drawable=app.loadIcon(pm);
-            Bitmap bitmap=Bitmap.createBitmap(72,72,Bitmap.Config.ARGB_8888);
+            Bitmap bitmap=Bitmap.createBitmap(ICON_PX,ICON_PX,Bitmap.Config.ARGB_8888);
             Canvas canvas=new Canvas(bitmap);
-            drawable.setBounds(0,0,72,72);drawable.draw(canvas);
+            drawable.setBounds(0,0,ICON_PX,ICON_PX);drawable.draw(canvas);
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             // WebP keeps alpha and is roughly a third of the PNG size at this size.
             bitmap.compress(Bitmap.CompressFormat.WEBP,80,out);
@@ -168,13 +180,18 @@ public final class AppRepository {
     }
     private boolean knownPackage(String pkg){for(ComponentName c:allowed.values())if(c.getPackageName().equals(pkg))return true;return false;}
     public boolean setEnabled(String pkg,boolean enabled){
-        if(!knownPackage(pkg)||context.getPackageName().equals(pkg))return false;
+        if(!knownPackage(pkg)||context.getPackageName().equals(pkg)){UniLog.skip(LogTags.APPS,"apps/enable","package",pkg,"enabled",enabled,"reason","unknown-package");return false;}
+        UniLog.enter(LogTags.APPS,"apps/enable","package",pkg,"enabled",enabled);
         try{
             PackageManager pm=context.getPackageManager();
             pm.setApplicationEnabledSetting(pkg,enabled?PackageManager.COMPONENT_ENABLED_STATE_ENABLED:
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,0);
-            return pm.getApplicationInfo(pkg,PackageManager.MATCH_DISABLED_COMPONENTS).enabled==enabled;
-        }catch(Exception e){android.util.Log.w("UniApps","Unable to change application state",e);return false;}
+            boolean applied=pm.getApplicationInfo(pkg,PackageManager.MATCH_DISABLED_COMPONENTS).enabled==enabled;
+            if(applied)UniLog.done(LogTags.APPS,"apps/enable","package",pkg,"enabled",enabled);
+            else UniLog.fail(LogTags.APPS,"apps/enable","package",pkg,"enabled",enabled,"reason","readback-mismatch");
+            return applied;
+        }catch(Exception e){UniLog.w(LogTags.APPS,"Unable to change application state",e,"tag","UniApps");
+            UniLog.fail(LogTags.APPS,"apps/enable","package",pkg,"enabled",enabled,"error",String.valueOf(e.getMessage()));return false;}
     }
     public boolean showInfo(String pkg){
         if(!knownPackage(pkg))return false;
@@ -183,23 +200,26 @@ public final class AppRepository {
         catch(RuntimeException e){return false;}
     }
     public boolean requestUninstall(String pkg){
-        if(!knownPackage(pkg)||!canUninstall(pkg))return false;
+        if(!knownPackage(pkg)||!canUninstall(pkg)){UniLog.skip(LogTags.APPS,"apps/uninstall","package",pkg,"reason","not-allowed");return false;}
+        UniLog.enter(LogTags.APPS,"apps/uninstall","package",pkg);
         try{context.startActivity(new Intent(Intent.ACTION_UNINSTALL_PACKAGE,android.net.Uri.parse("package:"+pkg))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return true;}
-        catch(RuntimeException e){return false;}
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));UniLog.done(LogTags.APPS,"apps/uninstall","package",pkg);return true;}
+        catch(RuntimeException e){UniLog.fail(LogTags.APPS,"apps/uninstall","package",pkg,"error",String.valueOf(e.getMessage()));return false;}
     }
     public boolean launch(String key) {
-        ComponentName c=allowed.get(key);if(c==null)return false;
-        try {if (!usable(context.getPackageManager().getActivityInfo(c,0))) return false;
-            context.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return true;}
-        catch(Exception e){return false;}
+        ComponentName c=allowed.get(key);if(c==null){UniLog.i(LogTags.APPS,"应用未找到","key",key);UniLog.fail(LogTags.APPS,"apps/launch","key",key,"reason","not-found");return false;}
+        UniLog.enter(LogTags.APPS,"apps/launch","key",key,"package",c.getPackageName());
+        try {if (!usable(context.getPackageManager().getActivityInfo(c,0))) {UniLog.i(LogTags.APPS,"应用不可启动","key",key,"package",c.getPackageName());UniLog.fail(LogTags.APPS,"apps/launch","key",key,"package",c.getPackageName(),"reason","not-launchable");return false;}
+            context.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            UniLog.done(LogTags.APPS,"apps/launch","key",key,"package",c.getPackageName());return true;}
+        catch(Exception e){UniLog.fail(LogTags.APPS,"apps/launch","key",key,"package",c.getPackageName(),"error",String.valueOf(e.getMessage()));return false;}
     }
     public boolean launchPackage(String pkg) {
         try {
             Intent i = packageIntent(pkg);
-            if (i == null) return false;
+            if (i == null) {UniLog.i(LogTags.APPS,"应用不可启动","package",pkg);return false;}
             context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return true;
-        } catch(Exception e){return false;}
+        } catch(Exception e){UniLog.i(LogTags.APPS,"应用启动失败","package",pkg,"error",String.valueOf(e.getMessage()));return false;}
     }
     public String packageStatus(String pkg) {
         if (pkg == null || pkg.length() == 0) return "not-installed";

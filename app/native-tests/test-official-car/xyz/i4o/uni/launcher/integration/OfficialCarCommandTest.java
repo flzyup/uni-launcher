@@ -33,6 +33,13 @@ public final class OfficialCarCommandTest {
         check(plan("climate-mode", "", "sync", false).function == 0x10060500, "sync function");
         check(plan("climate-mode", "", "recirc", false).intValue == 0x10030101, "inner enum");
         check(plan("climate-mode", "", "recirc", true).intValue == 0x10030102, "outside enum");
+        String[] directions = {"face", "floor", "floor-face", "defrost", "face-defrost", "floor-defrost", "all", "auto"};
+        for (int i = 0; i < directions.length; i++) {
+            OfficialCarCommand air = plan("climate-blowing", "", directions[i], "auto");
+            check(air != null && air.intValue == 0x10070101 + i && directions[i].equals(air.expected), "airflow " + directions[i]);
+        }
+        check(plan("climate-blowing", "", "off", "auto") == null, "unknown off encoding rejected");
+        check(plan("climate-blowing", "", "face", null) == null, "no unobserved airflow write");
         check(plan("climate-power", "", "", 2) == null, "unknown power never coerces to false");
         check(plan("seat-heat", "left", "2", 0).intValue == 0x10050202, "driver heat SDK enum");
         check(plan("seat-heat", "right", "3", 0).zone == 4, "passenger heat zone");
@@ -48,6 +55,32 @@ public final class OfficialCarCommandTest {
         check(plan("pressure-set", "left", "1", 0) == null, "no tyre writes");
         check(OfficialCarCommand.matches(22.5f, 22.5d), "numeric readback");
         check(!OfficialCarCommand.matches(false, 0), "no enum/boolean conflation");
-        System.out.println("OfficialCarCommandTest passed (31 offline command/encoding/readback checks)");
+        // 记忆配置：驾驶模式与自动启停（写入函数 + 读回目标值）
+        OfficialCarCommand pure = OfficialCarCommand.driveMode("PURE");
+        check(pure.function == 0x22010100 && pure.zone == 0 && pure.intValue == 0x22010106
+                && "PURE".equals(pure.expected), "drive mode selection");
+        check(OfficialCarCommand.driveMode("INDIVIDUAL").intValue == 0x22010140, "INDIVIDUAL selection");
+        check(OfficialCarCommand.driveMode("RACE").intValue == 0x22010115
+                && "RACE".equals(OfficialCarCommand.driveMode("RACE").expected), "RACE maps to SPORT_PLUS");
+        check(OfficialCarCommand.driveMode("SPORT_PLUS") == null, "SDK-only alias is not an input");
+        check(OfficialCarCommand.driveMode("CUSTOM") == null, "SDK-only alias is not an input");
+        check(OfficialCarCommand.driveMode("pure") == null, "case sensitive drive mode");
+        check(OfficialCarCommand.driveMode("") == null && OfficialCarCommand.driveMode(null) == null,
+                "empty drive mode");
+        OfficialCarCommand on = OfficialCarCommand.startStop("on");
+        check(on.function == 0x20020100 && on.zone == 0 && on.intValue == 1
+                && Boolean.TRUE.equals(on.expected), "start-stop ON");
+        OfficialCarCommand off = OfficialCarCommand.startStop("off");
+        check(off.intValue == 0 && Boolean.FALSE.equals(off.expected), "start-stop OFF");
+        check(OfficialCarCommand.startStop("1") == null && OfficialCarCommand.startStop("") == null,
+                "strict start-stop input");
+        check("driveMode".equals(OfficialCarCommand.key("drive-mode", "", "PURE")), "drive mode field key");
+        check("startStop".equals(OfficialCarCommand.key("start-stop", "", "on")), "start-stop field key");
+        check(OfficialCarCommand.isSetting("drive-mode") && OfficialCarCommand.isSetting("start-stop")
+                && !OfficialCarCommand.isSetting("climate-mode"), "setting routing");
+        check("RACE".equals(OfficialCarContract.driveModeNameForSelection(0x22010115)), "selection to DID name");
+        check(OfficialCarContract.driveModeSelection("COMFORT_HEV") == 0x22010111, "DID name to selection");
+        check(OfficialCarContract.driveModeName(7).equals("PURE"), "DID name table");
+        System.out.println("OfficialCarCommandTest passed (47 offline command/encoding/readback checks)");
     }
 }

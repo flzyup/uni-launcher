@@ -1,95 +1,378 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import '../controller/launcher_controller.dart';
-import '../model/vehicle_data.dart';
-import '../model/vehicle_card_data.dart';
-import '../theme/design_tokens.dart';
-import '../theme/launcher_theme.dart';
-import 'card_content.dart' show TireDiagram;
 
-class VehicleReadout extends StatelessWidget {
+import '../controller/launcher_controller.dart';
+import '../model/vehicle_card_data.dart';
+import '../model/vehicle_data.dart';
+import '../platform/uni_log.dart';
+import '../theme/design_tokens.dart';
+import 'tap_feedback.dart';
+
+/// Read-only vehicle data over the cabin image. The background moves less than
+/// the foreground so that the cabin remains recognizable while scrolling.
+class VehicleReadout extends StatefulWidget {
   final LauncherController controller;
   final Map<String, dynamic> native;
   const VehicleReadout(
       {super.key, required this.controller, required this.native});
+
+  @override
+  State<VehicleReadout> createState() => _VehicleReadoutState();
+}
+
+class _VehicleReadoutState extends State<VehicleReadout> {
+  final ScrollController _scroll = ScrollController();
+  bool _loggedScroll = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final size = context.size;
+      UniLog.event(UniLogTags.vehicle, '车辆信息页打开', fields: {
+        'width': size?.width.round(),
+        'height': size?.height.round(),
+      });
+      _logSnapshot('打开');
+    });
+  }
+
+  void _onScroll() {
+    if (_loggedScroll || !_scroll.hasClients || _scroll.offset < 30) return;
+    _loggedScroll = true;
+    UniLog.event(UniLogTags.vehicle, '车辆信息页滚动', fields: {
+      'offset': _scroll.offset.round(),
+      'maxOffset': _scroll.position.maxScrollExtent.round(),
+    });
+    _logSnapshot('滚动');
+  }
+
+  void _logSnapshot(String stage) {
+    final native = widget.native;
+    final vehicle =
+        native['vehicle'] is Map ? native['vehicle'] as Map : const {};
+    final fields =
+        vehicle['fields'] is Map ? vehicle['fields'] as Map : const {};
+    final demo = native['demo'] == true;
+    UniLog.i(UniLogTags.vehicle, '车辆信息页数据快照', fields: {
+      'stage': stage,
+      'demo': demo,
+      'connected': vehicle['connected'] == true,
+      'powertrain': vehicle['powertrainType'] ?? 'unknown',
+      'displayPowertrain': detectPowertrain(demo ? {} : native).name,
+      'reason': vehicle['reason'],
+    });
+    for (final key in const [
+      'pressureFrontLeft',
+      'pressureFrontRight',
+      'pressureRearLeft',
+      'pressureRearRight',
+      'batteryPercent',
+      'fuelPercent',
+      'range',
+      'speed',
+      'odometer',
+      'tripDistance',
+      'avgConsumption',
+      'driveMode',
+      'driverVent',
+      'passengerVent',
+      'driverHeat',
+    ]) {
+      final raw = fields[key];
+      final field = raw is Map ? raw : const {};
+      final stamp = field['updatedAtMs'];
+      UniLog.i(UniLogTags.vehicle, '车辆信息页字段', fields: {
+        'stage': stage,
+        'field': key,
+        'present': raw is Map,
+        'valid': field['valid'],
+        'value': field['value'],
+        'unit': field['unit'],
+        'unitVerified': field['unitVerified'],
+        'stale': field['stale'],
+        'ageMs': stamp is num && stamp.isFinite
+            ? DateTime.now().millisecondsSinceEpoch - stamp.toInt()
+            : null,
+        'reason': field['reason'],
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _logSnapshot('关闭');
+    UniLog.event(UniLogTags.vehicle, '车辆信息页关闭', fields: {
+      'scrolled': _loggedScroll,
+    });
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context),
-        vehicle =
-            native['vehicle'] is Map ? native['vehicle'] as Map : const {};
-    return SingleChildScrollView(
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(height: Design.px(280), child: TireDiagram(native: native)),
-      Center(
-          child: Text(vehicle['connected'] == true ? '实时胎压 · bar' : '等待车辆数据',
-              style: TextStyle(color: s.muted, fontSize: Design.px(18)))),
-      SizedBox(height: Design.px(20)),
-      Wrap(spacing: Design.px(18), runSpacing: Design.px(14), children: [
-        for (final item in const [
-          ('left', '主驾温度', '°'),
-          ('right', '副驾温度', '°'),
-          ('fan', '风量', ''),
-          ('driverHeat', '主驾加热', '档'),
-          ('driverVent', '主驾通风', '档'),
-          ('passengerHeat', '副驾加热', '档'),
-          ('batteryPercent', '动力电池', '%'),
-          ('pm25', '车内 PM2.5', ' µg/m³'),
-          ('aqi', '车内 AQI', ''),
-          ('speed', '车速', ''),
-          ('odometer', '里程', ''),
-          ('range', '续航', '')
-        ])
-          SizedBox(
-              width: Design.px(235),
-              child: Row(children: [
-                Expanded(
-                    child: Text(item.$2,
-                        style: TextStyle(
-                            color: s.muted, fontSize: Design.px(19)))),
-                Text(
-                    '${VehicleField.fromNative(native, item.$1).display(decimals: item.$3 == '°' ? 1 : 0)}${item.$3}',
-                    style: TextStyle(fontSize: Design.px(23)))
-              ]))
-      ]),
-      SizedBox(height: Design.px(22)),
-      for (final item in const [
-        ('driveMode', '驾驶模式'),
-        ('hybridSelected', '混动选择'),
-        ('energyFlow', '能量流')
-      ])
-        Padding(
-            padding: EdgeInsets.only(bottom: Design.px(10)),
-            child: Row(children: [
-              Text(item.$2, style: TextStyle(color: s.muted)),
-              const Spacer(),
-              Text(vehicleStatusLabel(native, item.$1)),
-            ])),
-      Text('${vehicle['reason'] ?? '等待车辆服务'}'.replaceAll('原车', ''),
-          style:
-              TextStyle(fontSize: Design.px(18), color: s.muted, height: 1.6)),
-      Text('未获得有效读数或单位的项目显示 —',
-          style: TextStyle(fontSize: Design.px(17), color: s.muted)),
-      Wrap(alignment: WrapAlignment.end, spacing: Design.px(12), children: [
-        TextButton(
-            key: const ValueKey('copy-vehicle-data'),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(
-                  text: const JsonEncoder.withIndent('  ').convert(vehicle)));
-              if (context.mounted)
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('车辆读取结果已复制')));
+    final native = widget.native;
+    // Demo telemetry shares the live schema but is not vehicle data.
+    final live = native['demo'] == true ? <String, dynamic>{} : native;
+    final vehicle = live['vehicle'] is Map ? live['vehicle'] as Map : const {};
+    final connected = vehicle['connected'] == true;
+    final powertrain = detectPowertrain(live);
+    final driveMode = vehicleStatusLabel(live, 'driveMode');
+
+    String reading(String key, {int decimals = 0, String? unit}) {
+      final field = VehicleField.fromNative(live, key);
+      if (!field.valid) return '—';
+      final value = field.display(decimals: decimals);
+      final suffix = unit ?? field.unit;
+      return suffix.isEmpty ? value : '$value $suffix';
+    }
+
+    String sensor(String key) {
+      final field = VehicleCardReading.fromNative(live, key);
+      return field.available ? '${field.display} ${field.unit}' : '—';
+    }
+
+    final pressureFields = [
+      'pressureFrontLeft',
+      'pressureFrontRight',
+      'pressureRearLeft',
+      'pressureRearRight',
+    ].map((key) => VehicleField.fromNative(live, key)).toList();
+    final pressures = pressureFields
+        .where((field) => field.valid && field.value is num)
+        .map((field) => (field.value as num).toDouble())
+        .toList();
+    // A partial set cannot establish the extrema for all four wheels.
+    String extreme(bool highest) => pressures.length != 4
+        ? '—'
+        : '${pressures.reduce((a, b) => highest ? (a > b ? a : b) : (a < b ? a : b)).toStringAsFixed(2)} bar';
+
+    return LayoutBuilder(builder: (context, bounds) {
+      final h = bounds.maxHeight;
+      final horizontal = Design.dz(42);
+      return ClipRect(
+        child: Stack(fit: StackFit.expand, children: [
+          AnimatedBuilder(
+            animation: _scroll,
+            builder: (context, _) {
+              final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+              return Transform.translate(
+                offset: Offset(0, -(offset * .08).clamp(0.0, Design.dz(28))),
+                child: OverflowBox(
+                  maxHeight: h + Design.dz(35),
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    height: h + Design.dz(35),
+                    width: bounds.maxWidth,
+                    child: Image.asset(
+                        'assets/art/vehicle-interior-background.webp',
+                        key: const ValueKey('vehicle-interior-background'),
+                        fit: BoxFit.cover),
+                  ),
+                ),
+              );
             },
-            child: const Text('复制读取结果')),
-        TextButton(
-            onPressed: () => controller.command('refresh'),
-            child: const Text('刷新读取')),
-        FilledButton(
-            onPressed: () =>
-                controller.command('open-official', value: 'vehicle'),
-            child: const Text('打开车辆设置')),
-      ]),
-    ]));
+          ),
+          const ColoredBox(color: Color(0x33000000)),
+          SingleChildScrollView(
+            key: const ValueKey('vehicle-readout-scroll'),
+            controller: _scroll,
+            child: Column(children: [
+              SizedBox(
+                height: h,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      horizontal, Design.dz(76), horizontal, Design.dz(20)),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: _GlassBand(
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                                flex: 6,
+                                child: _Section(
+                                    title: '车辆信息',
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                            child: Column(children: [
+                                          _DataRow(
+                                              '左前胎压',
+                                              reading('pressureFrontLeft',
+                                                  decimals: 2, unit: 'bar')),
+                                          _DataRow(
+                                              '左后胎压',
+                                              reading('pressureRearLeft',
+                                                  decimals: 2, unit: 'bar')),
+                                          _DataRow('最高胎压', extreme(true)),
+                                        ])),
+                                        SizedBox(width: Design.dz(24)),
+                                        Expanded(
+                                            child: Column(children: [
+                                          _DataRow(
+                                              '右前胎压',
+                                              reading('pressureFrontRight',
+                                                  decimals: 2, unit: 'bar')),
+                                          _DataRow(
+                                              '右后胎压',
+                                              reading('pressureRearRight',
+                                                  decimals: 2, unit: 'bar')),
+                                          _DataRow('最低胎压', extreme(false)),
+                                        ])),
+                                        SizedBox(width: Design.dz(24)),
+                                        Expanded(
+                                            child: Column(children: [
+                                          if (powertrain != PowertrainType.ice)
+                                            _DataRow(
+                                                '电量', sensor('batteryPercent')),
+                                          if (powertrain != PowertrainType.ev)
+                                            _DataRow(
+                                                '油量', sensor('fuelPercent')),
+                                          _DataRow('剩余续航', sensor('range')),
+                                        ])),
+                                      ],
+                                    ))),
+                            SizedBox(width: Design.dz(32)),
+                            Expanded(
+                                flex: 4,
+                                child: _Section(
+                                    title: '行驶信息',
+                                    child: Column(children: [
+                                      _DataRow('车速', sensor('speed')),
+                                      _DataRow('总里程', sensor('odometer')),
+                                      _DataRow('小计里程',
+                                          reading('tripDistance', decimals: 1)),
+                                      _DataRow(
+                                          '平均能耗',
+                                          reading('avgConsumption',
+                                              decimals: 1)),
+                                      _DataRow(
+                                          '驾驶模式',
+                                          const {'未连接', '待同步', '等待更新'}
+                                                  .contains(driveMode)
+                                              ? '—'
+                                              : driveMode),
+                                    ]))),
+                          ]),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                    horizontal, Design.dz(76), horizontal, Design.dz(40)),
+                child: _GlassBand(
+                    child: _Section(
+                        title: '座椅信息',
+                        child: Row(children: [
+                          Expanded(
+                              child: _DataRow(
+                                  '主驾通风强度', reading('driverVent', unit: '档'))),
+                          SizedBox(width: Design.dz(32)),
+                          Expanded(
+                              child: _DataRow('副驾通风强度',
+                                  reading('passengerVent', unit: '档'))),
+                          SizedBox(width: Design.dz(32)),
+                          Expanded(
+                              child: _DataRow(
+                                  '主驾加热强度', reading('driverHeat', unit: '档'))),
+                        ]))),
+              ),
+              SizedBox(height: h * .30),
+            ]),
+          ),
+          Positioned(
+            top: Design.dz(18),
+            left: horizontal,
+            right: horizontal,
+            child: Row(children: [
+              const Spacer(),
+              Text(connected ? '同步中' : '未连接',
+                  style: TextStyle(
+                      color: Colors.white70, fontSize: Design.dz(13))),
+              SizedBox(width: Design.dz(14)),
+              Tooltip(
+                message: '关闭车辆信息',
+                child: IconButton(
+                  onPressed: () {
+                    tapFeedback();
+                    Navigator.pop(context);
+                  },
+                  icon: const Icon(Icons.close, color: Colors.white),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      );
+    });
   }
+}
+
+class _GlassBand extends StatelessWidget {
+  final Widget child;
+  const _GlassBand({required this.child});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: EdgeInsets.symmetric(
+            horizontal: Design.dz(24), vertical: Design.dz(16)),
+        decoration: BoxDecoration(
+          color: const Color(0xB51A2023),
+          borderRadius: BorderRadius.circular(Design.dz(8)),
+          border: Border.all(color: Colors.white.withValues(alpha: .12)),
+        ),
+        child: child,
+      );
+}
+
+class _Section extends StatelessWidget {
+  final String title;
+  final Widget child;
+  const _Section({required this.title, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: Design.dz(18),
+                  fontWeight: FontWeight.w600)),
+          SizedBox(height: Design.dz(8)),
+          child,
+        ],
+      );
+}
+
+class _DataRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _DataRow(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: Design.dz(32),
+        child: Row(children: [
+          Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: Colors.white70, fontSize: Design.dz(13)))),
+          SizedBox(width: Design.dz(6)),
+          Text(value,
+              key: ValueKey('vehicle-readout-$label'),
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: Design.dz(14),
+                  fontWeight: FontWeight.w500)),
+        ]),
+      );
 }

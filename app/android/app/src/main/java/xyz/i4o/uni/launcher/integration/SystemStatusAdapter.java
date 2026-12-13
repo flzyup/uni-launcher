@@ -11,6 +11,8 @@ import android.provider.Settings;
 import org.json.*;
 import java.lang.reflect.*;
 import java.util.*;
+import xyz.i4o.uni.launcher.log.LogTags;
+import xyz.i4o.uni.launcher.log.UniLog;
 
 /** Read-only sources used by XCSystemUIPlugin's seven right-hand icon slots.
  * Does not register a second system status bar or replace its service callbacks. */
@@ -19,6 +21,7 @@ public final class SystemStatusAdapter {
     private final Handler main=new Handler(Looper.getMainLooper());
     private HandlerThread thread;private Handler worker;private volatile boolean running;private volatile int generation;
     private volatile String state="{}";
+    private volatile long lastNotifiedUsedBytes=-1;
     private final Map<String,Object> apis=new HashMap<>();private ClassLoader oemLoader;
     private volatile int signalLevel=-1;
     private volatile boolean userReady;
@@ -39,18 +42,41 @@ public final class SystemStatusAdapter {
         try{next.put("dvr",dvr());}catch(Exception|LinkageError ignored){}
         try{next.put("messages",messages());}catch(Exception|LinkageError ignored){}
         try{next.put("account",account());}catch(Exception|LinkageError ignored){}
+        long used=0;
         try{
             android.app.ActivityManager.MemoryInfo memory=new android.app.ActivityManager.MemoryInfo();
             ((android.app.ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(memory);
-            next.put("memory",new JSONObject().put("totalBytes",memory.totalMem).put("usedBytes",memory.totalMem-memory.availMem));
+            used=((memory.totalMem-memory.availMem)/(16L*1024*1024))*(16L*1024*1024);
+            next.put("memory",new JSONObject().put("totalBytes",memory.totalMem).put("usedBytes",used));
         }catch(Exception|LinkageError ignored){}
         if(!running||token!=generation||owner!=worker)return;
-        String raw=next.toString();if(!raw.equals(state)){state=raw;main.post(()->{if(running)changed.run();});}
-        if(running)worker.postDelayed(this,xyz.i4o.uni.launcher.LauncherVisibility.visible()?2000:5000);
+        String raw=next.toString();
+        if(!raw.equals(state)){
+            String diff=changedKeys(state,raw);
+            state=raw;
+            if(!diff.isEmpty()&&(!"memory".equals(diff)||lastNotifiedUsedBytes<0||Math.abs(used-lastNotifiedUsedBytes)>=128L*1024*1024)){
+                lastNotifiedUsedBytes=used;
+                UniLog.d(LogTags.SYS,"系统状态有变化","changed",diff);
+                main.post(()->{if(running)changed.run();});
+            }
+        }
+        // 桌面切后台时大幅拉长采样间隔至 30s（Wi-Fi/蓝牙/网络变化由 BroadcastReceiver 即时推送），降低后台功耗。
+        if(running)worker.postDelayed(this,xyz.i4o.uni.launcher.LauncherVisibility.visible()?2000:30000);
     }};
+    // 只列变化的字段名：采样每 2 秒一次，整份快照落盘会把车机存储写满。
+    private static String changedKeys(String before,String after){
+        try{
+            JSONObject a=new JSONObject(before),b=new JSONObject(after);StringBuilder sb=new StringBuilder();
+            java.util.Iterator<String> keys=b.keys();
+            while(keys.hasNext()){String key=keys.next();if(!a.optString(key,"").equals(b.optString(key,""))){if(sb.length()>0)sb.append(',');sb.append(key);}}
+            return sb.toString();
+        }catch(Exception e){return "?";}
+    }
     public SystemStatusAdapter(Context context,Runnable changed){this.context=context;this.changed=changed;}
     public void start(){
         if(running)return;running=true;generation++;
+        UniLog.enter(LogTags.SYS,"sys/poll");
+        UniLog.i(LogTags.SYS,"系统状态采样已启动");
         if(thread==null){thread=new HandlerThread("uni-system-status");thread.start();worker=new Handler(thread.getLooper());}
         IntentFilter f=new IntentFilter();for(String a:new String[]{BluetoothAdapter.ACTION_STATE_CHANGED,BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED,
             "android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED","android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED",
@@ -61,6 +87,8 @@ public final class SystemStatusAdapter {
     }
     public void stop(){
         if(!running)return;running=false;generation++;
+        UniLog.i(LogTags.SYS,"系统状态采样已停止");
+        UniLog.done(LogTags.SYS,"sys/poll");
         try{context.unregisterReceiver(receiver);}catch(Exception|LinkageError ignored){}
         try{((TelephonyManager)context.getSystemService(Context.TELEPHONY_SERVICE)).listen(phoneListener,PhoneStateListener.LISTEN_NONE);}catch(Exception|LinkageError ignored){}
         if(worker!=null)worker.removeCallbacksAndMessages(null);

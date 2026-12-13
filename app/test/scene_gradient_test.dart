@@ -8,8 +8,11 @@ void main() {
   testWidgets('blue glass theme-gradient reacts to the chosen theme color',
       (t) async {
     Future<List<Color>> colors(String palette) async {
-      final appearance =
-          Appearance(themeStyle: 'blueGlass', mode: 'dark', palette: palette);
+      final appearance = Appearance(
+          themeStyle: 'blueGlass',
+          mode: 'dark',
+          palette: palette,
+          wallpaper: 'gradient');
       await t.pumpWidget(MaterialApp(
           theme: launcherTheme(SurfaceStyle.from(appearance, true)),
           home: SceneBackground(

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
-import 'package:uni_launcher/theme/technical_frame.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/model/card_layout.dart';
 import 'fake_gateway.dart';
@@ -25,46 +24,74 @@ void main() {
     return (c, g);
   }
 
-  testWidgets('home uses Flutter cards with zero blur filters by default',
+  testWidgets('home uses Flutter cards with live glass enabled by default',
       (t) async {
-    await launch(t);
-    expect(find.byType(BackdropFilter), findsNothing);
+    final (c, _) = await launch(t);
+    await c.switchPage(0);
+    await t.pumpAndSettle();
+    expect(c.appearance.themeStyle, 'blueGlass');
+    expect(c.appearance.glass, true);
+    expect(c.appearance.radius, 24);
+    expect(c.appearance.dockLayout, 'floating');
+    expect(find.byType(BackdropFilter), findsWidgets);
+    expect(
+        t
+            .widgetList<BackdropFilter>(find.byType(BackdropFilter))
+            .where((filter) => filter.enabled),
+        isEmpty);
     expect(find.byKey(const ValueKey('nav-1')), findsOneWidget);
     final dock = t.getRect(find.byKey(const ValueKey('bottom-dock')));
     expect(dock.right, greaterThan(1850));
     expect(dock.bottom, greaterThan(1000));
+    c.setAppearance(c.appearance.copyWith(glass: false), save: false);
+    await t.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsNothing);
     expect(t.takeException(), null);
   });
-  testWidgets('home hold opens settings; blur switch adds and removes filters',
+  testWidgets('home hold opens settings; blur switch removes and adds filters',
       (t) async {
     final (c, g) = await launch(t);
     c.setAppearance(c.appearance.copyWith(themeStyle: 'classic'), save: false);
     await t.longPress(find.byKey(const ValueKey('home')));
     await t.pumpAndSettle();
     expect(c.settings, true);
+    expect(c.appearance.glass, true);
+    // 经典主题没有任何子开关。
+    expect(find.byKey(const ValueKey('glass-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('border-beam-switch')), findsNothing);
+    // 切换至液态玻璃，实时玻璃效果作为液态玻璃主题下的子开关展示。
+    await t.tap(find.byKey(const ValueKey('theme-style-blueGlass')));
+    await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('glass-switch')), 180,
         scrollable: find.byType(Scrollable).first);
-    await t.tap(find.byKey(const ValueKey('glass-switch')));
-    await t.pumpAndSettle();
-    expect(c.appearance.glass, true);
-    expect(find.byType(BackdropFilter), findsWidgets);
     await t.tap(find.byKey(const ValueKey('glass-switch')));
     await t.pumpAndSettle();
     expect(c.appearance.glass, false);
     expect(find.byType(BackdropFilter), findsNothing);
     expect(g.saved, contains('"glass":false'));
+    await t.tap(find.byKey(const ValueKey('glass-switch')));
+    await t.pumpAndSettle();
+    expect(c.appearance.glass, true);
     expect(t.takeException(), null);
   });
-  testWidgets('desktop always exposes one transient trailing library page',
+  testWidgets('transient trailing library page only exists while editing',
       (t) async {
     final (c, _) = await launch(t);
+    // 默认布局两页。用户 2026-11-14：普通浏览时不要那张永远滑得到的空白页，
+    // 所以临时尾页只在编辑态挂着（编辑态仍能加卡）。
     expect(c.pageCount, 2);
-    for (final key in ['page-0', 'page-1', 'page-2']) {
-      expect(find.byKey(ValueKey(key)), findsOneWidget);
-    }
+    expect(find.byKey(const ValueKey('page-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-2')), findsNothing);
+    expect(find.text('添加一张卡片'), findsNothing);
+
+    c.beginEdit();
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('page-2')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('page-2')));
     await t.pumpAndSettle();
     expect(c.page, 2);
+    // 还是临时页：没在上面放卡就不算新页。
     expect(c.pageCount, 2);
     expect(find.text('添加一张卡片'), findsOneWidget);
     expect(t.takeException(), isNull);
@@ -102,7 +129,7 @@ void main() {
   testWidgets('native navigation switch sends platform action', (t) async {
     final (c, g) = await launch(t);
     c.openSettings();
-    c.tab('dock');
+    c.tab('appearance');
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
         find.byKey(const ValueKey('system-navigation-hidden')), 300,
@@ -116,6 +143,8 @@ void main() {
   testWidgets('card library adds card and completes persistent layout',
       (t) async {
     final (c, g) = await launch(t);
+    await c.switchPage(0);
+    await t.pumpAndSettle();
     await t.longPress(find.byKey(const ValueKey('music-1')));
     await t.pumpAndSettle();
     expect(c.editing, true);
@@ -126,9 +155,12 @@ void main() {
             of: find.byKey(const ValueKey('add-air')),
             matching: find.byType(Material))
         .first;
-    expect(t.widget<Material>(libraryTile).shape, isA<TechnicalFrameBorder>());
+    expect(
+        t.widget<Material>(libraryTile).shape, isA<RoundedRectangleBorder>());
     await t.tap(find.byKey(const ValueKey('add-air')));
     await t.pumpAndSettle();
+    // 默认 12 张（三页全满），叠加这张新加的 air 卡 = 13，并落到第 4 张草稿页。
+    // 默认两页 9 张 + 新加的一张
     expect(c.cards.length, 10);
     await t.tap(find.byKey(const ValueKey('finish-edit')));
     await t.pumpAndSettle();

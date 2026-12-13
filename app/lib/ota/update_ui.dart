@@ -2,13 +2,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
-import '../widgets/glass_surface.dart';
+import '../widgets/choice_button.dart';
+import '../widgets/liquid_material.dart';
+import '../widgets/liquid_press.dart';
+import '../widgets/setting_block.dart';
 import '../widgets/launcher_dialog.dart';
 import 'update_controller.dart';
 
 class AboutPanel extends StatefulWidget {
   final UpdateController update;
-  const AboutPanel({super.key, required this.update});
+  final String? vehicleLabel;
+  const AboutPanel({super.key, required this.update, this.vehicleLabel});
   @override
   State<AboutPanel> createState() => _AboutPanelState();
 }
@@ -20,89 +24,156 @@ class _AboutPanelState extends State<AboutPanel> {
     widget.update.refreshContributors();
   }
 
+  String _stateLabel(UpdateController u) => switch (u.state) {
+        'checking' => '正在检查更新…',
+        'latest' => '当前已是最新版本',
+        'found' => '发现新版本 ${u.release?['version_name'] ?? ''}',
+        'downloading' => '正在下载 ${(u.progress * 100).toStringAsFixed(0)}%',
+        'error' => u.error,
+        'incompatible' => '当前设备暂无兼容更新',
+        _ => '尚未检查更新'
+      };
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
       animation: widget.update,
       builder: (context, _) {
         final u = widget.update, s = SurfaceStyle.of(context);
+        final version = '${u.info['versionName'] ?? '—'}';
         return SingleChildScrollView(
+            key: const PageStorageKey('about-scroll'),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-              GlassSurface(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  // 页头不是块：44 的版本号（版本号吃主题色）→ 构建码。
+                  Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
                       children: [
-                    Text('关于 UNI 桌面',
-                        style: TextStyle(fontSize: Design.px(26))),
-                    SizedBox(height: Design.px(15)),
-                    Text('UNI桌面  ${u.info['versionName'] ?? '—'}',
-                        style: TextStyle(fontSize: Design.px(30))),
-                    Text(
-                        '构建 ${u.info['versionCode'] ?? '—'}   ·   Android API ${u.info['sdk'] ?? '—'}',
-                        style:
-                            TextStyle(color: s.muted, fontSize: Design.px(20)))
-                  ])),
-              SizedBox(height: Design.px(20)),
-              GlassSurface(
-                  child: Column(children: [
-                Row(children: [
-                  Expanded(
-                      child: Text('软件更新',
-                          style: TextStyle(fontSize: Design.px(26)))),
-                  OutlinedButton(
-                      onPressed: () {
-                        showUpdateDialog(context, u, manual: true);
-                      },
-                      child: const Text('检查更新'))
-                ]),
-                SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('自动检查更新'),
-                    subtitle: const Text('桌面启动时会静默检查一次'),
-                    value: u.enabled,
-                    onChanged: u.setEnabled),
-                if (u.enabled)
-                  Row(children: [
-                    const Text('检查周期'),
-                    SizedBox(width: Design.px(20)),
-                    DropdownButton<int>(
-                      value: u.intervalMinutes,
-                      items: const [
-                        DropdownMenuItem(value: 30, child: Text('30分钟')),
-                        DropdownMenuItem(value: 120, child: Text('2小时')),
-                        DropdownMenuItem(value: 720, child: Text('半天')),
-                        DropdownMenuItem(value: 1440, child: Text('1天')),
-                      ],
-                      onChanged: (value) { if (value != null) u.setInterval(value); },
-                    ),
-                  ]),
-                if (u.lastChecked != null)
-                  Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                          '上次检查：${u.lastChecked!.toLocal().toString().substring(0, 16)}',
-                          style: TextStyle(color: s.muted)))
-              ])),
-              SizedBox(height: Design.px(20)),
-              GlassSurface(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text('贡献者', style: TextStyle(fontSize: Design.px(26))),
-                    SizedBox(height: Design.px(16)),
-                    Wrap(
-                        spacing: Design.px(28),
-                        runSpacing: Design.px(12),
-                        children: [
-                          for (final name in u.contributors)
-                            Text(name,
-                                style: TextStyle(
-                                    fontSize: Design.px(21), color: s.text))
-                        ])
-                  ]))
-            ]));
+                        Text('UNI桌面 ',
+                            style: TextStyle(
+                                fontSize: Design.dz(44),
+                                height: 1.1,
+                                fontWeight: FontWeight.w300)),
+                        Text(version,
+                            style: TextStyle(
+                                fontSize: Design.dz(44),
+                                height: 1.1,
+                                fontWeight: FontWeight.w300,
+                                color: s.accent))
+                      ]),
+                  SizedBox(height: Design.dz(6)),
+                  Text(
+                      '构建码 ${u.info['versionCode'] ?? '—'}',
+                      style:
+                          TextStyle(fontSize: Design.dz(13), color: s.muted)),
+                  SizedBox(height: Design.dz(16)),
+                  SettingBlock(
+                      title: '软件更新',
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SettingRow(
+                                label: _stateLabel(u),
+                                trailing: DesignSmallAction('检查更新',
+                                    onPressed: () => showUpdateDialog(
+                                        context, u,
+                                        manual: true))),
+                            SettingRow(
+                                label: '更新版本通道',
+                                trailing: _channelPicker(u)),
+                            SettingRow(
+                                label: '自动检查更新',
+                                trailing: DesignSwitch(
+                                    key: const ValueKey('auto-update'),
+                                    value: u.enabled,
+                                    onChanged: u.setEnabled)),
+                            SettingRow(
+                                label: '检查周期',
+                                trailing: u.enabled
+                                    ? _intervalPicker(u, s)
+                                    : Text('—',
+                                        style: TextStyle(
+                                            fontSize: Design.dz(13.5),
+                                            color: s.muted))),
+                            SettingRow(
+                                label: '上次检查',
+                                divider: false,
+                                trailing: Text(
+                                    u.lastChecked == null
+                                        ? '—'
+                                        : u.lastChecked!
+                                            .toLocal()
+                                            .toString()
+                                            .substring(0, 16),
+                                    style: TextStyle(
+                                        fontSize: Design.dz(13.5),
+                                        color: s.text.withValues(alpha: .7))))
+                          ])),
+                  SizedBox(height: Design.dz(11.67)),
+                  SettingBlock(
+                      title: '贡献者',
+                      child: SettingRow(
+                          label: u.contributors.isEmpty
+                              ? 'UNI Desktop Contributors'
+                              : u.contributors.join(' · '),
+                          divider: false,
+                          trailing: Text('设计工程',
+                              style: TextStyle(
+                                  fontSize: Design.dz(13), color: s.muted))))
+                ]));
       });
+
+  Widget _channelPicker(UpdateController u) {
+    final busy = u.state == 'downloading' || u.state == 'verifying';
+    const options = [
+      (UpdateController.channelStable, '稳定版'),
+      (UpdateController.channelDev, '开发版'),
+    ];
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (final (index, option) in options.indexed) ...[
+        if (index > 0) SizedBox(width: Design.dz(8)),
+        ChoiceButton(
+          key: ValueKey('ota-channel-${option.$1}'),
+          kind: ChoiceKind.filled,
+          height: 36,
+          radius: 10,
+          shrink: true,
+          selected: u.channel == option.$1,
+          onPressed: busy
+              ? null
+              : () {
+                  if (u.channel == option.$1) return;
+                  unawaited(u.setChannel(option.$1).then((_) {
+                    if (mounted) unawaited(u.check(manual: true));
+                  }));
+                },
+          child: Text(option.$2, style: TextStyle(fontSize: Design.dz(13.5))),
+        ),
+      ],
+    ]);
+  }
+
+  Widget _intervalPicker(UpdateController u, SurfaceStyle s) {
+    const options = {30: '30 分钟', 120: '2 小时', 720: '半天', 1440: '1 天'};
+    return PopupMenuButton<int>(
+        initialValue: u.intervalMinutes,
+        onSelected: u.setInterval,
+        color: s.strong,
+        itemBuilder: (context) => [
+              for (final entry in options.entries)
+                PopupMenuItem(value: entry.key, child: Text(entry.value))
+            ],
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(options[u.intervalMinutes] ?? '${u.intervalMinutes} 分钟',
+              style: TextStyle(
+                  fontSize: Design.dz(13.5),
+                  color: s.text.withValues(alpha: .8))),
+          SizedBox(width: Design.dz(2)),
+          Icon(Icons.chevron_right,
+              size: Design.dz(16), color: s.text.withValues(alpha: .3))
+        ]));
+  }
 }
 
 Future<void> showUpdateDialog(BuildContext context, UpdateController u,
@@ -131,6 +202,8 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController u,
               final busy = u.state == 'downloading' || u.state == 'verifying';
               Widget badge(String label, String v, Color color) => DecoratedBox(
                   decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(
+                          (s.controlRadius * .5).clamp(0.0, Design.px(10))),
                       border: Border.all(color: color),
                       color: color.withValues(alpha: .12)),
                   child: Padding(
@@ -138,6 +211,25 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController u,
                       child: Text('$label  $v',
                           style: TextStyle(
                               color: color, fontSize: Design.px(20)))));
+              Widget secondaryAction(String label, VoidCallback onPressed) {
+                final button = OutlinedButton(
+                    onPressed: onPressed,
+                    style: s.liquidGlass
+                        ? s.weakSelectionStyle(false).copyWith(
+                            side:
+                                const WidgetStatePropertyAll(BorderSide.none),
+                            backgroundColor: const WidgetStatePropertyAll(
+                                Colors.transparent))
+                        : null,
+                    child: Text(label));
+                return LiquidPress(
+                    child: s.liquidGlass
+                        ? LiquidMaterial(
+                            radius: BorderRadius.circular(s.controlRadius),
+                            shadow: false,
+                            child: button)
+                        : button);
+              }
               return SingleChildScrollView(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -149,7 +241,14 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController u,
                       SizedBox(height: Design.px(14)),
                       Wrap(spacing: Design.px(12), children: [
                         badge('当前', '${u.info['versionName'] ?? '—'}', s.muted),
-                        badge('新版本', '${r['version_name']}', s.accent)
+                        badge('新版本', '${r['version_name']}', s.accent),
+                        badge(
+                            '通道',
+                            (r['channel'] ?? u.channel) ==
+                                    UpdateController.channelDev
+                                ? '开发版'
+                                : '稳定版',
+                            s.muted),
                       ]),
                       SizedBox(height: Design.px(20))
                     ],
@@ -179,36 +278,33 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController u,
                     if (u.state == 'permission')
                       const Text('请允许此应用安装软件，返回后点击重新打开安装'),
                     if (u.state == 'install') const Text('已打开系统安装界面，请确认安装'),
-                    if (u.state == 'error')
+                    if (u.state == 'error' || u.state == 'invalid-package')
                       Text(u.error, style: TextStyle(color: s.muted)),
                     SizedBox(height: Design.px(22)),
                     Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                       if (busy && u.state == 'downloading')
-                        OutlinedButton(
-                            onPressed: u.cancel, child: const Text('取消下载')),
+                        secondaryAction('取消下载', u.cancel),
                       if (u.state == 'found') ...[
-                        OutlinedButton(
-                            onPressed: () {
-                              u.dismiss();
-                              Navigator.pop(context);
-                            },
-                            child: const Text('稍后提醒')),
+                        secondaryAction('稍后提醒', () {
+                          u.dismiss();
+                          Navigator.pop(context);
+                        }),
                         SizedBox(width: Design.px(12)),
-                        FilledButton(
-                            onPressed: () => u.download(),
-                            child: Text(
-                                '下载更新${a is Map && a['size_bytes'] is num ? '  ${(a['size_bytes'] / 1024 / 1024).toStringAsFixed(1)} MB' : ''}'))
+                        LiquidPress(
+                            child: FilledButton(
+                                onPressed: () => u.download(),
+                                child: Text(
+                                    '下载更新${a is Map && a['size_bytes'] is num ? '  ${(a['size_bytes'] / 1024 / 1024).toStringAsFixed(1)} MB' : ''}')))
                       ],
                       if (u.state == 'error' ||
+                          u.state == 'invalid-package' ||
                           u.state == 'idle' ||
                           u.state == 'incompatible' ||
                           u.state == 'latest')
-                        OutlinedButton(
-                            onPressed: () => u.check(manual: true),
-                            child: const Text('重新检查')),
+                        secondaryAction(
+                            '重新检查', () => u.check(manual: true)),
                       if (u.state == 'permission' || u.state == 'install')
-                        OutlinedButton(
-                            onPressed: u.install, child: const Text('重新打开安装'))
+                        secondaryAction('重新打开安装', u.install)
                     ])
                   ]));
             }));

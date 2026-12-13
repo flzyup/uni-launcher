@@ -73,26 +73,35 @@
 
 本机验证工具链：Flutter 3.47.8 / Dart 3.13.7、Java 17、Android SDK 36。Android 最低 API 24，目标 API 28，维持当前车机行为；不用于商店发布。工程的签名配置使用仓库外的本地开发 keystore，与早期版本一致，便于覆盖安装。可用 `UNI_SIGNING_STORE` 覆盖路径，私钥不入库。
 
-### 实车包必须用 platform 证书单独签名
+### 全项目一张证书：AOSP 测试签名
 
 `android.car.permission.CAR_VENDOR_EXTENSION` 的保护级别是 `signature|privileged`。**证书对不上就拿不到这个权限**，车控 SDK 不会被创建，句柄永远拿不到——车控通道、音乐律动氛围灯全部用不了，而且界面只会显示「此设备没有原车氛围灯接口」，看不出真正原因。
 
-所以有**两个包**，证书不同，不能互相覆盖：
+车机只认 AOSP 测试签名（testkey），所以 `debug` / `profile` / `release` 三种构建类型、以及 `tools/sign_car_apk.py` 出的实车包，**全都签同一张证书**，不再有「开发证书 + 实车证书」两套：
 
-| 包 | 证书 | 用途 |
-| --- | --- | --- |
-| `app-arm64-v8a-release.apk` | 本地开发证书 | 模拟器、开发 |
-| `UNI-Launcher-<版本>-IP753.apk` | platform 证书（与原车 Launcher、cardesk 同一张，SHA256 `C8:A2:E9:BC:…`） | 实车 |
+| 项 | 值 |
+| --- | --- |
+| SHA-256 | `C8:A2:E9:BC:CF:59:7C:2F:B6:DC:66:BE:E2:93:FC:13:F2:FC:47:EC:77:BC:6B:2B:0D:52:C1:1F:51:19:2A:B8` |
+| SHA-1 | `27:19:6E:38:6B:87:5E:76:AD:F7:00:E7:EA:84:E4:C6:EE:E3:3D:FA` |
+| 主题 | `EMAILADDRESS=android@android.com, CN=Android, OU=Android, O=Android, L=Mountain View, ST=California, C=US` |
+| keystore / alias | `app/android/signing/uni-debug.keystore`，alias `uni-debug`，口令 `android`（测试证书，不用于商店发布） |
+| 签名方案 | v2 + v3（v1 关闭），单一签名者 |
 
-实车包用仓库自带的脚本产出，它会重签、注入导航 inset 资源，并**校验证书指纹**：
+keystore 不入库（`.gitignore` 的 `**/*.keystore`）。`build.gradle.kts` 里的查找顺序是 `UNI_SIGNING_STORE` → `app/android/signing/uni-debug.keystore` → `/data/tools/linkco-android/uni-debug.keystore`；**三个都不存在就构建失败**，不再回落到 `~/.android` 的 debug 证书——那种回落会让同一台机器两天里产出两个签名的包，设备上覆盖安装被系统拒绝，而构建日志一句话都不说。
+
+核对任意产物的证书：
+
+```sh
+apksigner verify --print-certs app/build/app/outputs/flutter-apk/app-release.apk
+```
+
+实车包仍由仓库自带脚本产出：它注入导航 inset 资源、重签，并**校验证书指纹**。签名素材优先用同一份 keystore（`--ks` / `UNI_SIGNING_STORE` / 仓库内路径），没有 keystore 时才退回 `platform.pk8` + `platform.x509.pem`：
 
 ```sh
 python3 tools/sign_car_apk.py \
   --input app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
   --out app/build/app/outputs/flutter-apk/UNI-Launcher-0.6.18-IP753.apk
 ```
-
-脚本默认读 `/data/tools/linkco-android/ip753-signing` 的 `platform.pk8` 与 `platform.x509.pem`；换机器时用 `--toolchain` / `--java` / `--apksigner` / `--sdk` 覆盖。密钥不入 Git。
 
 ```sh
 cd app
@@ -141,6 +150,29 @@ python3 tools/flutter_task.py drive --driver=test_driver/driver.dart --target=in
 离线官方接口回归：`python3 ../tools/test_official_car.py`；网易云兼容回归：`python3 native-tests/tools/test-netease-adapter.py`。
 
 最终静态分析、状态/组件测试、Android 9 集成与 release 验证结果见[构建报告](verification/build-report.json)。实际 release [首页](verification/flutter-release-home.png)与[设置](verification/flutter-release-settings.png)截图单独保存；实时车控和性能仍待实车。
+
+### 分 ABI 打包
+
+```sh
+flutter build apk --release --split-per-abi --build-number=2060
+```
+
+产出三个包（`build/app/outputs/flutter-apk/`），每台设备只装自己那一个：
+
+| 包 | 大小 | 覆盖设备 |
+| --- | --- | --- |
+| `app-armeabi-v7a-release.apk` | 9.4 MB | 老 32 位车机 |
+| `app-arm64-v8a-release.apk` | 9.8 MB | 主流 64 位车机 |
+| `app-x86_64-release.apk` | 10.0 MB | 模拟器 / x86 车机 |
+
+通用包是 25.8 MB，分 ABI 后单设备流量降到约 **38%**。原生库占包体 93%，所以这是目前唯一有效的大头优化。
+
+两个必须注意的点：
+
+1. `android/gradle.properties` 里的 `force-version-code-ignoring-abi=true` 让三个包共用同一个 `versionCode`。不加的话 Flutter 会给每个 ABI 加 `1000 * ABI 序号`（1054 / 2054 / 4054），而 OTA 检查比的是服务端返回的**单个** `version_code`（`lib/ota/update_controller.dart:228`、`:243`），量纲不一致会让高序号 ABI 永远收不到更新。服务端若改成按 ABI 分别发布 `version_code`，删掉这一行即可恢复 Android 官方语义。
+2. `--build-number` 必须大于车机上已装的 `versionCode`（`dist/UNI-Launcher-0.7.6-IP753.apk` 是 **2055**），否则 `adb install` 会以 `INSTALL_FAILED_VERSION_DOWNGRADE` 拒绝。`versionName` 仍是 `0.7.6`。
+
+实车包仍需 `tools/sign_car_apk.py` 用平台证书单独签名（`--input app-<abi>-release.apk --out dist/UNI-Launcher-<version>-IP753-<abi>.apk`），否则拿不到 `android.car.permission.CAR_VENDOR_EXTENSION`。签名私钥不在仓库里。
 
 ### 更新服务配置（开发中）
 

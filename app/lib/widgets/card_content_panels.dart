@@ -1,41 +1,172 @@
 part of 'card_content.dart';
 
+final _activeAppsRoutes = Expando<ModalRoute<void>>('activeAppsRoutes');
+bool _openingAppsPanel = false;
+
+void _closeAppsRoute(NavigatorState nav, ModalRoute<void> route) {
+  if (!route.isActive) return;
+  if (route.isCurrent) {
+    nav.pop();
+    return;
+  }
+  nav.popUntil((r) => r == route);
+  if (route.isCurrent) nav.pop();
+}
+
+/// Closes any in-app `_AppsPageRoute` currently active on [nav].
+void dismissAppsPanel(NavigatorState nav) {
+  final active = _activeAppsRoutes[nav];
+  if (active != null && active.isActive) {
+    _closeAppsRoute(nav, active);
+  }
+}
+
 Future<void> showAppsPanel(BuildContext context, LauncherController c) async {
-  if (await c.presentGlobalPanel('apps') || !context.mounted) return;
-  final dock = DockWindowScope.of(context);
-  final route = Navigator.of(context).push(PageRouteBuilder<void>(
-      pageBuilder: (_, __, ___) => _AppsPage(controller: c),
-      transitionDuration: const Duration(milliseconds: 220),
-      reverseTransitionDuration: const Duration(milliseconds: 180),
-      transitionsBuilder: (_, animation, __, child) =>
-          FadeTransition(opacity: animation, child: child)));
+  final nav = Navigator.of(context);
+  final active = _activeAppsRoutes[nav];
+  if (active != null && active.isActive) {
+    _closeAppsRoute(nav, active);
+    return;
+  }
+  if (_openingAppsPanel) return;
+  _openingAppsPanel = true;
+  NavigatorState? pushedNav;
+  _AppsPageRoute? pageRoute;
+  Future<void>? routeFuture;
+  DockWindowScope? dock;
+  try {
+    if (await c.presentGlobalPanel('apps') || !context.mounted) return;
+    pushedNav = Navigator.of(context);
+    final existing = _activeAppsRoutes[pushedNav];
+    if (existing != null && existing.isActive) {
+      _closeAppsRoute(pushedNav, existing);
+      return;
+    }
+    dismissFallbackRecents(pushedNav);
+    dock = DockWindowScope.of(context);
+    // 底栏要留在这一页下面：route 不透明的话，底下那一截底栏根本不会画出来。
+    // 模态遮罩默认铺满整屏，会把让出来的底栏点击吃掉，所以遮罩也要挖掉同一截。
+    pageRoute =
+        _AppsPageRoute(child: RepaintBoundary(child: _AppsPage(controller: c)));
+    _activeAppsRoutes[pushedNav] = pageRoute;
+    routeFuture = pushedNav.push(pageRoute);
+  } finally {
+    _openingAppsPanel = false;
+  }
   if (dock?.onPresented != null) {
     await WidgetsBinding.instance.endOfFrame;
     if (context.mounted) await dock!.onPresented!();
   }
-  await route;
+  await routeFuture;
+  if (identical(_activeAppsRoutes[pushedNav], pageRoute)) {
+    _activeAppsRoutes[pushedNav] = null;
+  }
 }
 
-Future<void> showMediaPanel(BuildContext context, LauncherController c) async {
-  if (await c.presentGlobalPanel('media') || !context.mounted) return;
-  await showLauncherSheet<void>(context,
-      title: '正在播放',
-      titleWidget: MediaSourceBadge(controller: c, titleBar: true),
-      closeLabel: '关闭音乐详情',
-      width: Design.px(1040),
-      glowType: 'music',
-      builder: (context) => MediaPanel(controller: c));
+/// 卡片 / 底栏点进来：把这张音乐卡铺满整页（网格里只剩它一张，顶部栏与底栏照常
+/// 显示，收起就回原页）。
+///
+/// [cardId] 是被点的那张卡（底栏没有具体卡片，留空）。桌面有两张音乐卡时必须
+/// 传进来，否则会铺满 `cards` 里的第一张、顺带把桌面翻到那一页。
+///
+/// 播放器是壳层上的全局一层，不绑在音乐卡所在的那一屏。关掉后那棵子树直接卸掉，
+/// 不再留在某一页的 Offstage 里继续订媒体。
+Future<void> showMusicPlayer(BuildContext context, LauncherController c,
+    {String? cardId, bool toggle = false}) async {
+  // 底栏窗口的引擎里没有桌面，只能请主窗口代开（原生死转发 focus-music-card）。
+  if (c.isGlobalDock) {
+    await c.command('focus-music-card');
+    return;
+  }
+  c.openMusicDialog(toggle: toggle);
+}
+
+/// 桌面头部和底栏之间的全局播放器。只在 [LauncherController.musicDialogOpen] 时挂上。
+class GlobalMusicPlayer extends StatelessWidget {
+  final LauncherController controller;
+  const GlobalMusicPlayer({super.key, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+        key: const ValueKey('music-player-global'),
+        behavior: HitTestBehavior.opaque,
+        onTap: controller.dismissMusicDialog,
+        child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                Design.px(32), Design.px(16), Design.px(32), Design.px(24)),
+            child: GlassSurface(
+                padding: EdgeInsets.zero,
+                card: true,
+                sampleBackdrop: false,
+                glow: SurfaceStyle.of(context).cardGlow('music'),
+                child: ClipRect(
+                    child: _MusicCardFull(
+                        controller: controller,
+                        onClose: controller.dismissMusicDialog)))));
+  }
+}
+
+class _AppsPageRoute extends PageRouteBuilder<void> {
+  _AppsPageRoute({required Widget child})
+      : super(
+            opaque: false,
+            pageBuilder: (_, __, ___) => child,
+            transitionDuration: const Duration(milliseconds: 150),
+            reverseTransitionDuration: const Duration(milliseconds: 130),
+            transitionsBuilder: (_, animation, __, page) => FadeTransition(
+                opacity: CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.easeOutCubic,
+                    reverseCurve: Curves.easeInCubic),
+                child: page));
+
+  @override
+  Widget buildModalBarrier() {
+    return LayoutBuilder(builder: (context, constraints) {
+      final dock = constraints.maxWidth * 96 / 1920;
+      return Column(children: [
+        Expanded(child: super.buildModalBarrier()),
+        SizedBox(height: dock),
+      ]);
+    });
+  }
 }
 
 class _AppsPage extends StatelessWidget {
   final LauncherController controller;
   const _AppsPage({required this.controller});
   @override
-  Widget build(BuildContext context) => Scaffold(
-      backgroundColor: SurfaceStyle.of(context).strong,
-      body: Padding(
-          padding: EdgeInsets.all(Design.px(32)),
-          child: AppPanel(controller: controller, fullPage: true)));
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final content = AppPanel(controller: controller, fullPage: true);
+    // 玻璃必须能采样后面的场景；旧实色页面底板会抹掉壁纸细节。
+    // 暗夜同属玻璃一路：它也要看见桌面，只是靠自己那套近黑薄雾 + 高斯。
+    final glassy = s.liquidGlass || s.nocturne;
+    // 全局面板窗口本身就停在底栏上沿；主窗口这条路由要自己把底栏那一截让出来。
+    final dockHole = controller.isGlobalDock ? 0.0 : Design.px(96);
+    final page = Scaffold(
+        backgroundColor: glassy ? Colors.transparent : s.background,
+        body: Padding(
+            padding: EdgeInsets.fromLTRB(
+                Design.px(28), Design.px(28), Design.px(28), Design.px(12)),
+            child: glassy
+                ? GlassSurface(
+                    key: const ValueKey('apps-page-material'),
+                    // 整页压的是桌面，不是别的卡片：给实底就等于把桌面盖住。
+                    sheet: s.liquidGlass,
+                    page: s.nocturne,
+                    padding: EdgeInsets.fromLTRB(Design.px(32), Design.px(20),
+                        Design.px(32), Design.px(20)),
+                    child: content)
+                : content));
+    return CanvasScope(
+        child: Column(children: [
+          Expanded(child: page),
+          if (dockHole > 0)
+            IgnorePointer(child: SizedBox(height: dockHole)),
+        ]));
+  }
 }
 
 class AppPanel extends StatefulWidget {
@@ -48,106 +179,227 @@ class AppPanel extends StatefulWidget {
 
 class _AppPanelState extends State<AppPanel> {
   bool enabled = true;
-  bool showSystem = false;
+
   @override
   Widget build(BuildContext context) => NativeSliceBuilder(
       valueListenable: widget.controller.native,
       select: (state) => [state['apps'], state['appNames']],
       builder: (context, state) {
         final s = SurfaceStyle.of(context);
-        final apps = (state['apps'] is List ? state['apps'] as List : const [])
+        // 系统应用默认都在。不可启动的内部组件仍然不进网格。
+        final base = (state['apps'] is List ? state['apps'] as List : const [])
             .whereType<Map>()
-            .where((app) => (app['enabled'] != false) == enabled)
-            .where((app) => showSystem || app['isSystem'] != true)
             .where((app) => app['launchable'] != false)
             .toList();
-        final content =
-            Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(
-              width: Design.px(300),
-              child: Center(
-                  child: GlassSurface(
-                      key: const ValueKey('apps-sidebar'),
-                      padding: EdgeInsets.all(Design.px(14)),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        for (final entry in [(true, '已启用'), (false, '已禁用')])
-                          Padding(
-                              padding: EdgeInsets.only(bottom: Design.px(10)),
-                              child: SizedBox(
-                                  width: double.infinity,
-                                  height: Design.px(68),
-                                  child: OutlinedButton(
-                                      key: ValueKey(entry.$1
-                                          ? 'apps-enabled'
-                                          : 'apps-disabled'),
-                                      style:
-                                          s.selectionStyle(enabled == entry.$1),
-                                      onPressed: () =>
-                                          setState(() => enabled = entry.$1),
-                                      child: Text(entry.$2)))),
-                      ])))),
-          SizedBox(width: Design.px(22)),
-          Expanded(
-              child: apps.isEmpty
-                  ? Center(
-                      child: Text(enabled ? '暂无已启用应用' : '暂无已禁用应用',
-                          style: TextStyle(
-                              color: s.muted, fontSize: Design.px(24))))
-                  : LayoutBuilder(builder: (context, box) {
-                      if (box.maxWidth <= 1) return const SizedBox.shrink();
-                      return GridView.builder(
-                          key: ValueKey(enabled
-                              ? 'apps-enabled-grid'
-                              : 'apps-disabled-grid'),
-                          padding:
-                              EdgeInsets.symmetric(vertical: Design.px(32)),
-                          itemCount: apps.length,
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 7,
-                                  mainAxisSpacing: Design.px(40),
-                                  crossAxisSpacing: Design.px(12),
-                                  mainAxisExtent: Design.px(156)),
-                          itemBuilder: (_, i) => _AppTile(
-                              app: mapOf(apps[i]),
+        final enabledApps =
+            base.where((app) => app['enabled'] != false).toList();
+        final disabledApps =
+            base.where((app) => app['enabled'] == false).toList();
+        final apps = enabled ? enabledApps : disabledApps;
+
+        final pills = _FilterPills(
+            enabled: enabled,
+            enabledCount: enabledApps.length,
+            disabledCount: disabledApps.length,
+            onPick: (value) => setState(() => enabled = value));
+        // 整页把「已启用 / 已禁用」放进标题栏右侧，网格与标题左缘对齐。
+        // 非整页（没有标题栏）仍把筛选留在网格上方。
+        final innerPadding = widget.fullPage
+            ? EdgeInsets.only(top: Design.px(8))
+            : EdgeInsets.fromLTRB(
+                Design.px(32), Design.px(22), Design.px(32), Design.px(22));
+        final grid = Expanded(
+            child: apps.isEmpty
+                ? Center(
+                    child: Text(enabled ? '暂无已启用应用' : '暂无已禁用应用',
+                        style:
+                            TextStyle(color: s.muted, fontSize: Design.px(24))))
+                : LayoutBuilder(builder: (context, box) {
+                    if (box.maxWidth <= 1) return const SizedBox.shrink();
+                    final columns = (box.maxWidth / Design.px(200))
+                        .floor()
+                        .clamp(4, 8);
+                    return GridView.builder(
+                        key: ValueKey(enabled
+                            ? 'apps-enabled-grid'
+                            : 'apps-disabled-grid'),
+                        padding:
+                            EdgeInsets.symmetric(vertical: Design.px(6)),
+                        itemCount: apps.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: columns,
+                            mainAxisSpacing: Design.px(26),
+                            crossAxisSpacing: Design.px(16),
+                            mainAxisExtent: Design.px(146)),
+                        itemBuilder: (_, i) {
+                          final raw = apps[i];
+                          return _AppTile(
+                              app: raw is Map<String, dynamic>
+                                  ? raw
+                                  : mapOf(raw),
                               controller: widget.controller,
-                              index: i));
-                    })),
-        ]);
-        if (!widget.fullPage) return content;
+                              index: i);
+                        });
+                  }));
+        final inner = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!widget.fullPage) ...[
+                Row(children: [pills]),
+                SizedBox(height: Design.px(18)),
+              ],
+              grid,
+            ]);
+
+        // 整页玻璃（液态玻璃 / 暗夜）外层已经是一张带边框的面板。筛选和网格
+        // 直接铺在这张面板里，不再套第二张带边框的内卡。
+        // 经典没有外层玻璃，这一张面板就是唯一的边框。
+        final glassyPage = widget.fullPage && (s.liquidGlass || s.nocturne);
+        final panel = glassyPage
+            ? Padding(
+                key: const ValueKey('apps-panel'),
+                padding: innerPadding,
+                child: inner)
+            : GlassSurface(
+                key: const ValueKey('apps-panel'),
+                sheet: s.liquidGlass,
+                radius: s.radius,
+                padding: innerPadding,
+                child: inner);
+
+        if (!widget.fullPage) return panel;
         return Column(children: [
-          Row(children: [
-            IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.arrow_back),
-                tooltip: '返回'),
-            SizedBox(width: Design.px(20)),
-            Text('全部应用', style: TextStyle(fontSize: Design.px(36))),
-            const Spacer(),
-            Text('显示系统应用', style: TextStyle(fontSize: Design.px(20))),
-            SizedBox(width: Design.px(16)),
-            KeyedSubtree(
-                key: const ValueKey('apps-show-system'),
-                child: s.technicalFrame
-                    ? DesignToggle(
-                        label: '显示系统应用',
-                        value: showSystem,
-                        onChanged: (value) =>
-                            setState(() => showSystem = value))
-                    : Switch(
-                        value: showSystem,
-                        onChanged: (value) =>
-                            setState(() => showSystem = value))),
-          ]),
-          SizedBox(height: Design.px(20)),
-          Expanded(child: content),
+          _header(context, s, trailing: pills),
+          SizedBox(height: Design.px(12)),
+          Expanded(child: panel),
         ]);
       });
+
+  /// `.ap-hd`：标题在左，已启用 / 已禁用与右上角关闭键在最右。
+  Widget _header(BuildContext context, SurfaceStyle s,
+          {required Widget trailing}) =>
+      SizedBox(
+          height: Design.px(58),
+          child: Row(children: [
+            Text('全部应用',
+                style: TextStyle(
+                    fontSize: Design.px(32),
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: Design.px(.36))),
+            const Spacer(),
+            trailing,
+            SizedBox(width: Design.px(16)),
+            IconAction(
+                key: const ValueKey('apps-close'),
+                icon: Icons.close,
+                label: '关闭全部应用',
+                size: Design.px(54),
+                iconSize: Design.px(25),
+                soft: true,
+                onTap: () => Navigator.pop(context)),
+          ]));
+}
+
+/// `.apf`：已启用 / 已禁用两颗胶囊，按当前主题着色。
+class _FilterPills extends StatelessWidget {
+  final bool enabled;
+  final int enabledCount, disabledCount;
+  final ValueChanged<bool> onPick;
+  const _FilterPills(
+      {required this.enabled,
+      required this.enabledCount,
+      required this.disabledCount,
+      required this.onPick});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final outerRadius = BorderRadius.circular(s.controlRadius);
+    final row = Padding(
+        padding: EdgeInsets.all(Design.px(4.8)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          _pill(s, 'apps-enabled', '已启用', enabledCount, enabled, true),
+          _pill(s, 'apps-disabled', '已禁用', disabledCount, !enabled, false),
+        ]));
+    if (s.liquidGlass) {
+      return LiquidMaterial(radius: outerRadius, shadow: false, child: row);
+    }
+    return Container(
+        decoration: BoxDecoration(
+            color: s.nocturne ? s.text.withValues(alpha: .05) : s.soft,
+            border: Border.all(
+                color: s.nocturne ? s.text.withValues(alpha: .075) : s.edge),
+            borderRadius: outerRadius),
+        child: row);
+  }
+
+  Widget _pill(SurfaceStyle s, String key, String label, int count, bool on,
+      bool pickEnabled) {
+    final innerRadius = BorderRadius.circular(
+        (s.controlRadius - Design.px(4)).clamp(0.0, s.controlRadius));
+    final fg = on
+        ? ChoiceButton.foregroundOf(s, ChoiceKind.filled, true)
+        : (s.nocturne ? s.muted : s.text);
+    final countColor = on
+        ? fg.withValues(alpha: .72)
+        : (s.nocturne ? s.text.withValues(alpha: .52) : s.muted);
+    final BoxDecoration deco;
+    if (!on) {
+      deco = BoxDecoration(borderRadius: innerRadius);
+    } else if (s.nocturne) {
+      deco = BoxDecoration(
+          gradient: s.nocturneFilledGradient,
+          border: Border.fromBorderSide(s.nocturneFilledSide()),
+          borderRadius: innerRadius,
+          boxShadow: s.nocturneFilledShadows);
+    } else if (s.liquidGlass) {
+      deco = BoxDecoration(
+          color: s.accent.withValues(alpha: s.dark ? .24 : .18),
+          border: Border.all(
+              color: s.accent.withValues(alpha: s.dark ? .76 : .70),
+              width: 1.2),
+          borderRadius: innerRadius);
+    } else {
+      deco = BoxDecoration(
+          color: s.accent,
+          border: Border.all(color: s.controlSelectedBorder),
+          borderRadius: innerRadius);
+    }
+    return LiquidPress(
+        child: GestureDetector(
+            key: ValueKey(key),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              tapFeedback();
+              onPick(pickEnabled);
+            },
+            child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                height: Design.px(48),
+                padding: EdgeInsets.symmetric(horizontal: Design.px(26.4)),
+                decoration: deco,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(label,
+                      style: TextStyle(
+                          fontSize: Design.px(18.6),
+                          fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                          color: fg)),
+                  SizedBox(width: Design.px(10.8)),
+                  Text('$count',
+                      style: TextStyle(
+                          fontSize: Design.px(15),
+                          fontWeight: FontWeight.w500,
+                          color: countColor)),
+                ]))));
+  }
 }
 
 /// Keeps the pressed material, clipping path and visible icon frame on the
 /// same bounds. Previously the InkWell filled the complete grid cell while
 /// the frame was only 104px, which made the highlight visibly jump in size.
+final BorderRadius _appHitRadius = BorderRadius.circular(Design.px(24));
+final BorderRadius _appIconRadius = BorderRadius.circular(Design.px(21));
+
 class _AppTile extends StatelessWidget {
   final Map<String, dynamic> app;
   final LauncherController controller;
@@ -162,11 +414,6 @@ class _AppTile extends StatelessWidget {
         label = controller.appName(app),
         id = app['id']?.toString(),
         keyId = app['package']?.toString() ?? id ?? 'index-$index',
-        radius = BorderRadius.circular(s.controlRadius),
-        frameShape = s.technicalFrame
-            ? s.controlShape().copyWith(side: s.controlSide(false))
-            : RoundedRectangleBorder(
-                side: BorderSide(color: s.edge), borderRadius: radius),
         settingsEntry = id != null &&
             (id.endsWith('/.DesktopSettings') ||
                 id.endsWith('/xyz.i4o.uni.launcher.DesktopSettings')),
@@ -180,48 +427,82 @@ class _AppTile extends StatelessWidget {
                         controller.openSettings();
                       }
                     : () => controller.command('launch-app', value: id);
-    return Column(children: [
+    final iconSize = Design.px(98);
+    final dimmed = tap == null;
+    final fallbackIconColor =
+        dimmed ? s.accent.withValues(alpha: s.accent.a * .45) : s.accent;
+    final icon = bytes is Uint8List
+        ? Image.memory(bytes,
+            cacheWidth: 128,
+            width: iconSize,
+            height: iconSize,
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            opacity: dimmed ? const AlwaysStoppedAnimation(.45) : null,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (context, error, stack) =>
+                UniIcon('apps', size: Design.px(60), color: fallbackIconColor))
+        : UniIcon('apps', size: Design.px(60), color: fallbackIconColor);
+    final frame = Material(
+        key: ValueKey('app-icon-frame-$keyId'),
+        color: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: _appHitRadius),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+            key: ValueKey('app-icon-ink-$keyId'),
+            borderRadius: _appHitRadius,
+            highlightColor: s.accent.withValues(alpha: .18),
+            hoverColor: s.accent.withValues(alpha: .08),
+            focusColor: s.accent.withValues(alpha: .12),
+            splashColor: s.accent.withValues(alpha: .14),
+            onLongPress: () => showAppMenu(context, controller, app),
+            onTap: tap,
+            child: SizedBox.square(
+                dimension: Design.px(110),
+                child: Center(
+                    child: SizedBox.square(
+                        dimension: iconSize,
+                        child: ClipRRect(
+                            borderRadius: _appIconRadius,
+                            child: Center(child: icon)))))));
+    return RepaintBoundary(
+        child: Column(children: [
       Semantics(
           button: true,
           label: label,
           enabled: tap != null,
           child: Tooltip(
               message: label,
-              child: SizedBox.square(
-                  dimension: Design.px(104),
-                  child: Material(
-                      key: ValueKey('app-icon-frame-$keyId'),
-                      color: s.soft,
-                      shape: frameShape,
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                          key: ValueKey('app-icon-ink-$keyId'),
-                          borderRadius: radius,
-                          onLongPress: () =>
-                              showAppMenu(context, controller, app),
-                          onTap: tap,
-                          child: Center(
-                              child: bytes is Uint8List
-                                  ? Image.memory(bytes,
-                                      width: Design.px(66),
-                                      height: Design.px(66),
-                                      errorBuilder: (context, error, stack) =>
-                                          UniIcon('apps',
-                                              size: Design.px(45),
-                                              color: s.accent))
-                                  : UniIcon('apps',
-                                      size: Design.px(45),
-                                      color: s.accent))))))),
-      SizedBox(height: Design.px(18)),
-      GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: tap,
-          onLongPress: () => showAppMenu(context, controller, app),
-          child: Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: Design.px(23), height: 1.2))),
-    ]);
+              child: LiquidPress(enabled: tap != null, child: frame))),
+      SizedBox(height: Design.px(9)),
+      // 名称行给死高度：中英混排的字体度量会差出 1px，交给 Column 自适应就会
+      // 顶破 gridDelegate 的 mainAxisExtent（0.667 的溢出条，实测见过）。
+      SizedBox(
+          height: Design.px(26),
+          child: Center(
+              child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: Design.px(4)),
+                  child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: tap == null
+                          ? null
+                          : () {
+                              tapFeedback();
+                              tap();
+                            },
+                      onLongPress: () => showAppMenu(context, controller, app),
+                      child: Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: Design.px(19),
+                              height: 1.25,
+                              letterSpacing: Design.px(.2),
+                              color: tap == null
+                                  ? s.muted
+                                  : s.text.withValues(alpha: .88))))))),
+    ]));
   }
 }
 

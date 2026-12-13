@@ -107,4 +107,116 @@ void main() {
     expect(find.text('无线网络'), findsOneWidget);
     expect((c.native.value['media'] as Map)['title'], '新歌曲');
   });
+
+  group('无线 ADB 调试', () {
+    Future<void> reveal(WidgetTester t, Finder finder) async {
+      await t.scrollUntilVisible(finder, 240,
+          scrollable: find
+              .descendant(
+                  of: find.byKey(const PageStorageKey('diagnostics-scroll')),
+                  matching: find.byType(Scrollable))
+              .first);
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('ready state shows the adb connect address', (t) async {
+      final (_, g) = await open(t);
+      g.state['wirelessAdb'] = {
+        'enabled': true,
+        'port': 5555,
+        'portProperty': '5555',
+        'adbEnabled': true,
+        'listening': true,
+        'address': '192.168.22.18:5555',
+        'state': 'ready',
+        'reason': '',
+        'attempt': 1,
+      };
+      g.stream.add(Map.of(g.state));
+      await t.pumpAndSettle();
+      expect(find.textContaining('已就绪'), findsOneWidget);
+      expect(
+          find.text('adbd 已在 5555 端口监听 · adb connect 192.168.22.18:5555'),
+          findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('wireless-adb-install-bridge')), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('blocked state surfaces the system reason', (t) async {
+      final (_, g) = await open(t);
+      g.state['wirelessAdb'] = {
+        'enabled': true,
+        'state': 'blocked',
+        'reason': '系统未允许设置调试端口，需要 USB 连接后执行一次 adb tcpip 5555',
+        'attempt': 6,
+        'address': '192.168.22.18:5555',
+      };
+      g.stream.add(Map.of(g.state));
+      await t.pumpAndSettle();
+      expect(find.textContaining('被系统拦下'), findsOneWidget);
+      expect(find.textContaining('adb tcpip 5555'), findsOneWidget);
+      expect(find.text('已尝试 6 次'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('missing bridge prompts user and exposes install button',
+        (t) async {
+      final (_, g) = await open(t);
+      g.state['wirelessAdb'] = {
+        'enabled': false,
+        'bridge': false,
+        'state': 'missing',
+        'reason': '未安装无线 ADB 桥组件',
+        'port': 5555,
+      };
+      g.stream.add(Map.of(g.state));
+      await t.pumpAndSettle();
+      expect(find.textContaining('缺少桥组件'), findsOneWidget);
+      final installBtn = find.byKey(const ValueKey('wireless-adb-install-bridge'));
+      await reveal(t, installBtn);
+      expect(installBtn, findsOneWidget);
+      await t.tap(installBtn);
+      await t.pumpAndSettle();
+      expect(g.commands.last,
+          containsPair('action', 'wireless-adb-install-bridge'));
+
+      // Tapping run while bridge is missing opens the install guide sheet too.
+      final runBtn = find.byKey(const ValueKey('wireless-adb-run'));
+      await reveal(t, runBtn);
+      await t.tap(runBtn);
+      await t.pumpAndSettle();
+      final dialogInstall =
+          find.byKey(const ValueKey('wireless-adb-dialog-install'));
+      expect(dialogInstall, findsOneWidget);
+      await t.tap(dialogInstall);
+      await t.pumpAndSettle();
+      expect(g.commands.last,
+          containsPair('action', 'wireless-adb-install-bridge'));
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('toggle and manual run send the exact actions', (t) async {
+      final (_, g) = await open(t);
+      g.state['wirelessAdb'] = {
+        'enabled': false,
+        'bridge': true,
+        'state': 'off',
+      };
+      g.stream.add(Map.of(g.state));
+      await t.pumpAndSettle();
+      await reveal(t, find.byKey(const ValueKey('wireless-adb-enabled')));
+      await t.tap(find.byKey(const ValueKey('wireless-adb-enabled')));
+      await t.pumpAndSettle();
+      expect(g.commands.last, containsPair('action', 'wireless-adb-enabled'));
+      expect(g.commands.last, containsPair('enabled', true));
+      await reveal(t, find.byKey(const ValueKey('wireless-adb-run')));
+      await t.tap(find.byKey(const ValueKey('wireless-adb-run')));
+      await t.pumpAndSettle();
+      expect(g.commands.last, containsPair('action', 'wireless-adb-run'));
+      expect(
+          find.byKey(const ValueKey('wireless-adb-dialog-install')), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+  });
 }

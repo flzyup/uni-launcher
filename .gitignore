@@ -6,6 +6,7 @@ __pycache__/
 *.apk
 *.pk8
 *.keystore
+.tmp-*
 /archive/webview-android/build/
 /archive/webview-android/dist/
 /archive/webview-android/node_modules/
@@ -15,8 +16,17 @@ __pycache__/
 # The emulator runs leave screenshots and reports behind.
 /verification/
 /app/verification/
+/shots/
+
+.DS_Store
+/build-test/
 
 # Agent workspace notes and local-only debug tooling.
 /.workbuddy/
 /tools/drag_probe.mjs
 /tools/shot_preview.mjs
+_apk/
+analysis/
+/android-helper/build/
+*.db
+app/tool/

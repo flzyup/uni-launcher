@@ -5,6 +5,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.Iterator;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import xyz.i4o.uni.launcher.log.LogTags;
+import xyz.i4o.uni.launcher.log.UniLog;
 
 /**
  * Synchronous, read-only sensor helper for an existing OfficialCarReader worker.
@@ -31,6 +33,7 @@ public final class OfficialVehicleSensors {
     public static final int FUEL_LEVEL = 1050112;
     public static final int FLT_INFO_FUEL_CAPACITY = 2097408; // 0x200100
     public static final int INT_INFO_VEHICLE_TYPES = 1049088; // 0x100200
+    private static volatile String lastInvalidDetails = "";
 
     private final Object sdkCar, signals;
     private final Units units;
@@ -49,6 +52,7 @@ public final class OfficialVehicleSensors {
     public synchronized JSONObject snapshot() {
         JSONObject state = new JSONObject(), fields = new JSONObject();
         JSONArray errors = new JSONArray();
+        UniLog.enter(LogTags.SIGNAL, "sensor/sample", "source", "official");
         try {
             state.put("connected", ready(signals)).put("writable", false)
                     .put("source", "官方 SDK / VehicleSignalManager 只读传感器")
@@ -59,16 +63,40 @@ public final class OfficialVehicleSensors {
                 catch (Exception | LinkageError e) { errors.put("sdkSensors:" + failure(e)); }
             }
             int count = 0;
+            // One summary per cycle: eight getters run on every poll, so a line
+            // per sensor would drown the log file. Raw stays next to the reason.
+            int invalid = 0;
+            StringBuilder details = new StringBuilder();
             for (Spec spec : SPECS) {
                 Sample sample = readSample(sensors, signals, spec, units);
                 JSONObject field = sample.json();
                 fields.put(spec.key, field);
                 if (sample.valid) count++;
-                else errors.put(spec.key + ":" + sample.reason);
+                else {
+                    errors.put(spec.key + ":" + sample.reason);
+                    invalid++;
+                    if (details.length() > 0) details.append(';');
+                    details.append(spec.key).append('(').append(sample.reason)
+                            .append(",raw=").append(sample.raw)
+                            .append(",avail=").append(sample.availability)
+                            .append(",sdk=").append(sample.sdkSupport)
+                            .append(",unit=").append(sample.unit).append(')');
+                }
+            }
+            if (invalid > 0) {
+                String detailStr = details.toString();
+                if (!detailStr.equals(lastInvalidDetails)) {
+                    lastInvalidDetails = detailStr;
+                    UniLog.w(LogTags.SIGNAL, "部分传感器未取得有效读数", "invalidCount", invalid,
+                            "validCount", count, "details", detailStr);
+                }
+            } else {
+                lastInvalidDetails = "";
             }
 
             float fuelCapacity = queryFuelCapacity(sdkCar);
             String powertrainType = queryVehicleType(sdkCar);
+            boolean capacityFallback = false;
 
             JSONObject batteryField = fields.optJSONObject("batteryPercent");
             boolean hasBattery = batteryField != null && batteryField.optBoolean("valid");
@@ -85,6 +113,7 @@ public final class OfficialVehicleSensors {
 
             if (fuelCapacity <= 0 && "FUEL".equals(powertrainType)) {
                 fuelCapacity = 54.0f; // Lynk & Co 01/05 ICE standard tank volume
+                capacityFallback = true;
             }
 
             if (fuelCapacity > 0) {
@@ -129,8 +158,14 @@ public final class OfficialVehicleSensors {
             }
             state.put("connected", connected).put("validFieldCount", count)
                     .put("updatedAtMs", System.currentTimeMillis());
+            // The capacity fallback is a guess, not a reading: flag it so nobody
+            // reads the number as a measured tank size.
+            UniLog.done(LogTags.SIGNAL, "sensor/sample", "valid", count, "invalid", invalid,
+                    "connected", connected, "powertrainType", powertrainType,
+                    "fuelCapacity", fuelCapacity, "fuelCapacityFallback", capacityFallback);
         } catch (Exception | LinkageError e) {
             try { state.put("connected", false).put("reason", failure(e)); } catch (Exception ignored) {}
+            UniLog.fail(LogTags.SIGNAL, "sensor/sample", "error", failure(e));
         }
         return state;
     }
@@ -205,7 +240,8 @@ public final class OfficialVehicleSensors {
             Object availability = pa.getClass().getField("availability").get(pa);
             sample.availability = availability instanceof Enum<?> ? ((Enum<?>) availability).name() : String.valueOf(availability);
             sample.supported = "ACTIVE".equals(sample.availability) || "NOT_ACTIVE".equals(sample.availability);
-            boolean activeOk = "ACTIVE".equals(sample.availability) || (spec.id == FUEL_LEVEL && "NOT_ACTIVE".equals(sample.availability));
+            boolean activeOk = "ACTIVE".equals(sample.availability)
+                    || ((spec.id == FUEL_LEVEL || spec.id == CAR_SPEED) && "NOT_ACTIVE".equals(sample.availability));
             if (!activeOk) throw new IllegalStateException("PA_" + sample.availability);
             Object raw = pa.getClass().getField("data").get(pa);
             if (!(spec.decimal ? raw instanceof Double : raw instanceof Integer)) throw new IllegalStateException("PA_DATA_TYPE_OR_ABSENT");
@@ -216,6 +252,8 @@ public final class OfficialVehicleSensors {
                 if (number > 200.0) sample.value = number / 1000.0;
                 else if (number > 0 && number <= 1.0) sample.value = number * 1000.0;
                 else sample.value = number;
+            } else if (spec.id == CAR_SPEED && "km/h".equals(sample.unit)) {
+                sample.value = (number / spec.divisor) * 3.6;
             } else {
                 sample.value = number / spec.divisor;
             }
@@ -223,7 +261,8 @@ public final class OfficialVehicleSensors {
             if (sensors != null) {
                 sample.sdkSupport = String.valueOf(call(sensors, "isSensorSupported", int.class, spec.id));
                 if ("notavailable".equals(sample.sdkSupport) || "error".equals(sample.sdkSupport)) sample.supported = false;
-                boolean sdkOk = "active".equals(sample.sdkSupport) || (spec.id == FUEL_LEVEL && "notactive".equals(sample.sdkSupport));
+                boolean sdkOk = "active".equals(sample.sdkSupport)
+                        || ((spec.id == FUEL_LEVEL || spec.id == CAR_SPEED) && "notactive".equals(sample.sdkSupport));
                 if (!sdkOk) throw new IllegalStateException("SDK_" + sample.sdkSupport);
                 Object mapped = call(sensors, "getSensorLatestValue", int.class, spec.id);
                 if (!(mapped instanceof Number) || !finite(((Number) mapped).doubleValue())) throw new IllegalStateException("SDK_DATA_INVALID");
@@ -231,6 +270,8 @@ public final class OfficialVehicleSensors {
                 if (spec.id == FUEL_LEVEL) {
                     if (sdkNum > 200.0) sdkNum /= 1000.0;
                     else if (sdkNum > 0 && sdkNum <= 1.0) sdkNum *= 1000.0;
+                } else if (spec.id == CAR_SPEED && "km/h".equals(sample.unit)) {
+                    sdkNum *= 3.6;
                 }
                 sample.sdkValue = sdkNum;
                 double diff = Math.abs(sample.sdkValue - sample.value);
@@ -250,7 +291,7 @@ public final class OfficialVehicleSensors {
             sample.reason = failure(e);
             // Diagnostic and fallback: old firmware may expose the public sensor
             // even when its PA object reports error or inactive.
-            if (spec.id == FUEL_LEVEL && !sample.valid && sensors != null) {
+            if ((spec.id == FUEL_LEVEL || spec.id == CAR_SPEED) && !sample.valid && sensors != null) {
                 try {
                     String sup = String.valueOf(call(sensors, "isSensorSupported", int.class, spec.id));
                     sample.sdkSupport = sup;
@@ -258,16 +299,29 @@ public final class OfficialVehicleSensors {
                         Object mapped = call(sensors, "getSensorLatestValue", int.class, spec.id);
                         if (mapped instanceof Number && finite(((Number) mapped).doubleValue())) {
                             double val = ((Number) mapped).doubleValue();
-                            if (val > 200.0) val /= 1000.0;
-                            else if (val > 0 && val <= 1.0) val *= 1000.0;
-                            if (val >= 0 && val <= 200.0) {
-                                sample.sdkValue = val;
-                                sample.value = val;
-                                sample.raw = (Number) mapped;
-                                sample.supported = true;
-                                sample.sampleValid = true;
-                                sample.valid = true;
-                                sample.reason = "";
+                            if (spec.id == FUEL_LEVEL) {
+                                if (val > 200.0) val /= 1000.0;
+                                else if (val > 0 && val <= 1.0) val *= 1000.0;
+                                if (val >= 0 && val <= 200.0) {
+                                    sample.sdkValue = val;
+                                    sample.value = val;
+                                    sample.raw = (Number) mapped;
+                                    sample.supported = true;
+                                    sample.sampleValid = true;
+                                    sample.valid = true;
+                                    sample.reason = "";
+                                }
+                            } else if (spec.id == CAR_SPEED && sample.unit != null) {
+                                if ("km/h".equals(sample.unit)) val *= 3.6;
+                                if (val >= 0 && val <= 450.0) {
+                                    sample.sdkValue = val;
+                                    sample.value = val;
+                                    sample.raw = (Number) mapped;
+                                    sample.supported = true;
+                                    sample.sampleValid = true;
+                                    sample.valid = true;
+                                    sample.reason = "";
+                                }
                             }
                         }
                     }

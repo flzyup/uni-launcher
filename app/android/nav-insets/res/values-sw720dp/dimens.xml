@@ -3,4 +3,5 @@
   <dimen name="navigation_bar_height_landscape">96dp</dimen>
   <dimen name="navigation_bar_height_car_mode">96dp</dimen>
   <dimen name="navigation_bar_height_landscape_car_mode">96dp</dimen>
+  <dimen name="toast_y_offset">128dp</dimen>
 </resources>

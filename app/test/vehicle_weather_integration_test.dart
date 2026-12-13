@@ -275,6 +275,7 @@ void main() {
     };
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     expect(find.byType(EmbeddedNavigationCard), findsOneWidget);
@@ -283,7 +284,7 @@ void main() {
     await t.pumpAndSettle();
     expect(g.commands.last['action'], 'launch-navigation');
     c.openSettings();
-    c.tab('connections');
+    c.tab('dock');
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('media-source')), findsOneWidget);
     expect(find.byKey(const ValueKey('navigation-source')), findsOneWidget);
@@ -332,6 +333,7 @@ void main() {
     });
     final c = LauncherController(g);
     await c.initialize();
+    await c.switchPage(0);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     final original = t.state(find.byType(EmbeddedNavigationCard));
@@ -350,6 +352,12 @@ void main() {
     await t.pumpAndSettle();
     expect(visibility.last, false,
         reason: 'Settings must not forward input to the live map');
+    // 在设置页切换三套皮肤（classic / blueGlass / nocturne）再回桌面，
+    // 绝不能销毁并重启高德地图虚拟屏（保留正在进行的导航）。
+    for (final style in ['classic', 'blueGlass', 'nocturne', 'classic']) {
+      c.setAppearance(c.appearance.copyWith(themeStyle: style), save: false);
+      await t.pumpAndSettle();
+    }
     expect(
         find
             .byType(EmbeddedNavigationCard, skipOffstage: false)
@@ -362,10 +370,12 @@ void main() {
         true);
     expect(visibility.last, true);
     await t.tap(find.byKey(const ValueKey('music-info')));
-    await t.pumpAndSettle();
+    // 正在播放时黑胶一直转，pumpAndSettle 等不到空闲帧。
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
     expect(visibility.last, false,
         reason: 'A modal owns input while the map stays composited below');
-    await t.tap(find.byTooltip('关闭音乐详情'));
+    await t.tap(find.byKey(const ValueKey('card-focus-close')));
     await t.pumpAndSettle();
     expect(visibility.last, true);
     expect(creates, 1);
@@ -453,7 +463,7 @@ void main() {
     expect(
         traces.every((image) =>
             (image.image as AssetImage).assetName ==
-            'assets/art/lynk-05-top-line.png'),
+            'assets/art/lynk-05-top-line.webp'),
         isTrue);
     expect(t.takeException(), null);
   });
