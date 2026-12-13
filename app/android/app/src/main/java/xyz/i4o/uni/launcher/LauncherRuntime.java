@@ -164,7 +164,10 @@ public final class LauncherRuntime {
         context=application;
         prefs=context.getSharedPreferences("launcher",Context.MODE_PRIVATE);
         // Only initialize a brand-new install; upgrades retain explicit preferences.
-        if(prefs.getAll().isEmpty())prefs.edit().putBoolean("globalDockEnabled",true).apply();
+        // 新安装默认打开全局底栏，并隐藏系统原有导航栏。已有偏好的升级保持原样。
+        if(prefs.getAll().isEmpty())prefs.edit()
+            .putBoolean("globalDockEnabled",true)
+            .putBoolean("systemNavigationHidden",true).apply();
         if(!prefs.contains("demo"))prefs.edit().putBoolean("demo",EmulatorLocation.supported())
             .putString("simulationMode",EmulatorLocation.supported()?"highFidelity":"live").apply();
         simulationLocation=new EmulatorLocation(context,prefs,this::publish);
@@ -921,13 +924,6 @@ public final class LauncherRuntime {
             media.setInstrumentEnabled(on);
             publish();return true;
         }
-        // 仪表自带媒体控件：第三条链路，和原车媒体中心并行，默认关。
-        if("dim-cluster".equals(action)){
-            boolean on=request.optBoolean("enabled",false);
-            prefs.edit().putBoolean("dimClusterEnabled",on).apply();
-            media.setDimClusterEnabled(on);
-            publish();return true;
-        }
         if("auto-play-music".equals(action)){prefs.edit().putBoolean("autoPlayMusic",request.optBoolean("enabled",false)).apply();publish();return true;}
         // 记忆配置：只记录偏好，真正写入由启动流程或用户点「立即应用」触发。
         if("memory-drive-mode-enabled".equals(action)){
@@ -1155,7 +1151,7 @@ public final class LauncherRuntime {
                 prefs.edit().putString("mediaPackage",value).apply();
             }else if(apps.launchPackage(value)){
                 prefs.edit().putString("mediaPackage",value).apply();
-                media.setPreferredPackage(value);
+                media.prepareOnlineLaunch(value);
             }else{
                 toast("当前无法打开所选播放器");
             }
@@ -1275,7 +1271,7 @@ public final class LauncherRuntime {
         onMain(()->{
             boolean first=listeners.isEmpty();
             listeners.put(owner,listener);
-            if(first){media.setSteeringEnabled(prefs.getBoolean("steeringKeysEnabled",true));media.setInstrumentEnabled(prefs.getBoolean("instrumentSyncEnabled",true));media.setDimClusterEnabled(prefs.getBoolean("dimClusterEnabled",false));media.setPreferredPackage(prefs.getString("mediaPackage","auto"));vehicle.start();weather.start();systemStatus.start();calendar.start();trafficLights.start();dayNight.start();}
+            if(first){media.setSteeringEnabled(prefs.getBoolean("steeringKeysEnabled",true));media.setInstrumentEnabled(prefs.getBoolean("instrumentSyncEnabled",true));media.setDimClusterEnabled(false);media.setPreferredPackage(prefs.getString("mediaPackage","auto"));vehicle.start();weather.start();systemStatus.start();calendar.start();trafficLights.start();dayNight.start();}
             publish();return null;
         });
     }

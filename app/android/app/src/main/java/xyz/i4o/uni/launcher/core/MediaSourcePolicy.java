@@ -4,9 +4,15 @@ package xyz.i4o.uni.launcher.core;
 public final class MediaSourcePolicy {
     public static final String BLUETOOTH_PACKAGE = "com.android.bluetooth";
     public static final String OEM_MEDIACENTER_PACKAGE = "ecarx.xsf.mediacenter";
+    public static final String WECARFLOW_PACKAGE = "com.tencent.wecarflow";
 
     public static boolean isBluetoothSource(String pkg) {
         return BLUETOOTH_PACKAGE.equals(pkg);
+    }
+
+    /** True for non-online OEM/car-owned media packages that compete with Online Music. */
+    public static boolean isCompetingOemPackage(String pkg) {
+        return isBluetoothSource(pkg) || WECARFLOW_PACKAGE.equals(pkg);
     }
 
     /** IP753 media-center IDs for USB, FM, AM and the second USB slot. */
@@ -22,7 +28,7 @@ public final class MediaSourcePolicy {
     /** Accepts OEM MediaCenter playback samples belonging to USB rather than BT/FM/AM/Online. */
     public static boolean isOemUsbPlayback(int sourceType, String packageName) {
         if (isUsbSource(sourceType)) return true;
-        return sourceType == 0 && "com.tencent.wecarflow".equals(packageName);
+        return sourceType == 0 && WECARFLOW_PACKAGE.equals(packageName);
     }
 
     /** Never inject global hardware media keys when an online source or online lock is active. */
@@ -35,7 +41,7 @@ public final class MediaSourcePolicy {
             boolean wasPlaying, boolean readyToPlay, boolean competingPlayback) {
         return wasPlaying && readyToPlay && !competingPlayback
                 && isOnlineSource(saved, ownPackage) && saved.equals(candidate)
-                && !"com.tencent.wecarflow".equals(saved);
+                && !WECARFLOW_PACKAGE.equals(saved);
     }
 
     /** Any real online media player other than Bluetooth, OEM car proxy/container, or the launcher itself. */
@@ -43,7 +49,7 @@ public final class MediaSourcePolicy {
         if (pkg == null || pkg.isEmpty()) return false;
         if (BLUETOOTH_PACKAGE.equals(pkg)
                 || OEM_MEDIACENTER_PACKAGE.equals(pkg)
-                || "com.tencent.wecarflow".equals(pkg)) return false;
+                || WECARFLOW_PACKAGE.equals(pkg)) return false;
         return ownPackage == null || !ownPackage.equals(pkg);
     }
 
@@ -126,6 +132,67 @@ public final class MediaSourcePolicy {
         if (!clusterLockedBluetooth || explicitBluetoothPreferred) return false;
         if (withinBluetoothSwitchGrace || bluetoothActivelyPlaying) return false;
         return onlineActivelyPlaying;
+    }
+
+    /**
+     * True when switching to Online Music must trigger the OEM internal pause
+     * channel so car-owned USB/Radio/Bluetooth playback stops cleanly.
+     */
+    public static boolean shouldPauseOemSourceOnOnlineSwitch(
+            int clusterSourceLock,
+            boolean nativeBluetoothOwned,
+            boolean oemBtActive,
+            boolean oemPlaying) {
+        return isNativeCarOnlySource(clusterSourceLock)
+                || nativeBluetoothOwned
+                || oemBtActive
+                || oemPlaying;
+    }
+
+    /**
+     * Ignore OEM source-selection callbacks while Online Music stays locked.
+     * USB (1/7), the wecarflow container (source type 0) and FM/AM keep coming
+     * back after the short settle window; following them hands the cluster to USB.
+     * Bluetooth is only ignored inside that window, so a later cluster BT tap
+     * still counts as the user's choice.
+     */
+    public static boolean shouldIgnoreNativeSourceOnOnlineSwitch(
+            int sourceType,
+            boolean onlineLocked,
+            boolean withinOnlineSwitchEchoGuard) {
+        if (!onlineLocked) return false;
+        if (sourceType == 2) return withinOnlineSwitchEchoGuard;
+        return sourceType == 0 || isNativeCarOnlySource(sourceType);
+    }
+
+    /**
+     * True if OEM USB/Radio playback stays active or bounces back during Online lock, or
+     * if Bluetooth bounces back during the short online switch grace window.
+     */
+    public static boolean shouldDefendOnlineAgainstOemPlayback(
+            boolean onlineLocked,
+            boolean withinOnlineGrace,
+            boolean oemAvailable,
+            boolean oemPlaying,
+            int oemSourceType,
+            String oemPackage) {
+        if (!onlineLocked || !oemAvailable || !oemPlaying) return false;
+        if (isNativeCarOnlySource(oemSourceType) || isOemUsbPlayback(oemSourceType, oemPackage)) {
+            return true;
+        }
+        return withinOnlineGrace && oemSourceType == 2;
+    }
+
+    /**
+     * True when Online Music is locked without an actively playing online player and competing
+     * OEM/BT audio is active, so temporarily requesting AUDIOFOCUS_GAIN stops the OEM stream.
+     */
+    public static boolean shouldPreemptOemAudioFocus(
+            boolean onlineLocked,
+            boolean nativeOemOwned,
+            boolean onlineActivelyPlaying,
+            boolean competingAudioActive) {
+        return onlineLocked && !nativeOemOwned && !onlineActivelyPlaying && competingAudioActive;
     }
 
     private static boolean allowed(String pkg, boolean excludeBluetooth) {

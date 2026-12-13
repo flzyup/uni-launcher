@@ -3,11 +3,16 @@ package xyz.i4o.uni.launcher.integration;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -79,25 +84,61 @@ public final class MediaAdapter {
     private static final long ONLINE_SWITCH_GRACE_MS=6000;
     private static final long ONLINE_ACTION_GRACE_MS=3500;
     private static final long ONLINE_SELECT_ECHO_GUARD_MS=1500;
+    private static final long OEM_PAUSE_SETTLE_MS=140;
+    private static final long OEM_AUDIO_PREEMPT_HOLD_MS=220;
+    private static final long OEM_DEFEND_DEBOUNCE_MS=350;
+    private static final long ONLINE_PLAY_STARTUP_GUARD_MS=900;
+    private static final long USER_PAUSE_GRACE_MS=2000;
+    private static final long OEM_POLL_ONLINE_SETTLE_MS=250;
     private static final long OEM_POLL_MS=1000;
     private static final long BLUETOOTH_SWITCH_GRACE_MS=2500;
     private static final long BT_PLAY_CONFIRM_MS=1600;
+    private final AudioManager audioManager;
+    private final AudioManager.OnAudioFocusChangeListener oemPreemptFocusListener=focusChange->{};
+    private AudioFocusRequest oemPreemptFocusRequest;
+    private boolean oemPreemptFocusHeld;
+    private final Runnable releasePreemptFocus=this::abandonOemPreemptFocus;
+    private AudioManager.AudioPlaybackCallback audioPlaybackCallback;
     private int clusterSourceLock=CLUSTER_SOURCE_AUTO;
     private boolean nativeBluetoothOwned;
+    private boolean onlineAudioIntended;
     private long lastSelectOnlineAt=Long.MIN_VALUE/2;
     private long lastOnlineActionAt=Long.MIN_VALUE/2;
+    private long lastOnlinePlayDispatchAt=Long.MIN_VALUE/2;
+    private long lastUserPauseAt=Long.MIN_VALUE/2;
+    private long lastOemDefendAt=Long.MIN_VALUE/2;
     private long lastSelectBluetoothAt=Long.MIN_VALUE/2;
+    private String pendingOnlineLaunchPackage="";
+    private int onlineSwitchGeneration;
     private final Runnable oemPoll=new Runnable(){
         public void run(){
-            if(!started||!isUsbActive())return;
+            if(!shouldPollOemPlayback())return;
             officialBridge.refreshOemPlayback(true);
+            if(isOnlineLocked()&&(SystemClock.elapsedRealtime()-lastSelectOnlineAt)>=OEM_POLL_ONLINE_SETTLE_MS){
+                OfficialMediaBridge.OemPlayback oem=officialBridge.latestOemPlayback();
+                boolean defendOem=MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                        true,isWithinOnlineGrace(),
+                        oem!=null&&oem.available,oem!=null&&oem.playing,
+                        oem!=null?oem.sourceType:0,oem!=null?oem.packageName:"");
+                boolean defendSession=hasPlayingCompetingOemSession();
+                boolean defendAudio=shouldPreemptStolenUsageMedia();
+                if(defendOem||defendSession||defendAudio){
+                    UniLog.i(LogTags.MEDIA,"锁定在线音乐期间检测到原车或竞争音源仍在播放，重新压制并重申在线焦点",
+                            "oemSourceType",oem!=null?oem.sourceType:-1,"oemPackage",oem!=null?oem.packageName:"",
+                            "sessionPlaying",defendSession,"usageMedia",defendAudio);
+                    defendOnlineAgainstOemPlayback();
+                }
+            }
             handler.postDelayed(this,OEM_POLL_MS);
         }
     };
+    private boolean shouldPollOemPlayback(){
+        return started&&(isUsbActive()||isOnlineLocked());
+    }
     private void syncOemPoll(){
         handler.removeCallbacks(oemPoll);
-        if(started&&isUsbActive()){
-            officialBridge.refreshOemPlayback(false);
+        if(shouldPollOemPlayback()){
+            if(isUsbActive())officialBridge.refreshOemPlayback(false);
             handler.postDelayed(oemPoll,OEM_POLL_MS);
         }
     }
@@ -217,25 +258,44 @@ public final class MediaAdapter {
         if(MediaSourcePolicy.isBluetoothSource(preferred)){
             clusterSourceLock=DimMediaBridge.SOURCE_BLUETOOTH;
             lastSelectBluetoothAt=SystemClock.elapsedRealtime();
+            pendingOnlineLaunchPackage="";
+            onlineAudioIntended=false;
+            onlineSwitchGeneration++;
             nativeBluetoothOwned=false;
             officialBridge.setNativeBluetoothOwned(false);
+            officialBridge.setOnlineLocked(false);
         }else if(isOnlinePlayer(preferred)){
-            pauseBluetoothSessions();
+            pauseCompetingSourcesForOnline();
             nativeBluetoothOwned=false;
             officialBridge.setNativeBluetoothOwned(false);
             clusterSourceLock=DimMediaBridge.SOURCE_ONLINE;
             lastSelectOnlineAt=SystemClock.elapsedRealtime();
+            pendingOnlineLaunchPackage="";
+            onlineAudioIntended=true;
+            onlineSwitchGeneration++;
             if(!preferred.equals(lastTrackPrefs.getString("lastOnlineSource",""))){
                 lastTrackPrefs.edit().putString("lastOnlineSource",preferred).apply();
             }
             officialBridge.setOnlineSource(preferred);
+            officialBridge.setOnlineLocked(true);
         }else if("auto".equals(preferred)){
             nativeBluetoothOwned=false;
             officialBridge.setNativeBluetoothOwned(false);
             clusterSourceLock=CLUSTER_SOURCE_AUTO;
+            pendingOnlineLaunchPackage="";
+            onlineAudioIntended=false;
+            onlineSwitchGeneration++;
+            officialBridge.setOnlineLocked(false);
+        }else{
+            officialBridge.setOnlineLocked(isOnlineLocked());
         }
-        officialBridge.setOnlineLocked(isOnlineLocked());
-        start();
+        if(started){
+            choose();
+            syncOemPoll();
+            changed.run();
+        }else{
+            start();
+        }
     }
     private boolean isOnlineLocked(){
         return clusterSourceLock==DimMediaBridge.SOURCE_ONLINE
@@ -250,6 +310,11 @@ public final class MediaAdapter {
         return onlineSwitchController!=null
             ||(now-lastSelectOnlineAt)<ONLINE_SWITCH_GRACE_MS
             ||(now-lastOnlineActionAt)<ONLINE_ACTION_GRACE_MS;
+    }
+    private boolean isWithinOnlineEchoGuard(){
+        return onlineSwitchController!=null
+            ||!pendingOnlineLaunchPackage.isEmpty()
+            ||(SystemClock.elapsedRealtime()-lastSelectOnlineAt)<ONLINE_SELECT_ECHO_GUARD_MS;
     }
     private static boolean isActivelyPlaying(String pkg,PlaybackState p){
         if(p==null)return false;
@@ -285,12 +350,31 @@ public final class MediaAdapter {
             @Override public void onPlaybackStateChanged(PlaybackState s){
                 boolean selected=controller!=null&&controller.getSessionToken().equals(source.getSessionToken());
                 if(selected&&effects.observe(fingerprint()))UniLog.i(LogTags.MEDIA,"传输控制已落地","source",controller==null?"":controller.getPackageName());
-                if(MediaSourcePolicy.isBluetoothSource(source.getPackageName())&&!selected){
-                    if(isOnlineLocked()||(controller!=null&&isOnlinePlayer(controller.getPackageName())&&isActivelyPlaying(controller.getPackageName(),controller.getPlaybackState()))){
-                        if(s!=null&&s.getState()==PlaybackState.STATE_PLAYING){
+                String pkg=source.getPackageName();
+                if(selected&&isOnlinePlayer(pkg)){
+                    if(s!=null&&s.getState()==PlaybackState.STATE_PLAYING){
+                        onlineAudioIntended=true;
+                    }else if(s!=null&&(s.getState()==PlaybackState.STATE_PAUSED||s.getState()==PlaybackState.STATE_STOPPED)
+                            &&isOnlineLocked()&&!hasActiveCompetingUsageMedia()
+                            &&(SystemClock.elapsedRealtime()-lastOnlinePlayDispatchAt)>=ONLINE_PLAY_STARTUP_GUARD_MS){
+                        onlineAudioIntended=false;
+                    }
+                }
+                if(!selected&&MediaSourcePolicy.isCompetingOemPackage(pkg)){
+                    boolean onlineActive=controller!=null&&isOnlinePlayer(controller.getPackageName())
+                            &&isActivelyPlaying(controller.getPackageName(),controller.getPlaybackState());
+                    boolean playingNow=s!=null&&s.getState()==PlaybackState.STATE_PLAYING;
+                    if(MediaSourcePolicy.WECARFLOW_PACKAGE.equals(pkg)&&isOnlineLocked()&&playingNow){
+                        pauseController(source);
+                        defendOnlineAgainstOemPlayback();
+                    }else if(MediaSourcePolicy.isBluetoothSource(pkg)&&(isOnlineLocked()||onlineActive)){
+                        if(playingNow){
                             pauseController(source);
+                            officialBridge.defendOnlineSource();
+                        }else if(isOnlineLocked()&&shouldPreemptStolenUsageMedia()){
+                            // BT AVRCP state updates can wake wecarflow BTMusicManager into USB playback.
+                            defendOnlineAgainstOemPlayback();
                         }
-                        officialBridge.defendOnlineSource();
                     }
                 }
                 choose();changed.run();
@@ -312,7 +396,9 @@ public final class MediaAdapter {
         public void onActiveSessionsChanged(List<MediaController> list){select(list);changed.run();}
     };
     public MediaAdapter(Context context,Runnable changed){
-        this.context=context;this.changed=changed;netease=new NeteaseMediaAdapter(changed);actions=new MediaActionBridge(context,changed);manager=(MediaSessionManager)context.getSystemService(Context.MEDIA_SESSION_SERVICE);
+        this.context=context;this.changed=changed;netease=new NeteaseMediaAdapter(changed);actions=new MediaActionBridge(context,changed);
+        manager=(MediaSessionManager)context.getSystemService(Context.MEDIA_SESSION_SERVICE);
+        audioManager=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
         lastTrackPrefs=context.getSharedPreferences("uni_last_track",Context.MODE_PRIVATE);
         lastSource=lastTrackPrefs.getString("source", "");
         sourcePrefs=context.getSharedPreferences("uni_media_source",Context.MODE_PRIVATE);
@@ -335,10 +421,11 @@ public final class MediaAdapter {
             if("select-online".equals(action))return selectOnline(source);
             if("select-native".equals(action)){
                 int type=Integer.parseInt(source);
-                if(type==DimMediaBridge.SOURCE_BLUETOOTH&&isOnlineLocked()
-                        &&(onlineSwitchController!=null||(SystemClock.elapsedRealtime()-lastSelectOnlineAt)<ONLINE_SELECT_ECHO_GUARD_MS)){
-                    UniLog.i(LogTags.MEDIA,"忽略切换在线音乐后的原车蓝牙回声","type",type);
-                    return false;
+                if(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(
+                        type,isOnlineLocked(),isWithinOnlineEchoGuard())){
+                    UniLog.i(LogTags.MEDIA,"在线音乐锁定中，忽略原车音源抢占并重新压制","type",type);
+                    defendOnlineAgainstOemPlayback();
+                    return true;
                 }
                 if(type==DimMediaBridge.SOURCE_BLUETOOTH&&!nativeBluetoothOwned){
                     return selectBluetooth();
@@ -387,6 +474,10 @@ public final class MediaAdapter {
                 // 仪表主动切到蓝牙音乐：解除在线锁定并交回蓝牙会话。
                 if(sourceType==DimMediaBridge.SOURCE_ONLINE){
                     selectOnline(lastTrackPrefs.getString("lastOnlineSource",""));
+                }else if(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(
+                        sourceType,isOnlineLocked(),isWithinOnlineEchoGuard())){
+                    UniLog.i(LogTags.MEDIA,"在线音乐锁定中，忽略仪表音源抢占并重新压制","type",sourceType);
+                    defendOnlineAgainstOemPlayback();
                 }else if(sourceType==DimMediaBridge.SOURCE_BLUETOOTH&&!nativeBluetoothOwned){
                     selectBluetooth();
                 }else{
@@ -408,6 +499,7 @@ public final class MediaAdapter {
             UniLog.fail(LogTags.MEDIA,"media/session","reason","media-access-not-authorized","error",e.getClass().getSimpleName());}
         officialBridge.startReader();
         officialBridge.start();
+        registerAudioPlaybackWatch();
         syncOemPoll();
         steeringDedupe.reset();
         effects.clear();
@@ -535,8 +627,11 @@ public final class MediaAdapter {
     private boolean selectBluetooth(){
         if(!started)return false;
         cancelBootRestore();
-        clearOnlineSwitch(true);
         clearPlayFallback();
+        abandonOemPreemptFocus();
+        onlineAudioIntended=false;
+        pendingOnlineLaunchPackage="";
+        onlineSwitchGeneration++;
         nativeBluetoothOwned=false;
         officialBridge.setNativeBluetoothOwned(false);
         clusterSourceLock=DimMediaBridge.SOURCE_BLUETOOTH;
@@ -556,6 +651,10 @@ public final class MediaAdapter {
         cancelBootRestore();
         clearOnlineSwitch(true);
         clearPlayFallback();
+        abandonOemPreemptFocus();
+        onlineAudioIntended=false;
+        pendingOnlineLaunchPackage="";
+        onlineSwitchGeneration++;
         clusterSourceLock=type;
         if(bluetooth)lastSelectBluetoothAt=SystemClock.elapsedRealtime();
         nativeBluetoothOwned=bluetooth&&explicitNativeBluetooth;
@@ -655,8 +754,8 @@ public final class MediaAdapter {
                 UniLog.i(LogTags.MEDIA,"在线音乐已起播，解除蓝牙音源锁定","onlineActivelyPlaying",onlineActivelyPlaying);
             }
             boolean withinOnlineGrace=isWithinOnlineGrace();
-            if(isOnlineLocked()&&bluetoothActivelyPlaying){
-                pauseBluetoothSessions();
+            if(isOnlineLocked()&&hasPlayingCompetingOemSession()){
+                pauseBluetoothControllers(true);
             }
             if(MediaSourcePolicy.shouldReleaseOnlineLock(
                     clusterSourceLock==DimMediaBridge.SOURCE_ONLINE,
@@ -723,6 +822,20 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
             actions.setController(controller);
             syncSteeringSession();
             syncOemPoll();
+            if(controller!=null&&!pendingOnlineLaunchPackage.isEmpty()
+                    &&pendingOnlineLaunchPackage.equals(controller.getPackageName())
+                    &&withinOnlineGrace){
+                pendingOnlineLaunchPackage="";
+                officialBridge.claimCurrent();
+                if(!isActivelyPlaying(controller.getPackageName(),controller.getPlaybackState())){
+                    onlineSwitchController=controller;
+                    onlineSwitchSource=controller.getPackageName();
+                    onlineSwitchAttempts=0;
+                    dispatchOnlinePlay(controller);
+                    handler.removeCallbacks(onlineSwitchRetry);
+                    handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
+                }
+            }
             maybeResumeBootSource();
             rememberSession(controller);
     }
@@ -889,31 +1002,92 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         lockOnlineTargetPendingSession(last);
         return true;
     }
+    /** Prepare pending online lock when cold-launching an online player from a native source. */
+    public void prepareOnlineLaunch(String onlinePkg){
+        if(!isOnlinePlayer(onlinePkg))return;
+        preferred=onlinePkg;
+        if(!onlinePkg.equals(lastTrackPrefs.getString("lastOnlineSource",""))){
+            lastTrackPrefs.edit().putString("lastOnlineSource",onlinePkg).apply();
+        }
+        if(started)lockOnlineTargetPendingSession(onlinePkg);
+    }
     private void lockOnlineTargetPendingSession(String onlinePkg){
         cancelBootRestore();
         clearPlayFallback();
-        pauseBluetoothSessions();
+        onlineAudioIntended=true;
+        boolean oemPaused=pauseCompetingSourcesForOnline();
         nativeBluetoothOwned=false;
         officialBridge.setNativeBluetoothOwned(false);
         clusterSourceLock=DimMediaBridge.SOURCE_ONLINE;
         lastSelectOnlineAt=SystemClock.elapsedRealtime();
+        pendingOnlineLaunchPackage=isOnlinePlayer(onlinePkg)?onlinePkg:"";
+        int gen=++onlineSwitchGeneration;
         officialBridge.setOnlineLocked(true);
         if(isOnlinePlayer(onlinePkg))officialBridge.setOnlineSource(onlinePkg);
-        if(controller!=null&&MediaSourcePolicy.isBluetoothSource(controller.getPackageName())){
+        if(controller!=null&&MediaSourcePolicy.isCompetingOemPackage(controller.getPackageName())){
             clearOnlineSwitch(true);
             lastCover=null;lastCoverKey="";coverData="";artworkDirty=true;steeringMetaDirty=true;
             controller=null;netease.setController(null);actions.setController(null);
             syncArtworkMetadata(null,true);
         }
         syncSteeringSession();
+        syncOemPoll();
+        if(oemPaused){
+            handler.postDelayed(()->{
+                if(started&&onlineSwitchGeneration==gen&&isOnlineLocked())officialBridge.claimCurrent();
+            },OEM_PAUSE_SETTLE_MS);
+        }else{
+            officialBridge.claimCurrent();
+        }
         changed.run();
     }
-    private void pauseBluetoothSessions(){
+    private void pauseBluetoothControllers(boolean includeOemControllers){
         boolean oemBt=nativeBluetoothOwned||officialBridge.isOemBluetoothActive();
         for(MediaController candidate:observed){
-            if(MediaSourcePolicy.isBluetoothSource(candidate.getPackageName()))pauseController(candidate);
+            String pkg=candidate.getPackageName();
+            if(MediaSourcePolicy.isBluetoothSource(pkg)
+                    ||(includeOemControllers&&MediaSourcePolicy.WECARFLOW_PACKAGE.equals(pkg))){
+                pauseController(candidate);
+            }
         }
-        if(oemBt)officialBridge.sendInternalControl("pause",null);
+        if(!includeOemControllers&&oemBt)officialBridge.sendInternalControl("pause",false,null);
+    }
+    private boolean pauseCompetingSourcesForOnline(){
+        OfficialMediaBridge.OemPlayback oem=officialBridge.latestOemPlayback();
+        boolean oemPlaying=oem!=null&&oem.available&&oem.playing;
+        boolean onlinePlaying=hasActivelyPlayingOnline();
+        boolean audioCompeting=!onlinePlaying&&hasActiveCompetingUsageMedia();
+        boolean pauseOem=MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(
+                clusterSourceLock,nativeBluetoothOwned,officialBridge.isOemBluetoothActive(),
+                oemPlaying||audioCompeting);
+        pauseBluetoothControllers(true);
+        if(pauseOem)officialBridge.sendInternalControl("pause",true,null);
+        if((pauseOem||isNativeOemSource()||hasPlayingCompetingOemSession())&&!onlinePlaying){
+            preemptOemAudioFocus();
+            return true;
+        }
+        return pauseOem;
+    }
+    private void defendOnlineAgainstOemPlayback(){
+        long now=SystemClock.elapsedRealtime();
+        if(now-lastOemDefendAt<OEM_DEFEND_DEBOUNCE_MS)return;
+        lastOemDefendAt=now;
+        int gen=onlineSwitchGeneration;
+        pauseBluetoothControllers(true);
+        officialBridge.sendInternalControl("pause",true,null);
+        boolean onlineStartingOrPlaying=hasOnlineActiveOrStarting();
+        if(!onlineStartingOrPlaying&&(hasActiveCompetingUsageMedia()||officialBridge.latestOemPlayback().playing)){
+            preemptOemAudioFocus();
+        }
+        handler.postDelayed(()->{
+            if(!started||onlineSwitchGeneration!=gen||!isOnlineLocked())return;
+            officialBridge.claimCurrent();
+            MediaController target=onlineSwitchController!=null?onlineSwitchController:controller;
+            if(target!=null&&isOnlinePlayer(target.getPackageName())&&onlineAudioIntended
+                    &&!hasOnlineActiveOrStarting()){
+                dispatchOnlinePlay(target);
+            }
+        },OEM_PAUSE_SETTLE_MS);
     }
     private boolean selectOnline(String source){
         MediaController target=findOnlineController(source);
@@ -922,13 +1096,16 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
     private boolean selectOnline(MediaController target){
         cancelBootRestore();
         clearPlayFallback();
-        pauseBluetoothSessions();
+        boolean oemPaused=pauseCompetingSourcesForOnline();
         nativeBluetoothOwned=false;
         officialBridge.setNativeBluetoothOwned(false);
         clusterSourceLock=DimMediaBridge.SOURCE_ONLINE;
         lastSelectOnlineAt=SystemClock.elapsedRealtime();
+        onlineAudioIntended=true;
+        pendingOnlineLaunchPackage="";
+        int gen=++onlineSwitchGeneration;
         officialBridge.setOnlineLocked(true);
-        // 仪表选了在线音乐：先暂停蓝牙播放，避免手机 A2DP 继续发状态抢仪表焦点。
+        // 仪表选了在线音乐：先暂停原车 USB/收音机与蓝牙播放，避免继续抢仪表与音频焦点。
         clearOnlineSwitch(true);
         String resolved=target.getPackageName();
         rememberSource(DimMediaBridge.SOURCE_ONLINE,resolved,
@@ -941,10 +1118,22 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         }
         officialBridge.setOnlineSource(resolved);
         syncArtworkMetadata(target.getMetadata(),true);
-        syncSteeringSession();syncOemPoll();officialBridge.claimCurrent();
-        dispatchOnlinePlay(target);
+        syncSteeringSession();syncOemPoll();
         handler.removeCallbacks(onlineSwitchRetry);
-        handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
+        if(oemPaused){
+            // Give wecarflow's AudioFocusLoss / 50ms-delayed UsbControl.pause() time to clear
+            // mPlayOnFocusGain before online AudioFocus & MediaCenter requestPlay fire.
+            handler.postDelayed(()->{
+                if(!started||onlineSwitchGeneration!=gen||onlineSwitchController!=target||!isOnlineLocked())return;
+                officialBridge.claimCurrent();
+                dispatchOnlinePlay(target);
+                handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
+            },OEM_PAUSE_SETTLE_MS);
+        }else{
+            officialBridge.claimCurrent();
+            dispatchOnlinePlay(target);
+            handler.postDelayed(onlineSwitchRetry,ONLINE_SWITCH_RETRY_MS);
+        }
         changed.run();
         return true;
     }
@@ -954,6 +1143,8 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
         }catch(RuntimeException ignored){}
     }
     private void dispatchOnlinePlay(MediaController target){
+        abandonOemPreemptFocus();
+        lastOnlinePlayDispatchAt=SystemClock.elapsedRealtime();
         try{
             if(NeteaseMediaAdapter.supports(target)){
                 NeteaseMediaAdapter adapter=new NeteaseMediaAdapter(()->{});
@@ -962,6 +1153,123 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
                 PlaybackState state=target.getPlaybackState();
                 if(state==null||(state.getActions()&(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PLAY_PAUSE))==0)return;
                 target.getTransportControls().play();
+            }
+        }catch(RuntimeException ignored){}
+    }
+    private boolean hasActivelyPlayingOnline(){
+        for(MediaController candidate:observed){
+            String pkg=candidate.getPackageName();
+            if(isOnlinePlayer(pkg)&&isActivelyPlaying(pkg,candidate.getPlaybackState()))return true;
+        }
+        return false;
+    }
+    private boolean hasOnlineActiveOrStarting(){
+        for(MediaController candidate:observed){
+            String pkg=candidate.getPackageName();
+            if(!isOnlinePlayer(pkg))continue;
+            PlaybackState state=candidate.getPlaybackState();
+            if(isActivelyPlaying(pkg,state))return true;
+            if(state!=null&&(state.getState()==PlaybackState.STATE_BUFFERING||state.getState()==8))return true;
+        }
+        return false;
+    }
+    private boolean hasPlayingCompetingOemSession(){
+        boolean btAllowedToDefend=isWithinOnlineGrace();
+        for(MediaController candidate:observed){
+            String pkg=candidate.getPackageName();
+            if(!MediaSourcePolicy.isCompetingOemPackage(pkg))continue;
+            if(MediaSourcePolicy.isBluetoothSource(pkg)&&!btAllowedToDefend)continue;
+            PlaybackState state=candidate.getPlaybackState();
+            if(state!=null&&state.getState()==PlaybackState.STATE_PLAYING)return true;
+        }
+        return false;
+    }
+    private boolean shouldPreemptStolenUsageMedia(){
+        long now=SystemClock.elapsedRealtime();
+        if((now-lastOnlinePlayDispatchAt)<ONLINE_PLAY_STARTUP_GUARD_MS)return false;
+        boolean recentlyPausedByUser=(now-lastUserPauseAt)<USER_PAUSE_GRACE_MS;
+        boolean watchWindow=isWithinOnlineGrace()||(onlineAudioIntended&&!recentlyPausedByUser);
+        if(!watchWindow)return false;
+        return MediaSourcePolicy.shouldPreemptOemAudioFocus(
+                isOnlineLocked(),isNativeOemSource(),hasOnlineActiveOrStarting(),hasActiveCompetingUsageMedia());
+    }
+    private boolean hasActiveCompetingUsageMedia(){
+        if(audioManager==null||!audioManager.isMusicActive())return false;
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.O)return true;
+        try{
+            return hasUsageMediaConfig(audioManager.getActivePlaybackConfigurations());
+        }catch(RuntimeException ignored){
+            return true;
+        }
+    }
+    private static boolean hasUsageMediaConfig(List<AudioPlaybackConfiguration> configs){
+        if(configs==null||configs.isEmpty())return false;
+        for(AudioPlaybackConfiguration config:configs){
+            AudioAttributes attrs=config==null?null:config.getAudioAttributes();
+            if(attrs!=null&&attrs.getUsage()==AudioAttributes.USAGE_MEDIA)return true;
+        }
+        return false;
+    }
+    private void registerAudioPlaybackWatch(){
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.O||audioManager==null||audioPlaybackCallback!=null)return;
+        audioPlaybackCallback=new AudioManager.AudioPlaybackCallback(){
+            @Override public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs){
+                if(!started||!isOnlineLocked()||isNativeOemSource())return;
+                if((SystemClock.elapsedRealtime()-lastSelectOnlineAt)<OEM_POLL_ONLINE_SETTLE_MS)return;
+                if(!hasUsageMediaConfig(configs))return;
+                if(shouldPreemptStolenUsageMedia()){
+                    UniLog.i(LogTags.MEDIA,"音频播放变化触发原车竞争音源压制");
+                    defendOnlineAgainstOemPlayback();
+                }
+            }
+        };
+        try{
+            audioManager.registerAudioPlaybackCallback(audioPlaybackCallback,handler);
+        }catch(RuntimeException e){
+            audioPlaybackCallback=null;
+        }
+    }
+    private void unregisterAudioPlaybackWatch(){
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.O||audioManager==null||audioPlaybackCallback==null)return;
+        try{audioManager.unregisterAudioPlaybackCallback(audioPlaybackCallback);}catch(RuntimeException ignored){}
+        audioPlaybackCallback=null;
+    }
+    private void preemptOemAudioFocus(){
+        if(audioManager==null||hasOnlineActiveOrStarting())return;
+        handler.removeCallbacks(releasePreemptFocus);
+        try{
+            int granted;
+            if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.O){
+                if(oemPreemptFocusRequest==null){
+                    AudioAttributes attrs=new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build();
+                    oemPreemptFocusRequest=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(attrs)
+                            .setOnAudioFocusChangeListener(oemPreemptFocusListener,handler)
+                            .build();
+                }
+                granted=audioManager.requestAudioFocus(oemPreemptFocusRequest);
+            }else{
+                granted=audioManager.requestAudioFocus(oemPreemptFocusListener,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN);
+            }
+            oemPreemptFocusHeld=granted==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            UniLog.i(LogTags.MEDIA,"抢占原车音频焦点以停止竞争音源","granted",oemPreemptFocusHeld);
+        }catch(RuntimeException e){
+            UniLog.w(LogTags.MEDIA,"抢占音频焦点失败",e);
+        }
+        handler.postDelayed(releasePreemptFocus,OEM_AUDIO_PREEMPT_HOLD_MS);
+    }
+    private void abandonOemPreemptFocus(){
+        handler.removeCallbacks(releasePreemptFocus);
+        if(audioManager==null||!oemPreemptFocusHeld)return;
+        oemPreemptFocusHeld=false;
+        try{
+            if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.O&&oemPreemptFocusRequest!=null){
+                audioManager.abandonAudioFocusRequest(oemPreemptFocusRequest);
+            }else{
+                audioManager.abandonAudioFocus(oemPreemptFocusListener);
             }
         }catch(RuntimeException ignored){}
     }
@@ -1592,7 +1900,16 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
                     ||controller.getPlaybackState().getState()!=PlaybackState.STATE_PLAYING));
         if(controller!=null&&isOnlinePlayer(currentPkg)){
             lastOnlineActionAt=SystemClock.elapsedRealtime();
-            pauseBluetoothSessions();
+            if(wantsPlay){
+                onlineAudioIntended=true;
+                pauseCompetingSourcesForOnline();
+            }else{
+                if("pause".equals(action)||"toggle-play".equals(action)){
+                    onlineAudioIntended=false;
+                    lastUserPauseAt=SystemClock.elapsedRealtime();
+                }
+                pauseBluetoothControllers(false);
+            }
         }
         if(controller==null){
             // A paused player may destroy its MediaSession while the launcher
@@ -1800,6 +2117,8 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
     public void stop(){
         started=false;clearPlayFallback();effects.clear();
         handler.removeCallbacks(oemPoll);
+        unregisterAudioPlaybackWatch();
+        abandonOemPreemptFocus();
         clearOnlineSwitch(true);
         try{manager.removeOnActiveSessionsChangedListener(sessions);}catch(Exception ignored){}
         dim.stop();officialBridge.stop();officialBridge.stopReader();select(null);steeringSession.setActive(false);

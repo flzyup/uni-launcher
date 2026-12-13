@@ -167,4 +167,85 @@ public final class OfficialMediaBridgePolicyTest {
         assertFalse(MediaSourcePolicy.shouldAllowGlobalKeyRelay("", true, "xyz.i4o.uni.launcher"));
         assertTrue(MediaSourcePolicy.shouldAllowGlobalKeyRelay("com.android.bluetooth", false, "xyz.i4o.uni.launcher"));
     }
+
+    @Test
+    public void onlineSwitchFromUsbPausesOemAndRejectsNativeEchoPreemption() {
+        // Switching to online from USB (1/7), Radio (3/4), native BT (2), or active OEM playback must trigger OEM pause.
+        assertTrue(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(1, false, false, false));
+        assertTrue(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(7, false, false, false));
+        assertTrue(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(3, false, false, false));
+        assertTrue(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(4, false, false, false));
+        assertTrue(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(2, true, false, false));
+        assertTrue(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(-1, false, true, false));
+        assertTrue(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(-1, false, false, true));
+        assertFalse(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(6, false, false, false));
+        assertFalse(MediaSourcePolicy.shouldPauseOemSourceOnOnlineSwitch(-1, false, false, false));
+
+        // USB/Radio and the wecarflow container stay ignored for the whole online lock.
+        // Bluetooth is only ignored inside the short echo window.
+        assertTrue(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(1, true, true));
+        assertTrue(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(7, true, true));
+        assertTrue(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(0, true, false));
+        assertTrue(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(2, true, true));
+        assertTrue(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(3, true, true));
+        assertTrue(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(4, true, true));
+        assertTrue(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(1, true, false));
+        assertFalse(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(2, true, false));
+        assertFalse(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(6, true, true));
+        assertFalse(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(1, false, true));
+        assertFalse(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(0, false, true));
+
+        // Active OEM USB/Radio playback during the entire online lock must be preempted back,
+        // while Bluetooth is only defended inside the switch grace window.
+        assertTrue(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                true, true, true, true, 1, "com.tencent.wecarflow"));
+        assertTrue(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                true, true, true, true, 0, "com.tencent.wecarflow"));
+        assertTrue(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                true, true, true, true, 3, "com.tencent.wecarflow"));
+        assertTrue(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                true, false, true, true, 1, "com.tencent.wecarflow"));
+        assertTrue(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                true, false, true, true, 0, "com.tencent.wecarflow"));
+        assertTrue(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                true, true, true, true, 2, "com.android.bluetooth"));
+        assertFalse(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                true, false, true, true, 2, "com.android.bluetooth"));
+        assertFalse(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                true, true, true, false, 1, "com.tencent.wecarflow"));
+        assertFalse(MediaSourcePolicy.shouldDefendOnlineAgainstOemPlayback(
+                false, true, true, true, 1, "com.tencent.wecarflow"));
+
+        assertTrue(MediaSourcePolicy.isCompetingOemPackage("com.tencent.wecarflow"));
+        assertTrue(MediaSourcePolicy.isCompetingOemPackage("com.android.bluetooth"));
+        assertFalse(MediaSourcePolicy.isCompetingOemPackage("com.netease.cloudmusic.iot"));
+
+        // AudioFocus preemption only fires when Online is locked, not playing, and OEM/BT audio is active.
+        assertTrue(MediaSourcePolicy.shouldPreemptOemAudioFocus(true, false, false, true));
+        assertFalse(MediaSourcePolicy.shouldPreemptOemAudioFocus(true, false, true, true));
+        assertFalse(MediaSourcePolicy.shouldPreemptOemAudioFocus(true, true, false, true));
+        assertFalse(MediaSourcePolicy.shouldPreemptOemAudioFocus(false, false, false, true));
+        assertFalse(MediaSourcePolicy.shouldPreemptOemAudioFocus(true, false, false, false));
+    }
+
+    @Test
+    public void internalPauseAllowsUnknownFocusOwnerForOemTakeoverButSkipsSelfOnlineClient() {
+        assertTrue(OfficialMediaBridge.shouldSendInternalPause(
+                false, OfficialMediaBridge.ONLINE, "", false, -1, "", "xyz.i4o.uni.launcher", false));
+        // Registered on ONLINE while AllPlaybackInfo still points to OEM USB -> pause OEM.
+        assertTrue(OfficialMediaBridge.shouldSendInternalPause(
+                true, OfficialMediaBridge.ONLINE, "", true, 1, "com.tencent.wecarflow",
+                "xyz.i4o.uni.launcher", true));
+        // Registered on ONLINE and AllPlaybackInfo already switched to ONLINE (ours) -> skip so we don't pause ourselves.
+        assertFalse(OfficialMediaBridge.shouldSendInternalPause(
+                true, OfficialMediaBridge.ONLINE, "", true, 6, "",
+                "xyz.i4o.uni.launcher", true));
+        // Registered on BLUETOOTH on IP753 where focusOwner is unknown ("") -> allow explicit takeover pause.
+        assertTrue(OfficialMediaBridge.shouldSendInternalPause(
+                true, OfficialMediaBridge.BLUETOOTH, "", false, -1, "",
+                "xyz.i4o.uni.launcher", true));
+        assertFalse(OfficialMediaBridge.shouldSendInternalPause(
+                true, OfficialMediaBridge.BLUETOOTH, "", false, -1, "",
+                "xyz.i4o.uni.launcher", false));
+    }
 }

@@ -131,7 +131,33 @@ public final class OfficialMediaBridge {
     public boolean isOnlineLocked(){return onlineLocked;}
     static boolean isOemMediaClient(String owner){
         if(owner==null||owner.isEmpty())return false;
-        return owner.contains("com.tencent.wecarflow")||owner.contains("com.geely.radio");
+        return owner.contains(MediaSourcePolicy.WECARFLOW_PACKAGE)||owner.contains("com.geely.radio");
+    }
+    /**
+     * Decide whether INTERNAL_TX_PAUSE can actually reach an OEM client on IP753.
+     * IP753 omits queryCurrentFocusClient (focusOwner is ""), so an explicit OEM takeover
+     * pause must not abort on an unknown focusOwner; however, when we ourselves are registered
+     * with ONLINE and AllPlaybackInfo confirms ONLINE/ours is active, INTERNAL_TX_PAUSE would
+     * target our own callback (or no client after unregister) rather than wecarflow.
+     */
+    static boolean shouldSendInternalPause(
+            boolean registered,
+            int currentSampleType,
+            String focusOwner,
+            boolean oemAvailable,
+            int oemSourceType,
+            String oemPackage,
+            String ownPackage,
+            boolean explicitOemTakeover){
+        if(!registered)return true;
+        if(currentSampleType==BLUETOOTH){
+            return isOemMediaClient(focusOwner)
+                    ||(explicitOemTakeover&&(focusOwner==null||focusOwner.isEmpty()));
+        }
+        if(!explicitOemTakeover)return isOemMediaClient(focusOwner);
+        if(isOemMediaClient(focusOwner))return true;
+        return oemAvailable&&oemSourceType>=0&&oemSourceType!=ONLINE
+                &&(ownPackage==null||ownPackage.isEmpty()||!ownPackage.equals(oemPackage));
     }
     /** Yield Bluetooth only when user opened OEM BT or an OEM client actually owns MediaCenter focus. */
     static boolean shouldYieldBluetooth(boolean nativeBluetoothOwned,String focusOwner,int oemCurrentSourceType){
@@ -209,6 +235,7 @@ public final class OfficialMediaBridge {
             if(shouldRejectSample(onlineLocked,sample.type)){scheduleKeepalive();return;}
             String owner=focusOwner();
             int oemSource=queryOemSourceType();
+            if(oemSource<0&&oemPlayback.available)oemSource=oemPlayback.sourceType;
             if(!onlineLocked&&!sample.playing&&isOemMediaClient(owner)){
                 UniLog.i(LogTags.MEDIA,"检测到原车客户端接管焦点，桌面让出媒体中心注册","owner",owner,"oemSource",oemSource);
                 yieldToNativeSource();
@@ -349,18 +376,31 @@ public final class OfficialMediaBridge {
      * 先让出 UNI 注册再经原车内部播控通道触发 play，可让 BTMusicManager 正常接管焦点。
      */
     public boolean sendInternalControl(String action,Runnable onFallback){
-        if(registered&&sample.type==BLUETOOTH&&!isOemMediaClient(focusOwner))return false;
+        return sendInternalControl(action,false,onFallback);
+    }
+    public boolean sendInternalControl(String action,boolean explicitOemTakeover,Runnable onFallback){
+        if(registered&&sample.type==BLUETOOTH&&!explicitOemTakeover&&!isOemMediaClient(focusOwner))return false;
         int tx=internalTransactionFor(action);
         IBinder binder=internalBinder;
         if(tx<0||binder==null||!binder.isBinderAlive())return false;
         worker.execute(()->{
+            if("pause".equals(action)){
+                OemPlayback latestOem=oemPlayback;
+                String owner=focusOwner();
+                if(!shouldSendInternalPause(registered,sample.type,owner,
+                        latestOem.available,latestOem.sourceType,latestOem.packageName,
+                        context.getPackageName(),explicitOemTakeover)){
+                    UniLog.i(LogTags.MEDIA,"原车内部暂停跳过：当前非原车持有媒体焦点","focusOwner",owner,"oemSource",latestOem.sourceType);
+                    return;
+                }
+            }
             boolean wasRegistered=registered;
-            if(registered)release();
+            if(registered&&!explicitOemTakeover)release();
             int result=transactInternalInt(binder,tx);
             boolean ok=result>0;
-            UniLog.i(LogTags.MEDIA,"原车内部播控通道","action",action,"tx",tx,"result",result,"ok",ok);
+            UniLog.i(LogTags.MEDIA,"原车内部播控通道","action",action,"tx",tx,"result",result,"ok",ok,"takeover",explicitOemTakeover);
             if(!ok){
-                if(wasRegistered&&sample.available)publish(sample);
+                if(wasRegistered&&!registered&&sample.available)publish(sample);
                 if(onFallback!=null)main.post(onFallback);
             }
         });
@@ -609,11 +649,14 @@ if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateM
                     main.post(()->{if(running&&session==generation)commands.send("select-native",String.valueOf(selected));});
                     return true;
                 }
-                if(MediaSourcePolicy.isNativeCarOnlySource(selected)){
+                if(MediaSourcePolicy.isNativeCarOnlySource(selected)||(onlineLocked&&selected==0)){
                     int session=generation;
+                    boolean consume=onlineLocked;
                     main.post(()->{if(running&&session==generation)commands.send("select-native",String.valueOf(selected));});
-                    // MediaCenter can forward an unhandled request to its default OEM client.
-                    return false;
+                    // 在线音乐锁定时吃掉 USB/收音机回选（含 wecarflow 的 sourceType 0），
+                    // 避免媒体中心再转给 wecarflow 把音源抢回去。
+                    // 未锁定时仍返回 false，让原车客户端接到用户自己选的 USB。
+                    return consume;
                 }
                 if(!current.available)return false;
                 if(selected==current.type)return dispatch("play");
