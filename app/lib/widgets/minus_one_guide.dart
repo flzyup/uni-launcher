@@ -97,7 +97,7 @@ const _guideSteps = <_GuideStepSpec>[
   _GuideStepSpec(
     badge: '中心氛围',
     title: '自由切换壁纸中心展示',
-    body: '一键切换纯壁纸、悬浮歌词与频谱',
+    body: '一键切换纯壁纸、3D车模、悬浮歌词与频谱。长按车模可换车型与车漆',
     icon: Icons.auto_awesome_rounded,
   ),
   _GuideStepSpec(
@@ -408,7 +408,7 @@ class _MinusOneGuideOverlayState extends State<MinusOneGuideOverlay>
         return (
           clamp(Rect.fromCenter(
             center: Offset(canvas.width / 2, Design.px(106)),
-            width: Design.px(340),
+            width: Design.px(560),
             height: Design.px(56),
           )),
           ctrlRadius,

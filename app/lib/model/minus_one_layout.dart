@@ -3,6 +3,7 @@ import 'dart:math' as math;
 /// 负一屏（壁纸专属屏）中心氛围展示模式。
 enum MinusOneCenterMode {
   none('none', '纯壁纸'),
+  showroom('showroom', '3D车模'),
   lyrics('lyrics', '悬浮歌词'),
   spectrum('spectrum', '实时频谱');
 

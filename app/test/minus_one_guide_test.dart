@@ -26,6 +26,8 @@ void main() {
     final c = LauncherController(gateway);
     await c.initialize();
     await c.setDefaultHomePage('main');
+    // 开机已经停在负一屏。先离开，再点指示器，才算一次真正的进入。
+    await c.switchPage(0);
     c.autoShowMinusOneGuide = true;
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();

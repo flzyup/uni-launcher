@@ -6,6 +6,7 @@ import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/widgets/car_showroom_page.dart';
 import 'package:uni_launcher/platform/native_gateway.dart';
 import 'package:uni_launcher/model/appearance.dart';
+import 'package:uni_launcher/model/minus_one_layout.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'fake_gateway.dart';
 
@@ -93,7 +94,8 @@ void main() {
     final g = _ShowroomFakeGateway();
     final c = LauncherController(g);
     await c.initialize();
-    await c.switchPage(LauncherController.showroomPage);
+    c.setMinusOneCenterMode(MinusOneCenterMode.showroom);
+    await c.switchPage(-1);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     addTearDown(() async {
@@ -108,7 +110,7 @@ void main() {
 
   testWidgets('driving changes do not switch the selected page', (t) async {
     final (c, gateway) = await boot(t);
-    await c.switchPage(LauncherController.showroomPage);
+    await c.switchPage(-1);
     gateway.state['demo'] = false;
     void reportSpeed(double speed) {
       gateway.state['vehicle'] = {
@@ -123,7 +125,7 @@ void main() {
 
     reportSpeed(10);
     await t.pump();
-    expect(c.page, LauncherController.showroomPage);
+    expect(c.page, -1);
     await c.switchPage(0);
     reportSpeed(0);
     await t.pump(const Duration(seconds: 3));
@@ -234,12 +236,14 @@ void main() {
         matching: find.text('—')), findsOneWidget);
   });
 
-  testWidgets('launches on Lynk & Co 01 showroom page 0 and switches to cards',
+  testWidgets('3D car lives on minus-one and still switches to cards',
       (t) async {
     final (c, g) = await boot(t);
-    expect(c.page, LauncherController.showroomPage);
+    expect(c.page, -1);
+    expect(c.minusOne.centerMode, MinusOneCenterMode.showroom);
     expect(find.byKey(const ValueKey('car-showroom-page')), findsOneWidget);
-    expect(find.byKey(const ValueKey('page-showroom')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-showroom')), findsNothing);
+    expect(find.byKey(const ValueKey('page-minus-1')), findsOneWidget);
     // 日期下已移除车型铭牌，默认也不常驻显示车型/车漆配置浮层
     expect(find.text('LYNK & CO 05'), findsNothing);
     expect(find.text('LYNK & CO 01'), findsNothing);
@@ -293,19 +297,25 @@ void main() {
     await t.pumpAndSettle();
     expect(c.page, c.defaultPageIndex);
 
-    await t.tap(find.byKey(const ValueKey('page-showroom')));
+    await t.tap(find.byKey(const ValueKey('page-minus-1')));
     await t.pumpAndSettle();
-    expect(c.page, LauncherController.showroomPage);
+    expect(c.page, -1);
+    expect(c.minusOne.centerMode, MinusOneCenterMode.showroom);
   });
 
-  testWidgets('entering edit mode from showroom moves to first card page',
+  testWidgets('edit mode keeps 3D car on minus-one after pure wallpaper',
       (t) async {
     final (c, _) = await boot(t);
-    expect(c.page, LauncherController.showroomPage);
+    expect(c.page, -1);
     c.beginEdit();
     await t.pumpAndSettle();
     expect(c.editing, isTrue);
-    expect(c.page, 0);
+    expect(c.page, -1);
+    final wallpaper = t.getTopLeft(find.text('纯壁纸'));
+    final car = t.getTopLeft(find.text('3D车模'));
+    final lyrics = t.getTopLeft(find.text('悬浮歌词'));
+    expect(car.dx, greaterThan(wallpaper.dx));
+    expect(lyrics.dx, greaterThan(car.dx));
   });
 
   testWidgets('showroom omits door debug bar even in demo mode', (t) async {
@@ -448,8 +458,13 @@ void main() {
     });
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('showroom-tpms-grid')), findsOneWidget);
-    expect(find.text('2.41'), findsOneWidget);
-    expect(find.text('1.78'), findsOneWidget);
+    final showroomTpms = find.byKey(const ValueKey('showroom-tpms-grid'));
+    expect(
+        find.descendant(of: showroomTpms, matching: find.text('2.41')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: showroomTpms, matching: find.text('1.78')),
+        findsOneWidget);
     expect(find.text('胎压异常'), findsOneWidget);
   });
 }

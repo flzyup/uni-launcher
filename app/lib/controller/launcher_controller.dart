@@ -91,41 +91,39 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 日历），写死 2 会让首启的页点少一个、尾部草稿页错位。
   static int pagesOf(List<LauncherCard> list) =>
       list.fold<int>(1, (n, c) => max(n, c.page + 1)).clamp(1, 20);
-  /// 领克 3D 车模展厅页，位于最左侧逻辑页码 -2，与负一屏 (-1) 及用户卡片页 (0..pageCount-1) 分离。
-  static const int showroomPage = -2;
-
-  int page = showroomPage, pageCount = pagesOf(defaultCards());
-  final pageChanged = ValueNotifier<int>(showroomPage);
+  /// 负一屏位于逻辑页码 -1。3D 车模是负一屏中心模式，不再单独占一页。
+  int page = -1, pageCount = pagesOf(defaultCards());
+  final pageChanged = ValueNotifier<int>(-1);
 
   bool get hasMinusOne => appearance.minusOneEnabled;
-  int get minPage => showroomPage;
+  int get minPage => hasMinusOne ? -1 : 0;
   int get defaultPageIndex => appearance.resolveDefaultPageIndex(
         minusOneEnabled: hasMinusOne,
         pageCount: pageCount,
       );
   String pageLabel(int logicalPage) => switch (logicalPage) {
-        showroomPage => '3D 车模展厅',
         -1 => '负一屏',
         _ => '第 ${logicalPage + 1} 页',
       };
-  int get visiblePageCount => pageCount + 1 + (hasMinusOne ? 1 : 0);
-  int stackIndexOf(int logicalPage) {
-    if (logicalPage == showroomPage) return 0;
-    return hasMinusOne ? logicalPage + 2 : logicalPage + 1;
-  }
+  int get visiblePageCount => pageCount + (hasMinusOne ? 1 : 0);
+  int stackIndexOf(int logicalPage) =>
+      hasMinusOne ? logicalPage + 1 : logicalPage;
 
-  int logicalPageOf(int stackIndex) {
-    if (stackIndex <= 0) return showroomPage;
-    return hasMinusOne ? stackIndex - 2 : stackIndex - 1;
-  }
+  int logicalPageOf(int stackIndex) =>
+      hasMinusOne ? stackIndex - 1 : stackIndex;
 
   /// 原生记着的「上次停在第几页」（走 `desktopPage` 这条轻量通道顺手落盘，
   /// 不写整份设计 JSON，也就不会在每次翻页时触发一次完整快照回灌）。
-  int lastDesktopPage = showroomPage;
+  int lastDesktopPage = -1;
 
   /// 开机页只结算一次：prelude 与 bootstrap 都会调 `_applyDesign`，而用户可能
   /// 在 bootstrap 到达之前就已经翻过页了，第二次不能再把页码拽回去。
   bool _bootPageSettled = false;
+
+  /// 原生仍报着旧的展厅页码 -2 时，迁到负一屏并选中「3D车模」。只吸收一次，
+  /// 避免随后的 bootstrap 把用户刚改的中心模式盖回去。
+  bool _restoreShowroomMode = false;
+  bool _legacyShowroomAbsorbed = false;
 
   /// 3D 车模动力显示偏好：`'auto'` 自动识别，`'ice'` 纯燃油，`'phev'` 插电混动。
   final showroomPowertrain = ValueNotifier<String>('auto');
@@ -551,10 +549,20 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 原生顺手带上的应用显示名，优先于布局里存的那一份。
   void _applyDesign(Object? raw, Object? names, [Object? lastPage]) {
     if (lastPage is num) {
-      lastDesktopPage = lastPage.toInt().clamp(showroomPage, 19);
+      final saved = lastPage.toInt();
+      // -2 was the standalone showroom page. Keep the signal until design
+      // JSON is applied, then open 负一屏 in 3D car mode.
+      if (saved <= -2) {
+        lastDesktopPage = -1;
+        _restoreShowroomMode = true;
+      } else {
+        lastDesktopPage = saved.clamp(-1, 19);
+      }
     }
     if (raw is! String || raw.isEmpty) {
-      if (lastPage is num) _settleBootPage();
+      // 没有布局包时只落开机页。轮播计时器留给完整设计或 Android 引导，
+      // 避免空设计把 30 秒周期定时器提前挂上。
+      if (lastPage is num) _finishDesignApply(startCarousel: false);
       return;
     }
     try {
@@ -616,8 +624,21 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       message = '旧布局无法读取，已恢复默认卡片';
       UniLog.w(UniLogTags.app, '旧布局无法读取，已恢复默认卡片');
     }
+    _finishDesignApply();
+  }
+
+  void _finishDesignApply({bool startCarousel = true}) {
+    if (_restoreShowroomMode && !_legacyShowroomAbsorbed) {
+      _legacyShowroomAbsorbed = true;
+      if (hasMinusOne &&
+          minusOne.centerMode != MinusOneCenterMode.showroom) {
+        minusOne =
+            minusOne.copyWith(centerMode: MinusOneCenterMode.showroom);
+      }
+    }
+    _restoreShowroomMode = false;
     _settleBootPage();
-    _syncWallpaperCarousel();
+    if (startCarousel) _syncWallpaperCarousel();
   }
 
   /// 把手势之外的开机页落下去：`appearance.bootPage` 是用户明确选的，
@@ -1490,8 +1511,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     // pageCount itself is the transient trailing library page. It is not part
     // of pageCount until a card is actually placed there —— 而且**只有编辑态**
     // 才挂着它（普通浏览时那页不存在，见 desktop.dart 的 _gridsFor）。
-    // showroomPage (-2) 是 3D 车模展厅页，不可进入编辑态；负一屏 (-1) 在启用时支持编辑。
-    final low = editing ? (hasMinusOne ? -1 : 0) : showroomPage;
+    final low = minPage;
     final last = editing ? pageCount : (pageCount - 1).clamp(0, 20);
     var target = value.clamp(low, last).toInt();
     if (!hasMinusOne && target == -1) target = 0;
@@ -1546,7 +1566,6 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     editing = true;
     settings = false;
     showroomInfoMode.value = false;
-    if (page == showroomPage) _setPage(0);
     notifyListeners();
   }
 
@@ -1651,11 +1670,13 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     final spec = specFor(type);
     final initialShortcuts =
         type == 'shortcuts' ? sharedShortcutApps : const <String>[];
+    // 负一屏没有卡片网格。从这里加卡时落到主屏，主屏满了再开新页。
+    final targetPage = page < 0 ? 0 : page;
     LauncherCard? next;
     for (int y = 0; y <= 6 - spec.h; y++) {
       for (int x = 0; x <= 12 - spec.w; x++) {
         final c = LauncherCard('card-${DateTime.now().microsecondsSinceEpoch}',
-            type, spec.label, x, y, spec.w, spec.h, page,
+            type, spec.label, x, y, spec.w, spec.h, targetPage,
             shortcutApps: initialShortcuts);
         if (!cards.any((old) => old.overlaps(c))) {
           next = c;
@@ -1670,6 +1691,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       next = LauncherCard('card-${DateTime.now().microsecondsSinceEpoch}', type,
           spec.label, 0, 0, spec.w, spec.h, page,
           shortcutApps: initialShortcuts);
+    } else if (page != targetPage) {
+      _setPage(targetPage);
     }
     cards = [...cards, next];
     notifyListeners();

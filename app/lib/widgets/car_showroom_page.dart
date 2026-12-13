@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../controller/launcher_controller.dart';
+import '../model/minus_one_layout.dart';
 import '../model/vehicle_card_data.dart';
 import '../model/vehicle_data.dart';
 import '../platform/native_gateway.dart';
@@ -129,7 +130,7 @@ class _ShowroomDoors {
   int get hashCode => Object.hash(lf, rf, lb, rb, trunk);
 }
 
-/// 桌面第 0 页：领克 01 3D 驻车展厅。
+/// 负一屏「3D车模」：领克 3D 驻车展厅。
 ///
 /// 居中渲染原生 OpenGL ES 外部纹理，支持单指拖动旋转（松手惯性回归自动转台）
 /// 与双指缩放；离开本页或进入设置时自动暂停原生渲染线程。
@@ -174,8 +175,12 @@ class _CarShowroomPageState extends State<CarShowroomPage>
   bool _overviewTiresReady = false;
   bool _overviewSent = false;
 
+  bool get _carSelected =>
+      widget.controller.minusOne.centerMode == MinusOneCenterMode.showroom;
+
   bool get _onShowroomPage =>
-      widget.controller.page == LauncherController.showroomPage &&
+      widget.controller.page == -1 &&
+      _carSelected &&
       !widget.controller.settings;
 
   bool get _showroomInfoActive =>
@@ -587,8 +592,9 @@ class _CarShowroomPageState extends State<CarShowroomPage>
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final allowed = EmbeddedContentPolicy.allowed(context);
-    final visible =
-        allowed && (EmbeddedContentPolicy.visibleOf(context) || _overlayInfoActive);
+    final visible = allowed &&
+        ((EmbeddedContentPolicy.visibleOf(context) && _carSelected) ||
+            _overlayInfoActive);
     final dark = s.dark;
     final accent = s.accent.toARGB32();
     final infoMode = _showroomInfoActive;

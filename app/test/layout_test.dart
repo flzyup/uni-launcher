@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/model/card_layout.dart';
+import 'package:uni_launcher/model/minus_one_layout.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'fake_gateway.dart';
 
@@ -123,7 +124,7 @@ void main() {
     final g = _DelayedPageGateway(), c = LauncherController(g);
     await c.initialize();
     final first = c.switchPage(1);
-    expect(c.page, LauncherController.showroomPage,
+    expect(c.page, -1,
         reason: 'native map must be hidden before Flutter paints another page');
     g.pending.single.complete();
     await first;
@@ -139,6 +140,15 @@ void main() {
     g.pending.last.complete();
     await cancelled;
     expect(c.page, 1, reason: 'a delayed platform reply cannot undo Home');
+    c.dispose();
+    await g.dispose();
+  });
+  test('a saved showroom page opens minus-one in 3D car mode', () async {
+    final g = FakeGateway(), c = LauncherController(g);
+    g.state['lastDesktopPage'] = -2;
+    await c.initialize();
+    expect(c.page, -1);
+    expect(c.minusOne.centerMode, MinusOneCenterMode.showroom);
     c.dispose();
     await g.dispose();
   });

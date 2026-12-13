@@ -8,6 +8,7 @@ import '../theme/contrast.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'audio_spectrum.dart';
+import 'car_showroom_page.dart';
 import 'card_content.dart';
 import 'compact_cards.dart';
 import 'glass_surface.dart';
@@ -204,6 +205,7 @@ class _MinusOnePageState extends State<MinusOnePage> {
     _controllerSlice = _sliceOf(c);
     final editing = c.editing;
     final config = c.minusOne;
+    final showroom = config.centerMode == MinusOneCenterMode.showroom;
     final showStrip = config.items.isNotEmpty || editing;
     final hidden = !editing && c.minusOneOverlaysHidden;
     final parentTicker = TickerMode.valuesOf(context).enabled;
@@ -224,9 +226,20 @@ class _MinusOnePageState extends State<MinusOnePage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // 非 3D 模式仍挂着展厅，只为车辆信息浮层保留 GL 纹理；
+          // 3D 模式改挂在紧凑卡片上方，避免底栏卡片挡住配置浮层。
+          if (!showroom)
+            Positioned.fill(
+              child: Offstage(
+                offstage: true,
+                child: CarShowroomPage(controller: c),
+              ),
+            ),
           // Wallpaper backdrop gesture layer sits behind interactive cards
           // so double-tap & long-press on empty wallpaper work seamlessly
           // without adding double-tap disambiguation delay to buttons.
+          // 3D 车模自己接收拖动、缩放和长按，不能再被这层不透明手势挡住。
+          if (!showroom)
           Positioned.fill(
             child: KeyedSubtree(
               key: ValueKey('minus1-surface-epoch-$_gestureEpoch'),
@@ -251,37 +264,50 @@ class _MinusOnePageState extends State<MinusOnePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: IgnorePointer(
-                    ignoring: hidden,
-                    child: AnimatedSlide(
-                      key: const ValueKey('minus1-center-visibility'),
-                      duration: slideDuration,
-                      curve: motionCurve,
-                      offset: hidden ? const Offset(0, -0.06) : Offset.zero,
-                      child: AnimatedScale(
-                        duration: slideDuration,
-                        curve: motionCurve,
-                        scale: hidden ? 0.90 : 1.0,
-                        child: AnimatedOpacity(
-                          duration: opacityDuration,
-                          curve: Curves.easeOutCubic,
-                          opacity: hidden ? 0.0 : 1.0,
-                          child: TickerMode(
-                            enabled: parentTicker && !hidden,
-                            child: _CenterHeroStage(
-                              key: guideAnchors?.heroStageKey,
-                              controller: c,
-                              mode: config.centerMode,
-                              lyricStyle: config.lyricStyle,
-                              lyricSpectrumBackdrop:
-                                  config.lyricSpectrumBackdrop,
-                              editing: editing,
-                              modeSwitcherKey: guideAnchors?.modeSwitcherKey,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (showroom)
+                        Positioned.fill(
+                          child: CarShowroomPage(controller: c),
+                        ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          ignoring: hidden,
+                          child: AnimatedSlide(
+                            key: const ValueKey('minus1-center-visibility'),
+                            duration: slideDuration,
+                            curve: motionCurve,
+                            offset:
+                                hidden ? const Offset(0, -0.06) : Offset.zero,
+                            child: AnimatedScale(
+                              duration: slideDuration,
+                              curve: motionCurve,
+                              scale: hidden ? 0.90 : 1.0,
+                              child: AnimatedOpacity(
+                                duration: opacityDuration,
+                                curve: Curves.easeOutCubic,
+                                opacity: hidden ? 0.0 : 1.0,
+                                child: TickerMode(
+                                  enabled: parentTicker && !hidden,
+                                  child: _CenterHeroStage(
+                                    key: guideAnchors?.heroStageKey,
+                                    controller: c,
+                                    mode: config.centerMode,
+                                    lyricStyle: config.lyricStyle,
+                                    lyricSpectrumBackdrop:
+                                        config.lyricSpectrumBackdrop,
+                                    editing: editing,
+                                    modeSwitcherKey:
+                                        guideAnchors?.modeSwitcherKey,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
                 if (showStrip) ...[
@@ -704,6 +730,7 @@ class _CenterModeSwitcher extends StatelessWidget {
     final innerRadius = (outerRadius - Design.px(3)).clamp(0.0, outerRadius);
     const options = [
       (MinusOneCenterMode.none, '纯壁纸'),
+      (MinusOneCenterMode.showroom, '3D车模'),
       (MinusOneCenterMode.lyrics, '悬浮歌词'),
       (MinusOneCenterMode.spectrum, '实时频谱'),
     ];

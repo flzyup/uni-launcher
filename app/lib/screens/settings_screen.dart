@@ -1430,6 +1430,13 @@ class WallpaperSetting extends StatelessWidget {
       title: '桌面壁纸',
       dense: true,
       padding: AppearanceSettings.blockPadding(),
+      trailing: c.hasMinusOne
+          ? DesignTextAction(
+              '操作引导',
+              key: const ValueKey('replay-minus-one-guide'),
+              onPressed: () => c.openMinusOneGuide(),
+            )
+          : null,
       child: Material(
         color: s.nocturne ? s.controlSurface : s.soft,
         clipBehavior: Clip.antiAlias,

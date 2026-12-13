@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../platform/native_gateway.dart';
 import '../controller/launcher_controller.dart';
+import '../model/minus_one_layout.dart';
 import '../widgets/desktop.dart';
 import '../widgets/native_slice_builder.dart';
 import '../widgets/scene_background.dart';
@@ -181,9 +182,11 @@ class _LauncherShellState extends State<LauncherShell>
                                                                       .showroomInfoMode,
                                                                   builder: (context,
                                                                       infoOpen, _) {
+                                                                    final onCarDesktop = controller.page == -1 &&
+                                                                        controller.minusOne.centerMode ==
+                                                                            MinusOneCenterMode.showroom;
                                                                     final overlayVisible = infoOpen &&
-                                                                        (controller.page !=
-                                                                                LauncherController.showroomPage ||
+                                                                        (!onCarDesktop ||
                                                                             controller.settings);
                                                                     final desktopCovered = controller.settings ||
                                                                         overlayVisible;
