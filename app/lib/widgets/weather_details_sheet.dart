@@ -6,6 +6,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 import 'weather_icon.dart';
 
 Future<void> showWeatherDetails(
@@ -17,9 +18,10 @@ Future<void> showWeatherDetails(
       width: Design.px(1320),
       height: Design.px(740),
       glowType: 'weather',
-      builder: (_) => ValueListenableBuilder<Map<String, dynamic>>(
+      builder: (_) => NativeSliceBuilder(
           valueListenable: controller.native,
-          builder: (context, native, __) => WeatherDetailsContent(
+          select: (n) => [n['weather'], n['demo'], n['simulationMode']],
+          builder: (context, native) => WeatherDetailsContent(
               weather: WeatherSnapshot.fromNative(native))));
 }
 
@@ -62,6 +64,7 @@ class WeatherDetailsContent extends StatelessWidget {
               key: const ValueKey('weather-current-detail'),
               tone: SurfaceTone.soft,
               shadow: false,
+              sampleBackdrop: false,
               padding: EdgeInsets.symmetric(
                   horizontal: Design.px(30), vertical: Design.px(24)),
               child: Row(children: [
@@ -240,6 +243,7 @@ class _ForecastDay extends StatelessWidget {
         key: ValueKey('weather-forecast-$index'),
         tone: SurfaceTone.soft,
         shadow: false,
+        sampleBackdrop: false,
         borderColor: index == 0 ? s.accent : null,
         padding: EdgeInsets.symmetric(
             horizontal: Design.px(12), vertical: Design.px(18)),
@@ -286,6 +290,7 @@ class _ForecastUnavailable extends StatelessWidget {
         key: const ValueKey('weather-forecast-unavailable'),
         tone: SurfaceTone.soft,
         shadow: false,
+        sampleBackdrop: false,
         child: Center(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.cloud_sync_outlined, size: Design.px(50), color: s.muted),

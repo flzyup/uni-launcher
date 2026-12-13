@@ -45,11 +45,7 @@ class _AboutPanelState extends State<AboutPanel> {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // 页头不是块：标题 15 → 44 的版本号（版本号吃主题色）→ 构建信息。
-                  Text('关于 UNI 桌面',
-                      style:
-                          TextStyle(fontSize: Design.dz(15), color: s.muted)),
-                  SizedBox(height: Design.dz(8)),
+                  // 页头不是块：44 的版本号（版本号吃主题色）→ 构建码。
                   Row(
                       crossAxisAlignment: CrossAxisAlignment.baseline,
                       textBaseline: TextBaseline.alphabetic,
@@ -68,7 +64,7 @@ class _AboutPanelState extends State<AboutPanel> {
                       ]),
                   SizedBox(height: Design.dz(6)),
                   Text(
-                      'UNI Desktop · ${widget.vehicleLabel ?? 'LYNK & CO / 05'} · 构建 ${u.info['versionCode'] ?? '—'}',
+                      '构建码 ${u.info['versionCode'] ?? '—'}',
                       style:
                           TextStyle(fontSize: Design.dz(13), color: s.muted)),
                   SizedBox(height: Design.dz(16)),
@@ -122,7 +118,7 @@ class _AboutPanelState extends State<AboutPanel> {
                               ? 'UNI Desktop Contributors'
                               : u.contributors.join(' · '),
                           divider: false,
-                          trailing: Text('设计与工程',
+                          trailing: Text('设计工程',
                               style: TextStyle(
                                   fontSize: Design.dz(13), color: s.muted))))
                 ]));

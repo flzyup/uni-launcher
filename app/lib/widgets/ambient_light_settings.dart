@@ -5,6 +5,7 @@ import 'setting_block.dart';
 
 import '../model/ambient_light.dart';
 import '../model/ambient_presets.dart';
+import '../model/appearance.dart';
 import '../platform/ambient_light.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
@@ -16,39 +17,112 @@ import 'glass_surface.dart';
 /// The live preview is isolated behind a [ValueListenableBuilder], because a
 /// spectrum frame arrives ten times a second and the rest of the settings
 /// page must not rebuild at that rate.
-class AmbientLightSettingsPanel extends StatelessWidget {
+class _AmbientSliderScope extends InheritedWidget {
+  final VoidCallback? onChangeEnd;
+  const _AmbientSliderScope({required this.onChangeEnd, required super.child});
+
+  static VoidCallback? of(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_AmbientSliderScope>()
+      ?.onChangeEnd;
+
+  @override
+  bool updateShouldNotify(_AmbientSliderScope old) =>
+      old.onChangeEnd != onChangeEnd;
+}
+
+class AmbientLightSettingsPanel extends StatefulWidget {
   final AmbientLightSettings settings;
   final AmbientLightService service;
   final ValueChanged<AmbientLightSettings> onChanged;
+  final ValueChanged<AmbientLightSettings>? onPreview;
+  final VoidCallback? onChangeEnd;
 
   const AmbientLightSettingsPanel({
     super.key,
     required this.settings,
     required this.service,
     required this.onChanged,
+    this.onPreview,
+    this.onChangeEnd,
   });
 
   @override
+  State<AmbientLightSettingsPanel> createState() =>
+      _AmbientLightSettingsPanelState();
+}
+
+class _AmbientLightSettingsPanelState extends State<AmbientLightSettingsPanel> {
+  late AmbientLightSettings _draft = widget.settings;
+
+  @override
+  void didUpdateWidget(AmbientLightSettingsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings != widget.settings) {
+      _draft = widget.settings;
+    }
+  }
+
+  void _commit(AmbientLightSettings next) {
+    if (next != _draft) {
+      setState(() => _draft = next);
+    }
+    widget.onChanged(next);
+  }
+
+  void _previewSlider(AmbientLightSettings next) {
+    if (next == _draft) return;
+    setState(() => _draft = next);
+    final preview = widget.onPreview;
+    if (preview != null) {
+      preview(next);
+    } else {
+      widget.onChanged(next);
+    }
+  }
+
+  void _finishSlider() {
+    widget.onChangeEnd?.call();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _LampBlock(settings: settings, onChanged: onChanged),
-      SizedBox(height: Design.dz(8)),
-      _SliderBlock(settings: settings, onChanged: onChanged),
-      SizedBox(height: Design.dz(8)),
-      _ZoneBlock(settings: settings, onChanged: onChanged),
-      if (service.needsPermission) ...[
-        SizedBox(height: Design.dz(10)),
-        Align(
-            alignment: Alignment.centerLeft,
-            child: DesignSmallAction('授权录音权限以启用频谱',
-                key: const ValueKey('ambient-request-permission'),
-                onPressed: service.spectrum.requestPermission))
-      ],
-      SizedBox(height: Design.dz(12)),
-      const DesignFieldLabel('实时状态'),
-      SizedBox(height: Design.dz(8)),
-      AmbientLightPreview(service: service, settings: settings),
-    ]);
+    return _AmbientSliderScope(
+        onChangeEnd: widget.onPreview != null ? _finishSlider : null,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _LampBlock(
+              settings: _draft,
+              onChanged: _commit,
+              onSliderChanged: _previewSlider),
+          SizedBox(height: Design.dz(8)),
+          _SliderBlock(settings: _draft, onChanged: _previewSlider),
+          SizedBox(height: Design.dz(8)),
+          _ZoneBlock(
+              settings: _draft,
+              onChanged: _commit,
+              onSliderChanged: _previewSlider),
+          ListenableBuilder(
+              listenable: widget.service,
+              builder: (context, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.service.needsPermission) ...[
+                        SizedBox(height: Design.dz(10)),
+                        Align(
+                            alignment: Alignment.centerLeft,
+                            child: DesignSmallAction('授权录音权限以启用频谱',
+                                key: const ValueKey(
+                                    'ambient-request-permission'),
+                                onPressed:
+                                    widget.service.spectrum.requestPermission))
+                      ],
+                      SizedBox(height: Design.dz(12)),
+                      const DesignFieldLabel('实时状态'),
+                      SizedBox(height: Design.dz(8)),
+                      AmbientLightPreview(
+                          service: widget.service, settings: _draft),
+                    ],
+                  )),
+        ]));
   }
 }
 
@@ -56,12 +130,16 @@ class AmbientLightSettingsPanel extends StatelessWidget {
 class _LampBlock extends StatelessWidget {
   final AmbientLightSettings settings;
   final ValueChanged<AmbientLightSettings> onChanged;
+  final ValueChanged<AmbientLightSettings> onSliderChanged;
 
-  const _LampBlock({required this.settings, required this.onChanged});
+  const _LampBlock({
+    required this.settings,
+    required this.onChanged,
+    required this.onSliderChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
     final rhythm = settings.engine == AmbientLightSettings.engineRhythm;
     return SettingBlock(
         title: '音乐律动氛围灯',
@@ -74,11 +152,14 @@ class _LampBlock extends StatelessWidget {
             onChanged: (value) => onChanged(settings.copyWith(enabled: value))),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(height: Design.dz(1), color: s.text.withValues(alpha: .07)),
+          const SettingsDivider(),
           SizedBox(height: Design.dz(9)),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
-                child: _ColourColumn(settings: settings, onChanged: onChanged)),
+                child: _ColourColumn(
+                    settings: settings,
+                    onChanged: onChanged,
+                    onSliderChanged: onSliderChanged)),
             SizedBox(width: Design.dz(40)),
             Expanded(
                 child: _EngineColumn(settings: settings, onChanged: onChanged)),
@@ -126,8 +207,13 @@ class _LampBlock extends StatelessWidget {
 class _ColourColumn extends StatelessWidget {
   final AmbientLightSettings settings;
   final ValueChanged<AmbientLightSettings> onChanged;
+  final ValueChanged<AmbientLightSettings> onSliderChanged;
 
-  const _ColourColumn({required this.settings, required this.onChanged});
+  const _ColourColumn({
+    required this.settings,
+    required this.onChanged,
+    required this.onSliderChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -161,6 +247,8 @@ class _ColourColumn extends StatelessWidget {
               active: fixed,
               showSlider: fixed,
               onChanged: (hue) => onChanged(settings.copyWith(
+                  fixedHue: hue, mode: AmbientPalette.modeFixed)),
+              onSliderChanged: (hue) => onSliderChanged(settings.copyWith(
                   fixedHue: hue, mode: AmbientPalette.modeFixed))),
         ]);
   }
@@ -546,7 +634,7 @@ class _SliderBlock extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                const DesignFieldLabel('亮度与节拍'),
+                const DesignFieldLabel('亮度节拍'),
                 SizedBox(height: Design.dz(2)),
                 ...bright
               ])),
@@ -590,8 +678,13 @@ class _SliderBlock extends StatelessWidget {
 class _ZoneBlock extends StatelessWidget {
   final AmbientLightSettings settings;
   final ValueChanged<AmbientLightSettings> onChanged;
+  final ValueChanged<AmbientLightSettings> onSliderChanged;
 
-  const _ZoneBlock({required this.settings, required this.onChanged});
+  const _ZoneBlock({
+    required this.settings,
+    required this.onChanged,
+    required this.onSliderChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -653,7 +746,7 @@ class _ZoneBlock extends StatelessWidget {
                 max: 2000,
                 divisions: 26,
                 display: '${settings.zoneDwellMs}ms',
-                onChanged: (value) => onChanged(settings.copyWith(
+                onChanged: (value) => onSliderChanged(settings.copyWith(
                     zoneDwellMs: value.round().clamp(700, 2000))))
           ],
           SizedBox(height: Design.dz(6)),
@@ -820,29 +913,30 @@ class _BrightnessBar extends StatelessWidget {
   const _BrightnessBar({required this.service, required this.surface});
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<AmbientColor?>(
-      valueListenable: service.color,
-      builder: (context, color, _) {
-        final level = (color?.brightness ?? 0) / 100;
-        return ClipRRect(
-            borderRadius: BorderRadius.circular(surface.radius * .3),
-            child: SizedBox(
-                // The key lets the emulator test measure the **filled width**
-                // of this bar in rendered pixels: the bar is the brightness
-                // on the glass, so its width is the proof that the
-                // brightness really moves with the music.
-                key: const ValueKey('ambient-brightness-bar'),
-                height: Design.px(10),
-                child: Stack(children: [
-                  Container(color: surface.soft),
-                  FractionallySizedBox(
-                      widthFactor: level,
-                      child: Container(
-                          color: color == null
-                              ? surface.edge
-                              : Color(0xFF000000 | color.packed)))
-                ])));
-      });
+  Widget build(BuildContext context) => RepaintBoundary(
+      child: ValueListenableBuilder<AmbientColor?>(
+          valueListenable: service.color,
+          builder: (context, color, _) {
+            final level = (color?.brightness ?? 0) / 100;
+            return ClipRRect(
+                borderRadius: BorderRadius.circular(surface.radius * .3),
+                child: SizedBox(
+                    // The key lets the emulator test measure the **filled width**
+                    // of this bar in rendered pixels: the bar is the brightness
+                    // on the glass, so its width is the proof that the
+                    // brightness really moves with the music.
+                    key: const ValueKey('ambient-brightness-bar'),
+                    height: Design.px(10),
+                    child: Stack(children: [
+                      Container(color: surface.soft),
+                      FractionallySizedBox(
+                          widthFactor: level,
+                          child: Container(
+                              color: color == null
+                                  ? surface.edge
+                                  : Color(0xFF000000 | color.packed)))
+                    ])));
+          }));
 }
 
 /// The live spectrum, painted by the shared spectrum painter.
@@ -857,22 +951,23 @@ class _SpectrumStrip extends StatelessWidget {
   const _SpectrumStrip({required this.service, required this.surface});
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-      listenable: service.spectrum,
-      builder: (context, _) {
-        final levels = service.spectrum.levels;
-        final color = service.color.value;
-        return SizedBox(
-            height: Design.px(34),
-            child: CustomPaint(
-                key: const ValueKey('ambient-spectrum-strip'),
-                painter: _StripPainter(
-                    levels,
-                    color == null
-                        ? surface.edge
-                        : Color(0xFF000000 | color.packed),
-                    surface.edge)));
-      });
+  Widget build(BuildContext context) => RepaintBoundary(
+      child: ListenableBuilder(
+          listenable: service.spectrum,
+          builder: (context, _) {
+            final levels = service.spectrum.levels;
+            final color = service.color.value;
+            return SizedBox(
+                height: Design.px(34),
+                child: CustomPaint(
+                    key: const ValueKey('ambient-spectrum-strip'),
+                    painter: _StripPainter(
+                        levels,
+                        color == null
+                            ? surface.edge
+                            : Color(0xFF000000 | color.packed),
+                        surface.edge)));
+          }));
 }
 
 class _StripPainter extends CustomPainter {
@@ -971,7 +1066,9 @@ class _SliderRow extends StatelessWidget {
                           min: min,
                           max: max,
                           divisions: divisions,
-                          onChanged: onChanged)))),
+                          onChanged: onChanged,
+                          onChangeEnd: (_) =>
+                              _AmbientSliderScope.of(context)?.call())))),
           SizedBox(
               width: Design.dz(48),
               child: Text(display,
@@ -1027,46 +1124,47 @@ class _RhythmColorCard extends StatelessWidget {
           ]),
           SizedBox(height: Design.px(12)),
           LayoutBuilder(builder: (context, box) {
-            final customColor = currentColor;
-            Widget circle(
+            Widget swatchTile(
                     {required Color color,
                     required bool selected,
                     Key? key,
                     bool last = false,
+                    List<Color>? sweepColors,
                     Widget? child,
                     VoidCallback? onTap}) =>
                 Padding(
-                    padding: EdgeInsets.only(right: last ? 0 : Design.px(7)),
-                    child: AspectRatio(
-                        aspectRatio: 1,
-                        child: Tooltip(
-                            message: selected ? '$label·当前' : label,
-                            child: InkWell(
-                                key: key,
-                                onTap: onTap,
-                                child: Container(
-                                    decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: color,
-                                        border: Border.all(
-                                            color: selected ? s.accent : s.edge,
-                                            width: selected
-                                                ? Design.px(4)
-                                                : Design.px(1))),
-                                    child: child)))));
+                    padding: EdgeInsets.only(right: last ? 0 : Design.dz(6)),
+                    child: Tooltip(
+                        message: selected ? '$label·当前' : label,
+                        child: ChoiceButton(
+                          key: key,
+                          kind: ChoiceKind.tinted,
+                          height: 40,
+                          padding: EdgeInsets.all(Design.dz(5)),
+                          selected: selected,
+                          onPressed: onTap,
+                          child: ThemeColorSwatch(
+                            accent: color,
+                            size: 26,
+                            sweepColors: sweepColors,
+                            child: child,
+                          ),
+                        )));
             return Row(children: [
               for (final preset in AmbientPalette.fixedColors)
                 Expanded(
-                    child: circle(
+                    child: swatchTile(
                         key: ValueKey('ambient-$id-color-${preset.$1.toInt()}'),
                         color:
                             HSVColor.fromAHSV(1, preset.$1, .85, 1).toColor(),
                         selected: !customSelected && _matches(preset.$1),
                         onTap: () => onChanged((preset.$1, '')))),
               Expanded(
-                  child: circle(
+                  child: swatchTile(
                       key: ValueKey('ambient-$id-custom'),
-                      color: customSelected ? customColor : s.soft,
+                      color: currentColor,
+                      sweepColors:
+                          customSelected ? null : customDotColors(currentColor),
                       selected: customSelected,
                       last: true,
                       onTap: () async {
@@ -1077,18 +1175,7 @@ class _RhythmColorCard extends StatelessWidget {
                               int.parse(value.substring(1), radix: 16)));
                           onChanged((color.hue, value.toUpperCase()));
                         }
-                      },
-                      child: Icon(
-                        Icons.tune,
-                        size: Design.px(21),
-                        color: customSelected
-                            ? (ThemeData.estimateBrightnessForColor(
-                                        customColor) ==
-                                    Brightness.dark
-                                ? Colors.white
-                                : Colors.black)
-                            : s.muted,
-                      )))
+                      }))
             ]);
           })
         ]));
@@ -1119,30 +1206,28 @@ class _HueRow extends StatelessWidget {
   final bool active;
   final bool showSlider;
   final ValueChanged<double> onChanged;
+  final ValueChanged<double> onSliderChanged;
 
   const _HueRow(
       {required this.hue,
       required this.active,
       required this.showSlider,
-      required this.onChanged});
+      required this.onChanged,
+      required this.onSliderChanged});
 
-  /// `.adot`：44×44、15 圆角、上亮下暗的竖向渐变 + 顶部一道高光；
-  /// 选中的那个在 3px 外再套一圈 2px 的主题色描边。
+  /// 与「主题配色」共用的 `.pcol` 选择控件：76 高 tinted 卡片 + ThemeColorSwatch + 色彩名称。
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Wrap(spacing: Design.dz(20), runSpacing: Design.dz(12), children: [
+      Wrap(spacing: Design.dz(8), runSpacing: Design.dz(8), children: [
         for (final preset in AmbientPalette.fixedColors)
-          InkWell(
-              key: ValueKey('ambient-hue-${preset.$1.toInt()}'),
-              onTap: () => onChanged(preset.$1),
-              borderRadius: BorderRadius.circular(Design.dz(24)),
-              child: _Adot(
-                  hue: preset.$1,
-                  // 描边只认当前色相，不再要求「固定色」模式：跟随频谱时
-                  // 这一颗也是颜色的基准，界面上必须看得出选的是哪颗。
-                  selected: (hue - preset.$1).abs() < 1))
+          _ambientSwatchCard(
+            s: s,
+            preset: preset,
+            selected: (hue - preset.$1).abs() < 1,
+            onTap: () => onChanged(preset.$1),
+          ),
       ]),
       if (showSlider) ...[
         SizedBox(height: Design.dz(10)),
@@ -1165,81 +1250,51 @@ class _HueRow extends StatelessWidget {
                         min: 0,
                         max: 360,
                         divisions: 36,
-                        onChanged: onChanged))))
+                        onChanged: onSliderChanged,
+                        onChangeEnd: (_) =>
+                            _AmbientSliderScope.of(context)?.call()))))
       ]
     ]);
   }
-}
 
-/// 一个 `.adot` 色块（44 的渐变方块 + 选中描边）。
-class _Adot extends StatelessWidget {
-  final double hue;
-  final bool selected;
-  const _Adot({required this.hue, required this.selected});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    final base = HSVColor.fromAHSV(1, hue, .82, 1).toColor();
-    return Container(
-        width: Design.dz(54),
-        height: Design.dz(54),
-        decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-                color: selected
-                    ? s.accent.withValues(alpha: .55)
-                    : Colors.transparent,
-                width: Design.dz(2))),
-        alignment: Alignment.center,
-        child: Container(
-            width: Design.dz(44),
-            height: Design.dz(44),
-            decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(Design.dz(15)),
-                gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color.lerp(base, Colors.white, .38)!,
-                      base,
-                      Color.lerp(base, Colors.black, .3)!
-                    ],
-                    stops: const [
-                      0,
-                      .55,
-                      1
-                    ]),
-                boxShadow: [
-                  BoxShadow(
-                      color: Colors.black.withValues(alpha: .45),
-                      blurRadius: Design.dz(14),
-                      offset: Offset(0, Design.dz(6)),
-                      spreadRadius: -Design.dz(6)),
-                  BoxShadow(
-                      color: Colors.white.withValues(alpha: .2),
-                      blurRadius: Design.dz(3),
-                      offset: Offset(0, Design.dz(2)),
-                      spreadRadius: -Design.dz(1))
-                ]),
-            child: Align(
-                alignment: Alignment.topCenter,
-                child: FractionallySizedBox(
-                    heightFactor: .45,
-                    child: Container(
-                        margin: EdgeInsets.fromLTRB(
-                            Design.dz(3), Design.dz(2), Design.dz(3), 0),
-                        decoration: BoxDecoration(
-                            borderRadius: const BorderRadius.vertical(
-                                top: Radius.circular(12),
-                                bottom: Radius.circular(10)),
-                            gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.white.withValues(alpha: .32),
-                                  Colors.white.withValues(alpha: 0)
-                                ])))))));
+  Widget _ambientSwatchCard({
+    required SurfaceStyle s,
+    required (double, String) preset,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final base = HSVColor.fromAHSV(1, preset.$1, .82, 1).toColor();
+    return SizedBox(
+      width: Design.dz(68),
+      child: ChoiceButton(
+        key: ValueKey('ambient-hue-${preset.$1.toInt()}'),
+        kind: ChoiceKind.tinted,
+        height: 76,
+        padding: EdgeInsets.symmetric(vertical: Design.dz(6)),
+        selected: selected,
+        onPressed: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ThemeColorSwatch(
+              accent: base,
+              dotTop: Color.lerp(base, Colors.white, .32),
+              dotBottom: Color.lerp(base, Colors.black, .22),
+            ),
+            SizedBox(height: Design.dz(8)),
+            Text(
+              preset.$2,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: Design.dz(14),
+                color: selected ? s.tintedText : s.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
+import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/model/card_layout.dart';
+import 'package:uni_launcher/model/minus_one_layout.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/screens/global_dock_app.dart';
@@ -13,6 +15,8 @@ import 'package:uni_launcher/widgets/bottom_dock.dart';
 import 'package:uni_launcher/widgets/card_content.dart';
 import 'package:uni_launcher/widgets/dock_climate_button.dart';
 import 'package:uni_launcher/widgets/dock_music_progress_background.dart';
+import 'package:uni_launcher/widgets/liquid_press.dart';
+import 'package:uni_launcher/widgets/media_artwork.dart';
 import 'package:uni_launcher/widgets/spectrum_painter.dart';
 import 'package:uni_launcher/screens/settings_screen.dart';
 import 'fake_gateway.dart';
@@ -111,7 +115,9 @@ void main() {
     // Enable dock spectrum -> spectrum renders right of playback controls and splits
     // remaining width 50/50 with media info area (artwork + lyrics + song info).
     c.setAppearance(c.appearance.copyWith(dockMusicVisual: true), save: false);
-    await t.pumpAndSettle();
+    // 封面贴满音乐条高度后，歌名行变窄，跑马灯会一直滚，pumpAndSettle 等不到停。
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('dock-music-spectrum')), findsOneWidget);
     expect(find.byKey(const ValueKey('audio-spectrum-paint')), findsOneWidget);
     final infoRect = t.getRect(find.byKey(const ValueKey('dock-music-info')));
@@ -127,7 +133,8 @@ void main() {
       'lyrics': '[00:00]这是一句很长的歌词测试自动换行绝不使用省略号或跑马灯',
     };
     g.stream.add(Map.of(g.state));
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('audio-spectrum-paint')), findsOneWidget);
     expect(
         find.descendant(
@@ -189,10 +196,13 @@ void main() {
         host(DockFanCluster(controller: c, native: n(auto: false, fan: 4))));
     expect(find.byKey(const ValueKey('dock-fan-flower')), findsOneWidget);
     expect(find.text('AUTO'), findsNothing);
-    // 风量柱：七档与原生 fan 一一对应，不再折成三档。
+    // 风量柱：七档与原生 fan 一一对应，保持细长利落的刻度尺寸。
     for (var index = 1; index <= 7; index++) {
       expect(find.byKey(ValueKey('dock-fan-segment-$index')), findsOneWidget);
     }
+    final firstSegSize =
+        t.getSize(find.byKey(const ValueKey('dock-fan-segment-1')));
+    expect(firstSegSize.width, lessThan(4.0));
     expect(find.byKey(const ValueKey('dock-fan-segment-8')), findsNothing);
     Color segColor(int index) =>
         ((t.widget<Container>(find.byKey(ValueKey('dock-fan-segment-$index'))))
@@ -282,6 +292,17 @@ void main() {
 
     final artwork = t.getRect(find.byKey(const ValueKey('dock-music-artwork')));
     final metadata = t.getRect(find.byKey(const ValueKey('dock-track-title')));
+    // 封面图与歌名位于同一 LiquidPress 内，点击时同步缩放。
+    final pressOfCover = t.widget<LiquidPress>(find
+        .ancestor(
+            of: find.byType(MediaArtwork), matching: find.byType(LiquidPress))
+        .first);
+    final pressOfTitle = t.widget<LiquidPress>(find
+        .ancestor(
+            of: find.byKey(const ValueKey('dock-track-title')),
+            matching: find.byType(LiquidPress))
+        .first);
+    expect(identical(pressOfCover, pressOfTitle), isTrue);
     final controls =
         t.getRect(find.byKey(const ValueKey('dock-music-controls')));
     final spectrum =
@@ -398,46 +419,26 @@ void main() {
 
     final progress = find.byKey(const ValueKey('dock-music-progress'));
     await show();
-    await t.pump(const Duration(milliseconds: 80));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400));
     final controls = t.getRect(find.byKey(const ValueKey('controls')));
     final lens = t.getRect(progress);
     expect(lens, controls);
-    expect(
-        progress,
-        paints
-          ..rect()
-          ..rect()
-          ..rect()
-          ..path()
-          ..line()
-          ..circle());
+    expect(progress, paints..rect());
+    expect(progress, paintsExactlyCountTimes(#drawRect, 1));
     expect(progress, paintsExactlyCountTimes(#drawRRect, 0));
     expect(t.binding.transientCallbackCount, 1);
 
     await show(playing: false);
     await t.pumpAndSettle();
-    expect(
-        progress,
-        paints
-          ..rect()
-          ..rect()
-          ..rect()
-          ..path()
-          ..line()
-          ..circle());
+    expect(progress, paints..rect());
+    expect(progress, paintsExactlyCountTimes(#drawRect, 1));
     expect(t.binding.transientCallbackCount, 0);
 
     await show(reduceMotion: true);
     await t.pumpAndSettle();
-    expect(
-        progress,
-        paints
-          ..rect()
-          ..rect()
-          ..rect()
-          ..path()
-          ..line()
-          ..circle());
+    expect(progress, paints..rect());
+    expect(progress, paintsExactlyCountTimes(#drawRect, 1));
     expect(t.binding.transientCallbackCount, 0);
 
     await show(duration: 0);
@@ -489,7 +490,7 @@ void main() {
     final restored = FakeGateway()..state['savedDesign'] = g.saved;
     final loaded = LauncherController(restored);
     await loaded.initialize();
-    expect(loaded.appearance.spectrumStyle, 'outline');
+    expect(loaded.appearance.spectrumStyle, spectrumStyleLabels.keys.last);
     loaded.dispose();
     await restored.dispose();
     expect(const Appearance().spectrumStyle, 'segments');
@@ -514,11 +515,17 @@ void main() {
     await t.pumpWidget(AnimatedBuilder(
         animation: c,
         builder: (context, _) =>
-            host(SpectrumSettings(controller: c), a: c.appearance)));
-    expect(find.text('音乐进度动态背景'), findsOneWidget);
+            host(DockMusicToolbarBlock(controller: c), a: c.appearance)));
+    expect(find.text('进度动效'), findsOneWidget);
+    expect(find.text('动效样式'), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-music-progress-preview')),
+        findsOneWidget);
     await t.tap(find.byKey(const ValueKey('dock-music-progress-switch')));
     await t.pumpAndSettle();
     expect(c.appearance.dockMusicProgressBackground, isFalse);
+    expect(find.text('动效样式'), findsNothing);
+    expect(find.byKey(const ValueKey('dock-music-progress-preview')),
+        findsNothing);
     await c.persist();
     expect(jsonDecode(g.saved!)['preferences']['dockMusicProgressBackground'],
         isFalse);
@@ -536,8 +543,8 @@ void main() {
     await t.pumpWidget(AnimatedBuilder(
         animation: c,
         builder: (context, _) =>
-            host(DockSettings(controller: c), a: c.appearance)));
-    expect(find.text('底部音乐工具条'), findsOneWidget);
+            host(DockMusicToolbarBlock(controller: c), a: c.appearance)));
+    expect(find.text('底栏音乐控件'), findsOneWidget);
     // 2026-12-07 默认改为关闭：先确认默认值，点一次开、再点一次关。
     expect(c.appearance.dockMusicVisual, isFalse);
     await t.tap(find.byKey(const ValueKey('dock-music-visual-switch')));
@@ -557,8 +564,35 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('dock shortcuts block shows selected icons and plus slot',
+      (t) async {
+    final (c, g) = await setup(t);
+    g.state['apps'] = [
+      {
+        'id': 'app.1/.Main',
+        'package': 'app.1',
+        'label': '应用1',
+        'enabled': true,
+        'launchable': true,
+      },
+    ];
+    g.stream.add(Map.of(g.state));
+    await t.pumpWidget(AnimatedBuilder(
+        animation: c,
+        builder: (context, _) =>
+            host(DockShortcutsBlock(controller: c), a: c.appearance)));
+    expect(find.text('底栏快捷应用'), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-shortcuts-add-slot')), findsOneWidget);
+    await c.setDockShortcutApps(['app.1/.Main']);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dock-shortcut-slot-app.1/.Main')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-shortcuts-add-slot')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
-      'dock lyrics center metadata, cap music bar width without spectrum, match shortcut spacing, and update dock live while editing',
+      'dock lyrics stay centered, music and climate fill leftover width, shortcut spacing matches nav, and the dock updates while editing',
       (t) async {
     final (c, g) = await setup(t);
     g.state['apps'] = [
@@ -597,15 +631,18 @@ void main() {
     expect(bottomInset, greaterThanOrEqualTo(10.0),
         reason: 'Song/artist label should not hug the bottom border');
 
-    // 2. Without spectrum, music bar respects maxWidth instead of stretching to 778px.
-    expect(frame.width, lessThanOrEqualTo(540.5));
-    expect(frame.width, greaterThan(500));
+    // 快捷应用还没占位时，音乐栏和空调栏一起吃掉原先的留白，不再停在 540 上限。
+    expect(frame.width, greaterThan(600));
+    final uni = t.getRect(find.byKey(const ValueKey('uni-menu')));
+    expect(uni.left - frame.right, lessThan(40));
+    final climate = t.getRect(find.byKey(const ValueKey('dock-climate-frame')));
+    expect(climate.width, greaterThan(644));
 
-    // Enabling spectrum removes the cap so the spectrum gets room.
+    // 打开频谱只改音乐栏内部，外宽保持不变。
     c.setAppearance(c.appearance.copyWith(dockMusicVisual: true), save: false);
     await t.pumpAndSettle();
     final wideFrame = t.getRect(find.byKey(const ValueKey('dock-music-frame')));
-    expect(wideFrame.width, greaterThan(650));
+    expect(wideFrame.width, closeTo(frame.width, 1));
 
     // Disable spectrum again and open dock shortcuts picker.
     c.setAppearance(c.appearance.copyWith(dockMusicVisual: false), save: false);
@@ -631,19 +668,27 @@ void main() {
     await t.tap(find.byKey(const ValueKey('dock-shortcut-picker-save')));
     await t.pumpAndSettle();
 
-    // 4. Shortcut button edge-to-edge gap matches left dock nav button gap (18).
+    // 4. Shortcut button edge-to-edge gap matches left dock nav button gap (18),
+    // while climate & music expand to consume all remaining space cleanly with no dead gap.
+    final climateAfter2 =
+        t.getRect(find.byKey(const ValueKey('dock-climate-frame')));
+    final musicAfter2 =
+        t.getRect(find.byKey(const ValueKey('dock-music-frame')));
+    expect(climateAfter2.width, greaterThan(Design.px(644)));
+    expect(musicAfter2.width, greaterThan(Design.px(540)));
     final backRect = t.getRect(find.byKey(const ValueKey('system-back')));
     final homeRect = t.getRect(find.byKey(const ValueKey('home')));
     final sc1Rect =
         t.getRect(find.byKey(const ValueKey('dock-shortcut-app.1/.Main')));
     final sc2Rect =
         t.getRect(find.byKey(const ValueKey('dock-shortcut-app.2/.Main')));
+    expect(sc1Rect.left - musicAfter2.right, lessThan(Design.px(20)));
     expect(sc2Rect.left - sc1Rect.right,
         closeTo(homeRect.left - backRect.right, 0.2));
     expect(t.takeException(), isNull);
   });
 
-  test('ambientHero spectrum painter renders distinct visuals for all 4 settings styles',
+  test('ambientHero spectrum painter renders distinct visuals for every settings style',
       () async {
     const levels = <double>[
       .2, .35, .5, .72, .9, .68, .44, .58, .82, .95, .7, .42,
@@ -684,5 +729,85 @@ void main() {
         );
       }
     }
+  });
+
+  testWidgets(
+      'tapping Minus-One lyrics opens fullscreen music player and closing or backing returns to Minus-One',
+      (t) async {
+    final (c, g) = await setup(t);
+    g.state['media'] = {
+      ...g.state['media'] as Map,
+      'playing': true,
+      'positionMs': 1000,
+      'positionKnown': true,
+      'lyrics': '[00:00]路灯把夜烫出一个洞\n[00:04]高架在头顶慢慢合拢',
+    };
+    g.stream.add(Map.of(g.state));
+    c.setAppearance(c.appearance.copyWith(defaultHomePage: 'minusOne'),
+        save: false);
+    c.minusOne = c.minusOne.copyWith(centerMode: MinusOneCenterMode.lyrics);
+    await c.switchPage(-1);
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+
+    expect(c.page, -1);
+    final lyricsFinder = find.byKey(const ValueKey('minus1-hero-lyrics'));
+    expect(lyricsFinder, findsOneWidget);
+
+    // 1. Tap Minus-One lyrics -> fullscreen music player opens RIGHT OVER Minus-One (-1) without sliding to page 0.
+    await t.tap(lyricsFinder);
+    await t.pumpAndSettle();
+    expect(c.focusedCard.value, isNotNull);
+    expect(c.page, -1);
+    expect(c.pageChanged.value, -1);
+    expect(find.byKey(const ValueKey('card-focus-close')), findsOneWidget);
+
+    // 2. Tap close arrow -> closes fullscreen player and stays on Minus-One (-1).
+    await t.tap(find.byKey(const ValueKey('card-focus-close')));
+    await t.pumpAndSettle();
+    expect(c.focusedCard.value, isNull);
+    expect(c.page, -1);
+    expect(c.pageChanged.value, -1);
+    expect(lyricsFinder, findsOneWidget);
+
+    // 3. Open from bottom dock music area while on Minus-One, then back() -> stays on Minus-One (-1).
+    await t.tap(find.byKey(const ValueKey('dock-music-artwork')));
+    await t.pumpAndSettle();
+    expect(c.focusedCard.value, isNotNull);
+    expect(c.page, -1);
+    c.back();
+    await t.pumpAndSettle();
+    expect(c.focusedCard.value, isNull);
+    expect(c.page, -1);
+    expect(c.pageChanged.value, -1);
+
+    // 4. Explicit homeFirst() when defaultHomePage is 'main' ignores focus return page.
+    c.setAppearance(c.appearance.copyWith(defaultHomePage: 'main'),
+        save: false);
+    await t.tap(lyricsFinder);
+    await t.pumpAndSettle();
+    expect(c.focusedCard.value, isNotNull);
+    c.homeFirst();
+    await t.pumpAndSettle();
+    expect(c.focusedCard.value, isNull);
+    expect(c.page, 0);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('dock music bar opens vinyl player cleanly even when settings is open',
+      (t) async {
+    final (c, _) = await setup(t);
+    c.openSettings();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+
+    expect(c.settings, isTrue);
+    await t.tap(find.byKey(const ValueKey('dock-music-artwork')));
+    await t.pumpAndSettle();
+    expect(c.settings, isFalse);
+    expect(c.focusedCard.value, isNotNull);
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsOneWidget);
+    expect(find.byKey(const ValueKey('media-panel-content')), findsNothing);
+    expect(t.takeException(), isNull);
   });
 }

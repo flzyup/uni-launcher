@@ -5,6 +5,7 @@ import '../theme/launcher_theme.dart';
 import 'card_content.dart' show mapOf;
 import 'choice_button.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 import 'setting_block.dart';
 
 /// 真实日夜模式联动弹窗：车机大灯光感（AdaptAPI）、高德广播、定时昼夜与系统跟随。
@@ -16,9 +17,10 @@ Future<void> showDayNightSheet(
       closeLabel: '关闭日夜联动',
       width: Design.px(1220),
       glowType: 'clockWeather',
-      builder: (context) => ValueListenableBuilder<Map<String, dynamic>>(
+      builder: (context) => NativeSliceBuilder(
         valueListenable: controller.native,
-        builder: (context, native, _) => _DayNightBody(
+        select: (native) => native['dayNight'],
+        builder: (context, native) => _DayNightBody(
           controller: controller,
           dayNight: mapOf(native['dayNight']),
         ),
@@ -129,7 +131,7 @@ class _DayNightBody extends StatelessWidget {
           ),
           SizedBox(height: Design.dz(12)),
           SettingBlock(
-            title: '高德反向同步与实时信号',
+            title: '高德反向同步、实时信号',
             dense: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

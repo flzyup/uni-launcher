@@ -59,7 +59,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('four spectrum cards sit on one row', (t) async {
+  testWidgets('spectrum cards sit in rows of four', (t) async {
     await openMotion(t);
     await t.ensureVisible(find.byKey(const ValueKey('spectrum-style-bars')));
     await t.pumpAndSettle();
@@ -69,6 +69,18 @@ void main() {
       'spectrum-style-mirror',
       'spectrum-style-outline',
     ]);
+    await t.ensureVisible(find.byKey(const ValueKey('spectrum-style-needles')));
+    await t.pumpAndSettle();
+    expectOneRow(t, [
+      'spectrum-style-needles',
+      'spectrum-style-dots',
+      'spectrum-style-ribbon',
+      'spectrum-style-wave',
+    ]);
+    final first = t.getRect(find.byKey(const ValueKey('spectrum-style-bars')));
+    final second =
+        t.getRect(find.byKey(const ValueKey('spectrum-style-needles')));
+    expect(second.top, greaterThan(first.bottom));
     expect(t.takeException(), isNull);
   });
 

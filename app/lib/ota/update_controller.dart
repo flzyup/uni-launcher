@@ -28,7 +28,8 @@ const defaultContributors = [
   '十一',
   'ChainStrong',
   '冰点',
-  '是鱿鱼不是犹豫'
+  '是鱿鱼不是犹豫',
+  '肥肥'
 ];
 
 @visibleForTesting

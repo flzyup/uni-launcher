@@ -46,7 +46,7 @@ void main() {
     // 真实名单、用「·」连成一行，所以按「包含」断言而不是逐个子串匹配。
     final contributors =
         t.widget<Text>(find.textContaining('卢AI玩')).data ?? '';
-    for (final name in ['Felix', '十一', 'ChainStrong', '冰点', '是鱿鱼不是犹豫']) {
+    for (final name in ['Felix', '十一', 'ChainStrong', '冰点', '是鱿鱼不是犹豫', '肥肥']) {
       expect(contributors.contains(name), isTrue, reason: name);
     }
     await t.tap(find.text('打开'));

@@ -100,8 +100,8 @@ void main() {
                         14.9333)
                     .abs() <
                 .03);
-    verify('Settings previews the actual desktop renderer',
-        find.byType(DesktopPreview).evaluate().length == 1);
+    verify('Settings renders theme sub-switch without desktop preview pane',
+        find.byType(AppearanceSettings).evaluate().length == 1);
     await binding.takeScreenshot('flutter-settings-dark');
     c.tab('motion');
     await settle();

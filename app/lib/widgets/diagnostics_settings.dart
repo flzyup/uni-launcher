@@ -178,8 +178,8 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: Design.dz(13),
-                        color: s.text.withValues(alpha: .8)))),
+                        fontSize: Design.dz(14),
+                        color: s.text.withValues(alpha: .82)))),
             if (!_storageWritable) ...[
               SizedBox(width: Design.dz(8)),
               DesignSmallAction('申请存储权限',
@@ -213,7 +213,7 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
           ]),
           SizedBox(height: Design.dz(8)),
           Text('「调试」会把全部细节写入文件，车机存储紧张时建议用「信息」。',
-              style: TextStyle(fontSize: Design.dz(13.5), color: s.muted)),
+              style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
           SizedBox(height: Design.dz(12)),
           Wrap(spacing: Design.dz(9), runSpacing: Design.dz(8), children: [
             _DiagButton('导出诊断包',
@@ -311,8 +311,7 @@ class _Stat extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label,
           style: TextStyle(
-              fontSize: Design.dz(10.5),
-              letterSpacing: Design.dz(1.6),
+              fontSize: Design.dz(12.5),
               color: s.muted)),
       SizedBox(height: Design.dz(4)),
       Row(
@@ -326,7 +325,7 @@ class _Stat extends StatelessWidget {
                     color: s.text.withValues(alpha: .9))),
             SizedBox(width: Design.dz(2)),
             Text(unit,
-                style: TextStyle(fontSize: Design.dz(11.5), color: s.muted))
+                style: TextStyle(fontSize: Design.dz(12.5), color: s.muted))
           ])
     ]);
   }
@@ -345,16 +344,16 @@ class _KvRow extends StatelessWidget {
           SizedBox(
               width: Design.dz(104),
               child: Text(name,
-                  style: TextStyle(fontSize: Design.dz(13), color: s.muted))),
+                  style: TextStyle(fontSize: Design.dz(14), color: s.muted))),
           Expanded(
               child: Text(value,
                   textAlign: TextAlign.left,
                   style: TextStyle(
-                      fontSize: Design.dz(13),
-                      color: s.text.withValues(alpha: .8)))),
+                      fontSize: Design.dz(14),
+                      color: s.text.withValues(alpha: .82)))),
           if (muted != null)
             Text(muted!,
-                style: TextStyle(fontSize: Design.dz(11.5), color: s.muted))
+                style: TextStyle(fontSize: Design.dz(12), color: s.muted))
         ]));
   }
 }
@@ -367,18 +366,22 @@ class _InfoCard extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     return Container(
         padding: EdgeInsets.fromLTRB(
-            Design.dz(12), Design.dz(9), Design.dz(12), Design.dz(10)),
+            Design.dz(12), Design.dz(10), Design.dz(12), Design.dz(11)),
         decoration: BoxDecoration(
-            color: s.text.withValues(alpha: .02),
+            color: s.nocturne ? s.text.withValues(alpha: .025) : s.controlSurface,
             borderRadius: BorderRadius.circular(Design.dz(12)),
-            border: Border.all(color: s.text.withValues(alpha: .07))),
+            border: Border.all(
+                color: s.text.withValues(alpha: s.nocturne ? .07 : .09))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name,
-              style: TextStyle(fontSize: Design.dz(11.5), color: s.accent)),
+              style: TextStyle(
+                  fontSize: Design.dz(13.5),
+                  fontWeight: FontWeight.w500,
+                  color: s.tintedText)),
           SizedBox(height: Design.dz(4)),
           Text(body,
               style: TextStyle(
-                  fontSize: Design.dz(11), height: 1.6, color: s.muted))
+                  fontSize: Design.dz(12), height: 1.5, color: s.muted))
         ]));
   }
 }

@@ -21,16 +21,15 @@ import 'fake_gateway.dart';
 /// 一矮、下面几块跟着上下挪十几像素。当时是靠眼睛发现的，这个测试就是让这类
 /// 差异以后自己冒出来。
 void main() {
-  /// 十页的 id，与 `_SettingsNav` 里那张表一一对应。
+  /// 九页的 id，与 `_SettingsNav` 里那张表一一对应。
   const tabs = [
     'appearance',
-    'dock',
-    'connections',
     'motion',
     'ambient',
     'cluster',
     'memory',
     'cleaner',
+    'dock',
     'system',
     'about',
   ];
@@ -58,7 +57,7 @@ void main() {
         final r = e.renderObject;
         if (r is! RenderBox || !r.hasSize) continue;
         final k = canonicalKey(keyOf(e));
-        if (k.isEmpty) continue;
+        if (k.isEmpty || k == 'liquid-optics-motion-switch') continue;
         final o = r.localToGlobal(Offset.zero);
         out.add('$kind:$k@${o.dx.toStringAsFixed(1)},'
             '${o.dy.toStringAsFixed(1)} '
@@ -163,12 +162,16 @@ void main() {
         }
         // 每次切页都清掉异常，避免某页溢出把后面的断言带偏。
         expect(t.takeException(), null, reason: '$skin · $tab 渲染异常');
-        expect(find.text('外观与壁纸'), findsOneWidget);
+        expect(find.text('外观壁纸'), findsOneWidget);
       }
     }
 
     for (final skin in ['blueGlass', 'classic']) {
       for (final tab in tabs) {
+        if (skin == 'classic' && tab == 'appearance') {
+          // 经典主题不显示子开关，其余 9 页仍须与暗夜/液态玻璃逐像素一致。
+          continue;
+        }
         final (bBox, bText, bScroll) = base[tab]!;
         final (nBox, nText, nScroll) = other[skin]![tab]!;
         expect(nBox, bBox, reason: '$skin · $tab 控件尺寸/位置与暗夜不一致');

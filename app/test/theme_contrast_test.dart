@@ -227,27 +227,40 @@ void main() {
     });
   }
 
-  // 经典主题的顶部文本带：深色不再画（顶栏一整块发黑，用户 2026-11-19 报的
-  // 就是这条），浅色仍保留兜底——深色照片配深色字时它还是那道可读性保险。
-  for (final (mode, wallpaper, scrim) in [
-    ('dark', 'coastal', false),
-    ('light', 'graphite', true)
+  // 顶栏不再铺对比色带。字色跟着壁纸：深色照片用浅字，浅色照片用深字。
+  for (final (skin, mode, wallpaper, inkDark) in [
+    ('classic', 'dark', 'coastal', false),
+    ('classic', 'light', 'graphite', true),
+    ('nocturne', 'light', 'live_horizon', true),
+    ('nocturne', 'light', 'live_prism', false),
   ]) {
-    testWidgets('classic $mode header band on $wallpaper is '
-        '${scrim ? 'kept' : 'removed'}', (t) async {
+    testWidgets(
+        '$skin $mode header on $wallpaper uses wallpaper ink, no band',
+        (t) async {
       t.view.physicalSize = const Size(1920, 1080);
       t.view.devicePixelRatio = 1;
       final gateway = FakeGateway();
       final c = LauncherController(gateway);
       await c.initialize();
       c.setAppearance(
-          Appearance(themeStyle: 'classic', mode: mode, wallpaper: wallpaper),
+          Appearance(themeStyle: skin, mode: mode, wallpaper: wallpaper),
           save: false);
       c.openSettings();
       await t.pumpWidget(LauncherApp(controller: c));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('scene-text-contrast-scrim')),
-          scrim ? findsWidgets : findsNothing);
+          findsNothing);
+      final title = find.text('桌面设置');
+      final style = SurfaceStyle.of(t.element(title));
+      expect(style.dark, inkDark);
+      expect(DefaultTextStyle.of(t.element(title)).style.color, style.text);
+      expect(contrastRatio(style.text, inkDark ? Colors.black : Colors.white),
+          greaterThanOrEqualTo(4.5));
+      final back = t.widget<Icon>(find.descendant(
+          of: find.byKey(const ValueKey('settings-back')),
+          matching: find.byType(Icon)));
+      expect(contrastRatio(back.color!, inkDark ? Colors.black : Colors.white),
+          greaterThanOrEqualTo(4.5));
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       c.dispose();
@@ -337,6 +350,114 @@ void main() {
             false,
         isFalse,
         reason: 'Must never paint a fuzzy white blur halo around settings title');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'settings header WallpaperInk updates live when wallpaper or mode changes while open',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final gateway = FakeGateway(), c = LauncherController(gateway);
+    await c.initialize();
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    // Open Settings on a bright wallpaper in Light Nocturne (dark ink).
+    c.setAppearance(
+        const Appearance(
+            themeStyle: 'nocturne', mode: 'light', wallpaper: 'live_prism'),
+        save: false);
+    c.openSettings();
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+
+    expect(SurfaceStyle.of(t.element(find.text('桌面设置'))).dark, isFalse);
+
+    // Switch to a dark wallpaper while Settings remains open.
+    c.setAppearance(
+        const Appearance(
+            themeStyle: 'nocturne', mode: 'dark', wallpaper: 'live_starrails'),
+        save: false);
+    await t.pumpAndSettle();
+
+    final darkTitleStyle = SurfaceStyle.of(t.element(find.text('桌面设置')));
+    expect(darkTitleStyle.dark, isTrue);
+    expect(
+        DefaultTextStyle.of(t.element(find.text('桌面设置')))
+            .style
+            .color!
+            .computeLuminance(),
+        greaterThan(.7));
+    final backIcon = t.widget<Icon>(find.descendant(
+        of: find.byKey(const ValueKey('settings-back')),
+        matching: find.byType(Icon)));
+    expect(backIcon.color!.computeLuminance(), greaterThan(.6));
+
+    // Dark Nocturne on a bright photo without manual overlay still uses light ink
+    // inside Settings because forceOverlay darkens the backdrop.
+    c.setAppearance(
+        const Appearance(
+            themeStyle: 'nocturne',
+            mode: 'dark',
+            wallpaper: 'coastal',
+            wallpaperOverlay: false),
+        save: false);
+    await t.pumpAndSettle();
+    expect(SurfaceStyle.of(t.element(find.text('桌面设置'))).dark, isTrue);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'nocturne light and dark ChoiceKind.filled unify rim and foreground contrast across palettes',
+      (t) async {
+    for (final mode in ['dark', 'light']) {
+      final dark = mode == 'dark';
+      for (final p in accentPresets) {
+        final s = SurfaceStyle.from(
+            Appearance(themeStyle: 'nocturne', mode: mode, palette: p.id),
+            dark);
+        await t.pumpWidget(MaterialApp(
+            theme: launcherTheme(s),
+            home: Scaffold(
+                body: ChoiceButton(
+                    key: ValueKey('nocturne-filled-$mode-${p.id}'),
+                    selected: true,
+                    kind: ChoiceKind.filled,
+                    onPressed: () {},
+                    child: const Text('选中')))));
+        final box = t
+            .widget<DecoratedBox>(find.descendant(
+                of: find.byKey(ValueKey('nocturne-filled-$mode-${p.id}')),
+                matching: find.byType(DecoratedBox)))
+            .decoration as BoxDecoration;
+        expect(box.border, isNotNull,
+            reason: 'nocturne/$mode/${p.id} filled button keeps luminous border');
+        expect(box.gradient, isNotNull);
+        final stops = box.gradient!.colors;
+        final bgSample = Color.alphaBlend(stops.first, s.contrastBase);
+        final bgSample2 = Color.alphaBlend(stops.last, s.contrastBase);
+        expect(contrastRatio(s.nocturneFilledForeground, bgSample),
+            greaterThanOrEqualTo(4.5),
+            reason: 'nocturne/$mode/${p.id} foreground readable at top stop');
+        expect(contrastRatio(s.nocturneFilledForeground, bgSample2),
+            greaterThanOrEqualTo(4.5),
+            reason: 'nocturne/$mode/${p.id} foreground readable at bottom stop');
+        if (!dark) {
+          // Plan A light porcelain ink is deep accent-tinted rather than pure black.
+          expect(
+              s.nocturneFilledForeground.r +
+                  s.nocturneFilledForeground.g +
+                  s.nocturneFilledForeground.b,
+              greaterThan(.15));
+        }
+      }
+    }
     expect(t.takeException(), isNull);
   });
 }

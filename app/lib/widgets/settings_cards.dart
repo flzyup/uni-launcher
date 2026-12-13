@@ -76,12 +76,6 @@ class SettingsChoiceCard extends StatelessWidget {
                 SizedBox(height: Design.dz(compact ? 9 : 10)),
                 preview
               ]),
-          if (selected)
-            Positioned(
-                top: 0,
-                right: 0,
-                child: Icon(Icons.check_circle,
-                    size: Design.dz(20), color: s.accent))
         ]));
   }
 }

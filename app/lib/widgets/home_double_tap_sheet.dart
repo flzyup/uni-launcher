@@ -5,6 +5,7 @@ import '../theme/launcher_theme.dart';
 import 'card_content.dart' show mapOf;
 import 'choice_button.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 import 'setting_block.dart';
 
 /// 双击 HOME 打开最近任务配置与自测弹窗。
@@ -16,9 +17,10 @@ Future<void> showHomeDoubleTapSheet(
       closeLabel: '关闭',
       width: Design.px(1100),
       glowType: 'shortcuts',
-      builder: (context) => ValueListenableBuilder<Map<String, dynamic>>(
+      builder: (context) => NativeSliceBuilder(
         valueListenable: controller.native,
-        builder: (context, native, _) {
+        select: (native) => native['homeDoubleTap'],
+        builder: (context, native) {
           final s = SurfaceStyle.of(context);
           final info = mapOf(native['homeDoubleTap']);
           final enabled = info['enabled'] != false;
@@ -62,7 +64,7 @@ Future<void> showHomeDoubleTapSheet(
                 ),
                 SizedBox(height: Design.dz(12)),
                 SettingBlock(
-                  title: '状态诊断与自测',
+                  title: '状态诊断自测',
                   note: '原车压制状态：$suppressStatus · 最近事件：$lastEvent',
                   dense: true,
                   child: Row(children: [

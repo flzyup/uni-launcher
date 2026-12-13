@@ -91,12 +91,14 @@ void main() {
         findsNothing);
     expect(find.descendant(of: block, matching: find.byType(DesignSwitch)),
         findsOneWidget);
-    // 默认主屏（负一屏 + 各常规页）+ 开机页（上次停留 / 默认主屏 / 负一屏 / 各常规页）+ HOME 键 2 颗。
-    expect(find.descendant(of: block, matching: find.byType(ChoiceButton)),
-        findsNWidgets((1 + controller.pageCount) + (3 + controller.pageCount) + 2));
-    expect(find.byKey(const ValueKey('dock-default-home-main')), findsOneWidget);
+    // 已移除「默认主屏」设置，仅保留开机页（上次停留 / 负一屏 / 各常规页）+ HOME 键 2 颗。
+    expect(find.text('默认主屏'), findsNothing);
+    expect(find.byKey(const ValueKey('dock-default-home-main')), findsNothing);
     expect(find.byKey(const ValueKey('dock-default-home-minusOne')),
-        findsOneWidget);
+        findsNothing);
+    expect(find.byKey(const ValueKey('boot-page-default')), findsNothing);
+    expect(find.descendant(of: block, matching: find.byType(ChoiceButton)),
+        findsNWidgets((2 + controller.pageCount) + 2));
     expect(find.byKey(const ValueKey('boot-page-minus-1')), findsOneWidget);
 
     final openSettingsFinder =

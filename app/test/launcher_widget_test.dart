@@ -32,6 +32,11 @@ void main() {
     expect(c.appearance.radius, 24);
     expect(c.appearance.dockLayout, 'floating');
     expect(find.byType(BackdropFilter), findsWidgets);
+    expect(
+        t
+            .widgetList<BackdropFilter>(find.byType(BackdropFilter))
+            .where((filter) => filter.enabled),
+        isEmpty);
     expect(find.byKey(const ValueKey('nav-1')), findsOneWidget);
     final dock = t.getRect(find.byKey(const ValueKey('bottom-dock')));
     expect(dock.right, greaterThan(1850));
@@ -49,7 +54,12 @@ void main() {
     await t.pumpAndSettle();
     expect(c.settings, true);
     expect(c.appearance.glass, true);
-    expect(find.byType(BackdropFilter), findsWidgets);
+    // 经典主题没有任何子开关。
+    expect(find.byKey(const ValueKey('glass-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('border-beam-switch')), findsNothing);
+    // 切换至液态玻璃，实时玻璃效果作为液态玻璃主题下的子开关展示。
+    await t.tap(find.byKey(const ValueKey('theme-style-blueGlass')));
+    await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('glass-switch')), 180,
         scrollable: find.byType(Scrollable).first);
     await t.tap(find.byKey(const ValueKey('glass-switch')));
@@ -60,7 +70,6 @@ void main() {
     await t.tap(find.byKey(const ValueKey('glass-switch')));
     await t.pumpAndSettle();
     expect(c.appearance.glass, true);
-    expect(find.byType(BackdropFilter), findsWidgets);
     expect(t.takeException(), null);
   });
   testWidgets('transient trailing library page only exists while editing',

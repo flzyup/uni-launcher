@@ -38,11 +38,14 @@ class SimulationSettings extends StatelessWidget {
                           Expanded(
                               child: ChoiceButton(
                                   key: ValueKey('simulation-${item.$1}'),
+                                  height: Design.controlHeight,
                                   selected: mode == item.$1,
                                   onPressed: () => controller.command(
                                       'simulation-mode',
                                       value: item.$1),
-                                  child: Text(item.$2)))
+                                  child: Text(item.$2,
+                                      style: TextStyle(
+                                          fontSize: Design.dz(14)))))
                         ]
                       ]),
                       if (mode == 'highFidelity') ...[
@@ -52,7 +55,7 @@ class SimulationSettings extends StatelessWidget {
                                 ? '${info['locationLabel']} · 静止定位'
                                 : '${info['reason'] ?? '正在启用模拟定位'}',
                             style: TextStyle(
-                                color: s.muted, fontSize: Design.dz(15))),
+                                color: s.muted, fontSize: Design.dz(14))),
                         SizedBox(height: Design.dz(10)),
                         Row(children: [
                           for (final item in const [
@@ -65,20 +68,23 @@ class SimulationSettings extends StatelessWidget {
                             Expanded(
                                 child: ChoiceButton(
                                     key: ValueKey('simulation-navi-${item.$1}'),
+                                    height: Design.controlHeight,
                                     selected: info['naviTarget'] == item.$1,
                                     onPressed: () {
                                       controller.command('simulation-navi-test',
                                           value: item.$1);
                                       controller.home();
                                     },
-                                    child: Text(item.$2)))
+                                    child: Text(item.$2,
+                                        style: TextStyle(
+                                            fontSize: Design.dz(14)))))
                           ]
                         ]),
                         SizedBox(height: Design.dz(6)),
                         Text(
                             '点击发起测试导航；人民大道 × 西藏中路不支持直行，直行测试会切至西藏南路 × 金陵东路。',
                             style: TextStyle(
-                                color: s.muted, fontSize: Design.dz(13)))
+                                color: s.muted, fontSize: Design.dz(12.5)))
                       ]
                     ])));
       });

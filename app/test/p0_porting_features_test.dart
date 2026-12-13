@@ -220,6 +220,7 @@ void main() {
     expect(controller.appearance.effectiveCarouselSeconds, 30);
     expect(controller.appearance.carouselWallpapers,
         Appearance.defaultDarkWallpapers);
+    expect(controller.appearance.wallpaperTransition, 'zoom');
 
     // Toggle carousel off then back on, verify 15s/30s intervals & transition inside WallpaperLibrary
     await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-switch')));
@@ -249,30 +250,52 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-clear')));
     await tester.pumpAndSettle();
     expect(controller.appearance.carouselWallpapers, isEmpty);
-    await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-pick-mode')));
-    await tester.pumpAndSettle();
 
-    // Select 1 wallpaper first -> advanceWallpaperCarousel applies it cleanly
+    // Carousel stays on, so tapping a tile adds/removes it AND updates active wallpaper immediately.
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('library-wallpaper-dawn')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('library-wallpaper-dawn')));
     await tester.pumpAndSettle();
     expect(controller.appearance.carouselWallpapers, ['dawn']);
-    controller.advanceWallpaperCarousel();
-    await tester.pumpAndSettle();
     expect(controller.appearance.wallpaper, 'dawn');
     controller.advanceWallpaperCarousel();
     await tester.pumpAndSettle();
     expect(controller.appearance.wallpaper, 'dawn');
 
-    // Add 2 more wallpapers -> multi-wallpaper pool cycles in order with each transition style
+    // Add 2 more wallpapers -> multi-wallpaper pool switches immediately and cycles in order
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('library-wallpaper-coastal')));
     await tester.tap(find.byKey(const ValueKey('library-wallpaper-coastal')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.wallpaper, 'coastal');
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('library-wallpaper-neon')));
+    await tester.tap(find.byKey(const ValueKey('library-wallpaper-neon')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.carouselWallpapers, ['dawn', 'coastal', 'neon']);
+    expect(controller.appearance.wallpaper, 'neon');
+
+    // Removing the currently active tile switches immediately to the first remaining entry
+    await tester.tap(find.byKey(const ValueKey('library-wallpaper-neon')));
+    await tester.pumpAndSettle();
+    expect(controller.appearance.carouselWallpapers, ['dawn', 'coastal']);
+    expect(controller.appearance.wallpaper, 'dawn');
     await tester.tap(find.byKey(const ValueKey('library-wallpaper-neon')));
     await tester.pumpAndSettle();
     expect(controller.appearance.carouselWallpapers, ['dawn', 'coastal', 'neon']);
 
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('wallpaper-transition-fade')));
+    await tester.pumpAndSettle();
     for (final style in Appearance.wallpaperTransitions) {
+      await tester.ensureVisible(
+          find.byKey(ValueKey('wallpaper-transition-$style')));
       await tester.tap(find.byKey(ValueKey('wallpaper-transition-$style')));
       await tester.pumpAndSettle();
       expect(controller.appearance.wallpaperTransition, style);
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('wallpaper-carousel-next')));
       await tester.tap(find.byKey(const ValueKey('wallpaper-carousel-next')));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();

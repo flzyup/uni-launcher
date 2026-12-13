@@ -346,6 +346,23 @@ class AmbientLightService extends ChangeNotifier {
 
   /// Reads the capability state of the head unit channel.
   Future<void> refreshStatus() async {
+    final beforeAvailable = _channelAvailable;
+    final beforeReason = _reason;
+    final beforeSwitch = _switchApplied;
+    final beforeWriteOk = _lastWriteOk;
+    final beforeUnresolvedLen = _unresolved.length;
+    final beforeUnresolvedFirst = _unresolved.isEmpty ? '' : _unresolved.first;
+    final beforeReady = _spectrumReady;
+    final beforeGranted = _spectrumGranted;
+    final beforeStatus = _spectrumStatus;
+    final beforeDetail = _spectrumDetail;
+    final beforeSource = _spectrumSource;
+    final beforeFrames = _spectrumFrames;
+    final beforeSignalFrames = _spectrumSignalFrames;
+    final beforeCap = _spectrumCaptureSize;
+    final beforeRate = _spectrumSampleRate;
+    final beforeHidden = _spectrumHiddenApi;
+
     try {
       final raw = await methods.invokeMapMethod<String, dynamic>('status');
       if (raw == null) {
@@ -366,7 +383,24 @@ class AmbientLightService extends ChangeNotifier {
     } catch (_) {}
     _applySpectrumState();
     _ensureEngineLoops();
-    notifyListeners();
+    final changed = beforeAvailable != _channelAvailable ||
+        beforeReason != _reason ||
+        beforeSwitch != _switchApplied ||
+        beforeWriteOk != _lastWriteOk ||
+        beforeUnresolvedLen != _unresolved.length ||
+        beforeUnresolvedFirst !=
+            (_unresolved.isEmpty ? '' : _unresolved.first) ||
+        beforeReady != _spectrumReady ||
+        beforeGranted != _spectrumGranted ||
+        beforeStatus != _spectrumStatus ||
+        beforeDetail != _spectrumDetail ||
+        beforeSource != _spectrumSource ||
+        beforeFrames != _spectrumFrames ||
+        beforeSignalFrames != _spectrumSignalFrames ||
+        beforeCap != _spectrumCaptureSize ||
+        beforeRate != _spectrumSampleRate ||
+        beforeHidden != _spectrumHiddenApi;
+    if (changed) notifyListeners();
   }
 
   /// Self-heals the render loop of the engine that is selected now.
@@ -1204,6 +1238,7 @@ class AmbientLightService extends ChangeNotifier {
   /// the smoothed value makes "the target is a step, the current value is a
   /// ramp" obvious in the log.
   void _logFrame(int now, AmbientColor color) {
+    if (!kDebugMode) return;
     if (now - _lastFrameLogAt < frameLogIntervalMs) return;
     _lastFrameLogAt = now;
     final hue = _settings.engine == AmbientLightSettings.engineLegacy

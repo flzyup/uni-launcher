@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
+import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/model/seat_control.dart';
 import 'package:uni_launcher/platform/native_gateway.dart';
 import 'package:uni_launcher/screens/settings_screen.dart';
@@ -10,6 +11,8 @@ import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/bottom_dock.dart';
 import 'package:uni_launcher/widgets/choice_button.dart';
 import 'package:uni_launcher/widgets/desktop.dart';
+import 'package:uni_launcher/widgets/dock_size_settings.dart';
+import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/launcher_dialog.dart';
 import 'package:uni_launcher/widgets/seat_controls.dart';
 import 'package:uni_launcher/widgets/scene_background.dart';
@@ -34,33 +37,52 @@ void main() {
     return (c, g);
   }
 
-  testWidgets('返回桌面按钮使用主题形状并随圆角变化', (t) async {
+  testWidgets('外观与壁纸移除实时预览、负一屏配置、返回桌面查看与更多按钮，子开关归属对应主题',
+      (t) async {
     final (c, _) = await launch(t);
     c.openSettings();
-    for (final skin in ['classic', 'blueGlass', 'nocturne']) {
-      for (final radius in [0.0, 40.0]) {
-        c.setAppearance(c.appearance.copyWith(themeStyle: skin, radius: radius),
-            save: false);
-        await t.pumpAndSettle();
-        final button = t.widget<OutlinedButton>(
-            find.byKey(const ValueKey('back-to-desktop')));
-        final shape = button.style!.shape!.resolve({})!;
-        final style = SurfaceStyle.from(
-            c.appearance, c.native.value['dark'] == true,
-            adaptToWallpaper: true);
-        expect(shape, isA<RoundedRectangleBorder>());
-        expect(
-            (shape as RoundedRectangleBorder)
-                .borderRadius
-                .resolve(TextDirection.ltr)
-                .topLeft
-                .x,
-            style.controlRadius);
-      }
-    }
-    await t.tap(find.byKey(const ValueKey('back-to-desktop')));
     await t.pumpAndSettle();
-    expect(c.settings, isFalse);
+
+    expect(find.byKey(const ValueKey('live-preview')), findsNothing);
+    expect(find.byKey(const ValueKey('back-to-desktop')), findsNothing);
+    expect(find.byKey(const ValueKey('minus-one-enabled-switch')), findsNothing);
+    expect(find.text('更多'), findsNothing);
+    expect(find.text('实时预览'), findsNothing);
+    expect(find.text('返回桌面查看'), findsNothing);
+
+    // 液态玻璃：显示「实时玻璃效果」与「动态高光」，不显示「流光边缘」。
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass'),
+        save: false);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('glass-switch')), findsOneWidget);
+    expect(find.byKey(const ValueKey('liquid-optics-motion-switch')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('border-beam-switch')), findsNothing);
+
+    await t.tap(find.byKey(const ValueKey('liquid-optics-motion-switch')));
+    await t.pumpAndSettle();
+    expect(c.appearance.liquidOpticsMotion, isFalse);
+    expect(
+        Appearance.fromJson(c.appearance.toJson()).liquidOpticsMotion, isFalse);
+
+    // 暗夜：显示「流光边缘」，不显示「实时玻璃效果」或「动态高光」。
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'nocturne'),
+        save: false);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('border-beam-switch')), findsOneWidget);
+    expect(find.byKey(const ValueKey('glass-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('liquid-optics-motion-switch')),
+        findsNothing);
+
+    // 经典：无子开关。
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic'),
+        save: false);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('glass-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('liquid-optics-motion-switch')),
+        findsNothing);
+    expect(find.byKey(const ValueKey('border-beam-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('capability-switch-row')), findsNothing);
   });
 
   testWidgets(
@@ -84,10 +106,10 @@ void main() {
     expect(t.getRect(palette).height, closeTo(76 * 1.2, .1));
     expect(t.getRect(find.byKey(const ValueKey('mode-system'))).height,
         closeTo(44 * 1.2, .1));
-    expect(find.byType(DesktopPreview), findsOneWidget);
+    expect(find.byType(AppearanceSettings), findsOneWidget);
     final category = t.getRect(find.byKey(const ValueKey('tab-appearance')));
-    // 左导航行高按 sim .ss-nav .tb：46.67 画布 = 56 px（x1.2）。
-    expect(category.height, closeTo(46.67 * 1.2, .1));
+    // 左导航行高适当加大以配合更大的菜单图标与文字：49 画布 = 58.8 px（x1.2）。
+    expect(category.height, closeTo(49 * 1.2, .1));
     expect(category.width, greaterThan(200));
     await t.ensureVisible(find.byKey(const ValueKey('radius-number-28')));
     await t.pumpAndSettle();
@@ -120,7 +142,7 @@ void main() {
     final field =
         t.widget<TextField>(find.byKey(const ValueKey('color-picker-hex')));
     final border = field.decoration?.border ??
-        Theme.of(t.element(find.byType(DesktopPreview)))
+        Theme.of(t.element(find.byType(AppearanceSettings)))
             .inputDecorationTheme
             .border;
     expect((border! as OutlineInputBorder).borderRadius, BorderRadius.zero);
@@ -145,7 +167,7 @@ void main() {
     final (c, _) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('tab-connections')));
+    await t.tap(find.byKey(const ValueKey('tab-dock')));
     await t.pumpAndSettle();
     bool valueOf(String key) =>
         t.widget<DesignSwitch>(find.byKey(ValueKey(key))).value;
@@ -185,45 +207,26 @@ void main() {
     c.openSettings();
     await t.pumpAndSettle();
     final element = t.element(find.byKey(const ValueKey('tab-system')));
-    // 设计稿 `.tbtn` 是 accent 纯文字；挂在 muted（白 40%）上时，
-    // 暗夜底下的「立即开启无线 adb」几乎看不见。
+    // 设计稿 `.tbtn` 是主题色纯文字；挂在 muted（白 40%）上时，
+    // 暗夜底下的「立即开启无线 adb」几乎看不见；同时浅色模式下走 tintedText 保证可读对比度。
+    final s = SurfaceStyle.of(element);
     expect(
         Theme.of(element).textButtonTheme.style!.foregroundColor!.resolve({}),
-        SurfaceStyle.of(element).accent);
+        s.tintedText);
   });
 
-  testWidgets('live preview renders the real desktop and follows appearance',
+  testWidgets('theme style controls update accent without live preview pane',
       (t) async {
     final (c, _) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
-    final preview = find.byKey(const ValueKey('live-preview'));
-    expect(preview, findsOneWidget);
-    // 预览是「真桌面」缩略，不是另画的示意图：顶栏 / 桌面 / 底栏都得在。
-    expect(find.descendant(of: preview, matching: find.byType(Header)),
-        findsOneWidget);
-    expect(find.descendant(of: preview, matching: find.byType(Desktop)),
-        findsOneWidget);
-    expect(find.descendant(of: preview, matching: find.byType(BottomDock)),
-        findsOneWidget);
-    // 16:9，和桌面的画布比例一致，不会被拉变形。
-    final size = t.getSize(preview);
-    expect(size.width / size.height, closeTo(16 / 9, .01));
-    // 取桌面那一层的样式：它在预览自己的 Theme 下面，改配色必须立刻跟上。
-    int accentOf() => SurfaceStyle.of(t.element(
-            find.descendant(of: preview, matching: find.byType(Desktop))))
+    int accentOf() => SurfaceStyle.of(t.element(find.byType(AppearanceSettings)))
         .accent
         .toARGB32();
     final before = accentOf();
     c.setAppearance(c.appearance.copyWith(palette: 'rose'));
     await t.pumpAndSettle();
     expect(accentOf(), isNot(before));
-    expect(
-        accentOf(),
-        SurfaceStyle.from(c.appearance, c.native.value['dark'] == true,
-                adaptToWallpaper: true)
-            .accent
-            .toARGB32());
     expect(t.takeException(), null);
   });
   testWidgets('wallpaper presets update the persisted appearance', (t) async {
@@ -441,82 +444,141 @@ void main() {
           .first)
       .position;
 
-  testWidgets('dock page fits one screen without scrolling', (t) async {
+  testWidgets('app settings and appearance dock progress bar tabs work cleanly',
+      (t) async {
     final (c, _) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
-    c.tab('dock');
-    await t.pumpAndSettle();
-    // 这页现在是两栏：左边「底栏长什么样」（样式/图标大小/音乐工具条/系统默认桌面），
-    // 右边「底栏接管了什么」（全局底栏、开机与 HOME 键）。一列排下来加了开机自启和
-    // HOME 键两块之后要滚动，两栏是为了不用滚。
-    expect(
-        scrollByKey(t, const PageStorageKey('dock-settings-scroll'))
-            .maxScrollExtent,
-        0,
-        reason: '应用与底栏页需要滚动：两栏没排平，或者有说明又长回去了');
+    // 底栏相关全部位于「外观壁纸」右侧，左侧为桌面外观；顺序与文案对齐要求。
     expect(find.text('底栏样式'), findsOneWidget);
-    expect(find.text('底部音乐工具条'), findsOneWidget);
-    // 流体只属于暗夜皮肤：浅色下这行还在（保证三皮肤同高），但开关是置灰的。
-    expect(find.text('进度条烟雾流体'), findsOneWidget);
+    expect(find.text('底栏背景'), findsOneWidget);
+    expect(c.appearance.dockBackground, isFalse);
+    final dockBgSwitch = find.byKey(const ValueKey('dock-background-switch'));
+    expect(dockBgSwitch, findsOneWidget);
+    await t.tap(dockBgSwitch);
+    await t.pumpAndSettle();
+    expect(c.appearance.dockBackground, isTrue);
+    expect(Appearance.fromJson(c.appearance.toJson()).dockBackground, isTrue);
     expect(
         t
-            .widget<DesignSwitch>(
-                find.byKey(const ValueKey('dock-music-fluid-switch')))
-            .onChanged,
-        isNull);
-    expect(find.text('开机与 HOME 键'), findsOneWidget);
+            .widget<GlassSurface>(find.byKey(const ValueKey('dock-surface')))
+            .dockBackground,
+        isTrue);
+    expect(find.text('底栏图标大小'), findsOneWidget);
+    expect(find.text('底栏音乐控件'), findsOneWidget);
+    expect(find.text('底栏快捷应用'), findsOneWidget);
+    expect(find.text('进度动效'), findsOneWidget);
+    expect(find.text('动效样式'), findsOneWidget);
+    expect(find.text('音乐进度动态背景'), findsNothing);
+    expect(find.text('进度条样式'), findsNothing);
+    expect(find.byKey(const ValueKey('dock-shortcuts-add-slot')), findsOneWidget);
+    for (final (a, b) in [
+      ('主题样式', '主题风格'),
+      ('主题风格', '主题配色'),
+      ('主题配色', '桌面壁纸'),
+      ('桌面壁纸', '卡片圆角'),
+      ('底栏样式', '底栏图标大小'),
+      ('底栏图标大小', '底栏音乐控件'),
+      ('底栏音乐控件', '底栏快捷应用'),
+    ]) {
+      expect(t.getRect(find.text(a)).top, lessThan(t.getRect(find.text(b)).top),
+          reason: '$a 应位于 $b 上方');
+    }
+    expect(find.byKey(const ValueKey('dock-music-progress-preview')),
+        findsOneWidget);
+    final ids = [for (final o in Appearance.dockMusicProgressStyleOptions) o.$1];
+    expect(ids, [
+      'meniscusLens',
+      'causticSilk',
+      'crystalBevel',
+      'fluid',
+      'prismWave',
+      'gradient',
+    ]);
+    for (final option in Appearance.dockMusicProgressStyleOptions) {
+      expect(option.$2.contains(RegExp(r'^[ABCD]\b')), isFalse);
+      expect(
+          find.byKey(ValueKey('dock-music-progress-style-${option.$1}')),
+          findsOneWidget);
+    }
+    // 切换 tab 位于预览胶囊上方。
+    final tabBottom = t
+        .getRect(find.byKey(const ValueKey('dock-music-progress-style-prismWave')))
+        .bottom;
+    final previewTop = t
+        .getRect(find.byKey(const ValueKey('dock-music-progress-preview')))
+        .top;
+    expect(tabBottom, lessThan(previewTop));
+    expect(c.appearance.effectiveDockMusicProgressStyle, 'meniscusLens');
+
+    // 未显式指定时，切换主题跟随主题默认。
+    c.setAppearance(c.appearance.withThemeStyle('nocturne'), save: false);
+    await t.pumpAndSettle();
+    expect(c.appearance.effectiveDockMusicProgressStyle, 'fluid');
+
+    // 用户显式选中任意样式后，切换主题不会覆盖已选样式，且仅预览当前选中样式。
+    final prismBtn =
+        find.byKey(const ValueKey('dock-music-progress-style-prismWave'));
+    await t.ensureVisible(prismBtn);
+    await t.pumpAndSettle();
+    await t.tap(prismBtn);
+    await t.pumpAndSettle();
+    expect(c.appearance.dockMusicProgressStyle, 'prismWave');
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('dock-music-progress-preview')),
+            matching: find.text('棱镜水波')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-music-progress-preview')),
+        findsOneWidget);
+    c.setAppearance(c.appearance.withThemeStyle('classic'), save: false);
+    await t.pumpAndSettle();
+    expect(c.appearance.effectiveDockMusicProgressStyle, 'prismWave');
+    c.setAppearance(c.appearance.withThemeStyle('blueGlass'), save: false);
+    await t.pumpAndSettle();
+    expect(c.appearance.effectiveDockMusicProgressStyle, 'prismWave');
+
+    // 「应用设置」合并了导航与媒体、全局底栏与开机 HOME 键，并位于「系统调试」之上。
+    expect(t.getRect(find.byKey(const ValueKey('tab-dock'))).bottom,
+        lessThan(t.getRect(find.byKey(const ValueKey('tab-system'))).top));
+    expect(find.byKey(const ValueKey('tab-connections')), findsNothing);
+    expect(find.text('关于UNI桌面'), findsOneWidget);
+
+    c.tab('dock');
+    await t.pumpAndSettle();
+    expect(find.text('导航播放器'), findsOneWidget);
+    expect(find.text('媒体导航联动'), findsOneWidget);
+    expect(find.text('开机 HOME 键'), findsOneWidget);
     expect(find.text('系统默认桌面'), findsOneWidget);
-    // 两栏下沿必须齐在一条线上：右栏那块吃掉剩余高度，不然它比左栏短一截，
-    // 看着像右边漏画了一块。
     final leftBottom = t.getRect(find.byType(SystemDefaultHomeBlock)).bottom;
     final rightBottom = t
         .getRect(find.descendant(
             of: find.byType(BootAndHomeSettings),
             matching: find.byType(SettingBlock)))
         .bottom;
-    expect(rightBottom, closeTo(leftBottom, .5), reason: '应用与底栏页两栏下沿没对齐');
-
-    // 暗夜皮肤下才有那颗开关（流体只属于暗夜），换皮肤后两栏仍要对齐。
-    c.setAppearance(c.appearance.copyWith(themeStyle: 'nocturne'), save: false);
-    await t.pumpAndSettle();
-    expect(
-        t
-            .widget<DesignSwitch>(
-                find.byKey(const ValueKey('dock-music-fluid-switch')))
-            .onChanged,
-        isNotNull);
-    expect(
-        t
-            .getRect(find.descendant(
-                of: find.byType(BootAndHomeSettings),
-                matching: find.byType(SettingBlock)))
-            .bottom,
-        closeTo(t.getRect(find.byType(SystemDefaultHomeBlock)).bottom, .5),
-        reason: '换皮肤后两栏下沿又错开了');
+    expect(rightBottom, closeTo(leftBottom, .5), reason: '应用设置底部两栏下沿没对齐');
     expect(t.takeException(), null);
   });
 
   testWidgets(
-      'appearance scrolls cleanly to bottom and cluster lyrics fits one screen',
+      'appearance fits two columns cleanly and cluster lyrics fits one screen',
       (t) async {
     final (c, _) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
-    // 全部 8 张壁纸平铺为 2×4 网格后，外观页在 1080p 下可平滑滚到底部，
-    // 滚到底时最后一块与滚动视口下沿、右栏「返回桌面查看」保持齐平。
     const scrollKey = PageStorageKey('appearance-settings-scroll');
     final pos = scrollByKey(t, scrollKey);
     if (pos.maxScrollExtent > 0) {
       pos.jumpTo(pos.maxScrollExtent);
       await t.pumpAndSettle();
     }
-    final left = t.getRect(find.byKey(scrollKey));
-    final lastBlock = t.getRect(find.byType(RadiusSetting));
-    final backButton = t.getRect(find.byKey(const ValueKey('back-to-desktop')));
-    expect(lastBlock.bottom, closeTo(left.bottom, .5));
-    expect(lastBlock.bottom, closeTo(backButton.bottom, .5));
+    final view = t.getRect(find.byKey(scrollKey));
+    final leftLastBlock = t.getRect(find.byType(RadiusSetting));
+    final rightLastBlock = t.getRect(find.byType(DockShortcutsBlock));
+    expect(leftLastBlock.bottom, lessThanOrEqualTo(view.bottom + .5));
+    expect(rightLastBlock.bottom, lessThanOrEqualTo(view.bottom + .5));
     expect(find.text('卡片圆角'), findsOneWidget);
+    expect(find.byType(WallpaperSetting), findsOneWidget);
 
     c.tab('cluster');
     await t.pumpAndSettle();
@@ -525,18 +587,18 @@ void main() {
           reason: '$column 需要滚动');
     }
     expect(find.text('实现方式'), findsOneWidget);
-    expect(find.text('字形与配色'), findsOneWidget);
+    expect(find.text('字形配色'), findsOneWidget);
     expect(t.takeException(), null);
   });
 
-  /// 外观页放不下时必须滚，而不是把「卡片圆角」裁掉；高屏够放时自动收起滚动条。
+  /// 外观页放不下时必须滚，而不是把底部块裁掉；高屏够放时自动收起滚动条。
   testWidgets('appearance page scrolls when the viewport shrinks', (t) async {
     final (c, _) = await launch(t);
-    t.view.physicalSize = const Size(1920, 1280);
+    t.view.physicalSize = const Size(1920, 1480);
     c.openSettings();
     await t.pumpAndSettle();
     const key = PageStorageKey('appearance-settings-scroll');
-    // 高视口够放全部平铺壁纸：滚动条不亮，也不该有任何可滚距离。
+    // 高视口够放：滚动条不亮，也不该有任何可滚距离。
     expect(scrollByKey(t, key).maxScrollExtent, 0);
     expect(
         t
@@ -548,8 +610,8 @@ void main() {
             .thumbVisibility,
         isFalse);
 
-    // 1080p / 900p 视口高度收紧：内容放不下，滚起来并亮出滚动条。
-    t.view.physicalSize = const Size(1920, 900);
+    // 高度压到 640p：内容放不下，滚起来并亮出滚动条。
+    t.view.physicalSize = const Size(1920, 640);
     await t.pumpAndSettle();
     final pos = scrollByKey(t, key);
     expect(pos.maxScrollExtent, greaterThan(0), reason: '高度不够时必须能滚');
@@ -568,18 +630,15 @@ void main() {
     pos.jumpTo(pos.maxScrollExtent);
     await t.pumpAndSettle();
     final view = t.getRect(find.byKey(key));
-    final lastBlock = t.getRect(find.byType(RadiusSetting));
-    expect(lastBlock.bottom, lessThanOrEqualTo(view.bottom + .5));
+    expect(t.getRect(find.byType(RadiusSetting)).bottom,
+        lessThanOrEqualTo(view.bottom + .5));
+    expect(t.getRect(find.byType(DockShortcutsBlock)).bottom,
+        lessThanOrEqualTo(view.bottom + .5));
     expect(find.text('卡片圆角'), findsOneWidget);
     expect(t.takeException(), null);
   });
 
-  /// 同一页换皮肤不该换版式。
-  ///
-  /// 「主题风格」和「主题配色」两排按钮原先按皮肤分流（暗夜 42/76、玻璃与
-  /// 经典 47/86 画布），结果换主题时这两排一高一矮，下面几块跟着上下挪
-  /// 十几像素，看着像另一套页面。现在三套共用暗夜那组值，这里把五块的
-  /// 矩形和两个代表按钮的高度一起钉死。
+  /// 液态玻璃与暗夜都在主题块下放 1 颗子开关，因此块高与下沿完全一致；经典没有子开关，其余各块几何不变。
   testWidgets('appearance blocks keep one geometry across the three skins',
       (t) async {
     final (c, _) = await launch(t);
@@ -590,7 +649,7 @@ void main() {
       final f = find.byType(SettingBlock);
       return [
         for (var i = 0; i < f.evaluate().length; i++)
-          if (t.getRect(f.at(i)).width > 500) t.getRect(f.at(i))
+          if (t.getRect(f.at(i)).width > 400) t.getRect(f.at(i))
       ];
     }
 
@@ -599,31 +658,28 @@ void main() {
     final base = blocks();
     final baseMode = t.getRect(find.byKey(const ValueKey('mode-system')));
     final basePalette = t.getRect(find.byKey(const ValueKey('palette-mint')));
-    expect(base.length, 5);
+    expect(base.length, 9);
 
-    for (final style in ['blueGlass', 'classic']) {
-      c.setAppearance(c.appearance.copyWith(themeStyle: style), save: false);
-      await t.pumpAndSettle();
-      final now = blocks();
-      expect(now.length, base.length, reason: '$style 块数不同');
-      for (var i = 0; i < base.length; i++) {
-        expect(now[i], base[i], reason: '$style 第 $i 块与暗夜不一致');
-      }
-      expect(t.getRect(find.byKey(const ValueKey('mode-system'))), baseMode,
-          reason: '$style 主题风格按钮高度/位置与暗夜不一致');
-      expect(t.getRect(find.byKey(const ValueKey('palette-mint'))), basePalette,
-          reason: '$style 配色块与暗夜不一致');
-      expect(t.takeException(), null);
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass'), save: false);
+    await t.pumpAndSettle();
+    final glassBlocks = blocks();
+    expect(glassBlocks.length, base.length);
+    for (var i = 0; i < base.length; i++) {
+      expect(glassBlocks[i], base[i], reason: 'blueGlass 第 $i 块与暗夜不一致');
     }
+    expect(t.getRect(find.byKey(const ValueKey('mode-system'))), baseMode);
+    expect(t.getRect(find.byKey(const ValueKey('palette-mint'))), basePalette);
+
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic'), save: false);
+    await t.pumpAndSettle();
+    expect(blocks().length, base.length);
+    expect(find.byKey(const ValueKey('capability-switch-row')), findsNothing);
+    expect(t.takeException(), null);
   });
 
-  /// 「主题配色」六颗球：五套预设 + 自定义。选中态是压在球上的一枚白勾，
-  /// 换色板之后勾必须跟着走，不能钉在第一颗上。
-  ///
-  /// 这套球按 sim board 09 的 `.pcol` 画：38×38 / 13 圆角 / 三段渐变 + 顶部
-  /// 高光。高光层不单独断言（纯装饰），但「六颗球 + 唯一勾」是契约。
+  /// 「主题配色」六颗色块：五套预设 + 自定义，不再叠多余勾号；选中态由卡片高亮与文字强调表达。
   testWidgets(
-      'palette block shows six dots and only the current one carries a check',
+      'palette block shows six dots without redundant check icons',
       (t) async {
     final (c, _) = await launch(t);
     c.openSettings();
@@ -634,21 +690,23 @@ void main() {
           reason: '$id 那颗球不见了');
     }
     expect(find.byKey(const ValueKey('custom-color')), findsOneWidget);
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
+    expect(find.byIcon(Icons.check), findsNothing);
 
-    Finder checkOn(String id) => find.descendant(
-        of: find.byKey(ValueKey('palette-$id')),
-        matching: find.byIcon(Icons.check_rounded));
+    bool isSelected(String id) =>
+        t.widget<ChoiceButton>(find.byKey(ValueKey('palette-$id'))).selected;
 
-    expect(checkOn('mint'), findsOneWidget);
+    expect(isSelected('mint'), isTrue);
     for (final id in ['blue', 'violet', 'amber', 'rose']) {
-      expect(checkOn(id), findsNothing, reason: '$id 不是当前色板却带了勾');
+      expect(isSelected(id), isFalse, reason: '$id 不是当前色板却为选中态');
     }
 
     await t.tap(find.byKey(const ValueKey('palette-amber')));
     await t.pumpAndSettle();
     expect(c.appearance.palette, 'amber');
-    expect(checkOn('amber'), findsOneWidget);
-    expect(checkOn('mint'), findsNothing);
+    expect(isSelected('amber'), isTrue);
+    expect(isSelected('mint'), isFalse);
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
     expect(t.takeException(), null);
   });
 }

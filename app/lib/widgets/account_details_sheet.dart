@@ -3,6 +3,8 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
+import 'setting_block.dart';
 
 /// 账号详情弹层（稿子 `#f25`）。
 ///
@@ -19,9 +21,13 @@ Future<void> showAccountDetails(
       padding: EdgeInsets.symmetric(
           horizontal: Design.px(43), vertical: Design.px(38)),
       glowType: 'member',
-      builder: (_) => ValueListenableBuilder<Map<String, dynamic>>(
+      builder: (_) => NativeSliceBuilder(
           valueListenable: controller.native,
-          builder: (context, native, __) {
+          select: (native) {
+            final sys = native['systemStatus'];
+            return [native['demo'], sys is Map ? sys['account'] : null];
+          },
+          builder: (context, native) {
             final system = _mapOf(native['systemStatus']);
             return AccountDetailsContent(
                 key: const ValueKey('account-profile-detail'),
@@ -289,16 +295,9 @@ class AccountInfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return Container(
+    final content = Container(
         height: height,
         alignment: Alignment.center,
-        decoration: divider
-            ? BoxDecoration(
-                border: Border(
-                    bottom: BorderSide(
-                        color: s.text.withValues(alpha: .055),
-                        width: Design.px(1.4) * .9)))
-            : null,
         child: Row(children: [
           Text(label,
               style: TextStyle(fontSize: Design.px(16), color: s.muted)),
@@ -312,6 +311,11 @@ class AccountInfoRow extends StatelessWidget {
                       fontSize: Design.px(18),
                       color: s.text.withValues(alpha: .92))))
         ]));
+    if (!divider) return content;
+    return Stack(
+      alignment: Alignment.bottomCenter,
+      children: [content, const SettingsDivider()],
+    );
   }
 }
 

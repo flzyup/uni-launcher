@@ -3,12 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/model/appearance.dart';
+import 'package:uni_launcher/screens/settings_screen.dart';
 import 'package:uni_launcher/theme/contrast.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
 import 'package:uni_launcher/widgets/choice_button.dart';
 import 'package:uni_launcher/widgets/climate_panel.dart';
+import 'package:uni_launcher/widgets/dock_nav_icons.dart';
+import 'package:uni_launcher/widgets/file_transfer_popup.dart';
 import 'package:uni_launcher/widgets/glass_surface.dart';
+import 'package:uni_launcher/widgets/launcher_dialog.dart';
 import 'package:uni_launcher/widgets/liquid_material.dart';
 import 'package:uni_launcher/widgets/liquid_press.dart';
 import 'package:uni_launcher/widgets/seat_controls.dart';
@@ -248,15 +252,17 @@ void main() {
     await t.pumpAndSettle();
 
     final sheet = t.getRect(find.byKey(const ValueKey('apps-page-material')));
-    final backBtn = t.getRect(find.ancestor(
-        of: find.byIcon(Icons.arrow_back_ios_new),
-        matching: find.byType(DesignCircleButton)));
-    final sysToggle = t.getRect(find.byKey(const ValueKey('apps-show-system')));
+    final closeBtn = t.getRect(find.byKey(const ValueKey('apps-close')));
+    final pills = t.getRect(find.byKey(const ValueKey('apps-disabled')));
+    final title = t.getRect(find.text('全部应用'));
 
-    expect(backBtn.left - sheet.left, greaterThanOrEqualTo(24));
-    expect(backBtn.top - sheet.top, greaterThanOrEqualTo(18));
-    expect(sheet.right - sysToggle.right, greaterThanOrEqualTo(24));
-    expect(sysToggle.top - sheet.top, greaterThanOrEqualTo(18));
+    expect(find.byKey(const ValueKey('apps-show-system')), findsNothing);
+    expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing,
+        reason: '全部应用属弹窗式全屏层，使用右上角 X 关闭而非左上角返回键');
+    expect(title.left - sheet.left, greaterThanOrEqualTo(24));
+    expect(title.top - sheet.top, greaterThanOrEqualTo(18));
+    expect(closeBtn.left, greaterThan(pills.right));
+    expect(closeBtn.center.dy, closeTo(title.center.dy, 4));
     expect(t.takeException(), null);
   });
 
@@ -281,19 +287,6 @@ void main() {
 
     final blockRect = t.getRect(find.byType(SettingBlock).first);
     final navRect = t.getRect(find.byKey(const ValueKey('tab-appearance')));
-    // 右栏最后一个开关位按皮肤换能力：暗夜是「流光边缘」，其余是「实时玻璃
-    // 效果」。两者占同一个格子、同一个右边界，所以换皮时这里不该有位移。
-    // 换皮那一帧状态和已建好的树可能不同步，按「谁在树上取谁」来量。
-    Rect capSwitchRect() {
-      const nocturne = ValueKey('border-beam-switch');
-      const glass = ValueKey('glass-switch');
-      final finder = find.byKey(nocturne).evaluate().isNotEmpty
-          ? find.byKey(nocturne)
-          : find.byKey(glass);
-      return t.getRect(finder);
-    }
-    final switchRect = capSwitchRect();
-
     for (final skin in ['nocturne', 'classic', 'blueGlass', 'nocturne']) {
       await t.tap(find.byKey(ValueKey('theme-style-$skin')));
       for (int i = 0; i < 12; i++) {
@@ -307,12 +300,18 @@ void main() {
         expect(t.getRect(find.byKey(const ValueKey('tab-appearance'))).left,
             closeTo(navRect.left, .1),
             reason: '$skin frame $i nav left shifted');
-        expect(
-            capSwitchRect().right,
-            closeTo(switchRect.right, .1),
-            reason: '$skin frame $i switch right shifted');
       }
       await t.pumpAndSettle();
+      if (skin == 'nocturne') {
+        expect(find.byKey(const ValueKey('border-beam-switch')), findsOneWidget);
+        expect(find.byKey(const ValueKey('glass-switch')), findsNothing);
+      } else if (skin == 'blueGlass') {
+        expect(find.byKey(const ValueKey('glass-switch')), findsOneWidget);
+        expect(find.byKey(const ValueKey('border-beam-switch')), findsNothing);
+      } else {
+        expect(find.byKey(const ValueKey('glass-switch')), findsNothing);
+        expect(find.byKey(const ValueKey('border-beam-switch')), findsNothing);
+      }
     }
     expect(t.takeException(), null);
   });
@@ -396,9 +395,11 @@ void main() {
     expect(find.byKey(const ValueKey('wallpaper-tab-all')), findsOneWidget);
     expect(find.byKey(const ValueKey('wallpaper-import')), findsOneWidget);
 
-    // Nocturne light sheet popup stays translucent glass instead of ~95% solid white.
-    expect(Nocturne.veilLight.a, lessThan(.80));
-    expect(Nocturne.veilDeep.a, lessThan(.75));
+    // Nocturne light sheet/page popups use high-opacity cool frosted surface
+    // (no blur on Nocturne) so underlying map labels and lyrics cannot bleed through.
+    expect(Nocturne.veilLight.a, greaterThanOrEqualTo(.94));
+    expect(Nocturne.veilDeep.a, greaterThanOrEqualTo(.92));
+    expect(Nocturne.pageLight.a, greaterThanOrEqualTo(.94));
   });
 
   testWidgets(
@@ -466,6 +467,286 @@ void main() {
         await t.pumpAndSettle();
       }
     }
+    expect(t.takeException(), null);
+  });
+
+  testWidgets(
+      'nocturne buttons unify radius & crisp tint while light links keep >= 4.5 contrast in all 3 skins',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final g = FakeGateway(), c = LauncherController(g);
+    await c.initialize();
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await g.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    for (final skin in ['classic', 'blueGlass', 'nocturne']) {
+      for (final dark in [false, true]) {
+        final mode = dark ? 'dark' : 'light';
+        c.setAppearance(Appearance(themeStyle: skin, mode: mode, radius: 24),
+            save: false);
+        await t.pumpWidget(LauncherApp(controller: c));
+        await t.pumpAndSettle();
+        c.openSettings();
+        await t.pumpAndSettle();
+
+        final s = SurfaceStyle.of(
+            t.element(find.byType(AppearanceSettings)));
+        for (final label in ['日夜联动', '壁纸库']) {
+          final txt = t.widget<Text>(find.text(label));
+          expect(txt.style?.color, s.tintedText,
+              reason: '$skin/$mode $label accent ink');
+          expect(contrastRatio(txt.style!.color!, s.contrastBase),
+              greaterThanOrEqualTo(4.5),
+              reason: '$skin/$mode $label contrast');
+        }
+
+        if (skin == 'nocturne') {
+          final styleDecor = t
+              .widget<DecoratedBox>(find
+                  .descendant(
+                      of: find.byKey(const ValueKey('theme-style-nocturne')),
+                      matching: find.byType(DecoratedBox))
+                  .first)
+              .decoration as BoxDecoration;
+          final modeDecor = t
+              .widget<DecoratedBox>(find
+                  .descendant(
+                      of: find.byKey(ValueKey('mode-$mode')),
+                      matching: find.byType(DecoratedBox))
+                  .first)
+              .decoration as BoxDecoration;
+          final paletteDecor = t
+              .widget<DecoratedBox>(find
+                  .descendant(
+                      of: find.byKey(const ValueKey('palette-mint')),
+                      matching: find.byType(DecoratedBox))
+                  .first)
+              .decoration as BoxDecoration;
+
+          expect(styleDecor.borderRadius, BorderRadius.circular(s.controlRadius),
+              reason: 'nocturne/$mode 主题样式 corner radius matches controlRadius');
+          expect(modeDecor.borderRadius, BorderRadius.circular(s.controlRadius),
+              reason: 'nocturne/$mode 主题风格 corner radius matches controlRadius');
+          expect(
+              paletteDecor.borderRadius, BorderRadius.circular(s.controlRadius),
+              reason: 'nocturne/$mode 主题配色 corner radius matches controlRadius');
+          // 主题样式已与主题风格统一走 ChoiceKind.filled，两者选中态装饰完全一致；
+          // 仅主题配色色卡保持 tinted（无外发光）。
+          expect(styleDecor.gradient, modeDecor.gradient,
+              reason: 'nocturne/$mode 主题样式 matches 主题风格 ChoiceKind.filled');
+          expect(paletteDecor.boxShadow, isNull,
+              reason: 'nocturne/$mode palette choice must not cast blurry glow');
+        }
+      }
+    }
+    expect(t.takeException(), null);
+  });
+
+  testWidgets(
+      'back buttons, close X actions, and all-apps enabled tab follow active theme',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final g = FakeGateway(), c = LauncherController(g);
+    await c.initialize();
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await g.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    for (final skin in Appearance.themeStyles) {
+      c.setAppearance(Appearance(themeStyle: skin, mode: 'dark', glass: true),
+          save: false);
+      c.openSettings();
+      await t.pumpWidget(LauncherApp(controller: c));
+      await t.pumpAndSettle();
+
+      final backBtn = t.widget<DesignCircleButton>(
+          find.byKey(const ValueKey('settings-back')));
+      final backStyle = SurfaceStyle.of(
+          t.element(find.byKey(const ValueKey('settings-back'))));
+      expect(backBtn.borderRadius, BorderRadius.circular(backStyle.controlRadius),
+          reason: '$skin settings back button uses themed controlRadius');
+
+      c.home();
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('all-apps')));
+      await t.pumpAndSettle();
+
+      expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing);
+      final appsClose = t.widget<IconAction>(find.byKey(const ValueKey('apps-close')));
+      expect(appsClose.icon, Icons.close);
+      expect(appsClose.soft, isTrue);
+      final appsStyle =
+          SurfaceStyle.of(t.element(find.byKey(const ValueKey('apps-enabled'))));
+
+      final enabledBox = t.widget<AnimatedContainer>(find.descendant(
+          of: find.byKey(const ValueKey('apps-enabled')),
+          matching: find.byType(AnimatedContainer)));
+      final enabledDecor = enabledBox.decoration! as BoxDecoration;
+      if (appsStyle.liquidGlass) {
+        expect(enabledDecor.border, isNotNull,
+            reason: 'liquidGlass enabled tab keeps themed accent border');
+      } else if (appsStyle.nocturne) {
+        expect(enabledDecor.gradient, isNotNull,
+            reason: 'nocturne enabled tab uses accent gradient fill');
+      } else {
+        expect(enabledDecor.color, appsStyle.accent,
+            reason: 'classic enabled tab uses accent fill');
+      }
+      // Second tap on dock all-apps toggles All Apps off without stacking.
+      await t.tap(find.byKey(const ValueKey('all-apps')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('apps-panel')), findsNothing);
+    }
+
+    // Fallback recents toggles on/off without stacking and closes via top-right X.
+    g.state['globalDock'] = {
+      ...(g.state['globalDock'] as Map),
+      'recentsReady': true,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    c.onOpenRecentsRequested?.call();
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('recents-page-material')), findsOneWidget);
+    c.onOpenRecentsRequested?.call();
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('recents-page-material')), findsNothing);
+
+    c.onOpenRecentsRequested?.call();
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('recents-page-material')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('recent-tasks-close')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('recents-page-material')), findsNothing);
+
+    // Opening All Apps while fallback recents is open replaces recents cleanly.
+    c.onOpenRecentsRequested?.call();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('all-apps')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('recents-page-material')), findsNothing);
+    expect(find.byKey(const ValueKey('apps-panel')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('apps-close')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('apps-panel')), findsNothing);
+
+    // Close buttons across music player, vehicle, file transfer, climate, and compact sheets
+    // all share IconAction(icon: Icons.close, soft: true).
+    c.setAppearance(
+        const Appearance(themeStyle: 'blueGlass', mode: 'dark', glass: true),
+        save: false);
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const ValueKey('music-info')));
+    await t.pumpAndSettle();
+    final musicClose =
+        t.widget<IconAction>(find.byKey(const ValueKey('card-focus-close')));
+    expect(musicClose.icon, Icons.close);
+    expect(musicClose.soft, isTrue);
+    await t.tap(find.byKey(const ValueKey('card-focus-close')));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const ValueKey('uni-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
+    await t.pumpAndSettle();
+    final vehicleClose = t.widget<IconAction>(find.ancestor(
+        of: find.byTooltip('关闭车辆信息'), matching: find.byType(IconAction)));
+    expect(vehicleClose.icon, Icons.close);
+    expect(vehicleClose.soft, isTrue);
+    await t.tap(find.byTooltip('关闭车辆信息'));
+    await t.pumpAndSettle();
+
+    final s = SurfaceStyle.from(c.appearance, true);
+    await t.pumpWidget(host(
+        s,
+        Builder(
+            builder: (context) => Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextButton(
+                      onPressed: () => showClimatePanel(context, c),
+                      child: const Text('open-climate')),
+                  TextButton(
+                      onPressed: () => showFileTransferPopup(context, c),
+                      child: const Text('open-transfer')),
+                  TextButton(
+                      onPressed: () => showLauncherSheet<void>(
+                            context,
+                            title: '测试',
+                            closeLabel: '关闭测试弹窗',
+                            width: 480,
+                            compact: true,
+                            builder: (_) => const SizedBox(height: 80),
+                          ),
+                      child: const Text('open-compact')),
+                ]))));
+    await t.pumpAndSettle();
+
+    for (final (trigger, tip) in [
+      ('open-climate', '关闭空调'),
+      ('open-transfer', '关闭传文件'),
+      ('open-compact', '关闭测试弹窗'),
+    ]) {
+      await t.tap(find.text(trigger));
+      await t.pumpAndSettle();
+      final closeAction = t.widget<IconAction>(
+          find.ancestor(of: find.byTooltip(tip), matching: find.byType(IconAction)));
+      expect(closeAction.icon, Icons.close, reason: '$trigger close icon');
+      expect(closeAction.soft, isTrue, reason: '$trigger close soft theme surface');
+      await t.tap(find.byTooltip(tip));
+      await t.pumpAndSettle();
+    }
+    expect(t.takeException(), null);
+  });
+
+  testWidgets(
+      'dock bare nav adapts to wallpaper across all 3 skins and nocturne light retains porcelain contrast',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final g = FakeGateway(), c = LauncherController(g);
+    await c.initialize();
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await g.dispose();
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+
+    for (final skin in Appearance.themeStyles) {
+      c.setAppearance(
+          Appearance(
+              themeStyle: skin,
+              mode: 'light',
+              wallpaper: 'live_starrails',
+              dockBackground: false),
+          save: false);
+      await t.pumpWidget(LauncherApp(controller: c));
+      await t.pumpAndSettle();
+
+      final appsIcon = t.widget<NavAppsDotsIcon>(find.byType(NavAppsDotsIcon));
+      expect(contrastRatio(appsIcon.color, Colors.black), greaterThanOrEqualTo(4.5),
+          reason: '$skin light dock nav must flip to light ink on dark wallpaper');
+
+      final backIcon = t.widget<NavChevronIcon>(find.byType(NavChevronIcon));
+      expect(contrastRatio(backIcon.color, Colors.black), greaterThanOrEqualTo(4.5),
+          reason: '$skin light dock back icon must be readable on dark wallpaper');
+    }
+
+    expect(Nocturne.surfaceOnGlass.a, greaterThanOrEqualTo(.85));
+    expect(Nocturne.softOnGlass.a, greaterThanOrEqualTo(.70));
     expect(t.takeException(), null);
   });
 }

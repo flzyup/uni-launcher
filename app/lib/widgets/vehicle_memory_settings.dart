@@ -8,6 +8,7 @@ import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
 import 'liquid_material.dart';
 import 'liquid_press.dart';
+import 'native_slice_builder.dart';
 import 'setting_block.dart';
 import 'choice_button.dart';
 import 'automation_settings.dart';
@@ -76,10 +77,49 @@ class VehicleMemorySettings extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<Map<String, dynamic>>(
+  Widget build(BuildContext context) => NativeSliceBuilder(
           valueListenable: controller.native,
-          builder: (context, native, _) {
+          select: (native) {
+            final veh = native['vehicle'];
+            final vehMap = veh is Map ? veh : null;
+            final mem = native['vehicleMemory'];
+            final memMap = mem is Map ? mem : null;
+            final settings = vehMap?['settings'];
+            final setMap = settings is Map ? settings : null;
+            final drive = setMap?['driveMode'];
+            final driveMap = drive is Map ? drive : null;
+            final stop = setMap?['startStop'];
+            final stopMap = stop is Map ? stop : null;
+            final outcomes = vehMap?['memory'];
+            final outMap = outcomes is Map ? outcomes : null;
+            final prefs = native['integrationPreferences'];
+            final prefMap = prefs is Map ? prefs : null;
+            final boot = native['bootLaunch'];
+            final bootMap = boot is Map ? boot : null;
+            return [
+              native['demo'],
+              memMap?['driveModeEnabled'],
+              memMap?['driveMode'],
+              memMap?['startStopEnabled'],
+              memMap?['startStop'],
+              memMap?['driveModes'],
+              prefMap?['autoPlayOnBoot'],
+              vehMap?['connected'],
+              driveMap?['readable'],
+              driveMap?['current'],
+              driveMap?['supported'],
+              stopMap?['readable'],
+              stopMap?['current'],
+              outMap?['driveMode'],
+              outMap?['startStop'],
+              bootMap?['enabled'],
+              bootMap?['plans'],
+              bootMap?['status'],
+              native['apps'],
+              native['appNames'],
+            ];
+          },
+          builder: (context, native) {
             final c = controller, s = SurfaceStyle.of(context);
             Map<String, dynamic> map(Object? value) =>
                 value is Map ? Map<String, dynamic>.from(value) : {};
@@ -176,20 +216,8 @@ class VehicleMemorySettings extends StatelessWidget {
                                     current: currentStop)),
                           ]),
                       SizedBox(height: Design.dz(8)),
-                      // 两张卡高度对齐：IntrinsicHeight 把同一行的卡拉到等高，
-                      // 否则一块长一块短，格子看起来是歪的。
-                      IntrinsicHeight(
-                          child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                            Expanded(
-                                child: _autoPlayCard(context, c, s,
-                                    native['integrationPreferences'])),
-                            SizedBox(width: Design.dz(12)),
-                            Expanded(
-                                child: _wirelessAdbCard(
-                                    context, c, s, native['wirelessAdb'])),
-                          ])),
+                      _autoPlayCard(context, c, s,
+                          native['integrationPreferences']),
                       SizedBox(height: Design.dz(8)),
                       _bootBlock(context, c, s, bootEnabled, plans, appsById,
                           demo: demo, boot: boot),
@@ -334,83 +362,6 @@ class VehicleMemorySettings extends StatelessWidget {
             value: enabled,
             onChanged: (v) => c.command('auto-play-music', enabled: v)),
         child: const SizedBox.shrink());
-  }
-
-  /// 开机自动启动无线 adb：把 adbd 拉到 5555，PC 直接 adb connect。
-  Widget _wirelessAdbCard(
-      BuildContext context, LauncherController c, SurfaceStyle s, Object? raw) {
-    final adb =
-        raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-    final enabled = adb['enabled'] == true,
-        state = '${adb['state'] ?? (enabled ? 'idle' : 'off')}',
-        address = '${adb['address'] ?? ':5555'}',
-        reason = '${adb['reason'] ?? ''}',
-        port = adb['port'] ?? 5555,
-        bridge = adb['bridge'] != false,
-        attempts = adb['attempt'] is int ? adb['attempt'] as int : 0;
-    const labels = {
-      'ready': '已就绪',
-      'pending': '等待中',
-      'blocked': '被系统拦下',
-      'failed': '执行失败',
-      'idle': '待执行',
-      'missing': '缺少桥组件',
-      'off': '不生效',
-    };
-    final detail = switch (state) {
-      'ready' => 'adbd 已在 $port 端口监听 · adb connect $address',
-      'pending' => reason.isEmpty
-          ? '已通知桥组件，等 adbd 在 $port 端口监听'
-          : '已通知桥组件，等 adbd 在 $port 端口监听 · $reason',
-      'blocked' || 'failed' => reason.isEmpty ? '系统没有允许修改调试端口' : reason,
-      'missing' =>
-        reason.isEmpty ? '还要装同签名的小桥 UNI-AdbBridge（uid 1000）才能改调试端口' : reason,
-      'off' => '打开后每次开机自动把无线 adb 拉到 $port 端口，PC 直接 adb connect',
-      _ => '开机后自动尝试，失败每 20 秒重试（最多 6 次）',
-    };
-    return SettingBlock(
-        dense: true,
-        title: '开机自动启动无线 adb',
-        note: detail,
-        trailing: DesignSwitch(
-            key: const ValueKey('wireless-adb-enabled'),
-            value: enabled,
-            onChanged: (v) => c.command('wireless-adb-enabled', enabled: v)),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // sim f37：状态标签，adb 监听成功时是 accent 小胶囊。
-          Container(
-              height: Design.dz(24),
-              padding: EdgeInsets.symmetric(horizontal: Design.dz(9)),
-              decoration: BoxDecoration(
-                  color: s.accent.withValues(alpha: .07),
-                  borderRadius: BorderRadius.circular(Design.dz(8)),
-                  border: Border.all(color: s.accent.withValues(alpha: .26))),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                    width: Design.dz(5),
-                    height: Design.dz(5),
-                    decoration:
-                        BoxDecoration(shape: BoxShape.circle, color: s.accent)),
-                SizedBox(width: Design.dz(6)),
-                Text('adb ${labels[state] ?? state} · $port 监听',
-                    style: TextStyle(fontSize: Design.dz(12), color: s.accent))
-              ])),
-          SizedBox(height: Design.dz(10)),
-          Row(children: [
-            if (attempts > 0)
-              Text('已尝试 $attempts 次',
-                  style: TextStyle(color: s.muted, fontSize: Design.px(16))),
-            if (!bridge)
-              Text('桥组件未安装',
-                  style: TextStyle(color: s.accent, fontSize: Design.px(16))),
-            const Spacer(),
-            DesignTextAction('立即开启无线 adb',
-                key: const ValueKey('wireless-adb-run'),
-                chevron: false,
-                onPressed: () => c.command('wireless-adb-run')),
-          ]),
-        ]));
   }
 
   String _note(Map<String, dynamic> field, String? current, String present) {
@@ -805,15 +756,18 @@ class _BootLaunchAppPickerState extends State<_BootLaunchAppPicker> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller, s = SurfaceStyle.of(context);
-    return ValueListenableBuilder<Map<String, dynamic>>(
+    return NativeSliceBuilder(
         valueListenable: c.native,
-        builder: (context, native, _) {
+        select: (native) => [native['apps'], native['appNames']],
+        builder: (context, native) {
           final keyword = _query.text.trim().toLowerCase();
           final apps = [
             for (final raw
                 in (native['apps'] is List ? native['apps'] as List : const []))
               if (raw is Map && raw['id'] is String && raw['enabled'] != false)
-                Map<String, dynamic>.from(raw)
+                raw is Map<String, dynamic>
+                    ? raw
+                    : Map<String, dynamic>.from(raw)
           ].where((app) {
             if (keyword.isEmpty) return true;
             final label = c.appName(app).toLowerCase(),
@@ -836,42 +790,48 @@ class _BootLaunchAppPickerState extends State<_BootLaunchAppPicker> {
                         prefixIcon: Icon(Icons.search_rounded,
                             size: Design.px(26), color: s.muted)))),
             Expanded(
-                child: ListView(children: [
-              for (final app in apps)
-                ListTile(
-                    key: ValueKey('boot-app-${app['id']}'),
-                    contentPadding: EdgeInsets.symmetric(
-                        horizontal: Design.px(10), vertical: Design.px(2)),
-                    leading: SizedBox(
-                        width: Design.px(40),
-                        height: Design.px(40),
-                        child: app['iconBytes'] is Uint8List
-                            ? Image.memory(app['iconBytes'] as Uint8List,
-                                gaplessPlayback: true,
-                                errorBuilder: (_, __, ___) => Icon(
-                                    Icons.apps_rounded,
-                                    size: Design.px(30),
-                                    color: s.muted))
-                            : Icon(Icons.apps_rounded,
-                                size: Design.px(30), color: s.muted)),
-                    title: Text(c.appName(app),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            TextStyle(fontSize: Design.px(21), color: s.text)),
-                    subtitle: Text('${app['package'] ?? ''}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            TextStyle(fontSize: Design.px(16), color: s.muted)),
-                    onTap: () => Navigator.pop(context, app['id'])),
-              if (apps.isEmpty)
-                Padding(
-                    padding: EdgeInsets.all(Design.px(18)),
-                    child: Text('没有匹配的可启动应用',
-                        style: TextStyle(
-                            color: s.muted, fontSize: Design.px(19)))),
-            ])),
+                child: apps.isEmpty
+                    ? Padding(
+                        padding: EdgeInsets.all(Design.px(18)),
+                        child: Text('没有匹配的可启动应用',
+                            style: TextStyle(
+                                color: s.muted, fontSize: Design.px(19))))
+                    : ListView.builder(
+                        itemCount: apps.length,
+                        itemBuilder: (context, i) {
+                          final app = apps[i];
+                          return ListTile(
+                              key: ValueKey('boot-app-${app['id']}'),
+                              contentPadding: EdgeInsets.symmetric(
+                                  horizontal: Design.px(10),
+                                  vertical: Design.px(2)),
+                              leading: SizedBox(
+                                  width: Design.px(40),
+                                  height: Design.px(40),
+                                  child: app['iconBytes'] is Uint8List
+                                      ? Image.memory(
+                                          app['iconBytes'] as Uint8List,
+                                          cacheWidth: 80,
+                                          gaplessPlayback: true,
+                                          errorBuilder: (_, __, ___) => Icon(
+                                              Icons.apps_rounded,
+                                              size: Design.px(30),
+                                              color: s.muted))
+                                      : Icon(Icons.apps_rounded,
+                                          size: Design.px(30),
+                                          color: s.muted)),
+                              title: Text(c.appName(app),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: Design.px(21), color: s.text)),
+                              subtitle: Text('${app['package'] ?? ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: Design.px(16), color: s.muted)),
+                              onTap: () => Navigator.pop(context, app['id']));
+                        })),
           ]);
         });
   }

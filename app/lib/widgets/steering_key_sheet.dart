@@ -6,6 +6,7 @@ import '../theme/launcher_theme.dart';
 import 'card_content.dart' show mapOf;
 import 'choice_button.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 import 'uni_icon.dart';
 
 /// 方控接管（eclipse 设计稿 f39）。
@@ -26,9 +27,19 @@ Future<void> showSteeringKeySheet(
       closeLabel: '关闭方控接管',
       width: Design.px(1440),
       glowType: 'music',
-      builder: (context) => ValueListenableBuilder<Map<String, dynamic>>(
+      builder: (context) => NativeSliceBuilder(
           valueListenable: controller.native,
-          builder: (context, native, _) {
+          select: (native) {
+            final prefs = native['integrationPreferences'];
+            final media = native['media'];
+            return [
+              prefs is Map ? prefs['steeringKeysEnabled'] : null,
+              media is Map ? media['steeringKeys'] : null,
+              media is Map ? media['steeringInject'] : null,
+              native['keyEnhancement'],
+            ];
+          },
+          builder: (context, native) {
             final prefs = mapOf(native['integrationPreferences']);
             final media = mapOf(native['media']);
             final enabled = prefs['steeringKeysEnabled'] != false;

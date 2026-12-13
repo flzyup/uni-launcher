@@ -6,6 +6,7 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 import 'navigation_options.dart';
 import 'picker_row.dart';
 
@@ -54,10 +55,19 @@ class _NavigationAppPickerState extends State<NavigationAppPicker> {
   bool _showAll = false;
 
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<Map<String, dynamic>>(
-          valueListenable: widget.controller.native,
-          builder: (context, n, _) {
+  Widget build(BuildContext context) => NativeSliceBuilder(
+      valueListenable: widget.controller.native,
+      select: (n) {
+        final nav = n['navigation'];
+        final navMap = nav is Map ? nav : null;
+        return [
+          navMap?['preferredPackage'],
+          navMap?['options'],
+          n['apps'],
+          n['appNames'],
+        ];
+      },
+      builder: (context, n) {
             final accent = SurfaceStyle.of(context).accent;
             final nav = n['navigation'] as Map? ?? {};
             final selected = '${nav['preferredPackage'] ?? 'auto'}';

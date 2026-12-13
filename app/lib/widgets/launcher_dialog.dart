@@ -1,10 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'canvas_scope.dart';
-import 'choice_button.dart';
 import 'glass_surface.dart';
 import 'dock_window_scope.dart';
 
@@ -34,6 +32,10 @@ Future<T?> showLauncherSheet<T>(
 
   /// 头部右侧、关闭键左边的附加动作（音乐弹层的「选择音乐应用」走这里）。
   Widget? actions,
+
+  /// 音乐弹层里有实时频谱。弹层玻璃和背后的整屏模糊都盖住频谱时，
+  /// 音柱每帧都会让整屏重新采样。这种弹层只留静态底。
+  bool sampleBackdrop = true,
   required WidgetBuilder builder,
 }) async {
   final dock = DockWindowScope.of(context);
@@ -77,6 +79,7 @@ Future<T?> showLauncherSheet<T>(
                         showHeader: showHeader,
                         padding: padding,
                         actions: actions,
+                        sampleBackdrop: sampleBackdrop,
                         child: Builder(builder: builder))))));
     if (dock?.onPresented != null) {
       await WidgetsBinding.instance.endOfFrame;
@@ -133,6 +136,7 @@ class LauncherSheet extends StatelessWidget {
   final bool showHeader;
   final EdgeInsets? padding;
   final Widget? actions;
+  final bool sampleBackdrop;
   final Widget child;
   const LauncherSheet(
       {super.key,
@@ -147,6 +151,7 @@ class LauncherSheet extends StatelessWidget {
       this.showHeader = true,
       this.padding,
       this.actions,
+      this.sampleBackdrop = true,
       required this.child});
   @override
   Widget build(BuildContext context) {
@@ -160,12 +165,14 @@ class LauncherSheet extends StatelessWidget {
                   child: ColoredBox(
                       color: s.dark
                           ? const Color(0x8007151D)
-                          : const Color(0x3361716B)))),
-          if (s.liveBlur && !s.liquidGlass)
+                          : (s.samplesBackdrop
+                              ? const Color(0x3361716B)
+                              : const Color(0x52394A4D))))),
+          if (sampleBackdrop && s.samplesBackdrop && !s.liquidGlass)
             Positioned.fill(
                 child: IgnorePointer(
                     child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                        filter: sharedBlur(10),
                         child: const SizedBox.expand()))),
           Positioned.fill(
               child: SafeArea(
@@ -185,6 +192,8 @@ class LauncherSheet extends StatelessWidget {
                             child: GlassSurface(
                                 tone: SurfaceTone.strong,
                                 sheet: true,
+                                sampleBackdrop:
+                                    s.liquidGlass ? sampleBackdrop : false,
                                 // 弹层沿用来源卡片的一卡一色光晕，
                                 // 暗夜下才有；其他主题返回 null。
                                 // 稿子里 `.dlg.pick` 是实色无光晕，
@@ -287,20 +296,17 @@ class LauncherSheet extends StatelessWidget {
   }
 }
 
-/// 设计稿 `.sheet-h .x`：36 正圆关闭键，按当前主题渲染。
+/// 设计稿 `.sheet-h .x`：36 关闭键，按当前主题渲染。
 class _CompactClose extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   const _CompactClose({required this.label, required this.onTap});
   @override
-  Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    return DesignCircleButton(
-        icon: Icons.close,
-        label: label,
-        onTap: onTap,
-        size: Design.dz(36),
-        iconSize: Design.dz(15),
-        iconColor: s.nocturne ? s.text.withValues(alpha: .70) : s.text);
-  }
+  Widget build(BuildContext context) => IconAction(
+      icon: Icons.close,
+      label: label,
+      size: Design.dz(36),
+      iconSize: Design.dz(17),
+      soft: true,
+      onTap: onTap);
 }

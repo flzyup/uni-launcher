@@ -31,12 +31,11 @@ void main() {
     return (c, g);
   }
 
-  testWidgets('settings nav carries all ten categories', (t) async {
+  testWidgets('settings nav carries all nine categories', (t) async {
     final (_, g) = await open(t, tab: 'appearance');
     for (final id in [
       'appearance',
       'dock',
-      'connections',
       'motion',
       'ambient',
       'cluster',
@@ -48,6 +47,7 @@ void main() {
       expect(find.byKey(ValueKey('tab-$id')), findsOneWidget,
           reason: '缺少一级分类 $id');
     }
+    expect(find.byKey(const ValueKey('tab-connections')), findsNothing);
     expect(g.commands.where((c) => c['action'] == 'cleaner-scan'), isEmpty);
     expect(t.takeException(), isNull);
   });

@@ -18,8 +18,12 @@ import 'word_lyric_sheet.dart';
 class IntegrationSettings extends StatelessWidget {
   final LauncherController controller;
   final Map<String, dynamic> native;
+  final bool scrollable;
   const IntegrationSettings(
-      {super.key, required this.controller, required this.native});
+      {super.key,
+      required this.controller,
+      required this.native,
+      this.scrollable = true});
   Map<String, dynamic> map(Object? value) =>
       value is Map ? Map<String, dynamic>.from(value) : {};
 
@@ -43,10 +47,8 @@ class IntegrationSettings extends StatelessWidget {
         apps.putIfAbsent(pkg, () => controller.appName(app));
       }
     }
-    return SingleChildScrollView(
-        key: const PageStorageKey('connection-settings-scroll'),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    final body =
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // 两块并排，等高。
           IntrinsicHeight(
               child: Row(
@@ -54,7 +56,7 @@ class IntegrationSettings extends StatelessWidget {
                   children: [
                 Expanded(
                     child: SettingBlock(
-                        title: '导航与播放器',
+                        title: '导航播放器',
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -143,9 +145,9 @@ class IntegrationSettings extends StatelessWidget {
                             ])))
               ])),
           SizedBox(height: Design.dz(11.67)),
-          // sim f11 第二块：媒体与导航联动。
+          // 第二块：媒体导航联动。
           SettingBlock(
-              title: '媒体与导航联动',
+              title: '媒体导航联动',
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -204,7 +206,11 @@ class IntegrationSettings extends StatelessWidget {
           // 这里原来有一行「当前为演示模式；关闭演示数据后…」的强调色提示。
           // 演示模式只在模拟器上默认开启，真机用户永远看不到；就算看到了也
           // 帮不上忙（没有开关可点），还把这一页的底边顶出去一截。删掉。
-        ]));
+        ]);
+    if (!scrollable) return body;
+    return SingleChildScrollView(
+        key: const PageStorageKey('connection-settings-scroll'),
+        child: body);
   }
 
   /// sim `.dd`：46.67 高、12 圆角、白 12% 描边的下拉。
@@ -282,8 +288,7 @@ class DockRuntimeSettings extends StatelessWidget {
             Map<String, dynamic> mapOf(Object? value) =>
                 value is Map ? Map<String, dynamic>.from(value) : {};
             return SettingBlock(
-                title: '全局底栏与系统导航',
-                dense: true,
+                title: '全局底栏及系统导航',
                 note: '${mapOf(n['vehicle'])['reason'] ?? '未连接原车服务'}',
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -301,7 +306,7 @@ class DockRuntimeSettings extends StatelessWidget {
                       SettingRow(
                           label: '隐藏系统原有导航栏',
                           note: n['systemNavigationGranted'] == true
-                              ? '关闭后恢复原有显示；与全局底栏分别设置'
+                              ? '关闭后恢复原有显示；独立于全局底栏设置'
                               : '需要系统授予导航栏管理权限',
                           divider: false,
                           trailing: DesignSwitch(
@@ -377,7 +382,7 @@ class RuntimeSettings extends StatelessWidget {
                             key: const ValueKey('system-navigation-hidden'),
                             title: const Text('隐藏系统原有导航栏'),
                             subtitle: Text(n['systemNavigationGranted'] == true
-                                ? '关闭后恢复原有显示；与全局底栏分别设置'
+                                ? '关闭后恢复原有显示；独立于全局底栏设置'
                                 : '需要系统授予导航栏管理权限'),
                             value: n['systemNavigationHidden'] == true,
                             onChanged: n['systemNavigationGranted'] == true

@@ -140,7 +140,7 @@ void main() {
   testWidgets('auto play music moved into the memory tab', (t) async {
     final (_, g) = await open(t);
     expect(find.byKey(const ValueKey('auto-play-music')), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('tab-connections')));
+    await t.tap(find.byKey(const ValueKey('tab-dock')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('auto-play-music')), findsNothing);
     expect(g.commands.where((c) => c['action'] == 'auto-play-music'), isEmpty);
@@ -264,75 +264,13 @@ void main() {
     });
   });
 
-  group('开机自动启动无线 adb', () {
-    Future<void> reveal(WidgetTester t, Finder finder) async {
-      await t.scrollUntilVisible(finder, 240,
-          scrollable: find
-              .descendant(
-                  of:
-                      find.byKey(const PageStorageKey('vehicle-memory-scroll')),
-                  matching: find.byType(Scrollable))
-              .first);
-      await t.pumpAndSettle();
-    }
-
-    testWidgets('ready state shows the adb connect address', (t) async {
-      final (_, g) = await open(t);
-      g.state['wirelessAdb'] = {
-        'enabled': true,
-        'port': 5555,
-        'portProperty': '5555',
-        'adbEnabled': true,
-        'listening': true,
-        'address': '192.168.22.18:5555',
-        'state': 'ready',
-        'reason': '',
-        'attempt': 1,
-      };
-      g.stream.add(Map.of(g.state));
-      await t.pumpAndSettle();
-      expect(find.textContaining('已就绪'), findsOneWidget);
-      expect(
-          find.text('adbd 已在 5555 端口监听 · adb connect 192.168.22.18:5555'),
-          findsOneWidget);
-      expect(t.takeException(), isNull);
-    });
-
-    testWidgets('blocked state surfaces the system reason', (t) async {
-      final (_, g) = await open(t);
-      g.state['wirelessAdb'] = {
-        'enabled': true,
-        'state': 'blocked',
-        'reason': '系统未允许设置调试端口，需要 USB 连接后执行一次 adb tcpip 5555',
-        'attempt': 6,
-        'address': '192.168.22.18:5555',
-      };
-      g.stream.add(Map.of(g.state));
-      await t.pumpAndSettle();
-      expect(find.textContaining('被系统拦下'), findsOneWidget);
-      expect(find.textContaining('adb tcpip 5555'), findsOneWidget);
-      expect(find.text('已尝试 6 次'), findsOneWidget);
-      expect(t.takeException(), isNull);
-    });
-
-    testWidgets('toggle and manual run send the exact actions', (t) async {
-      final (_, g) = await open(t);
-      g.state['wirelessAdb'] = {'enabled': false, 'state': 'off'};
-      g.stream.add(Map.of(g.state));
-      await t.pumpAndSettle();
-      await reveal(t, find.byKey(const ValueKey('wireless-adb-enabled')));
-      await t.tap(find.byKey(const ValueKey('wireless-adb-enabled')));
-      await t.pumpAndSettle();
-      expect(g.commands.last, containsPair('action', 'wireless-adb-enabled'));
-      expect(g.commands.last, containsPair('enabled', true));
-      await t.tap(find.byKey(const ValueKey('wireless-adb-run')));
-      await t.pumpAndSettle();
-      expect(g.commands.last, containsPair('action', 'wireless-adb-run'));
-      expect(t.takeException(), isNull);
-    });
+  testWidgets('无线 adb 已移至系统调试，不再留在记忆配置里', (t) async {
+    await open(t);
+    expect(find.byKey(const ValueKey('wireless-adb-enabled')), findsNothing);
+    expect(find.byKey(const ValueKey('wireless-adb-run')), findsNothing);
   });
 
-  testWidgets('整页在一屏内放下（模式 + 计划 + adb 全满时）', (t) async {
+  testWidgets('整页在一屏内放下（模式 + 计划全满时）', (t) async {
     final (_, g) = await open(t);
     g.state['vehicleMemory'] = {
       'driveModeEnabled': true,

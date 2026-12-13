@@ -6,6 +6,7 @@ import '../theme/launcher_theme.dart';
 import 'card_content.dart' show mapOf;
 import 'choice_button.dart';
 import 'launcher_dialog.dart';
+import 'native_slice_builder.dart';
 import 'setting_block.dart';
 
 /// 打开「车窗 · 热点 · 智能自动任务」独立大面板，保持记忆配置主屏一屏完整展示。
@@ -17,9 +18,16 @@ Future<void> showAutomationCarControlSheet(
       closeLabel: '关闭',
       width: Design.px(1420),
       glowType: 'vehicle',
-      builder: (context) => ValueListenableBuilder<Map<String, dynamic>>(
+      builder: (context) => NativeSliceBuilder(
         valueListenable: controller.native,
-        builder: (context, native, _) => SingleChildScrollView(
+        select: (native) => [
+          native['windows'],
+          native['hotspot'],
+          native['automation'],
+          native['apps'],
+          native['appNames'],
+        ],
+        builder: (context, native) => SingleChildScrollView(
           child: AutomationAndCarControlSection(
             controller: controller,
             native: native,

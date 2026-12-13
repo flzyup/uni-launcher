@@ -12,6 +12,7 @@ import 'package:uni_launcher/widgets/card_content.dart';
 import 'package:uni_launcher/widgets/desktop.dart';
 import 'package:uni_launcher/widgets/launcher_dialog.dart';
 import 'package:uni_launcher/widgets/lyrics_view.dart';
+import 'package:uni_launcher/widgets/marquee_text.dart';
 import 'package:uni_launcher/widgets/media_artwork.dart';
 import 'fake_gateway.dart';
 
@@ -42,7 +43,7 @@ void main() {
     return c;
   }
 
-  testWidgets('铺满档：封面 / 三颗标签 / 歌词 / 频谱 / 控制键 / 换音源', (t) async {
+  testWidgets('铺满档：封面 / 歌名三行 / 歌词 / 频谱 / 控制键 / 换音源', (t) async {
     final g = FakeGateway();
     g.state['media'] = {
       ...(g.state['media'] as Map<String, dynamic>),
@@ -58,13 +59,29 @@ void main() {
     };
     final c = await ready(t, g);
     expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
-    expect(find.byKey(const ValueKey('music-player-subtitle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('music-player-artist')), findsOneWidget);
+    expect(find.byKey(const ValueKey('music-player-album')), findsOneWidget);
     for (final tag in ['VIP', 'SQ', 'Hi-Res']) {
-      expect(find.byKey(ValueKey('music-quality-$tag')), findsOneWidget,
+      expect(find.byKey(ValueKey('music-quality-$tag')), findsNothing,
           reason: tag);
     }
-    // 副标题是「歌手 · 专辑」，专辑不再单占一行。
-    expect(find.text('昼夜电台 · 环线'), findsOneWidget);
+    expect(find.text('昼夜电台'), findsOneWidget);
+    expect(find.text('环线'), findsOneWidget);
+    expect(
+        t.widget<MarqueeText>(find.byKey(const ValueKey('music-player-title')))
+            .style
+            .fontSize,
+        Design.px(48));
+    expect(
+        t.widget<MarqueeText>(find.byKey(const ValueKey('music-player-artist')))
+            .style
+            .fontSize,
+        Design.px(26));
+    expect(
+        t.widget<MarqueeText>(find.byKey(const ValueKey('music-player-album')))
+            .style
+            .fontSize,
+        Design.px(22));
     expect(find.byKey(const ValueKey('music-player-lyrics')), findsOneWidget);
     // 封面走同一个 MediaArtwork：真会话送来的 artwork 会替换掉占位。
     expect(find.byType(MediaArtwork), findsOneWidget);
@@ -80,6 +97,43 @@ void main() {
     await t.tap(find.byKey(const ValueKey('music-player-toggle')));
     await t.pump();
     expect(g.commands.last['action'], 'toggle-play');
+    await t.pumpWidget(const SizedBox());
+    c.dispose();
+    await g.dispose();
+  });
+
+  testWidgets('铺满档：歌名 / 歌手 / 专辑超出唱盘宽度时跑马灯', (t) async {
+    final g = FakeGateway();
+    final c = await ready(t, g);
+    g.state['media'] = {
+      ...(g.state['media'] as Map<String, dynamic>),
+      'title': '超长的歌曲名称' * 8,
+      'artist': '超长的歌手名称' * 8,
+      'collection': '超长的专辑名称' * 8,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    for (final key in [
+      'music-player-title',
+      'music-player-artist',
+      'music-player-album',
+    ]) {
+      final field = find.byKey(ValueKey(key));
+      expect(find.descendant(of: field, matching: find.byType(ClipRect)),
+          findsOneWidget,
+          reason: key);
+      expect(find.byKey(ValueKey('marquee-paint-$key')), findsOneWidget,
+          reason: key);
+      expect(
+          t.getSize(field).width,
+          closeTo(
+              t
+                  .getSize(find.byKey(const ValueKey('music-player-vinyl')))
+                  .width,
+              2));
+    }
+    expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
     c.dispose();
     await g.dispose();
@@ -276,21 +330,52 @@ void main() {
     await g.dispose();
   });
 
-  testWidgets('铺满档：频谱下沿与进度条时间数字底边对齐', (t) async {
+  testWidgets('铺满档：频谱横跨内容区，封面低于标题，右上角两个按钮同一套', (t) async {
     final g = FakeGateway();
     final c = await ready(t, g);
     final spectrum =
         t.getRect(find.byKey(const ValueKey('music-player-spectrum')));
     final progress =
         t.getRect(find.byKey(const ValueKey('music-player-progress')));
-    // 用户 2026-11-28：「频谱的下沿跟右边进度条数字底部对齐，左边整体再下移
-    // 一点」。左列原来是底边对齐右列，整块被压到底部；现在顶对齐 + 69 画布
-    // 顶部偏移，频谱下沿正好压在时间数字的底边（实测差 0.2）。
-    expect(spectrum.bottom, closeTo(progress.bottom, 1.5));
-    // 封面仍比大标题低一档，不要齐平（同一天的另一条要求）。
+    final lyrics =
+        t.getRect(find.byKey(const ValueKey('music-player-lyric-stage')));
     final title = t.getRect(find.byKey(const ValueKey('music-player-title')));
-    final cover = t.getRect(find.byType(MediaArtwork));
-    expect(cover.top, greaterThan(title.top + 20));
+    final artist = t.getRect(find.byKey(const ValueKey('music-player-artist')));
+    final album = t.getRect(find.byKey(const ValueKey('music-player-album')));
+    final cover = t.getRect(find.byKey(const ValueKey('music-player-vinyl')));
+    final source = t.getRect(find.byKey(const ValueKey('media-app-picker')));
+    final close = t.getRect(find.byKey(const ValueKey('card-focus-close')));
+    // 歌名在封面下面，歌词列比封面更高，频谱淡在歌词下沿。
+    expect(title.top, greaterThan(cover.bottom + 16));
+    expect(title.left, closeTo(cover.left, 12));
+    expect(title.center.dx, closeTo(cover.center.dx, 2));
+    expect(album.bottom, closeTo(spectrum.bottom, 2));
+    expect((artist.top - title.bottom) - (album.top - artist.bottom),
+        lessThan(2));
+    expect(lyrics.left, greaterThan(cover.right));
+    expect(lyrics.height, greaterThan(cover.height));
+    expect(spectrum.top, greaterThan(lyrics.top));
+    expect(spectrum.bottom, lessThanOrEqualTo(lyrics.bottom + 1));
+    expect(spectrum.bottom, lessThan(progress.top));
+    final lyricText =
+        t.getRect(find.byKey(const ValueKey('music-player-lyrics')));
+    expect(lyricText.bottom, lessThanOrEqualTo(spectrum.top + 1),
+        reason: '歌词停在频谱上方，不画到频谱后面');
+    // 右边和封面右侧那条空隙同一宽度；左边离开歌词分割线，不贴着起笔。
+    final gutter = lyrics.left - cover.right;
+    expect(gutter, greaterThan(20));
+    expect(spectrum.left - lyrics.left, closeTo(Design.px(32), 1.5));
+    expect(lyrics.right - spectrum.right, closeTo(gutter, 1.5));
+    // 进度条以上的封面和歌词比时间轴更往里收。
+    expect(cover.left, greaterThan(progress.left + 36));
+    expect(lyrics.right, lessThan(progress.right - 36));
+    // 频谱下沿和进度条之间留出明显空隙。
+    expect(progress.top - spectrum.bottom, greaterThan(40));
+    // 换音源和收起同一高度、同一基线，并排靠在右上角。
+    expect(close.height, closeTo(source.height, 1));
+    expect(close.center.dy, closeTo(source.center.dy, 1));
+    expect(close.left, greaterThan(source.right));
+    expect(close.left - source.right, lessThan(24));
     await t.pumpWidget(const SizedBox());
     c.dispose();
     await g.dispose();
@@ -340,7 +425,8 @@ void main() {
     final c = await ready(t, g);
     final view =
         t.widget<LyricsView>(find.byKey(const ValueKey('music-player-lyrics')));
-    expect(view.visibleLines, 5, reason: '用户 2026-11-15 要求从 7 行收到 5 行');
+    expect(view.visibleLines!, greaterThan(5),
+        reason: '右侧整列给歌词之后，铺满页要比原来的 5 行更高');
     // 2026-12-07：普通行维持 21，当前行按用户要求对齐卡片 4×4 档（33.8）。
     // 两者不是同一套缩放，比例自然比原来的 1.6 更高（33.8 / 17.5 ≈ 1.93）。
     expect(view.fontSize, Design.px(21));
@@ -352,11 +438,10 @@ void main() {
         reason: '铺满页歌词改为居中，不再贴左');
     // 高亮行的行高要容得下它自己的字号（Text 高度约 1.16 倍），否则会被裁。
     expect(view.activeLineHeight!, greaterThan(view.activeFontSize! * 1.16));
-    // 真渲染出来的行数就是 5（文档有 9 句，窗口只开 5 格）。
     final rows = find.byWidgetPredicate((w) =>
         w.key is ValueKey<String> &&
         (w.key as ValueKey<String>).value.startsWith('lyric-line-'));
-    expect(rows, findsNWidgets(5));
+    expect(rows, findsAtLeastNWidgets(6));
     await t.pumpWidget(const SizedBox());
     c.dispose();
     await g.dispose();
