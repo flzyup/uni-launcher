@@ -60,6 +60,7 @@ class _TrafficLightCardState extends State<TrafficLightCard>
   @override
   void initState() {
     super.initState();
+    foreground = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     ageAtAnchor = widget.snapshot.ageMs;
     clock.start();
     mono.start();
@@ -196,7 +197,7 @@ class _TrafficLightCardState extends State<TrafficLightCard>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    foreground = state == AppLifecycleState.resumed;
+    foreground = isLifecycleVisible(state);
     syncTimer();
     if (foreground && mounted) setState(() {});
   }

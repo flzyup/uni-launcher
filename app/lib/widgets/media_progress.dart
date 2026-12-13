@@ -42,10 +42,7 @@ class _MediaProgressState extends State<MediaProgress>
   @override
   void initState() {
     super.initState();
-    final state = WidgetsBinding.instance.lifecycleState;
-    _foreground = state == null ||
-        state == AppLifecycleState.resumed ||
-        state == AppLifecycleState.inactive;
+    _foreground = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -67,8 +64,7 @@ class _MediaProgressState extends State<MediaProgress>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final visible = state == AppLifecycleState.resumed ||
-        state == AppLifecycleState.inactive;
+    final visible = isLifecycleVisible(state);
     if (_foreground == visible) return;
     _foreground = visible;
     refresh();

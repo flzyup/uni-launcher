@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 
+import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'border_beam.dart';
 import 'page_transition.dart';
@@ -87,8 +88,7 @@ class _DynamicWallpaperState extends State<DynamicWallpaper>
 
   void _syncObserver() {
     if (widget.animate && !_observing) {
-      final state = WidgetsBinding.instance.lifecycleState;
-      _foreground = state == null || state == AppLifecycleState.resumed;
+      _foreground = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
       WidgetsBinding.instance.addObserver(this);
       _observing = true;
     } else if (!widget.animate && _observing) {
@@ -121,7 +121,7 @@ class _DynamicWallpaperState extends State<DynamicWallpaper>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    _foreground = isLifecycleVisible(state);
     _sync();
   }
 

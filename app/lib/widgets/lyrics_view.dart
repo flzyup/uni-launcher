@@ -67,14 +67,13 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final life = WidgetsBinding.instance.lifecycleState;
-    _resumed = life == null || life == AppLifecycleState.resumed;
+    _resumed = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     refresh();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final resumed = state == AppLifecycleState.resumed;
+    final resumed = isLifecycleVisible(state);
     if (resumed == _resumed) return;
     _resumed = resumed;
     refresh(reset: resumed);

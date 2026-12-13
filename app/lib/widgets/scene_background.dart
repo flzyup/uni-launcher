@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import '../model/appearance.dart';
+import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import '../theme/wallpaper_brightness.dart';
 import 'border_beam.dart';
@@ -71,14 +72,13 @@ class _SceneBackgroundState extends State<SceneBackground>
   @override
   void initState() {
     super.initState();
-    final state = WidgetsBinding.instance.lifecycleState;
-    _foreground = state == null || state == AppLifecycleState.resumed;
+    _foreground = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final visible = state == AppLifecycleState.resumed;
+    final visible = isLifecycleVisible(state);
     if (_foreground == visible) return;
     _foreground = visible;
     _syncOpticsClock(notify: true);

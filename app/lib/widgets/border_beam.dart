@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import '../theme/design_tokens.dart';
 import 'page_transition.dart';
 
 /// Beat a decoration is repainted at while it is visible.
@@ -110,8 +111,7 @@ class _BorderBeamState extends State<BorderBeam> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    final state = WidgetsBinding.instance.lifecycleState;
-    _foreground = state == null || state == AppLifecycleState.resumed;
+    _foreground = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -134,7 +134,7 @@ class _BorderBeamState extends State<BorderBeam> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    _foreground = isLifecycleVisible(state);
     _sync();
   }
 

@@ -1,3 +1,13 @@
+import 'dart:ui' show AppLifecycleState;
+
+/// Android 9 marks a visible activity `inactive` (instead of `paused`/`hidden`)
+/// when an embedded VirtualDisplay map or system overlay owns window focus.
+/// Visible widgets and shells must keep running unless hidden/paused/detached.
+bool isLifecycleVisible(AppLifecycleState? state) =>
+    state == null ||
+    state == AppLifecycleState.resumed ||
+    state == AppLifecycleState.inactive;
+
 /// The reviewed artwork is 1920 px wide; the launcher lays out at 1600 units.
 /// Keep every design measurement explicit instead of inheriting Material defaults.
 abstract final class Design {
