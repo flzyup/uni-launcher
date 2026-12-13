@@ -234,21 +234,23 @@ class _HeaderEditControls extends StatelessWidget {
     final c = controller;
     final s = SurfaceStyle.of(context);
     final gap = Design.px(8);
+    // 与左上角引导按钮同一外框：内高 38，玻璃内边距 4。
+    final controlHeight = Design.px(38);
     final outerRadius = s.controlRadius;
     final innerRadius = (outerRadius - Design.px(3)).clamp(0.0, outerRadius);
     final innerShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(innerRadius),
     );
     final compactStyle = ButtonStyle(
-      minimumSize: WidgetStatePropertyAll(Size(0, Design.px(38))),
+      minimumSize: WidgetStatePropertyAll(Size(0, controlHeight)),
+      maximumSize: WidgetStatePropertyAll(Size(double.infinity, controlHeight)),
       padding: WidgetStatePropertyAll(
-        EdgeInsets.symmetric(
-            horizontal: Design.px(14), vertical: Design.px(6)),
+        EdgeInsets.symmetric(horizontal: Design.px(12)),
       ),
       shape: WidgetStatePropertyAll(innerShape),
       side: const WidgetStatePropertyAll(BorderSide.none),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
+      visualDensity: VisualDensity.standard,
       textStyle: WidgetStatePropertyAll(TextStyle(fontSize: Design.px(15))),
     );
     return ListenableBuilder(
@@ -493,7 +495,9 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
                                 enabled: EmbeddedContentPolicy.allowed(context),
                                 visible: logical == page &&
                                     !c.settings &&
-                                    c.focusedCard.value == null,
+                                    !c.musicDialogOpen &&
+                                    (c.focusedCard.value == null ||
+                                        isMinusOne),
                                 child: isMinusOne
                                     ? grids[i]
                                     : Padding(

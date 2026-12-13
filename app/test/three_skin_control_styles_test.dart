@@ -7,6 +7,7 @@ import 'package:uni_launcher/screens/settings_screen.dart';
 import 'package:uni_launcher/theme/contrast.dart';
 import 'package:uni_launcher/theme/design_tokens.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
+import 'package:uni_launcher/widgets/bottom_dock.dart';
 import 'package:uni_launcher/widgets/choice_button.dart';
 import 'package:uni_launcher/widgets/climate_panel.dart';
 import 'package:uni_launcher/widgets/dock_nav_icons.dart';
@@ -658,9 +659,16 @@ void main() {
     await t.tap(find.byKey(const ValueKey('card-focus-close')));
     await t.pumpAndSettle();
 
-    await t.tap(find.byKey(const ValueKey('uni-menu')));
+    final s = SurfaceStyle.from(c.appearance, true);
+    await t.pumpWidget(host(
+        s,
+        Builder(
+            builder: (context) => TextButton(
+                  onPressed: () => showVehiclePanel(context, c),
+                  child: const Text('open-vehicle'),
+                ))));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
+    await t.tap(find.text('open-vehicle'));
     await t.pumpAndSettle();
     final vehicleClose = t.widget<IconAction>(find.ancestor(
         of: find.byTooltip('关闭车辆信息'), matching: find.byType(IconAction)));
@@ -669,7 +677,6 @@ void main() {
     await t.tap(find.byTooltip('关闭车辆信息'));
     await t.pumpAndSettle();
 
-    final s = SurfaceStyle.from(c.appearance, true);
     await t.pumpWidget(host(
         s,
         Builder(

@@ -547,10 +547,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
         dy = pose.dy * unit;
         opacity = pose.opacity;
         blur = pose.blur;
-        rowTransform = Matrix4.identity()
-          ..setEntry(3, 2, -.0012 / math.max(unit, .5))
-          ..rotateY(pose.yaw)
-          ..scaleByDouble(scale, scale, 1.0, 1.0);
+        rowTransform = spatialLyricAffineMatrix(scale: scale, ry: pose.yaw);
       } else {
         final pose = sentencePose(z);
         scale = pose.scale;
@@ -558,8 +555,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
         dy = pose.dy * unit;
         opacity = pose.opacity * (z < 0 ? .84 : 1);
         blur = pose.blur;
-        rowTransform = Matrix4.identity()
-          ..scaleByDouble(scale, scale * math.cos(pose.tilt), 1.0, 1.0);
+        rowTransform = spatialLyricAffineMatrix(scale: scale, rx: pose.tilt);
       }
 
       final rowTop = centerY + dy - rowH / 2;
@@ -1073,12 +1069,12 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
           done.tokens[i],
           done,
           1.0,
-          Matrix4.identity()
-            ..setEntry(3, 2, glyphPerspective)
-            ..translateByDouble(0.0, -e * done.fontPx * .65, 0.0, 1.0)
-            ..rotateX(e * .96)
-            ..rotateY(-e * .24)
-            ..scaleByDouble(sc, sc, 1.0, 1.0),
+          spatialLyricAffineMatrix(
+            dy: -e * done.fontPx * .65,
+            scale: sc,
+            rx: e * .96,
+            ry: -e * .24,
+          ),
           alpha,
           s.text.withValues(alpha: .9),
           shadowsFor(alpha),
@@ -1151,12 +1147,12 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       final rx = -(1 - charEased) * .80 +
           (1 - lift) * math.sin(i * .9) * .12 * enterLineE;
       final ry = 1.25 * glyphWaveTurn * glyphWaveSlope(d) * charEased;
-      final matrix = Matrix4.identity()
-        ..setEntry(3, 2, glyphPerspective)
-        ..translateByDouble(0.0, dy, 0.0, 1.0)
-        ..rotateX(rx)
-        ..rotateY(ry)
-        ..scaleByDouble(scale, scale, 1.0, 1.0);
+      final matrix = spatialLyricAffineMatrix(
+        dy: dy,
+        scale: scale,
+        rx: rx,
+        ry: ry,
+      );
       final color = isSinging
           ? Color.lerp(s.tintedText, s.accent, s.dark ? .42 : .22)!
           : (isSung ? s.text : s.text.withValues(alpha: .46));
@@ -1591,10 +1587,27 @@ const glyphTilePad = 0.07;
 const glyphSlot = 1 + 2 * glyphTilePad;
 const glyphTileHeight = 2.0;
 
-/// 逐字翻转用的透视焦距（逻辑像素的倒数），以及入/出场翻转角（弧度）。
-const glyphPerspective = 1 / 340;
+/// 逐字入/出场翻转角（弧度）。
 const glyphEnterFlip = 1.28;
 const glyphExitFlip = 1.42;
+
+/// Builds a 2D affine foreshortening matrix for spatial lyric rows and glyph
+/// tiles without perspective entries (`row 3 == [0, 0, 0, 1]`), avoiding Skia
+/// Ganesh `AtlasTextOp` vertex-stride mismatches on Adreno 530.
+Matrix4 spatialLyricAffineMatrix({
+  double dx = 0,
+  double dy = 0,
+  double scale = 1,
+  double rx = 0,
+  double ry = 0,
+}) {
+  final sx = scale * math.cos(ry).clamp(0.15, 1.0);
+  final sy = scale * math.cos(rx).clamp(0.15, 1.0);
+  final m = Matrix4.identity();
+  if (dx != 0 || dy != 0) m.translateByDouble(dx, dy, 0.0, 1.0);
+  m.scaleByDouble(sx, sy, 1.0, 1.0);
+  return m;
+}
 
 /// 演唱波的宽度（词元数）、正唱的字的放大量、两侧的字随曲面转动的幅度。
 const glyphWaveSigma = 1.0;

@@ -231,7 +231,17 @@ class CardContent extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => NativeSliceBuilder(
+  Widget build(BuildContext context) {
+    // 音乐卡不跟某一页绑死：页不在画上，或全局播放器已经盖住桌面时，
+    // 连媒体订阅一起拆掉，避免藏在 Offstage 里继续刷新。
+    if (card.type == 'music') {
+      final painted = DesktopPagePainted.of(context);
+      EmbeddedContentPolicy.visibleOf(context);
+      if (!painted || controller.musicDialogOpen) {
+        return const SizedBox.shrink();
+      }
+    }
+    return NativeSliceBuilder(
         valueListenable: controller.native,
         select: (native) => _selectForCard(card.type, native),
         builder: (context, native) => switch (card.type) {
@@ -291,6 +301,7 @@ class CardContent extends StatelessWidget {
               card: card, controller: controller, demo: native['demo'] == true),
         },
       );
+  }
 }
 
 class _ClockWeatherCardEntry extends StatelessWidget {

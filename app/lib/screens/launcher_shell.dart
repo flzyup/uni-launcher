@@ -8,7 +8,8 @@ import '../widgets/native_slice_builder.dart';
 import '../widgets/scene_background.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/bottom_dock.dart';
-import '../widgets/card_content.dart' show dismissAppsPanel;
+import '../widgets/card_content.dart'
+    show GlobalMusicPlayer, dismissAppsPanel, showMusicPlayer;
 import '../widgets/recent_tasks_panel.dart';
 import '../widgets/liquid_material.dart';
 import '../widgets/minus_one_guide.dart';
@@ -39,6 +40,7 @@ class _LauncherShellState extends State<LauncherShell>
     _foreground = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
     widget.controller.onOpenRecentsRequested = _openFallbackRecents;
+    widget.controller.onMusicDialogRequested = _openDockMusicDialog;
     if (widget.controller.gateway is AndroidGateway) {
       update.onAvailable = () {
         if (mounted) showUpdateDialog(context, update);
@@ -61,6 +63,11 @@ class _LauncherShellState extends State<LauncherShell>
       widget.controller,
       onBeforeOpen: dismissAppsPanel,
     );
+  }
+
+  void _openDockMusicDialog() {
+    if (!mounted) return;
+    showMusicPlayer(context, widget.controller, toggle: true);
   }
 
   late final ValueNotifier<double> pagePosition = ValueNotifier(
@@ -242,24 +249,13 @@ class _LauncherShellState extends State<LauncherShell>
                                                                                           key: const ValueKey('vehicle-info-overlay'),
                                                                                           fit: StackFit.expand,
                                                                                           children: [
-                                                                                            ValueListenableBuilder<int?>(
-                                                                                              valueListenable: controller.showroomTextureId,
-                                                                                              builder: (context, textureId, _) => textureId != null
-                                                                                                  ? Texture(
-                                                                                                      key: const ValueKey('vehicle-info-overlay-texture'),
-                                                                                                      textureId: textureId,
-                                                                                                      filterQuality: FilterQuality.medium,
-                                                                                                    )
-                                                                                                  : const SizedBox.shrink(),
-                                                                                            ),
-                                                                                            ShowroomVehicleInfo(
-                                                                                              controller: controller,
-                                                                                              showTires: true,
-                                                                                              onClose: () => controller.showroomInfoMode.value = false,
-                                                                                            ),
+                                                                                            _VehicleInfoOverlayBody(controller: controller),
                                                                                           ],
                                                                                         )
                                                                                       : const SizedBox.shrink())),
+                                                                          if (controller.musicDialogOpen)
+                                                                            GlobalMusicPlayer(
+                                                                                controller: controller),
                                                                         ]);
                                                                   })),
                                                           // Dock visibility arrives on the native
@@ -324,5 +320,73 @@ class _LauncherShellState extends State<LauncherShell>
                                 })),
                           ));
                     }))));
+  }
+}
+
+/// 非 3D 页的车辆信息浮层。GL 缓冲按展厅舞台的宽高比渲染，这里必须等比放入
+/// 桌面区域；直接拉满会把车模横向或纵向拉变形。胎压标签和信息面板跟车模
+/// 放在同一块等比区域里，轮位才对得上。
+class _VehicleInfoOverlayBody extends StatelessWidget {
+  final LauncherController controller;
+  const _VehicleInfoOverlayBody({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Size?>(
+      valueListenable: controller.showroomTextureSize,
+      builder: (context, texSize, _) {
+        return ValueListenableBuilder<int?>(
+          valueListenable: controller.showroomTextureId,
+          builder: (context, textureId, _) {
+            return LayoutBuilder(builder: (context, constraints) {
+              final frame = _frameFor(constraints.biggest, texSize);
+              return Align(
+                alignment: Alignment.center,
+                child: SizedBox(
+                  key: const ValueKey('vehicle-info-overlay-frame'),
+                  width: frame.width,
+                  height: frame.height,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (textureId != null)
+                        Texture(
+                          key: const ValueKey('vehicle-info-overlay-texture'),
+                          textureId: textureId,
+                          filterQuality: FilterQuality.medium,
+                        ),
+                      ShowroomVehicleInfo(
+                        controller: controller,
+                        showTires: true,
+                        onClose: () => controller.showroomInfoMode.value = false,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            });
+          },
+        );
+      },
+    );
+  }
+
+  /// 在 [bounds] 内取出与 GL 缓冲相同宽高比的最大矩形。没有缓冲尺寸时铺满。
+  static Size _frameFor(Size bounds, Size? texSize) {
+    if (texSize == null ||
+        texSize.width <= 0 ||
+        texSize.height <= 0 ||
+        bounds.width <= 0 ||
+        bounds.height <= 0) {
+      return bounds;
+    }
+    final aspect = texSize.width / texSize.height;
+    var width = bounds.width;
+    var height = width / aspect;
+    if (height > bounds.height) {
+      height = bounds.height;
+      width = height * aspect;
+    }
+    return Size(width, height);
   }
 }

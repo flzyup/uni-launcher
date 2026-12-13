@@ -379,7 +379,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('UNI dock menu opens vehicle details and desktop settings',
+  testWidgets('UNI dock menu opens desktop settings without a vehicle entry',
       (t) async {
     final (c, g) = await setup(t);
     await t.pumpWidget(MaterialApp(
@@ -395,7 +395,8 @@ void main() {
     // 设计稿 sim 的四行是「标题 + 说明」两行；实车菜单把说明整行去掉了，标题
     // 从 17.6 抬到 20（行高仍是稿子的 58.5，不随 dock 档位缩放）。文案和副标题
     // 以前全跑偏过，所以两边都钉住。
-    for (final title in ['车辆信息', '传文件 / 通网盘', '垃圾清理', 'UNI 桌面设置']) {
+    expect(find.text('车辆信息'), findsNothing);
+    for (final title in ['传文件 / 通网盘', '垃圾清理', 'UNI 桌面设置']) {
       expect(find.text(title), findsOneWidget, reason: '$title 标题文案');
     }
     expect(find.text('只读 · 胎压 / 座舱 / 能量'), findsNothing,
@@ -403,24 +404,9 @@ void main() {
     expect(find.text('扫码上传 · 夸克网盘'), findsNothing, reason: '说明行已去掉');
     expect(find.text('缓存 · 日志 · 残留'), findsNothing, reason: '说明行已去掉');
     expect(find.text('外观 · 应用 · 动画'), findsNothing, reason: '说明行已去掉');
-    expect(t.getRect(find.byKey(const ValueKey('uni-menu-vehicle'))).height,
+    expect(t.getRect(find.byKey(const ValueKey('uni-menu-transfer'))).height,
         closeTo(58.5, .5),
         reason: '行高应为设计稿的 58.5 画布，不随 dock 档位缩放');
-    await t.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
-    await t.pumpAndSettle();
-    expect(find.byTooltip('关闭车辆信息'), findsOneWidget);
-    final closeBottom = t.getRect(find.byTooltip('关闭车辆信息')).bottom;
-    expect(find.text('同步中'), findsNothing);
-    for (final e in find.text('未连接').evaluate()) {
-      expect(t.getRect(find.byWidget(e.widget)).top, greaterThan(closeBottom));
-    }
-    g.stream.add({'vehicle': {'connected': true}});
-    await t.pump();
-    expect(find.text('同步中'), findsNothing);
-    await t.tap(find.byTooltip('关闭车辆信息'));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('uni-menu')));
-    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
     await t.pumpAndSettle();
     expect(c.settings, isTrue);
@@ -539,7 +525,7 @@ void main() {
     g.stream.add(Map.of(g.state));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('uni-popup-panel')), findsOneWidget);
-    expect(find.byKey(const ValueKey('uni-menu-vehicle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uni-menu-vehicle')), findsNothing);
     expect(find.byKey(const ValueKey('uni-menu-settings')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
     await t.pumpAndSettle();
@@ -1245,7 +1231,8 @@ void main() {
     // 稿子 f5：底栏音乐块点进去把那张音乐卡铺满整页（头部与底栏仍在）。
     await t.tap(find.byKey(const ValueKey('music-info')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNotNull);
+    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isTrue);
     expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
     expect(find.byType(Header), findsOneWidget);
     // 铺满的卡片自己是不透明底，玻璃开关下都不挂 BackdropFilter。
@@ -1256,6 +1243,7 @@ void main() {
         findsNothing);
     await t.tap(find.byKey(const ValueKey('card-focus-close')));
     await t.pumpAndSettle();
+    expect(c.musicDialogOpen, isFalse);
     expect(c.focusedCard.value, isNull);
     c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass', glass: true),
         save: false);

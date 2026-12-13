@@ -328,6 +328,61 @@ class _UiSoundBlock extends StatelessWidget {
   }
 }
 
+/// 外观壁纸右栏的底栏开关：全局底栏，以及是否隐藏系统原有导航栏。
+class _GlobalDockBlock extends StatelessWidget {
+  final LauncherController controller;
+  const _GlobalDockBlock({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Map<String, dynamic>>(
+        valueListenable: controller.native,
+        builder: (context, native, _) {
+          Map<String, dynamic> mapOf(Object? value) =>
+              value is Map ? Map<String, dynamic>.from(value) : {};
+          final dock = mapOf(native['globalDock']);
+          final navGranted = native['systemNavigationGranted'] == true;
+          return SettingBlock(
+              title: '底栏',
+              dense: true,
+              padding: AppearanceSettings.blockPadding(),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SettingRow(
+                        label: '全局底栏',
+                        note: dock['allowed'] == true
+                            ? '在其他应用中使用相同的首页、空调和音乐控制'
+                            : '开启后需允许悬浮显示',
+                        height: Design.dz(52),
+                        trailing: DesignSwitch(
+                            key: const ValueKey('global-dock'),
+                            semanticLabel: '全局底栏',
+                            value: dock['enabled'] == true,
+                            onChanged: (value) => controller.command(
+                                'global-dock',
+                                enabled: value))),
+                    SettingRow(
+                        label: '隐藏系统原有导航栏',
+                        note: navGranted
+                            ? '关闭后恢复原有显示；独立于全局底栏设置'
+                            : '需要系统授予导航栏管理权限',
+                        divider: false,
+                        height: Design.dz(52),
+                        trailing: DesignSwitch(
+                            key: const ValueKey('system-navigation-hidden'),
+                            semanticLabel: '隐藏系统原有导航栏',
+                            value: native['systemNavigationHidden'] == true,
+                            onChanged: navGranted
+                                ? (value) => controller.command(
+                                    'system-navigation-hidden',
+                                    enabled: value)
+                                : null)),
+                  ]));
+        });
+  }
+}
+
 class _DockLayoutBlock extends StatelessWidget {
   final LauncherController controller;
   const _DockLayoutBlock({required this.controller});
@@ -1060,6 +1115,7 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
                                         CrossAxisAlignment.stretch,
                                     spacing: Design.dz(10),
                                     children: [
+                                      _GlobalDockBlock(controller: c),
                                       _DockLayoutBlock(controller: c),
                                       DockSizeSettings(controller: c),
                                       DockMusicToolbarBlock(controller: c),

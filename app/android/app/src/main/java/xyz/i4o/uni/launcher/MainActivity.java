@@ -1271,10 +1271,13 @@ public final class MainActivity extends FlutterActivity {
         Map<String,Object> result=new HashMap<>();result.put("path",out.getAbsolutePath());result.put("luminance",luminance);return result;
     }
 
+    private static final String[] SPECTRUM_PERMISSIONS=new String[]{
+        android.Manifest.permission.RECORD_AUDIO,
+        android.Manifest.permission.MODIFY_AUDIO_SETTINGS};
     public static void requestAudioSpectrumPermission(android.content.Context context){
         MainActivity owner=active.get();
         if(owner!=null&&owner.hasWindowFocus()){
-            owner.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},4106);
+            owner.requestPermissions(SPECTRUM_PERMISSIONS,4106);
         }else context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("uniSpectrumPermission",true));
     }
 
@@ -1312,8 +1315,10 @@ public final class MainActivity extends FlutterActivity {
         boolean settings=isSettingsIntent(intent);
         UniLog.event(LogTags.APP,"分发入口请求","target",settings?"settings":"home","at",System.currentTimeMillis());
         if(intent!=null&&intent.getBooleanExtra("uniSpectrumPermission",false)){
-            getWindow().getDecorView().post(()->requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},4106));
+            // 只为补弹权限，不能再走 home-first，否则会把正在看的音乐弹窗关掉。
+            getWindow().getDecorView().post(()->requestPermissions(SPECTRUM_PERMISSIONS,4106));
             intent.removeExtra("uniSpectrumPermission");
+            return;
         }
         if(settings){
             // 「垃圾清理」这类入口要直接落到某一栏：tab 由全局底栏放进来，

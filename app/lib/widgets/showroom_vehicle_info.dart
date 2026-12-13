@@ -1,10 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../controller/launcher_controller.dart';
 import '../model/vehicle_card_data.dart';
 import '../model/vehicle_data.dart';
 import '../theme/design_tokens.dart';
+import '../theme/launcher_theme.dart';
+import 'glass_surface.dart';
 import 'native_slice_builder.dart';
+import 'setting_block.dart';
 
 class ShowroomVehicleInfo extends StatelessWidget {
   final LauncherController controller;
@@ -26,6 +31,11 @@ class ShowroomVehicleInfo extends StatelessWidget {
         final suffix = unit ?? field.unit;
         return '${field.display(decimals: decimals)}${suffix.isEmpty ? '' : ' $suffix'}';
       }
+      ({String value, String unit}) splitSensor(String key) {
+        final field = VehicleCardReading.fromNative(live, key);
+        if (!field.available) return (value: '—', unit: '');
+        return (value: field.display, unit: field.unit);
+      }
       String sensor(String key) {
         final field = VehicleCardReading.fromNative(live, key);
         return field.available ? '${field.display} ${field.unit}'.trim() : '—';
@@ -36,6 +46,21 @@ class ShowroomVehicleInfo extends StatelessWidget {
       }
       final driveMode = vehicleStatusLabel(live, 'driveMode');
       final mode = const {'未连接', '待同步', '等待更新'}.contains(driveMode) ? '—' : driveMode;
+      final rangeSplit = splitSensor('range');
+      final odoSplit = splitSensor('odometer');
+      final evRange = VehicleCardReading.fromNative(live, 'electricRange');
+      final totalRange = VehicleCardReading.fromNative(live, 'range');
+      final evSub = evRange.available ? '${evRange.display} ${evRange.unit}'.trim() : null;
+      final fuelSub = (powertrain == PowertrainType.phev &&
+              totalRange.available &&
+              evRange.available &&
+              (totalRange.value ?? 0) >= (evRange.value ?? 0))
+          ? '${((totalRange.value! - evRange.value!).round())} ${totalRange.unit}'.trim()
+          : null;
+
+      final s = SurfaceStyle.of(context);
+      final mintColor = s.dark ? const Color(0xFF3BE2C0) : const Color(0xFF0D9488);
+      final amberColor = s.dark ? const Color(0xFFFFB057) : const Color(0xFFD97706);
 
       return LayoutBuilder(builder: (context, bounds) {
         Widget tyre(String title, String field, double x, double y) {
@@ -60,52 +85,133 @@ class ShowroomVehicleInfo extends StatelessWidget {
           Positioned(
             top: Design.px(24), right: Design.px(28), bottom: Design.px(24),
             width: bounds.maxWidth * .32,
-            child: Container(
-              padding: EdgeInsets.fromLTRB(Design.px(24), Design.px(18),
-                  Design.px(24), Design.px(16)),
-              decoration: BoxDecoration(
-                color: const Color(0xD91A2023),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white24),
+            child: Align(
+              alignment: Alignment.center,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: math.max(0, bounds.maxHeight - Design.px(48)),
+                ),
+                child: GlassSurface(
+                  sheet: true,
+                  radius: s.radius,
+                  padding: EdgeInsets.fromLTRB(Design.px(22), Design.px(18),
+                      Design.px(20), Design.px(20)),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(children: [
+                          Text('车辆信息', style: TextStyle(
+                            color: s.text, fontSize: Design.px(22), fontWeight: FontWeight.w600)),
+                          SizedBox(width: Design.px(10)),
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: Design.px(10),
+                              vertical: Design.px(3),
+                            ),
+                            decoration: BoxDecoration(
+                              color: s.accent.withValues(alpha: s.dark ? 0.16 : 0.12),
+                              borderRadius: BorderRadius.circular(Design.px(999)),
+                              border: Border.all(
+                                color: s.accent.withValues(alpha: s.dark ? 0.36 : 0.30),
+                              ),
+                            ),
+                            child: Text(
+                              mode,
+                              key: const ValueKey('showroom-overview-驾驶模式'),
+                              style: TextStyle(
+                                color: s.tintedText,
+                                fontSize: Design.px(13),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          if (state['demo'] == true) ...[
+                            Text('演示数据', style: TextStyle(
+                              color: s.muted, fontSize: Design.px(13))),
+                            SizedBox(width: Design.px(10)),
+                          ],
+                          IconAction(
+                            key: const ValueKey('showroom-overview-close'),
+                            icon: Icons.close,
+                            label: '关闭车辆信息',
+                            soft: true,
+                            size: Design.px(36),
+                            iconSize: Design.px(19),
+                            onTap: onClose,
+                          ),
+                        ]),
+                        SizedBox(height: Design.px(18)),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: _PrimaryMetric(
+                                label: '综合续航',
+                                value: rangeSplit.value,
+                                unit: rangeSplit.unit,
+                                valueKey: const ValueKey('showroom-overview-剩余续航'),
+                              ),
+                            ),
+                            SizedBox(width: Design.px(16)),
+                            Expanded(
+                              child: _PrimaryMetric(
+                                label: '总里程',
+                                value: odoSplit.value,
+                                unit: odoSplit.unit,
+                                valueKey: const ValueKey('showroom-overview-总里程'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: Design.px(16)),
+                        Row(children: [
+                          if (powertrain != PowertrainType.ice)
+                            Expanded(
+                              child: _EnergyCapsule(
+                                label: evSub == null ? '纯电' : '纯电 · $evSub',
+                                value: sensor('batteryPercent'),
+                                valueKey: const ValueKey('showroom-overview-电量'),
+                                percent: percentage('batteryPercent'),
+                                color: mintColor,
+                              ),
+                            ),
+                          if (powertrain == PowertrainType.phev)
+                            SizedBox(width: Design.px(12)),
+                          if (powertrain != PowertrainType.ev)
+                            Expanded(
+                              child: _EnergyCapsule(
+                                label: fuelSub == null ? '燃油' : '燃油 · $fuelSub',
+                                value: sensor('fuelPercent'),
+                                valueKey: const ValueKey('showroom-overview-油量'),
+                                percent: percentage('fuelPercent'),
+                                color: amberColor,
+                              ),
+                            ),
+                        ]),
+                        SettingsDivider(margin: EdgeInsets.symmetric(vertical: Design.px(18))),
+                        Row(children: [
+                          Expanded(child: _SpecCell('车速', sensor('speed'))),
+                          SizedBox(width: Design.px(10)),
+                          Expanded(child: _SpecCell('小计里程', reading('tripDistance', decimals: 1))),
+                          SizedBox(width: Design.px(10)),
+                          Expanded(child: _SpecCell('平均能耗', reading('avgConsumption', decimals: 1))),
+                        ]),
+                        SettingsDivider(margin: EdgeInsets.symmetric(vertical: Design.px(18))),
+                        Row(children: [
+                          Expanded(child: _SpecCell('主驾通风', reading('driverVent', unit: '档'))),
+                          SizedBox(width: Design.px(10)),
+                          Expanded(child: _SpecCell('主驾加热', reading('driverHeat', unit: '档'))),
+                          SizedBox(width: Design.px(10)),
+                          Expanded(child: _SpecCell('副驾通风', reading('passengerVent', unit: '档'))),
+                        ]),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  Expanded(child: Text('车辆信息', style: TextStyle(
-                    color: Colors.white, fontSize: Design.px(24), fontWeight: FontWeight.w600))),
-                  if (state['demo'] == true)
-                    Text('演示数据', style: TextStyle(
-                      color: Colors.white70, fontSize: Design.px(15))),
-                  IconButton(key: const ValueKey('showroom-overview-close'),
-                    tooltip: '关闭车辆信息', onPressed: onClose,
-                    icon: const Icon(Icons.close, color: Colors.white)),
-                ]),
-                Expanded(child: SingleChildScrollView(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    const _Heading('行驶', Icons.route_rounded),
-                    Row(children: [
-                      Expanded(child: _Metric('车速', sensor('speed'), Icons.speed_rounded)),
-                      Expanded(child: _Metric('总里程', sensor('odometer'), Icons.route_rounded)),
-                    ]),
-                    Row(children: [
-                      Expanded(child: _Metric('小计里程', reading('tripDistance', decimals: 1), Icons.trip_origin_rounded)),
-                      Expanded(child: _Metric('平均能耗', reading('avgConsumption', decimals: 1), Icons.insights_rounded)),
-                    ]),
-                    _Metric('驾驶模式', mode, Icons.tune_rounded, compact: true),
-                    const _Heading('能量', Icons.bolt_rounded),
-                    if (powertrain != PowertrainType.ice)
-                      _Energy('电量', sensor('batteryPercent'), percentage('batteryPercent'), Icons.battery_charging_full_rounded, const Color(0xFF31D4B2)),
-                    if (powertrain != PowertrainType.ev)
-                      _Energy('油量', sensor('fuelPercent'), percentage('fuelPercent'), Icons.local_gas_station_rounded, const Color(0xFFFFBB65)),
-                    _Metric('剩余续航', sensor('range'), Icons.explore_outlined, compact: true),
-                    const _Heading('座椅', Icons.airline_seat_recline_normal_rounded),
-                    Row(children: [
-                      Expanded(child: _Metric('主驾通风', reading('driverVent', unit: '档'), Icons.air_rounded)),
-                      Expanded(child: _Metric('副驾通风', reading('passengerVent', unit: '档'), Icons.air_rounded)),
-                    ]),
-                    _Metric('主驾加热', reading('driverHeat', unit: '档'), Icons.whatshot_rounded, compact: true),
-                  ],
-                ))),
-              ]),
             ),
           ),
         ]);
@@ -118,83 +224,193 @@ class _TyreLabel extends StatelessWidget {
   final String title, value;
   const _TyreLabel({super.key, required this.title, required this.value});
   @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.symmetric(horizontal: Design.px(10), vertical: Design.px(8)),
-    decoration: BoxDecoration(color: const Color(0xD91A2023), borderRadius: BorderRadius.circular(4)),
-    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: TextStyle(color: Colors.white70, fontSize: Design.px(18))),
-      Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-        Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-          child: Text(value, style: TextStyle(color: Colors.white, fontSize: Design.px(42), fontWeight: FontWeight.w600)))),
-        if (value != '—') Padding(padding: EdgeInsets.only(left: Design.px(4)),
-          child: Text('bar', style: TextStyle(color: Colors.white70, fontSize: Design.px(13)))),
-      ]),
-    ]),
-  );
-}
-
-class _Heading extends StatelessWidget {
-  final String title;
-  final IconData icon;
-  const _Heading(this.title, this.icon);
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: Design.px(14), bottom: Design.px(8)),
-    child: Row(children: [
-      Icon(icon, size: Design.px(18), color: const Color(0xFF31D4B2)),
-      SizedBox(width: Design.px(8)),
-      Text(title, style: TextStyle(color: Colors.white70, fontSize: Design.px(18), fontWeight: FontWeight.w600)),
-      SizedBox(width: Design.px(12)),
-      const Expanded(child: Divider(color: Colors.white24)),
-    ]),
-  );
-}
-
-class _Metric extends StatelessWidget {
-  final String label, value;
-  final IconData icon;
-  final bool compact;
-  const _Metric(this.label, this.value, this.icon, {this.compact = false});
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(right: Design.px(8), bottom: Design.px(10)),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-      Icon(icon, color: Colors.white70, size: Design.px(26)),
-      SizedBox(width: Design.px(10)),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, maxLines: 1, style: TextStyle(color: Colors.white70, fontSize: Design.px(18))),
-        SizedBox(height: Design.px(3)),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-          child: Text(value, key: ValueKey('showroom-overview-$label'),
-            style: TextStyle(color: Colors.white, fontSize: Design.px(compact ? 25 : 29), fontWeight: FontWeight.w600))),
-      ])),
-    ]),
-  );
-}
-
-class _Energy extends StatelessWidget {
-  final String label, value;
-  final double? percent;
-  final IconData icon;
-  final Color color;
-  const _Energy(this.label, this.value, this.percent, this.icon, this.color);
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: Design.px(12)),
-    child: Row(children: [
-      Icon(icon, color: color, size: Design.px(24)),
-      SizedBox(width: Design.px(10)),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(label, style: TextStyle(color: Colors.white70, fontSize: Design.px(18)))),
-          Text(value, key: ValueKey('showroom-overview-$label'), style: TextStyle(
-            color: Colors.white, fontSize: Design.px(28), fontWeight: FontWeight.w600)),
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    return GlassSurface(
+      radius: s.controlRadius,
+      padding: EdgeInsets.symmetric(horizontal: Design.px(10), vertical: Design.px(8)),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: TextStyle(color: s.muted, fontSize: Design.px(16))),
+        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+            child: Text(value, style: TextStyle(
+              color: s.text,
+              fontSize: Design.px(36),
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            )))),
+          if (value != '—') Padding(padding: EdgeInsets.only(left: Design.px(4)),
+            child: Text('bar', style: TextStyle(color: s.muted, fontSize: Design.px(13)))),
         ]),
-        SizedBox(height: Design.px(6)),
-        ClipRRect(borderRadius: BorderRadius.circular(2), child: LinearProgressIndicator(
-          minHeight: Design.px(4), value: percent == null ? 0 : percent! / 100,
-          backgroundColor: Colors.white12, valueColor: AlwaysStoppedAnimation(color))),
-      ])),
-    ]),
-  );
+      ]),
+    );
+  }
+}
+
+class _PrimaryMetric extends StatelessWidget {
+  final String label, value, unit;
+  final Key valueKey;
+  const _PrimaryMetric({
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.valueKey,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final displayText = unit.isEmpty ? value : '$value $unit';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, maxLines: 1, style: TextStyle(
+          color: s.muted,
+          fontSize: Design.px(14),
+          fontWeight: FontWeight.w500,
+        )),
+        SizedBox(height: Design.px(4)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                displayText,
+                key: valueKey,
+                style: TextStyle(
+                  color: s.text,
+                  fontSize: Design.px(32),
+                  height: 1.05,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EnergyCapsule extends StatelessWidget {
+  final String label, value;
+  final Key valueKey;
+  final double? percent;
+  final Color color;
+  const _EnergyCapsule({
+    required this.label,
+    required this.value,
+    required this.valueKey,
+    required this.percent,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final bg = s.nocturne
+        ? s.text.withValues(alpha: 0.05)
+        : (s.dark ? s.text.withValues(alpha: 0.06) : s.text.withValues(alpha: 0.04));
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: Design.px(12),
+        vertical: Design.px(10),
+      ),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(Design.px(12)),
+        border: Border.all(
+          color: s.nocturne ? s.text.withValues(alpha: 0.07) : s.edge.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: s.muted,
+                    fontSize: Design.px(13),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              SizedBox(width: Design.px(6)),
+              Text(
+                value,
+                key: valueKey,
+                style: TextStyle(
+                  color: color,
+                  fontSize: Design.px(15),
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: Design.px(8)),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Design.px(3)),
+            child: LinearProgressIndicator(
+              minHeight: Design.px(6),
+              value: percent == null ? 0 : percent! / 100,
+              backgroundColor: s.text.withValues(alpha: 0.12),
+              valueColor: AlwaysStoppedAnimation(color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpecCell extends StatelessWidget {
+  final String label, value;
+  const _SpecCell(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final isEmpty = value == '—';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: s.muted,
+            fontSize: Design.px(14),
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        SizedBox(height: Design.px(4)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            key: ValueKey('showroom-overview-$label'),
+            style: TextStyle(
+              color: isEmpty ? s.muted.withValues(alpha: 0.65) : s.text,
+              fontSize: Design.px(21),
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

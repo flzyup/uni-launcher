@@ -6,9 +6,9 @@ part of 'card_content.dart';
 
 /// 音乐卡的**铺满档**（稿子 f5 的版式）。
 ///
-/// 点开卡片时网格把这张卡铺到整块桌面区域（`_CardFocus` 在 desktop.dart 里），
-/// 卡片自己按 `w >= 12` 走到这里：左列封面 + 光晕倒影 + 频谱，右列标题 / 标签 /
-/// 歌词 / 进度 / 控制键。顶部栏与底栏仍在外面，退出就是收起这张卡。
+/// 点开后由壳层盖在头部和底栏之间，不挂在某一页上。关掉就拆掉这棵树。
+/// 网格里 12×6 的音乐卡自己也走这套版式：左列封面 + 光晕倒影 + 频谱，
+/// 右列标题 / 标签 / 歌词 / 进度 / 控制键。顶部栏与底栏仍在外面。
 ///
 /// 稿子左侧本来是一条音量滑条（`.pl-vol2`）：原车没有可写的媒体音量通道，
 /// 按用户 2026-11-13 的决定换成实时频谱，与右侧控制键同底。
@@ -396,16 +396,15 @@ class _LyricStage extends StatelessWidget {
                   child: Padding(
                       padding: EdgeInsets.only(
                           left: Design.px(32), right: sideInset),
-                      child: IgnorePointer(
-                          child: _spectrumBand(
-                              playing: playing,
-                              height: band *
-                                  Design.artworkWidth /
-                                  Design.canvasWidth,
-                              spread: true,
-                              edgeFade: 0,
-                              opacity: .58,
-                              fadeTop: .48)))),
+                      // 缺权限时这里有「启用频谱」。包进 IgnorePointer 后点击会穿透到
+                      // 播放器外层的关闭手势，按钮没反应、弹窗自己关掉。
+                      child: _spectrumBand(
+                          playing: playing,
+                          height: band * Design.artworkWidth / Design.canvasWidth,
+                          spread: true,
+                          edgeFade: 0,
+                          opacity: .58,
+                          fadeTop: .48))),
             ]));
   }
 }

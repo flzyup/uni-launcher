@@ -71,13 +71,14 @@ void main() {
             matching: find.byType(CustomPaint)),
         findsOneWidget);
 
-    // Step 1 -> Step 2 spotlights top-left vehicle brand/model long-press edit.
+    // Step 1 -> Step 2 spotlights the top-left range pill that opens the top view.
     await t.tap(find.byKey(const ValueKey('minus1-guide-next')));
     await t.pumpAndSettle();
     expect(c.minusOneGuideStep, 2);
     expect(c.editing, isFalse);
     expect(find.byKey(const ValueKey('minus1-guide-step-2')), findsOneWidget);
-    expect(find.text('长按顶部车型信息自定义名称'), findsOneWidget);
+    expect(find.text('点击左上角里程查看车辆'), findsOneWidget);
+    expect(find.text('显示车辆俯视图与车辆信息'), findsOneWidget);
 
     // Step 2 -> Step 3 spotlights bottom-dock shortcut apps entry (with empty-dock UNI menu guidance first, then inline shortcuts).
     await t.tap(find.byKey(const ValueKey('minus1-guide-next')));

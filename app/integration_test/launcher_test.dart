@@ -222,13 +222,6 @@ void main() {
     await binding.takeScreenshot('flutter-music');
     await tester.tap(find.byTooltip('关闭音乐详情'));
     await settle();
-    await tester.tap(find.byKey(const ValueKey('uni-menu')));
-    await settle();
-    await tester.tap(find.byKey(const ValueKey('uni-menu-vehicle')));
-    await settle();
-    await binding.takeScreenshot('flutter-vehicle');
-    await tester.tap(find.byTooltip('关闭车辆信息'));
-    await settle();
     await tester.tap(find.byKey(const ValueKey('camera')));
     await settle();
     await binding.takeScreenshot('flutter-camera');
@@ -419,6 +412,8 @@ void main() {
     c.tab('system');
     await settle();
     await binding.takeScreenshot('flutter-integration-settings');
+    c.tab('appearance');
+    await settle();
     await tester.scrollUntilVisible(
         find.byKey(const ValueKey('system-navigation-hidden')), 300,
         scrollable: find.byType(Scrollable).first);

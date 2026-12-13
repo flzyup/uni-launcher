@@ -140,7 +140,7 @@ class _SteeringKeyBody extends StatelessWidget {
             : '已接管：播放/暂停、上一首、下一首；音量与语音键留给原车';
     return Text(text,
         style: TextStyle(
-            fontSize: Design.px(17),
+            fontSize: Design.px(20),
             color: installed ? s.accent : s.muted));
   }
 
@@ -151,7 +151,7 @@ class _SteeringKeyBody extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Text('方向盘媒体键接管',
-            style: TextStyle(fontSize: Design.px(20), color: s.text)),
+            style: TextStyle(fontSize: Design.px(26), color: s.text)),
         SizedBox(width: Design.px(12)),
         DesignSwitch(
             key: const ValueKey('steering-keys-switch'),
@@ -182,7 +182,7 @@ class _SteeringKeyBody extends StatelessWidget {
                   SizedBox(height: Design.px(10)),
                   Text('左侧媒体键接管 · 右侧音量与语音留给原车',
                       style:
-                          TextStyle(fontSize: Design.px(16), color: s.muted)),
+                          TextStyle(fontSize: Design.px(18), color: s.muted)),
                 ]))),
         SizedBox(width: Design.px(18)),
         Expanded(
@@ -192,13 +192,13 @@ class _SteeringKeyBody extends StatelessWidget {
               Row(children: [
                 Text('按键映射',
                     style: TextStyle(
-                        fontSize: Design.px(21),
+                        fontSize: Design.px(26),
                         fontWeight: FontWeight.w500,
                         color: s.text)),
                 const Spacer(),
                 Text('折叠组：媒体 / 音量',
                     style:
-                        TextStyle(fontSize: Design.px(16), color: s.muted)),
+                        TextStyle(fontSize: Design.px(18), color: s.muted)),
               ]),
               SizedBox(height: Design.px(10)),
               for (final (label, code, icon, taken) in _mapping)
@@ -283,8 +283,9 @@ class _SteeringKeyBody extends StatelessWidget {
           Row(children: [
             Text('按键增强 · 全局多手势自定义映射',
                 style: TextStyle(
-                    fontSize: Design.px(21),
+                    fontSize: Design.px(26),
                     fontWeight: FontWeight.w500,
+                    height: 1.2,
                     color: s.text)),
             SizedBox(width: Design.px(14)),
             DesignSwitch(
@@ -299,16 +300,16 @@ class _SteeringKeyBody extends StatelessWidget {
                 '最近按键：$lastKey${lastResult.isNotEmpty ? ' → $lastResult' : ''}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: Design.px(15), color: s.muted),
+                style: TextStyle(fontSize: Design.px(18), height: 1.2, color: s.muted),
               ),
             ),
           ]),
           SizedBox(height: Design.px(6)),
           Text(
             '桌面不在前台也能通过车机有序广播捕获语音键与自定义键；未配置的槽位严格放行车机原厂功能。',
-            style: TextStyle(fontSize: Design.px(15), color: s.muted),
+            style: TextStyle(fontSize: Design.px(18), height: 1.35, color: s.muted),
           ),
-          SizedBox(height: Design.px(14)),
+          SizedBox(height: Design.px(16)),
           for (final (slotId, slotLabel) in _enhSlots) ...[
             Padding(
               padding: EdgeInsets.only(bottom: Design.px(10)),
@@ -316,21 +317,23 @@ class _SteeringKeyBody extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   SizedBox(
-                    width: Design.px(180),
+                    width: Design.px(210),
                     child: Text(slotLabel,
                         style: TextStyle(
-                            fontSize: Design.px(16.5), color: s.text)),
+                            fontSize: Design.px(20),
+                            height: 1.2,
+                            color: s.text)),
                   ),
                   Expanded(
                     child: Wrap(
-                      spacing: Design.px(7),
-                      runSpacing: Design.px(7),
+                      spacing: Design.px(8),
+                      runSpacing: Design.px(8),
                       children: [
                         for (final (actId, actLabel) in _enhActions)
                           ChoiceButton(
                             key: ValueKey('key-enh-$slotId-$actId'),
                             kind: ChoiceKind.filled,
-                            height: 34,
+                            height: 52,
                             shrink: true,
                             selected:
                                 '${slots[slotId] ?? 'none'}' == actId,
@@ -339,7 +342,8 @@ class _SteeringKeyBody extends StatelessWidget {
                                     zone: slotId, value: actId)
                                 : null,
                             child: Text(actLabel,
-                                style: TextStyle(fontSize: Design.px(14))),
+                                style: TextStyle(
+                                    fontSize: Design.px(18), height: 1.15)),
                           ),
                       ],
                     ),
@@ -366,15 +370,15 @@ class _SteeringKeyBody extends StatelessWidget {
   Widget _keyRow(SurfaceStyle s, String label, String code, String icon,
           bool taken) =>
       Container(
-          margin: EdgeInsets.only(bottom: Design.px(8)),
+          margin: EdgeInsets.only(bottom: Design.px(10)),
           padding: EdgeInsets.symmetric(
-              horizontal: Design.px(14), vertical: Design.px(10)),
+              horizontal: Design.px(16), vertical: Design.px(14)),
           decoration: BoxDecoration(
               color: taken ? s.accent.withValues(alpha: .07) : s.soft,
               borderRadius: BorderRadius.circular(s.controlRadius * .7)),
           child: Row(children: [
             UniIcon(icon,
-                size: Design.px(24),
+                size: Design.px(30),
                 color: taken ? s.accent : s.muted),
             SizedBox(width: Design.px(14)),
             Expanded(
@@ -383,18 +387,19 @@ class _SteeringKeyBody extends StatelessWidget {
                     children: [
                   Text(label,
                       style: TextStyle(
-                          fontSize: Design.px(19),
+                          fontSize: Design.px(22),
+                          height: 1.15,
                           color: taken ? s.text : s.muted)),
-                  SizedBox(height: Design.px(3)),
+                  SizedBox(height: Design.px(4)),
                   Text(code,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: Design.px(14), color: s.muted)),
+                          fontSize: Design.px(16), height: 1.15, color: s.muted)),
                 ])),
             Text(taken ? '已接管' : '不接管',
                 style: TextStyle(
-                    fontSize: Design.px(15),
+                    fontSize: Design.px(18),
                     color: taken ? s.accent : s.muted)),
           ]));
 

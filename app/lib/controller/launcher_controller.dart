@@ -133,6 +133,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   final showroomInfoMode = ValueNotifier<bool>(false);
   final showroomTextureId = ValueNotifier<int?>(null);
 
+  /// GL 车模缓冲的像素尺寸。非 3D 页的车辆信息浮层必须按这个宽高比显示，
+  /// 不能把纹理拉满桌面，否则车模会被非等比拉伸。
+  final showroomTextureSize = ValueNotifier<Size?>(null);
+
   /// 演示模式下的模拟 D 档行驶状态（true = D 档起步/行驶中，false = 静止停稳）。
   final demoDriving = ValueNotifier<bool>(false);
 
@@ -176,35 +180,45 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// 把音乐卡铺满当前屏幕（卡片被点、负一屏歌词被点、或底栏音乐区被点都走这里）。
+  /// 全屏播放器是否开着。它不挂在某一页上：关掉后壳层不再构建那棵子树。
+  bool musicDialogOpen = false;
+
+  /// 全局底栏点音乐区。播放器与当前页无关，主窗口自己叠一层。
+  void openDockMusic() {
+    if (onMusicDialogRequested != null) {
+      onMusicDialogRequested!();
+      return;
+    }
+    openMusicDialog(toggle: true);
+  }
+
+  /// 打开全局播放器。已经开着时，[toggle] 为真就关掉。
   ///
-  /// 当用户位于负一屏（`-1`）或没有音乐卡的页面时，保持当前所在页面不动，
-  /// 直接在当前屏上方以叠层方式弹出全屏音乐播放器，避免「先滑回第一屏、返回又回不到原屏」。
+  /// 不改 [page]，也不写 [focusedCard]：播放器不属于某张卡片所在的那一屏。
+  void openMusicDialog({bool toggle = false}) {
+    if (editing) return;
+    if (musicDialogOpen) {
+      if (toggle) dismissMusicDialog();
+      return;
+    }
+    if (settings) settings = false;
+    showroomInfoMode.value = false;
+    musicDialogOpen = true;
+    notifyListeners();
+  }
+
+  /// 收起全局播放器。子树随这次重建卸掉，媒体订阅一起停。
+  void dismissMusicDialog() {
+    if (!musicDialogOpen) return;
+    musicDialogOpen = false;
+    notifyListeners();
+  }
+
+  /// 播放器已改为全局层，不再把音乐卡铺进某一页。
   bool focusMusicCard(
       {String? cardId, bool allowCloseSettings = false, bool toggle = false}) {
-    if (editing) return false;
-    if (settings) {
-      if (!allowCloseSettings) return false;
-      settings = false;
-    }
-    final card = (cardId == null
-            ? null
-            : cards.where((item) => item.id == cardId).firstOrNull) ??
-        cards
-            .where((item) => item.type == 'music' && item.page == page)
-            .firstOrNull ??
-        cards.where((item) => item.type == 'music').firstOrNull;
-    if (card == null) return false;
-    final focusedIsMusic = focusedCard.value != null &&
-        cards.any((item) =>
-            item.id == focusedCard.value && item.type == 'music');
-    if (toggle && (focusedCard.value == card.id || focusedIsMusic)) {
-      unfocusCard();
-      return true;
-    }
-    _focusReturnPage = null;
-    focusCard(card.id);
-    return true;
+    // 签名留给旧调用。播放器不再铺进某一页。
+    return false;
   }
 
   int _pageRequest = 0;
@@ -218,7 +232,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   set settings(bool value) {
     if (value == _settings) return;
     _settings = value;
-    if (value) unfocusCard();
+    if (value) {
+      unfocusCard();
+      dismissMusicDialog();
+    }
   }
 
   /// 外观与布局已经读到（prelude 就算数）。根组件靠它决定是画兜底画布，
@@ -260,6 +277,9 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _carouselTimer;
   bool _appForeground = true;
   VoidCallback? onOpenRecentsRequested;
+
+  /// 全局底栏点音乐时，当前页没有音乐卡（例如负一屏）则由主窗口弹播放器。
+  VoidCallback? onMusicDialogRequested;
   // Budgets include both the UTF-16 source key and compressed image bytes.
   final _icons = _SnapshotImages(256, 4 * 1024 * 1024);
   final _recentImages = _SnapshotImages(48, 6 * 1024 * 1024);
@@ -480,8 +500,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
           .onOpenSettings((tab) => openSettings(tab: tab));
       (gateway as AndroidGateway).onHostRebound(_hostRebound);
       // 底栏引擎没有桌面，点音乐只能请这一侧代开：原生转一条 focus-music-card 过来。
-      (gateway as AndroidGateway).onFocusMusicCard(() => focusMusicCard(
-          allowCloseSettings: true, toggle: _appForeground));
+      (gateway as AndroidGateway).onFocusMusicCard(openDockMusic);
       (gateway as AndroidGateway)
           .onOpenRecents(() => onOpenRecentsRequested?.call());
     }
@@ -823,7 +842,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// 显隐负一屏中间歌词/频谱区与底部紧凑卡片区（支持四指弹开/抓拢与双击切换）。
+  /// 显隐负一屏中间内容与底部紧凑卡片（四指弹开/抓拢与双击）。
+  /// 3D 车模页同时收起车模；时间、星期和日期保持显示。
   void setMinusOneOverlaysHidden(bool hidden) {
     if (editing && hidden) return;
     if (minusOneOverlaysHidden == hidden) return;
@@ -1433,6 +1453,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     // 铺满的音乐卡也是压在桌面上的一层：HOME 是「回桌面」，它必须一起收掉，
     // 否则回到第一屏还盖着那张卡（`settings` 的 setter 只在进设置时清）。
     if (resetPage) _focusReturnPage = null;
+    dismissMusicDialog();
     unfocusCard();
     if (resetPage) {
       // 全部应用页、最近任务、媒体/空调这类面板是压在桌面上的路由或全局底栏的
@@ -1488,6 +1509,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (minusOneGuideVisible) {
       unawaited(dismissMinusOneGuide(markSeen: true));
+      return;
+    }
+    if (musicDialogOpen) {
+      dismissMusicDialog();
       return;
     }
     if (focusedCard.value != null) {
@@ -1557,6 +1582,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void beginEdit() {
     if (editing) return;
     _focusReturnPage = null;
+    dismissMusicDialog();
     unfocusCard();
     minusOneOverlaysHidden = false;
     _backup = List.of(cards);
@@ -1733,6 +1759,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     showroomDebugLights.dispose();
     showroomInfoMode.dispose();
     showroomTextureId.dispose();
+    showroomTextureSize.dispose();
     demoDriving.dispose();
     native.dispose();
     super.dispose();

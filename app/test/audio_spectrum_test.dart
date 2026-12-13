@@ -253,6 +253,31 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  test('负一屏缺权限时自动申请一次，离开后再问', () async {
+    final service = AudioSpectrumService(methods: methods, events: events);
+    await service.requestPermissionIfNeeded();
+    await service.requestPermissionIfNeeded();
+    expect(calls.where((c) => c.method == 'permission').length, 1);
+    service.rearmAutoPermissionPrompt();
+    await service.requestPermissionIfNeeded();
+    expect(calls.where((c) => c.method == 'permission').length, 2);
+    service.dispose();
+  });
+
+  test('已经授权就不再申请频谱权限', () async {
+    messenger.setMockMethodCallHandler(methods, (call) async {
+      calls.add(call);
+      if (call.method == 'status') {
+        return {'granted': true, 'available': true, 'status': 'listening'};
+      }
+      return null;
+    });
+    final service = AudioSpectrumService(methods: methods, events: events);
+    await service.requestPermissionIfNeeded();
+    expect(calls.where((c) => c.method == 'permission'), isEmpty);
+    service.dispose();
+  });
+
   testWidgets(
       'stopping or unrecognized song clears painter levels to zero instead of freezing',
       (t) async {

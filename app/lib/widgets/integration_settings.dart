@@ -4,11 +4,9 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'choice_button.dart';
-import 'launcher_dialog.dart';
 import 'setting_block.dart';
 import 'navigation_options.dart';
 import 'steering_key_sheet.dart';
-import 'word_lyric_sheet.dart';
 
 /// sim f11 · 导航与媒体。
 ///
@@ -31,10 +29,7 @@ class IntegrationSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context),
         nav = map(native['navigation']),
-        media = map(native['media']),
         prefs = map(native['integrationPreferences']);
-    // 逐字可用性由音源决定：原生解出带 w 的 LRC 才会置位，这里只读不写。
-    final wordTimed = media['lyricTimelineWords'] == true;
     final apps = <String, String>{};
     for (final raw
         in native['apps'] is List ? native['apps'] as List : const []) {
@@ -152,25 +147,6 @@ class IntegrationSettings extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SettingRow(
-                        key: const ValueKey('word-lyric-fill'),
-                        label: '词级歌词 · 逐字填充',
-                        note: wordTimed ? '当前音源支持逐字' : '当前音源按句高亮',
-                        onTap: () => showLauncherToast(
-                            context,
-                            wordTimed
-                                ? '当前音源支持逐字时间轴'
-                                : '当前音源仅提供整句时间轴'),
-                        trailing:
-                            Row(mainAxisSize: MainAxisSize.min, children: [
-                          DesignTextAction('时间轴',
-                              onPressed: () =>
-                                  showWordLyricSheet(context, controller)),
-                          SizedBox(width: Design.dz(10)),
-                          DesignSwitch(
-                              key: const ValueKey('word-lyric-switch'),
-                              value: wordTimed)
-                        ])),
-                    SettingRow(
                         key: const ValueKey('steering-keys'),
                         label: '方向盘按键接管',
                         trailing:
@@ -188,20 +164,12 @@ class IntegrationSettings extends StatelessWidget {
                     SettingRow(
                         key: const ValueKey('instrument-sync'),
                         label: '仪表显示桌面音乐',
+                        divider: false,
                         trailing: DesignSwitch(
                             key: const ValueKey('instrument-sync-switch'),
                             value: prefs['instrumentSyncEnabled'] != false,
                             onChanged: (v) => controller
-                                .command('instrument-sync', enabled: v))),
-                    SettingRow(
-                        key: const ValueKey('dim-cluster'),
-                        label: '仪表自带媒体控件',
-                        divider: false,
-                        trailing: DesignSwitch(
-                            key: const ValueKey('dim-cluster-switch'),
-                            value: prefs['dimClusterEnabled'] == true,
-                            onChanged: (v) =>
-                                controller.command('dim-cluster', enabled: v)))
+                                .command('instrument-sync', enabled: v)))
                   ])),
           // 这里原来有一行「当前为演示模式；关闭演示数据后…」的强调色提示。
           // 演示模式只在模拟器上默认开启，真机用户永远看不到；就算看到了也
@@ -288,44 +256,16 @@ class DockRuntimeSettings extends StatelessWidget {
             Map<String, dynamic> mapOf(Object? value) =>
                 value is Map ? Map<String, dynamic>.from(value) : {};
             return SettingBlock(
-                title: '全局底栏及系统导航',
+                title: '原车连接',
                 note: '${mapOf(n['vehicle'])['reason'] ?? '未连接原车服务'}',
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SettingRow(
-                          label: '全局底栏',
-                          note: mapOf(n['globalDock'])['allowed'] == true
-                              ? '在其他应用中使用相同的首页、空调和音乐控制'
-                              : '开启后需允许悬浮显示',
-                          trailing: DesignSwitch(
-                              key: const ValueKey('global-dock'),
-                              value: mapOf(n['globalDock'])['enabled'] == true,
-                              onChanged: (v) =>
-                                  c.command('global-dock', enabled: v))),
-                      SettingRow(
-                          label: '隐藏系统原有导航栏',
-                          note: n['systemNavigationGranted'] == true
-                              ? '关闭后恢复原有显示；独立于全局底栏设置'
-                              : '需要系统授予导航栏管理权限',
-                          divider: false,
-                          trailing: DesignSwitch(
-                              key: const ValueKey('system-navigation-hidden'),
-                              value: n['systemNavigationHidden'] == true,
-                              onChanged: n['systemNavigationGranted'] == true
-                                  ? (v) => c.command('system-navigation-hidden',
-                                      enabled: v)
-                                  : null)),
-                      SizedBox(height: Design.dz(12)),
-                      Row(children: [
+                child: Row(children: [
                         DesignSmallAction('刷新连接',
                             icon: Icons.refresh,
                             onPressed: () => c.command('refresh')),
                         SizedBox(width: Design.dz(11.67)),
                         DesignSmallAction('授权媒体访问',
                             onPressed: () => c.command('media-access'))
-                      ])
-                    ]));
+                      ]));
           });
 }
 

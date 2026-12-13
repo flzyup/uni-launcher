@@ -20,6 +20,20 @@ class DesktopMotionScope extends InheritedWidget {
       moving != oldWidget.moving;
 }
 
+/// 这一页此刻是否在画。跟手翻页时进出两页都算在画，停稳后只留当前页。
+/// 单独放一张卡时没有这层，视为在画。
+class DesktopPagePainted extends InheritedWidget {
+  final bool painted;
+  const DesktopPagePainted(
+      {super.key, required this.painted, required super.child});
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DesktopPagePainted>()?.painted ??
+      true;
+  @override
+  bool updateShouldNotify(DesktopPagePainted oldWidget) =>
+      painted != oldWidget.painted;
+}
+
 /// A retained workspace with one shared fractional page position. Gesture,
 /// settling animation and indicator all consume the same signal. Only the two
 /// involved pages paint; transforms never change the cards' layout constraints.
@@ -400,7 +414,9 @@ class DesktopPageStackState extends State<DesktopPageStack>
                             i == _bounded(widget.page),
                         child: DesktopMotionScope(
                             moving: _moving && _painted.contains(i),
-                            child: page))))));
+                            child: DesktopPagePainted(
+                                painted: _painted.contains(i),
+                                child: page)))))));
   }
 }
 

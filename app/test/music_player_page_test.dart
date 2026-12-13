@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
@@ -278,11 +279,14 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('music-card-open-panel')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, 'm');
+    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isTrue);
+    expect(c.page, 0);
     expect(
         g.commands.map((e) => e['action']), isNot(contains('show-dock-panel')));
-    // 铺满层在桌面自己这棵树里，不是另一个窗口里的旧弹层。
-    expect(find.byKey(const ValueKey('card-focus-m')), findsOneWidget);
+    // 播放器在壳层上，不铺进某一页，也不是底栏那套旧弹层。
+    expect(find.byKey(const ValueKey('music-player-global')), findsOneWidget);
+    expect(find.byKey(const ValueKey('card-focus-m')), findsNothing);
     expect(find.byType(LauncherSheet), findsNothing);
     await t.pumpWidget(const SizedBox());
     c.dispose();
@@ -306,26 +310,25 @@ void main() {
         reason: '先确认另一张卡在网格里');
     await t.tap(find.byKey(const ValueKey('music-card-open-panel')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, 'm');
-    // 铺满后：页面上只剩这一张卡；另一张仍挂着（内嵌地图那类要保住实例）
-    // 但整层透明、不吃触摸。
+    expect(c.focusedCard.value, isNull);
+    expect(c.page, 0);
+    // 播放器盖住桌面，另一张卡仍挂着但不吃触摸。头部和底栏留在外面。
     expect(find.byKey(const ValueKey('music-player-title')), findsOneWidget);
     expect(find.byKey(const ValueKey('t')).hitTestable(), findsNothing);
-    // 稿子 f5 的 inset 就是头部与底栏的高度：这两条必须还在。
     expect(find.byType(Header), findsOneWidget);
     expect(find.byKey(const ValueKey('bottom-dock')), findsOneWidget);
-    final focused = t.getRect(find.byKey(const ValueKey('card-focus-m')));
+    final player = t.getRect(find.byKey(const ValueKey('music-player-global')));
+    expect(player.top, greaterThan(t.getRect(find.byType(Header)).bottom - 1));
     expect(
-        focused.top, greaterThan(t.getRect(find.byType(Header)).bottom - .1));
-    expect(
-        focused.bottom,
-        lessThan(
-            t.getRect(find.byKey(const ValueKey('bottom-dock'))).top + .1));
-    // 收起：回到原来的页面，两张卡都在原位。
+        player.bottom,
+        lessThan(t.getRect(find.byKey(const ValueKey('bottom-dock'))).top + 1));
+    // 收起后播放器从树上卸掉，两张卡都还在。
     await t.tap(find.byKey(const ValueKey('card-focus-close')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isFalse);
     expect(find.byKey(const ValueKey('music-player-title')), findsNothing);
+    expect(find.byKey(const ValueKey('music-player-vinyl'), skipOffstage: false),
+        findsNothing);
     expect(find.byKey(const ValueKey('t')), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     c.dispose();
@@ -470,12 +473,13 @@ void main() {
     // 音乐卡（m1，在第 1 页），于是先把桌面翻回第一屏再铺满。
     await t.tap(find.byKey(const ValueKey('music-card-open-panel')).last);
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, 'm2', reason: '铺满的必须是点的那一张');
+    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isTrue);
     expect(c.page, 1, reason: '不该把桌面翻到别的页');
 
     await t.tap(find.byKey(const ValueKey('card-focus-close')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isFalse);
     expect(c.page, 1, reason: '收起后停在音乐卡所在的这一页');
     await t.pumpWidget(const SizedBox());
     c.dispose();
@@ -494,11 +498,12 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('music-card-open-panel')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, 'm');
+    expect(c.musicDialogOpen, isTrue);
+    expect(c.focusedCard.value, isNull);
 
     c.back();
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isFalse);
     expect(find.byKey(const ValueKey('music-player-title')), findsNothing);
     await t.pumpWidget(const SizedBox());
     c.dispose();
@@ -516,33 +521,127 @@ void main() {
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
 
-    // 铺满档内容居中，卡片左右两侧是空白。
+    // 播放器四周留白，点上去要收起。
     await t.tap(find.byKey(const ValueKey('music-card-open-panel')));
     await t.pumpAndSettle();
-    final rect = t.getRect(find.byKey(const ValueKey('card-focus-m')));
-    await t.tapAt(Offset(rect.left + 30, rect.center.dy));
+    final rect = t.getRect(find.byKey(const ValueKey('music-player-global')));
+    await t.tapAt(Offset(rect.left + 8, rect.center.dy));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull, reason: '点空白要收起');
+    expect(c.musicDialogOpen, isFalse, reason: '点空白要收起');
 
-    // 网格左右各 32 画布的边距在铺满层之外（`card-focus` 只覆盖网格区），
-    // 那条缝也算「空白」：用户 2026-11-15 说「点空白没反应」，补的就是它。
-    await t.tap(find.byKey(const ValueKey('music-card-open-panel')));
-    await t.pumpAndSettle();
-    final grid = t.getRect(find.byKey(const ValueKey('card-grid')));
-    final focused = t.getRect(find.byKey(const ValueKey('card-focus-m')));
-    expect(focused.left, greaterThan(grid.left + 1), reason: '先确认这条边距存在');
-    await t.tapAt(Offset((grid.left + focused.left) / 2, focused.center.dy));
-    await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull, reason: '卡片外侧的边距也要能收起');
-
-    // 再铺满一次，点播放/暂停键：内层手势先赢，铺满层不该跟着收。
+    // 再打开一次，点播放/暂停键：内层手势先赢，播放器不该跟着收。
     await t.tap(find.byKey(const ValueKey('music-card-open-panel')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('music-player-toggle')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, 'm', reason: '点功能键不收起');
+    expect(c.musicDialogOpen, isTrue, reason: '点功能键不收起');
     await t.pumpWidget(const SizedBox());
     c.dispose();
     await g.dispose();
+  });
+
+  testWidgets('隐藏的音乐卡和关掉的播放器都不留在树上', (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    final g = FakeGateway();
+    final c = LauncherController(g);
+    await c.initialize();
+    c.cards = [
+      const LauncherCard('m0', 'music', '音乐', 0, 0, 4, 4, 0),
+      const LauncherCard('clock', 'clock', '时钟', 1, 0, 4, 2, 1),
+    ];
+    c.pageCount = 2;
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    await c.switchPage(0);
+    await t.pumpAndSettle();
+    expect(c.page, 0);
+    expect(find.byKey(const ValueKey('music-card-open-panel')), findsOneWidget);
+
+    await c.switchPage(1);
+    await t.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('music-card-open-panel'), skipOffstage: false),
+        findsNothing,
+        reason: '不在画上的那一页要把音乐卡拆掉，不能在后台继续订媒体');
+
+    await t.tap(find.byKey(const ValueKey('music-info')));
+    await t.pumpAndSettle();
+    expect(c.page, 1);
+    expect(c.focusedCard.value, isNull);
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsOneWidget);
+    g.state['media'] = {
+      ...(g.state['media'] as Map<String, dynamic>),
+      'title': '后台不该再刷这张卡',
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsOneWidget);
+
+    c.dismissMusicDialog();
+    await t.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('music-player-vinyl'), skipOffstage: false),
+        findsNothing);
+    expect(
+        find.byKey(const ValueKey('music-card-open-panel'), skipOffstage: false),
+        findsNothing);
+
+    await c.switchPage(0);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('music-card-open-panel')), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    c.dispose();
+    await g.dispose();
+  });
+
+  testWidgets('音乐弹窗点启用频谱会申请权限，弹窗保持打开', (t) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('xyz.i4o.uni.launcher/spectrum-control');
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'status') {
+        return {
+          'granted': false,
+          'available': false,
+          'status': 'permission-required',
+        };
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    t.view.physicalSize = const Size(1600, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    final g = FakeGateway();
+    final c = LauncherController(g);
+    await c.initialize();
+    addTearDown(() async {
+      c.dispose();
+      await g.dispose();
+    });
+    c.openMusicDialog();
+    await t.pumpWidget(MaterialApp(
+        theme: launcherTheme(SurfaceStyle.from(const Appearance(mode: 'dark'), true)),
+        home: Scaffold(
+            body: SizedBox(
+                width: 1600,
+                height: 760,
+                child: GlobalMusicPlayer(controller: c)))));
+    await t.pump();
+    await t.pump();
+    expect(c.musicDialogOpen, isTrue);
+    expect(find.byKey(const ValueKey('enable-audio-spectrum')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('enable-audio-spectrum')));
+    await t.pump();
+    expect(c.musicDialogOpen, isTrue);
+    expect(find.byKey(const ValueKey('music-player-global')), findsOneWidget);
+    expect(calls.where((method) => method == 'permission').length, 1);
   });
 }

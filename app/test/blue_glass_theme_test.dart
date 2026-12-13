@@ -490,19 +490,20 @@ void main() {
     expect(find.byKey(const ValueKey('dock-size-large')), findsOneWidget);
     expect(
         find.byKey(const ValueKey('dock-music-visual-switch')), findsOneWidget);
-    expect(find.byKey(const ValueKey('global-dock')), findsNothing);
+    expect(find.byKey(const ValueKey('global-dock')), findsOneWidget);
+    expect(find.byKey(const ValueKey('system-navigation-hidden')), findsOneWidget);
+    await t.ensureVisible(find.byKey(const ValueKey('global-dock')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('global-dock')));
+    await t.pumpAndSettle();
+    expect(g.commands, contains(containsPair('action', 'global-dock')));
 
     await t.tap(find.byKey(const ValueKey('tab-dock')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('dock-layout-floating')), findsNothing);
     expect(find.byKey(const ValueKey('media-source')), findsOneWidget);
     expect(find.byKey(const ValueKey('navigation-source')), findsOneWidget);
-    expect(find.byKey(const ValueKey('global-dock')), findsOneWidget);
-    await t.ensureVisible(find.byKey(const ValueKey('global-dock')));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('global-dock')));
-    await t.pumpAndSettle();
-    expect(g.commands, contains(containsPair('action', 'global-dock')));
+    expect(find.byKey(const ValueKey('global-dock')), findsNothing);
 
     await t.tap(find.byKey(const ValueKey('tab-system')));
     await t.pumpAndSettle();

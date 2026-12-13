@@ -32,7 +32,26 @@ class AudioSpectrumService extends ChangeNotifier {
   int sequence = 0;
   double peakLevel = 0;
   bool _disposed = false;
+  bool _autoPromptStarted = false;
+  int _promptGen = 0;
   int get activeConsumers => _owners.length;
+
+  /// 负一屏把频谱打开后调用。先确认系统状态，缺权限时只弹一次，
+  /// 离开该模式后 [rearmAutoPermissionPrompt] 才允许再问。
+  Future<void> requestPermissionIfNeeded() async {
+    if (_autoPromptStarted || _disposed) return;
+    _autoPromptStarted = true;
+    final gen = ++_promptGen;
+    if (status == 'idle') await refreshStatus();
+    if (_disposed || gen != _promptGen) return;
+    if (granted || status != 'permission-required') return;
+    await requestPermission();
+  }
+
+  void rearmAutoPermissionPrompt() {
+    _autoPromptStarted = false;
+    _promptGen++;
+  }
   Future<void> refreshStatus() async {
     try {
       final packet = await methods.invokeMapMethod<String, dynamic>('status');

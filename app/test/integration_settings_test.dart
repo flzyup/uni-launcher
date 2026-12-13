@@ -31,24 +31,13 @@ void main() {
     return (controller, gateway);
   }
 
-  testWidgets('仪表自带媒体控件默认关，打开后命令下发且开关回读为开', (t) async {
-    final (_, gateway) = await boot(t);
-
-    final before = t.widget<DesignSwitch>(
-        find.byKey(const ValueKey('dim-cluster-switch')));
-    expect(before.value, isFalse, reason: '这是第三条链路，默认不接管');
-
-    before.onChanged!(true);
-    await t.pumpAndSettle();
-    expect(
-        gateway.commands.any((cmd) =>
-            cmd['action'] == 'dim-cluster' && cmd['enabled'] == true),
-        isTrue,
-        reason: 'point 下去必须发 dim-cluster 命令');
-
-    final after = t.widget<DesignSwitch>(
-        find.byKey(const ValueKey('dim-cluster-switch')));
-    expect(after.value, isTrue, reason: '原生 publish 后开关要跟着亮');
+  testWidgets('媒体导航联动不再提供逐字填充和仪表自带媒体控件', (t) async {
+    await boot(t);
+    expect(find.text('词级歌词 · 逐字填充'), findsNothing);
+    expect(find.byKey(const ValueKey('word-lyric-switch')), findsNothing);
+    expect(find.text('仪表自带媒体控件'), findsNothing);
+    expect(find.byKey(const ValueKey('dim-cluster-switch')), findsNothing);
+    expect(find.text('仪表显示桌面音乐'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

@@ -129,7 +129,7 @@ void main() {
   testWidgets('native navigation switch sends platform action', (t) async {
     final (c, g) = await launch(t);
     c.openSettings();
-    c.tab('dock');
+    c.tab('appearance');
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
         find.byKey(const ValueKey('system-navigation-hidden')), 300,

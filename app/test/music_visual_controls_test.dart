@@ -45,27 +45,29 @@ void main() {
   testWidgets('music body opens the fullscreen player; edit suppresses it',
       (t) async {
     final (c, _) = await setup(t);
-    Future<void> card() => t.pumpWidget(host(SizedBox(
-        width: 600,
-        height: 400,
-        child: CardContent(
-            card: const LauncherCard('m', 'music', '音乐', 0, 0, 4, 3, 0),
-            controller: c))));
-    await card();
+    await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
-    await t.tap(find.text('午夜立交'));
+    await c.switchPage(0);
     await t.pumpAndSettle();
-    // 稿子 f5：点进卡片就把这张卡铺满整页（铺满层在桌面里，这里断言状态）。
-    expect(c.focusedCard.value, isNotNull);
-    c.unfocusCard();
+    await t.tap(find.byKey(const ValueKey('music-card-open-panel')));
     await t.pumpAndSettle();
+    // 播放器是壳层上的全局层，不写进某一页的 focusedCard。
     expect(c.focusedCard.value, isNull);
-    c.editing = true;
-    await card();
+    expect(c.musicDialogOpen, isTrue);
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsOneWidget);
+    c.dismissMusicDialog();
     await t.pumpAndSettle();
-    await t.tap(find.text('午夜立交'));
+    expect(c.musicDialogOpen, isFalse);
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsNothing);
+    c.beginEdit();
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull, reason: '编辑态不该铺满');
+    expect(
+        t.widget<InkWell>(find.byKey(const ValueKey('music-card-open-panel')))
+            .onTap,
+        isNull,
+        reason: '编辑态不该铺满');
+    c.openMusicDialog();
+    expect(c.musicDialogOpen, isFalse);
   });
 
   testWidgets(
@@ -761,7 +763,8 @@ void main() {
     // 1. Tap Minus-One lyrics -> fullscreen music player opens RIGHT OVER Minus-One (-1) without sliding to page 0.
     await t.tap(lyricsFinder);
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNotNull);
+    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isTrue);
     expect(c.page, -1);
     expect(c.pageChanged.value, -1);
     expect(find.byKey(const ValueKey('card-focus-close')), findsOneWidget);
@@ -769,7 +772,7 @@ void main() {
     // 2. Tap close arrow -> closes fullscreen player and stays on Minus-One (-1).
     await t.tap(find.byKey(const ValueKey('card-focus-close')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isFalse);
     expect(c.page, -1);
     expect(c.pageChanged.value, -1);
     expect(lyricsFinder, findsOneWidget);
@@ -777,22 +780,24 @@ void main() {
     // 3. Open from bottom dock music area while on Minus-One, then back() -> stays on Minus-One (-1).
     await t.tap(find.byKey(const ValueKey('dock-music-artwork')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNotNull);
+    expect(c.musicDialogOpen, isTrue);
+    expect(c.focusedCard.value, isNull);
     expect(c.page, -1);
     c.back();
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isFalse);
     expect(c.page, -1);
     expect(c.pageChanged.value, -1);
 
-    // 4. Explicit homeFirst() when defaultHomePage is 'main' ignores focus return page.
+    // 4. Explicit homeFirst() when defaultHomePage is 'main' closes the player and goes home.
     c.setAppearance(c.appearance.copyWith(defaultHomePage: 'main'),
         save: false);
     await t.tap(lyricsFinder);
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNotNull);
+    expect(c.musicDialogOpen, isTrue);
     c.homeFirst();
     await t.pumpAndSettle();
+    expect(c.musicDialogOpen, isFalse);
     expect(c.focusedCard.value, isNull);
     expect(c.page, 0);
     expect(t.takeException(), isNull);
@@ -809,14 +814,15 @@ void main() {
     await t.tap(find.byKey(const ValueKey('dock-music-artwork')));
     await t.pumpAndSettle();
     expect(c.settings, isFalse);
-    expect(c.focusedCard.value, isNotNull);
+    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isTrue);
     expect(find.byKey(const ValueKey('music-player-vinyl')), findsOneWidget);
     expect(find.byKey(const ValueKey('media-panel-content')), findsNothing);
 
     // Tapping the dock music info again toggles the music dialog closed.
     await t.tap(find.byKey(const ValueKey('dock-music-artwork')));
     await t.pumpAndSettle();
-    expect(c.focusedCard.value, isNull);
+    expect(c.musicDialogOpen, isFalse);
     expect(find.byKey(const ValueKey('music-player-vinyl')), findsNothing);
 
     // Even with no music card on the desktop, tapping toggles the fullscreen dialog.

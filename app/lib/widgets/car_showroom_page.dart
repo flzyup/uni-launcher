@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import '../controller/launcher_controller.dart';
 import '../model/minus_one_layout.dart';
 import '../model/vehicle_card_data.dart';
-import '../model/vehicle_data.dart';
 import '../platform/native_gateway.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
@@ -136,7 +135,18 @@ class _ShowroomDoors {
 /// 与双指缩放；离开本页或进入设置时自动暂停原生渲染线程。
 class CarShowroomPage extends StatefulWidget {
   final LauncherController controller;
-  const CarShowroomPage({super.key, required this.controller});
+
+  /// 车模纹理铺满整页时，把配置浮层抬到紧凑卡片之上。纹理本身仍画到卡片后面。
+  final double chromeBottomInset;
+
+  /// 负一屏四指抓放收起组件时隐藏车模。左上角时间、星期和日期不随车模隐藏。
+  final bool modelHidden;
+  const CarShowroomPage({
+    super.key,
+    required this.controller,
+    this.chromeBottomInset = 0,
+    this.modelHidden = false,
+  });
 
   @override
   State<CarShowroomPage> createState() => _CarShowroomPageState();
@@ -259,6 +269,9 @@ class _CarShowroomPageState extends State<CarShowroomPage>
       }
       _invokeSafe('dispose');
     }
+    if (widget.controller.showroomTextureSize.value != null) {
+      widget.controller.showroomTextureSize.value = null;
+    }
     super.dispose();
   }
 
@@ -339,6 +352,10 @@ class _CarShowroomPageState extends State<CarShowroomPage>
     final scale = math.min(1.0, math.min(maxW / sw, maxH / sh));
     final w = math.max(128, (sw * scale).round());
     final h = math.max(128, (sh * scale).round());
+    final buffer = Size(w.toDouble(), h.toDouble());
+    if (widget.controller.showroomTextureSize.value != buffer) {
+      widget.controller.showroomTextureSize.value = buffer;
+    }
     if (_textureId == null) {
       if (_creating) return;
       _creating = true;
@@ -588,16 +605,55 @@ class _CarShowroomPageState extends State<CarShowroomPage>
     _invokeSafe('release', {'vx': vx});
   }
 
+  Future<void> _handleLongPress(Offset localPosition, Size stageSize) async {
+    if (!mounted || widget.controller.editing || _showroomInfoActive) return;
+    final hasSize = stageSize.width > 0 && stageSize.height > 0;
+    final nx = hasSize ? (localPosition.dx / stageSize.width).clamp(0.0, 1.0) : 0.5;
+    final ny = hasSize ? (localPosition.dy / stageSize.height).clamp(0.0, 1.0) : 0.5;
+    bool hit = false;
+    if (_textureId != null && hasSize) {
+      try {
+        hit = await _channel
+                .invokeMethod<bool>('hitTest', {'x': nx, 'y': ny})
+                .timeout(const Duration(milliseconds: 500),
+                    onTimeout: () => false) ??
+            false;
+      } on MissingPluginException {
+        hit = false;
+      } on PlatformException {
+        hit = false;
+      }
+    } else if (!_supported) {
+      // Non-Android / FakeGateway widget-test fallback without GL renderer.
+      hit = nx >= 0.22 && nx <= 0.88 && ny >= 0.25 && ny <= 0.78;
+    }
+    if (!mounted || widget.controller.editing || _showroomInfoActive) return;
+    if (hit) {
+      _log('gesture longPress open showroom config');
+      setState(() => _configOpen = true);
+    } else {
+      _log('gesture longPress open desktop edit');
+      if (_configOpen) setState(() => _configOpen = false);
+      widget.controller.beginEdit();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final allowed = EmbeddedContentPolicy.allowed(context);
+    // 抓放只收起车模、车况浮层和爱车配置。时间、星期、日期留在左上角。
+    final concealModel = widget.modelHidden && _onShowroomPage;
     final visible = allowed &&
+        !concealModel &&
         ((EmbeddedContentPolicy.visibleOf(context) && _carSelected) ||
             _overlayInfoActive);
     final dark = s.dark;
     final accent = s.accent.toARGB32();
-    final infoMode = _showroomInfoActive;
+    final infoMode = _showroomInfoActive && !concealModel;
+    final modelFade = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260);
     if (allowed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -610,20 +666,17 @@ class _CarShowroomPageState extends State<CarShowroomPage>
       key: const ValueKey('car-showroom-page'),
       fit: StackFit.expand,
       children: [
-        // 0. 无界北欧极简影棚光影（边缘透明无缝融入 UNI 桌面底色）
-        Positioned.fill(
-          child: IgnorePointer(
-            child: CustomPaint(
-              painter: _ShowroomBackdropPainter(
-                dark: dark,
-                accent: s.accent,
-              ),
-            ),
-          ),
-        ),
-
         // 1. 3D 车模舞台（相机已做左文右车偏置，铺满无边框限制）
-        Padding(
+        // 接地只保留 GL 里随车身转动的轻量接触阴影，不再铺一层与壁纸脱节的地坪渐变。
+        // 抓放隐藏时停掉 GL，并忽略手势，避免看不见的车还在转。
+        IgnorePointer(
+          ignoring: concealModel,
+          child: AnimatedOpacity(
+            key: const ValueKey('showroom-model-visibility'),
+            duration: modelFade,
+            curve: Curves.easeOutCubic,
+            opacity: concealModel ? 0 : 1,
+            child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: Design.px(16),
             vertical: Design.px(2),
@@ -646,10 +699,10 @@ class _CarShowroomPageState extends State<CarShowroomPage>
                 onTap: _configOpen
                     ? () => setState(() => _configOpen = false)
                     : (_unavailable && _supported ? _resetCreateFailure : null),
-                onLongPress: () {
-                  _log('gesture longPress open showroom config');
-                  setState(() => _configOpen = true);
-                },
+                onLongPressStart: widget.controller.editing
+                    ? null
+                    : (details) => unawaited(
+                        _handleLongPress(details.localPosition, box.biggest)),
                 onDoubleTap: () {
                   if (_textureId != null) {
                     _log('gesture doubleTap reset');
@@ -672,6 +725,8 @@ class _CarShowroomPageState extends State<CarShowroomPage>
                       ),
               ));
             },
+          ),
+        ),
           ),
         ),
 
@@ -723,181 +778,153 @@ class _CarShowroomPageState extends State<CarShowroomPage>
           )),
         ),
 
-        // 3. 左下角中下位置极简 2×2 四轮胎压区（离日期与底栏均保留舒适呼吸空间）
-        Positioned(
-          left: Design.px(44),
-          bottom: Design.px(128),
-          child: AnimatedSlide(
-            offset: infoMode ? const Offset(-2, 0) : Offset.zero,
-            duration: const Duration(milliseconds: 550),
-            curve: Curves.easeInOutCubic,
-            child: NativeSliceBuilder(
-            valueListenable: widget.controller.native,
-            select: (n) => [n['demo'], n['vehicle']],
-            builder: (context, native) => _ShowroomTpmsGrid(native: native),
-          )),
-        ),
-
-        // 4. 长按 3D 车模原地呼出的「爱车配置」半透明浮层（车型 + 动力 + 车漆）
-        if (_configOpen)
+        // 3. 长按 3D 车模原地呼出的「爱车配置」半透明浮层（车型 + 动力 + 车漆）
+        if (_configOpen && !widget.controller.editing && !concealModel)
           Positioned(
-            right: Design.px(32),
-            bottom: Design.px(22),
+            right: Design.px(28),
+            bottom: Design.px(168) + widget.chromeBottomInset,
             child: GlassSurface(
               key: const ValueKey('showroom-config-sheet'),
-              radius: Design.px(24),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: Design.px(20),
-                  vertical: Design.px(16),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '爱车配置',
-                          style: TextStyle(
-                            fontSize: Design.px(15),
-                            fontWeight: FontWeight.w600,
-                            color: s.text,
-                          ),
+              sheet: true,
+              radius: s.radius,
+              padding: EdgeInsets.fromLTRB(
+                Design.px(18),
+                Design.px(12),
+                Design.px(14),
+                Design.px(14),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '爱车配置',
+                        style: TextStyle(
+                          fontSize: Design.px(18),
+                          fontWeight: FontWeight.w600,
+                          color: s.text,
                         ),
-                        SizedBox(width: Design.px(16)),
-                        for (int i = 0; i < _modelOptions.length; i++) ...[
-                          if (i > 0) SizedBox(width: Design.px(6)),
-                          GestureDetector(
-                            key: ValueKey(
-                                'showroom-model-${_modelOptions[i].id}'),
-                            onTap: () => _selectModel(_modelOptions[i].id),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 160),
-                              padding: EdgeInsets.symmetric(
-                                horizontal: Design.px(12),
-                                vertical: Design.px(5),
-                              ),
-                              decoration: BoxDecoration(
-                                color: _selectedModel == _modelOptions[i].id
-                                    ? s.accent.withValues(alpha: 0.28)
-                                    : Colors.transparent,
-                                borderRadius:
-                                    BorderRadius.circular(Design.px(14)),
-                                border: Border.all(
-                                  color: _selectedModel == _modelOptions[i].id
-                                      ? s.accent
-                                      : s.edge,
-                                ),
-                              ),
-                              child: Text(
-                                '领克 ${_modelOptions[i].label}',
-                                style: TextStyle(
-                                  fontSize: Design.px(13),
-                                  fontWeight:
-                                      _selectedModel == _modelOptions[i].id
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                  color: _selectedModel == _modelOptions[i].id
-                                      ? s.text
-                                      : s.muted,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                        SizedBox(width: Design.px(14)),
-                        GestureDetector(
-                          key: const ValueKey('showroom-config-close'),
-                          onTap: () => setState(() => _configOpen = false),
+                      ),
+                      SizedBox(width: Design.px(28)),
+                      GestureDetector(
+                        key: const ValueKey('showroom-config-close'),
+                        onTap: () => setState(() => _configOpen = false),
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: EdgeInsets.all(Design.px(8)),
                           child: Icon(
                             Icons.close_rounded,
-                            size: Design.px(18),
+                            size: Design.px(26),
                             color: s.muted,
                           ),
                         ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: Design.px(14)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (int i = 0; i < _modelOptions.length; i++) ...[
+                        if (i > 0) SizedBox(width: Design.px(12)),
+                        _ConfigChip(
+                          key: ValueKey(
+                              'showroom-model-${_modelOptions[i].id}'),
+                          label: '领克 ${_modelOptions[i].label}',
+                          selected: _selectedModel == _modelOptions[i].id,
+                          onTap: () => _selectModel(_modelOptions[i].id),
+                        ),
+                      ],
+                    ],
+                  ),
+                  SizedBox(height: Design.px(12)),
+                  ValueListenableBuilder<String>(
+                    valueListenable: widget.controller.showroomPowertrain,
+                    builder: (context, mode, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final entry in const [
+                          ('auto', '自动'),
+                          ('ice', '纯油'),
+                          ('phev', 'PHEV'),
+                        ]) ...[
+                          if (entry.$1 != 'auto') SizedBox(width: Design.px(12)),
+                          _ConfigChip(
+                            key: ValueKey('showroom-powertrain-${entry.$1}'),
+                            label: entry.$2,
+                            selected: mode == entry.$1,
+                            onTap: () => widget.controller.showroomPowertrain
+                                .value = entry.$1,
+                          ),
+                        ],
                       ],
                     ),
-                    SizedBox(height: Design.px(12)),
-                    ValueListenableBuilder<String>(
-                      valueListenable: widget.controller.showroomPowertrain,
-                      builder: (context, mode, _) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '动力',
-                            style: TextStyle(
-                              fontSize: Design.px(13),
-                              color: s.muted,
-                            ),
-                          ),
-                          SizedBox(width: Design.px(12)),
-                          for (final entry in const [
-                            ('auto', '自动'),
-                            ('ice', '纯油'),
-                            ('phev', 'PHEV'),
-                          ]) ...[
-                            if (entry.$1 != 'auto')
-                              SizedBox(width: Design.px(6)),
-                            GestureDetector(
-                              key: ValueKey('showroom-powertrain-${entry.$1}'),
-                              onTap: () => widget
-                                  .controller.showroomPowertrain.value = entry.$1,
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: Design.px(10),
-                                  vertical: Design.px(4),
-                                ),
-                                decoration: BoxDecoration(
-                                  color: mode == entry.$1
-                                      ? s.accent.withValues(alpha: 0.28)
-                                      : Colors.transparent,
-                                  borderRadius:
-                                      BorderRadius.circular(Design.px(12)),
-                                  border: Border.all(
-                                    color: mode == entry.$1 ? s.accent : s.edge,
-                                  ),
-                                ),
-                                child: Text(
-                                  entry.$2,
-                                  style: TextStyle(
-                                    fontSize: Design.px(13),
-                                    fontWeight: mode == entry.$1
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                    color: mode == entry.$1 ? s.text : s.muted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                          Container(
-                            width: 1,
-                            height: Design.px(18),
-                            margin: EdgeInsets.symmetric(
-                                horizontal: Design.px(12)),
-                            color: s.edge,
-                          ),
-                          for (int i = 0; i < _paintOptions.length; i++) ...[
-                            if (i > 0) SizedBox(width: Design.px(12)),
-                            _PaintSwatch(
-                              option: _paintOptions[i],
-                              selected: i == _selectedPaint,
-                              accent: s.accent,
-                              onTap: () => _selectPaint(i),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  SizedBox(height: Design.px(12)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (int i = 0; i < _paintOptions.length; i++) ...[
+                        if (i > 0) SizedBox(width: Design.px(14)),
+                        _PaintSwatch(
+                          option: _paintOptions[i],
+                          selected: i == _selectedPaint,
+                          accent: s.accent,
+                          onTap: () => _selectPaint(i),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
       ],
+    );
+  }
+}
+
+class _ConfigChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ConfigChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: EdgeInsets.symmetric(
+          horizontal: Design.px(20),
+          vertical: Design.px(12),
+        ),
+        decoration: BoxDecoration(
+          color: selected ? s.controlSelectedTint : s.controlSurface,
+          borderRadius: BorderRadius.circular(s.controlRadius),
+          border: Border.all(
+            color: selected ? s.controlSelectedBorder : s.controlBorder,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: Design.px(18),
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? s.accent : s.text,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -916,7 +943,7 @@ class _PaintSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = Design.px(26);
+    final size = Design.px(44);
     return Semantics(
       button: true,
       selected: selected,
@@ -928,7 +955,7 @@ class _PaintSwatch extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           width: size,
           height: size,
-          padding: EdgeInsets.all(Design.px(2.5)),
+          padding: EdgeInsets.all(Design.px(3.5)),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(
@@ -1227,7 +1254,7 @@ class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
   }
 }
 
-/// 3D 展厅左上角极简三行细体大时钟与车门未关提醒。
+/// 3D 展厅左上角时钟：T2 左时右日分栏，竖向分割线跟随当前主题样式。
 class _TopLeftVehicleHud extends StatelessWidget {
   final DateTime now;
   final Map<String, dynamic> native;
@@ -1243,7 +1270,7 @@ class _TopLeftVehicleHud extends StatelessWidget {
     required this.modelBadge,
   });
 
-  static const _zhDays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  static const _zhDays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
 
   @override
   Widget build(BuildContext context) {
@@ -1252,46 +1279,63 @@ class _TopLeftVehicleHud extends StatelessWidget {
     final mm = now.minute.toString().padLeft(2, '0');
     final idx = (now.weekday - 1).clamp(0, 6);
     final zhDay = _zhDays[idx];
-    final dateText = '${now.month}/${now.day}';
+    final yyyy = now.year.toString().padLeft(4, '0');
+    final month = now.month.toString().padLeft(2, '0');
+    final day = now.day.toString().padLeft(2, '0');
+    final dateText = '$yyyy-$month-$day';
     final fg = s.text;
 
+    final secondary = TextStyle(
+      fontSize: Design.px(32),
+      height: 1.15,
+      letterSpacing: 0.3,
+    );
     return Column(
+      key: const ValueKey('showroom-clock'),
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        // 三行大时钟：时间粗大突出，星期与日期保持原字号比例
-        Text(
-          '$hh:$mm',
-          style: TextStyle(
-            fontSize: Design.px(104),
-            height: 1.0,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -2.0,
-            color: fg,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-        SizedBox(height: Design.px(6)),
-        Text(
-          zhDay,
-          style: TextStyle(
-            fontSize: Design.px(56),
-            height: 1.12,
-            fontWeight: FontWeight.w200,
-            letterSpacing: 1.0,
-            color: fg.withValues(alpha: 0.94),
-          ),
-        ),
-        SizedBox(height: Design.px(4)),
-        Text(
-          dateText,
-          style: TextStyle(
-            fontSize: Design.px(66),
-            height: 1.06,
-            fontWeight: FontWeight.w200,
-            letterSpacing: -0.5,
-            color: fg.withValues(alpha: 0.92),
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text(
+              '$hh:$mm',
+              style: TextStyle(
+                fontSize: Design.px(92),
+                height: 0.94,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -1.4,
+                color: fg,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            SizedBox(width: Design.px(18)),
+            _ThemeVerticalDivider(style: s),
+            SizedBox(width: Design.px(18)),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  zhDay,
+                  style: secondary.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
+                SizedBox(height: Design.px(4)),
+                Text(
+                  dateText,
+                  style: secondary.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: fg.withValues(alpha: 0.78),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
 
         // 车门未关提示
@@ -1325,223 +1369,75 @@ class _TopLeftVehicleHud extends StatelessWidget {
   }
 }
 
-/// 左下角极简 2×2 四轮胎压显示（无笨重底框，`< 1.85 bar` 低胎压自动橙红告警）。
-class _ShowroomTpmsGrid extends StatelessWidget {
-  final Map<String, dynamic> native;
-  const _ShowroomTpmsGrid({required this.native});
-
-  static const _lowBar = 1.85;
-  static const _highBar = 3.10;
-
-  double? _readBar(String key, double demoValue) {
-    final f = VehicleField.fromNative(native, key);
-    if (f.valid && f.value is num) return (f.value as num).toDouble();
-    return native['demo'] == true ? demoValue : null;
-  }
+/// 匹配三套皮肤（暗夜 Nocturne / 液态蓝玻璃 / 经典）的竖向分割线。
+class _ThemeVerticalDivider extends StatelessWidget {
+  final SurfaceStyle style;
+  const _ThemeVerticalDivider({required this.style});
 
   @override
   Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context);
-    final fl = _readBar('pressureFrontLeft', 2.42);
-    final fr = _readBar('pressureFrontRight', 2.43);
-    final rl = _readBar('pressureRearLeft', 2.45);
-    final rr = _readBar('pressureRearRight', 2.44);
+    final s = style;
+    final height = Design.px(74);
+    final width = Design.px(s.nocturne ? 3.0 : (s.liquidGlass ? 2.5 : 2.0));
+    final Gradient gradient;
+    final List<BoxShadow>? shadows;
 
-    bool isWarn(double? v) => v != null && (v < _lowBar || v > _highBar);
-    final anyWarn = isWarn(fl) || isWarn(fr) || isWarn(rl) || isWarn(rr);
-    const warnColor = Color(0xFFF97316);
-    final okBar = s.accent.withValues(alpha: s.dark ? 0.65 : 0.75);
-
-    Widget cell(String keyName, String label, double? val) {
-      final warn = isWarn(val);
-      return SizedBox(
-        key: ValueKey('showroom-tpms-$keyName'),
-        width: Design.px(106),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Container(
-              width: Design.px(2.5),
-              height: Design.px(32),
-              decoration: BoxDecoration(
-                color: warn
-                    ? warnColor
-                    : (val != null ? okBar : s.text.withValues(alpha: 0.18)),
-                borderRadius: BorderRadius.circular(Design.px(2)),
-              ),
-            ),
-            SizedBox(width: Design.px(10)),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: Design.px(12),
-                    height: 1.1,
-                    color: warn ? warnColor : s.muted.withValues(alpha: 0.85),
-                    fontWeight: warn ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-                SizedBox(height: Design.px(2)),
-                Text(
-                  val != null ? val.toStringAsFixed(2) : '—',
-                  style: TextStyle(
-                    fontSize: Design.px(23),
-                    height: 1.1,
-                    fontWeight: warn ? FontWeight.w500 : FontWeight.w300,
-                    color: warn ? warnColor : s.text.withValues(alpha: 0.92),
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+    if (s.nocturne) {
+      gradient = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          s.accent.withValues(alpha: s.dark ? 0.95 : 0.88),
+          s.accent.withValues(alpha: 0.22),
+        ],
       );
+      shadows = s.dark
+          ? [
+              BoxShadow(
+                color: s.accent.withValues(alpha: 0.30),
+                blurRadius: Design.px(10),
+              ),
+            ]
+          : null;
+    } else if (s.liquidGlass) {
+      gradient = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          s.edge.withValues(alpha: 0.20),
+          s.accent.withValues(alpha: 0.82),
+          s.edge.withValues(alpha: 0.20),
+        ],
+        stops: const [0.0, 0.5, 1.0],
+      );
+      shadows = null;
+    } else {
+      final lineColor = s.dark ? s.text : s.edge;
+      gradient = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          lineColor.withValues(alpha: 0.08),
+          lineColor.withValues(alpha: s.dark ? 0.36 : 0.72),
+          lineColor.withValues(alpha: 0.08),
+        ],
+        stops: const [0.0, 0.5, 1.0],
+      );
+      shadows = null;
     }
 
-    return Column(
-      key: const ValueKey('showroom-tpms-grid'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(
-              anyWarn ? '胎压异常' : '胎压',
-              style: TextStyle(
-                fontSize: Design.px(13),
-                fontWeight: FontWeight.w500,
-                letterSpacing: 1.2,
-                color: anyWarn ? warnColor : s.muted.withValues(alpha: 0.80),
-              ),
-            ),
-            SizedBox(width: Design.px(6)),
-            Text(
-              'bar',
-              style: TextStyle(
-                fontSize: Design.px(12),
-                color: s.muted.withValues(alpha: 0.55),
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: Design.px(10)),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            cell('fl', '左前', fl),
-            SizedBox(width: Design.px(16)),
-            cell('fr', '右前', fr),
-          ],
-        ),
-        SizedBox(height: Design.px(12)),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            cell('rl', '左后', rl),
-            SizedBox(width: Design.px(16)),
-            cell('rr', '右后', rr),
-          ],
-        ),
-      ],
+    return Container(
+      key: const ValueKey('showroom-clock-divider'),
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(width),
+        gradient: gradient,
+        boxShadow: shadows,
+      ),
     );
   }
 }
 
-/// 实感影棚地坪与柔焦地平线：四周与底边均自然羽化融入壁纸，杜绝任何矩形黑边切线。
-class _ShowroomBackdropPainter extends CustomPainter {
-  final bool dark;
-  final Color accent;
-  const _ShowroomBackdropPainter({required this.dark, required this.accent});
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final horizonY = size.height * 0.64;
-
-    // 1. 柔焦展厅地坪（底部 0.90→1.0 自然羽化淡出，零硬切矩形边缘）
-    final floorPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        stops: const [0.46, 0.62, 0.78, 0.94, 1.0],
-        colors: dark
-            ? const [
-                Color(0x00070C14),
-                Color(0x88070C14),
-                Color(0xB8060B12),
-                Color(0x66050910),
-                Color(0x00050910),
-              ]
-            : const [
-                Color(0x00DCE4EA),
-                Color(0x88DCE4EA),
-                Color(0xB8D4DEE6),
-                Color(0x66CAD6E0),
-                Color(0x00CAD6E0),
-              ],
-      ).createShader(rect);
-    canvas.drawRect(rect, floorPaint);
-
-    // 2. 地平线柔光过渡带，连接远景天空与展台地坪
-    final horizonBand = Rect.fromLTWH(
-      0,
-      horizonY - size.height * 0.08,
-      size.width,
-      size.height * 0.16,
-    );
-    final horizonPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        stops: const [0.0, 0.50, 1.0],
-        colors: dark
-            ? [
-                const Color(0x00000000),
-                accent.withValues(alpha: 0.11),
-                const Color(0x00000000),
-              ]
-            : [
-                const Color(0x00FFFFFF),
-                const Color(0x50FFFFFF),
-                const Color(0x00FFFFFF),
-              ],
-      ).createShader(horizonBand);
-    canvas.drawRect(horizonBand, horizonPaint);
-
-    // 3. 车底展台椭圆聚光池（四周羽化，托出车身与地面倒影）
-    final poolRect = Rect.fromCenter(
-      center: Offset(size.width * 0.56, size.height * 0.77),
-      width: size.width * 0.68,
-      height: size.height * 0.30,
-    );
-    final poolPaint = Paint()
-      ..shader = RadialGradient(
-        colors: dark
-            ? [
-                accent.withValues(alpha: 0.16),
-                const Color(0x16FFFFFF),
-                const Color(0x00000000),
-              ]
-            : [
-                const Color(0x88FFFFFF),
-                accent.withValues(alpha: 0.08),
-                const Color(0x00FFFFFF),
-              ],
-        stops: const [0.0, 0.45, 1.0],
-      ).createShader(poolRect);
-    canvas.drawOval(poolRect, poolPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ShowroomBackdropPainter oldDelegate) =>
-      oldDelegate.dark != dark || oldDelegate.accent != accent;
-}
 

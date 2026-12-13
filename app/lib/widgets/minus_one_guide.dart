@@ -71,13 +71,13 @@ const _guideSteps = <_GuideStepSpec>[
   _GuideStepSpec(
     badge: '手势显隐',
     title: '四指弹开抓拢 / 双击显隐组件',
-    body: '弹开或双击看纯壁纸，抓拢恢复',
+    body: '弹开或双击收起组件看壁纸；3D 车模一并收起，时间、日期和星期保留',
     icon: Icons.pinch_rounded,
   ),
   _GuideStepSpec(
-    badge: '车型标题',
-    title: '长按顶部车型信息自定义名称',
-    body: '长按左上角文字即可编辑或恢复默认',
+    badge: '车辆信息',
+    title: '点击左上角里程查看车辆',
+    body: '显示车辆俯视图与车辆信息',
     icon: Icons.directions_car_rounded,
   ),
   _GuideStepSpec(

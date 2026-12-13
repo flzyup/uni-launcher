@@ -29,7 +29,7 @@ void main() {
     expect(surface.radius, 0);
     expect(surface.shadow, false);
     c.openSettings();
-    c.tab('system');
+    c.tab('appearance');
     await t.pumpAndSettle();
     await binding.convertFlutterSurfaceToImage();
     await t.scrollUntilVisible(find.byKey(const ValueKey('global-dock')), 250,
@@ -65,7 +65,7 @@ void main() {
     expect(t.takeException(), null);
     // Restore the pre-test state: global dock off returns the system bar.
     c.openSettings();
-    c.tab('system');
+    c.tab('appearance');
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('global-dock')), 250,
         scrollable: find.byType(Scrollable).first);

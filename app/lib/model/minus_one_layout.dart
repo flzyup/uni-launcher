@@ -16,7 +16,7 @@ enum MinusOneCenterMode {
     for (final mode in values) {
       if (mode.id == text) return mode;
     }
-    return MinusOneCenterMode.lyrics;
+    return MinusOneCenterMode.showroom;
   }
 }
 
@@ -213,14 +213,14 @@ class MinusOneConfig {
   final List<CompactWidgetItem> items;
 
   const MinusOneConfig({
-    this.centerMode = MinusOneCenterMode.lyrics,
+    this.centerMode = MinusOneCenterMode.showroom,
     this.lyricStyle = MinusOneLyricStyle.standard,
     this.lyricSpectrumBackdrop = true,
     this.items = const [],
   });
 
   factory MinusOneConfig.defaults() => const MinusOneConfig(
-        centerMode: MinusOneCenterMode.lyrics,
+        centerMode: MinusOneCenterMode.showroom,
         lyricStyle: MinusOneLyricStyle.standard,
         lyricSpectrumBackdrop: true,
         items: [

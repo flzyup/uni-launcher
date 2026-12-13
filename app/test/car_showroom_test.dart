@@ -108,6 +108,92 @@ void main() {
     return (c, g);
   }
 
+  testWidgets('pinch hide removes the 3D car and keeps the clock', (t) async {
+    final (c, _) = await boot(t);
+    expect(c.page, -1);
+    expect(c.minusOne.centerMode, MinusOneCenterMode.showroom);
+
+    double modelOpacity() => t
+        .widget<AnimatedOpacity>(
+          find.byKey(const ValueKey('showroom-model-visibility')),
+        )
+        .opacity;
+
+    final now = DateTime.now();
+    final ymd =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+    final weekday = weekdays[now.weekday - 1];
+    final hm =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+    Finder clockText(String text) => find.descendant(
+          of: find.byKey(const ValueKey('showroom-clock')),
+          matching: find.text(text),
+        );
+
+    expect(modelOpacity(), 1);
+    expect(find.byKey(const ValueKey('showroom-clock')), findsOneWidget);
+    expect(clockText(hm), findsOneWidget);
+    expect(clockText(weekday), findsOneWidget);
+    expect(clockText(ymd), findsOneWidget);
+
+    c.setMinusOneOverlaysHidden(true);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(modelOpacity(), 0);
+    expect(find.byKey(const ValueKey('showroom-clock')), findsOneWidget);
+    expect(clockText(hm), findsOneWidget);
+    expect(clockText(weekday), findsOneWidget);
+    expect(clockText(ymd), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-clock-divider')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('minus1-strip-visibility')),
+        matching: find.byType(AnimatedOpacity),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      t
+          .widget<AnimatedOpacity>(find.descendant(
+            of: find.byKey(const ValueKey('minus1-strip-visibility')),
+            matching: find.byType(AnimatedOpacity),
+          ))
+          .opacity,
+      0,
+    );
+
+    c.setMinusOneOverlaysHidden(false);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(modelOpacity(), 1);
+    expect(clockText(hm), findsOneWidget);
+    expect(clockText(weekday), findsOneWidget);
+    expect(clockText(ymd), findsOneWidget);
+  });
+
+  testWidgets('dock music on minus-one opens the player and a second tap closes it',
+      (t) async {
+    final (c, _) = await boot(t);
+    expect(c.page, -1);
+    expect(c.cards.any((card) => card.type == 'music' && card.page != -1),
+        isTrue);
+
+    c.openDockMusic();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 250));
+    expect(c.page, -1, reason: '负一屏点底栏音乐不应被带回音乐卡所在页');
+    expect(c.focusedCard.value, isNull);
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsOneWidget);
+
+    c.openDockMusic();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const ValueKey('music-player-vinyl')), findsNothing);
+    expect(c.page, -1);
+  });
+
   testWidgets('driving changes do not switch the selected page', (t) async {
     final (c, gateway) = await boot(t);
     await c.switchPage(-1);
@@ -170,6 +256,15 @@ void main() {
       matching: find.text('2.42')), findsOneWidget);
     expect(t.widget<Text>(find.byKey(const ValueKey('showroom-overview-主驾通风'))).data, '2 档');
     expect(find.text('车辆信息'), findsWidgets);
+    expect(find.text('座椅'), findsNothing);
+    expect(find.text('综合续航'), findsOneWidget);
+    // 左上角时钟采用 yyyy-MM-dd 日期、星期与主题分割线
+    final now = DateTime.now();
+    final ymd = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+    expect(find.text(ymd), findsOneWidget);
+    expect(find.text(weekdays[now.weekday - 1]), findsOneWidget);
+    expect(find.byKey(const ValueKey('showroom-clock-divider')), findsOneWidget);
     // 再次点击左上角里程可关闭
     await t.tap(find.byKey(const ValueKey('showroom-energy-button')));
     await t.pump();
@@ -196,6 +291,14 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('vehicle-info-overlay')), findsOneWidget);
     expect(find.byKey(const ValueKey('showroom-vehicle-overview')), findsOneWidget);
+    // 缓冲比桌面更宽时，浮层必须等比居中，不能把车模拉满变形。
+    c.showroomTextureSize.value = const Size(2000, 500);
+    await t.pump();
+    final frame = t.getSize(find.byKey(const ValueKey('vehicle-info-overlay-frame')));
+    final overlay = t.getSize(find.byKey(const ValueKey('vehicle-info-overlay')));
+    expect(frame.width / frame.height, closeTo(4, 0.02));
+    expect(frame.width, closeTo(overlay.width, 1));
+    expect(frame.height, lessThan(overlay.height - 1));
     expect(find.byKey(const ValueKey('vehicle-interior-background')), findsNothing);
     expect(c.showroomInfoMode.value, isTrue);
     // 再次点击左上角里程关闭
@@ -442,29 +545,70 @@ void main() {
     expect(find.text('68 km'), findsOneWidget);
     expect(find.text('488 km'), findsOneWidget);
 
-    // 左下角 2×2 四轮胎压显示与低胎压 (< 1.85 bar) 告警
-    g.stream.add({
-      ...g.state,
-      'demo': false,
-      'vehicle': {
-        'connected': true,
-        'fields': {
-          'pressureFrontLeft': numField(2.41, 'bar'),
-          'pressureFrontRight': numField(1.78, 'bar'),
-          'pressureRearLeft': numField(2.44, 'bar'),
-          'pressureRearRight': numField(2.46, 'bar'),
-        },
-      },
+    // 车模左下角不再单独铺一块胎压，胎压只留在底栏紧凑卡和俯视车辆信息里。
+    expect(find.byKey(const ValueKey('showroom-tpms-grid')), findsNothing);
+    expect(find.text('胎压异常'), findsNothing);
+  });
+
+  testWidgets(
+      'showroom long press opens vehicle config on car hit and enters desktop edit on empty space',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    const channel = MethodChannel('xyz.i4o.uni.launcher/showroom');
+    var nextHit = false;
+    final hitArgs = <Map<String, dynamic>>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'create') {
+        return {'textureId': 7, 'model': '05', 'paint': 0, 'triangles': 10};
+      }
+      if (call.method == 'hitTest') {
+        hitArgs.add(Map<String, dynamic>.from(call.arguments as Map));
+        return nextHit;
+      }
+      return null;
     });
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    final g = _ShowroomAndroidGateway();
+    final c = LauncherController(g);
+    await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.showroom);
+    await c.switchPage(-1);
+    await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('showroom-tpms-grid')), findsOneWidget);
-    final showroomTpms = find.byKey(const ValueKey('showroom-tpms-grid'));
-    expect(
-        find.descendant(of: showroomTpms, matching: find.text('2.41')),
-        findsOneWidget);
-    expect(
-        find.descendant(of: showroomTpms, matching: find.text('1.78')),
-        findsOneWidget);
-    expect(find.text('胎压异常'), findsOneWidget);
+
+    final stage = find.byKey(const ValueKey('car-showroom-stage'));
+    final rect = t.getRect(stage);
+
+    // 1. Long press on empty studio space -> enters desktop edit mode, not vehicle config.
+    nextHit = false;
+    await t.longPressAt(rect.topLeft + const Offset(24, 24));
+    await t.pumpAndSettle();
+    expect(hitArgs, hasLength(1));
+    expect(c.editing, isTrue);
+    expect(find.byKey(const ValueKey('showroom-config-sheet')), findsNothing);
+
+    // Exit desktop edit mode.
+    c.cancelEdit();
+    await t.pumpAndSettle();
+    expect(c.editing, isFalse);
+
+    // 2. Long press on the car model -> opens vehicle model/paint config sheet.
+    nextHit = true;
+    await t.longPressAt(rect.center);
+    await t.pumpAndSettle();
+    expect(hitArgs, hasLength(2));
+    expect(c.editing, isFalse);
+    expect(find.byKey(const ValueKey('showroom-config-sheet')), findsOneWidget);
+
+    await t.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await g.fake.dispose();
+    t.view.resetPhysicalSize();
+    t.view.resetDevicePixelRatio();
   });
 }

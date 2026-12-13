@@ -35,11 +35,15 @@ class CompactWidgetCard extends StatelessWidget {
   final CompactWidgetItem item;
   final LauncherController controller;
   final bool editing;
+
+  /// 3D 车模铺在卡片后面时，玻璃底板变透，车身从卡片里透出来，文字保持实色。
+  final bool seeThrough;
   const CompactWidgetCard({
     super.key,
     required this.item,
     required this.controller,
     this.editing = false,
+    this.seeThrough = false,
   });
 
   static Object? _selectForCompact(String type, Map<String, dynamic> native) {
@@ -130,11 +134,7 @@ class CompactWidgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return GlassSurface(
-      card: true,
-      padding: EdgeInsets.zero,
-      borderColor: editing ? s.accent.withValues(alpha: .55) : null,
-      child: IgnorePointer(
+    final content = IgnorePointer(
         ignoring: editing,
         child: NativeSliceBuilder(
           valueListenable: controller.native,
@@ -154,9 +154,22 @@ class CompactWidgetCard extends StatelessWidget {
             'vehicle' => _CompactVehicle(native: native),
             _ => const SizedBox.shrink(),
           },
+        ));
+    final plate = GlassSurface(
+      card: true,
+      padding: EdgeInsets.zero,
+      borderColor: editing ? s.accent.withValues(alpha: .55) : null,
+      child: seeThrough ? const SizedBox.expand() : content,
+    );
+    if (!seeThrough) return plate;
+    return Stack(fit: StackFit.expand, children: [
+      Positioned.fill(
+        child: IgnorePointer(
+          child: Opacity(opacity: 0.42, child: plate),
         ),
       ),
-    );
+      content,
+    ]);
   }
 }
 

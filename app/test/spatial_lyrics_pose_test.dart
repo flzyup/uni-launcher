@@ -105,4 +105,26 @@ void main() {
       expect(far.opacity, 0.0);
     });
   });
+
+  group('spatialLyricAffineMatrix', () {
+    test('stays strictly 2D affine with no perspective entries', () {
+      for (final rx in [0.0, .25, .96, -.80]) {
+        for (final ry in [0.0, -.32, .42]) {
+          final m = spatialLyricAffineMatrix(
+            dx: 12,
+            dy: -18,
+            scale: 1.15,
+            rx: rx,
+            ry: ry,
+          );
+          expect(m.entry(3, 0), 0.0);
+          expect(m.entry(3, 1), 0.0);
+          expect(m.entry(3, 2), 0.0);
+          expect(m.entry(3, 3), 1.0);
+          expect(m.entry(0, 0), greaterThan(0.0));
+          expect(m.entry(1, 1), greaterThan(0.0));
+        }
+      }
+    });
+  });
 }

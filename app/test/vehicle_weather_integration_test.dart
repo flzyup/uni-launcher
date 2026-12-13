@@ -370,7 +370,9 @@ void main() {
         true);
     expect(visibility.last, true);
     await t.tap(find.byKey(const ValueKey('music-info')));
-    await t.pumpAndSettle();
+    // 正在播放时黑胶一直转，pumpAndSettle 等不到空闲帧。
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
     expect(visibility.last, false,
         reason: 'A modal owns input while the map stays composited below');
     await t.tap(find.byKey(const ValueKey('card-focus-close')));

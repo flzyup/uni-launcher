@@ -69,13 +69,8 @@ Future<void> showAppsPanel(BuildContext context, LauncherController c) async {
 /// [cardId] 是被点的那张卡（底栏没有具体卡片，留空）。桌面有两张音乐卡时必须
 /// 传进来，否则会铺满 `cards` 里的第一张、顺带把桌面翻到那一页。
 ///
-/// 这里**不再先转交全局底栏面板**（2026-11-13 实车反馈）：车机上底栏服务常态在跑，
-/// `presentGlobalPanel('media')` 于是总是成立，点卡片出来的是另一套 1040 宽的旧弹层，
-/// 而且它是压在桌面之上的独立 overlay —— 关掉后桌面还会僵住。桌面这一侧自己就能把
-/// 卡片铺满，不需要那个窗口。
-final _activeMusicDialogRoutes =
-    Expando<ModalRoute<void>>('activeMusicDialogRoutes');
-
+/// 播放器是壳层上的全局一层，不绑在音乐卡所在的那一屏。关掉后那棵子树直接卸掉，
+/// 不再留在某一页的 Offstage 里继续订媒体。
 Future<void> showMusicPlayer(BuildContext context, LauncherController c,
     {String? cardId, bool toggle = false}) async {
   // 底栏窗口的引擎里没有桌面，只能请主窗口代开（原生死转发 focus-music-card）。
@@ -83,98 +78,32 @@ Future<void> showMusicPlayer(BuildContext context, LauncherController c,
     await c.command('focus-music-card');
     return;
   }
-  final nav = Navigator.of(context);
-  final existing = _activeMusicDialogRoutes[nav];
-  if (existing != null && existing.isActive) {
-    if (toggle) {
-      _closeAppsRoute(nav, existing);
-    }
-    return;
-  }
-  if (c.focusMusicCard(
-      cardId: cardId, allowCloseSettings: true, toggle: toggle)) {
-    return;
-  }
-  // 桌面上删光了音乐卡片时，也以新版黑胶全屏播放器弹窗呈现（编辑态不弹窗）。
-  if (!context.mounted || c.editing) return;
-  final route = _MusicDialogRoute(
-    builder: (dialogContext) => Dialog.fullscreen(
-      backgroundColor: Colors.transparent,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          Design.px(32),
-          Design.px(16),
-          Design.px(32),
-          Design.px(24),
-        ),
-        child: GlassSurface(
-          padding: EdgeInsets.zero,
-          card: true,
-          sampleBackdrop: false,
-          glow: SurfaceStyle.of(dialogContext).cardGlow('music'),
-          child: ClipRect(
-            child: _MusicCardFull(
-              controller: c,
-              onClose: () => Navigator.of(dialogContext).pop(),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-  _activeMusicDialogRoutes[nav] = route;
-  await nav.push(route);
-  if (identical(_activeMusicDialogRoutes[nav], route)) {
-    _activeMusicDialogRoutes[nav] = null;
-  }
+  c.openMusicDialog(toggle: toggle);
 }
 
-class _MusicDialogRoute extends PopupRoute<void> {
-  final WidgetBuilder builder;
-  _MusicDialogRoute({required this.builder});
+/// 桌面头部和底栏之间的全局播放器。只在 [LauncherController.musicDialogOpen] 时挂上。
+class GlobalMusicPlayer extends StatelessWidget {
+  final LauncherController controller;
+  const GlobalMusicPlayer({super.key, required this.controller});
 
   @override
-  Color? get barrierColor => Colors.black.withValues(alpha: .35);
-
-  @override
-  bool get barrierDismissible => true;
-
-  @override
-  String? get barrierLabel => null;
-
-  @override
-  Duration get transitionDuration => const Duration(milliseconds: 180);
-
-  @override
-  Widget buildModalBarrier() {
-    return LayoutBuilder(builder: (context, constraints) {
-      final dock = constraints.maxWidth * 96 / 1920;
-      return Column(children: [
-        Expanded(child: super.buildModalBarrier()),
-        SizedBox(height: dock),
-      ]);
-    });
-  }
-
-  @override
-  Widget buildPage(BuildContext context, Animation<double> animation,
-      Animation<double> secondaryAnimation) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: Design.px(96)),
-      child: builder(context),
-    );
-  }
-
-  @override
-  Widget buildTransitions(BuildContext context, Animation<double> animation,
-      Animation<double> secondaryAnimation, Widget child) {
-    return FadeTransition(
-      opacity: CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic),
-      child: child,
-    );
+  Widget build(BuildContext context) {
+    return GestureDetector(
+        key: const ValueKey('music-player-global'),
+        behavior: HitTestBehavior.opaque,
+        onTap: controller.dismissMusicDialog,
+        child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                Design.px(32), Design.px(16), Design.px(32), Design.px(24)),
+            child: GlassSurface(
+                padding: EdgeInsets.zero,
+                card: true,
+                sampleBackdrop: false,
+                glow: SurfaceStyle.of(context).cardGlow('music'),
+                child: ClipRect(
+                    child: _MusicCardFull(
+                        controller: controller,
+                        onClose: controller.dismissMusicDialog)))));
   }
 }
 

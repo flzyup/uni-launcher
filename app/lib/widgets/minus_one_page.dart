@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
+import '../platform/audio_spectrum.dart';
 import '../model/minus_one_layout.dart';
 import '../model/simulation_mode.dart';
 import '../theme/contrast.dart';
@@ -24,7 +25,8 @@ import 'wallpaper_library_sheet.dart';
 /// optionally shows frameless floating lyrics or a real-time audio spectrum),
 /// paired with a single compact horizontal strip of user-selected widgets at
 /// the bottom. Supports four-finger spread/pinch and double-tap on the
-/// wallpaper to smoothly hide/restore both center and bottom overlays.
+/// wallpaper to smoothly hide/restore the center, the 3D car, and the bottom
+/// overlays. The showroom clock (time, weekday, and date) stays visible.
 class MinusOnePage extends StatefulWidget {
   final LauncherController controller;
   const MinusOnePage({super.key, required this.controller});
@@ -207,6 +209,10 @@ class _MinusOnePageState extends State<MinusOnePage> {
     final config = c.minusOne;
     final showroom = config.centerMode == MinusOneCenterMode.showroom;
     final showStrip = config.items.isNotEmpty || editing;
+    // 紧凑卡片占掉的高度。车模纹理要画到卡片后面，配置浮层仍停在卡片上方。
+    final cardChromeInset = showroom && showStrip
+        ? Design.px(158) + Design.px(12) + Design.px(12)
+        : 0.0;
     final hidden = !editing && c.minusOneOverlaysHidden;
     final parentTicker = TickerMode.valuesOf(context).enabled;
     final guideAnchors = MinusOneGuideScope.maybeOf(context);
@@ -226,15 +232,18 @@ class _MinusOnePageState extends State<MinusOnePage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // 非 3D 模式仍挂着展厅，只为车辆信息浮层保留 GL 纹理；
-          // 3D 模式改挂在紧凑卡片上方，避免底栏卡片挡住配置浮层。
-          if (!showroom)
-            Positioned.fill(
-              child: Offstage(
-                offstage: true,
-                child: CarShowroomPage(controller: c),
+          // 3D 模式把车模铺满整页，紧凑卡片叠在上面并透出车身。
+          // 其它模式仍挂着展厅，只为车辆信息浮层保留 GL 纹理。
+          Positioned.fill(
+            child: Offstage(
+              offstage: !showroom,
+              child: CarShowroomPage(
+                controller: c,
+                chromeBottomInset: cardChromeInset,
+                modelHidden: hidden,
               ),
             ),
+          ),
           // Wallpaper backdrop gesture layer sits behind interactive cards
           // so double-tap & long-press on empty wallpaper work seamlessly
           // without adding double-tap disambiguation delay to buttons.
@@ -267,10 +276,6 @@ class _MinusOnePageState extends State<MinusOnePage> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (showroom)
-                        Positioned.fill(
-                          child: CarShowroomPage(controller: c),
-                        ),
                       Positioned.fill(
                         child: IgnorePointer(
                           ignoring: hidden,
@@ -381,9 +386,12 @@ class _CenterHeroStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final spectrumOn = mode == MinusOneCenterMode.spectrum ||
+        (mode == MinusOneCenterMode.lyrics && lyricSpectrumBackdrop);
     return Stack(
       alignment: Alignment.center,
       children: [
+        if (spectrumOn) const _SpectrumPermissionGate(),
         if (mode == MinusOneCenterMode.spectrum)
           NativeSliceBuilder(
             valueListenable: controller.native,
@@ -556,6 +564,44 @@ class _HeroLyrics extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 频谱模式或歌词背景频谱出现时申请录音权限，不要求再点「启用频谱」。
+class _SpectrumPermissionGate extends StatefulWidget {
+  const _SpectrumPermissionGate();
+
+  @override
+  State<_SpectrumPermissionGate> createState() => _SpectrumPermissionGateState();
+}
+
+class _SpectrumPermissionGateState extends State<_SpectrumPermissionGate> {
+  AudioSpectrumService get _service => AudioSpectrumService.shared;
+
+  @override
+  void initState() {
+    super.initState();
+    _service.addListener(_ask);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+  }
+
+  @override
+  void dispose() {
+    _service.removeListener(_ask);
+    _service.rearmAutoPermissionPrompt();
+    super.dispose();
+  }
+
+  void _ask() {
+    if (!mounted) return;
+    if (!TickerMode.valuesOf(context).enabled) return;
+    unawaited(_service.requestPermissionIfNeeded());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    TickerMode.valuesOf(context);
+    return const SizedBox.shrink();
   }
 }
 
@@ -1272,6 +1318,8 @@ class _EditableCompactSlot extends StatelessWidget {
       item: item,
       controller: controller,
       editing: editing,
+      seeThrough:
+          controller.minusOne.centerMode == MinusOneCenterMode.showroom,
     );
 
     final content = Stack(

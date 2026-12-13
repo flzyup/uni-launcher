@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/launcher_app.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
@@ -19,14 +20,15 @@ void main() {
   test('MinusOneConfig serializes cleanly and preserves backward compatibility',
       () {
     final defaults = MinusOneConfig.defaults();
-    expect(defaults.centerMode, MinusOneCenterMode.lyrics);
+    expect(defaults.centerMode, MinusOneCenterMode.showroom);
     expect(defaults.lyricStyle, MinusOneLyricStyle.standard);
     expect(defaults.lyricSpectrumBackdrop, isTrue);
     expect(defaults.usedSpan, 12);
     expect(defaults.remainingSpan, 0);
 
     final roundTrip = MinusOneConfig.fromJson(defaults.toJson());
-    expect(roundTrip.centerMode, MinusOneCenterMode.lyrics);
+    expect(roundTrip.centerMode, MinusOneCenterMode.showroom);
+    expect(MinusOneCenterMode.fromId('unknown'), MinusOneCenterMode.showroom);
     expect(roundTrip.items.length, defaults.items.length);
     expect(roundTrip.items.map((e) => e.type).toList(),
         ['trafficLight', 'clockWeather', 'mediaSources', 'tpms']);
@@ -181,6 +183,7 @@ void main() {
     final gateway = FakeGateway();
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     addTearDown(() async {
@@ -232,6 +235,7 @@ void main() {
     };
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pump(const Duration(milliseconds: 350));
     addTearDown(() async {
@@ -640,6 +644,7 @@ void main() {
     };
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pump(const Duration(milliseconds: 350));
     addTearDown(() async {
@@ -828,6 +833,7 @@ void main() {
     };
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     addTearDown(() async {
@@ -884,6 +890,7 @@ void main() {
     };
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pumpAndSettle();
     addTearDown(() async {
@@ -976,6 +983,7 @@ void main() {
     };
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pump(const Duration(milliseconds: 400));
     addTearDown(() async {
@@ -1179,6 +1187,7 @@ void main() {
     };
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pump(const Duration(milliseconds: 350));
     addTearDown(() async {
@@ -1230,6 +1239,7 @@ void main() {
     };
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pump(const Duration(milliseconds: 350));
     addTearDown(() async {
@@ -1269,6 +1279,7 @@ void main() {
     };
     final c = LauncherController(gateway);
     await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
     await t.pumpWidget(LauncherApp(controller: c));
     await t.pump(const Duration(milliseconds: 350));
     addTearDown(() async {
@@ -1385,5 +1396,46 @@ void main() {
     expect(find.byKey(const ValueKey('glyph-char-0-0')), findsNothing);
 
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('负一屏打开频谱且没有权限时自动申请，不用再点启用频谱', (t) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('xyz.i4o.uni.launcher/spectrum-control');
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'status') {
+        return {
+          'granted': false,
+          'available': false,
+          'status': 'permission-required',
+        };
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    final gateway = FakeGateway();
+    gateway.state['lastDesktopPage'] = -1;
+    final c = LauncherController(gateway);
+    await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.spectrum);
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+    });
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pump();
+    await t.pump();
+    expect(c.minusOne.centerMode, MinusOneCenterMode.spectrum);
+    expect(calls.where((method) => method == 'permission').length, 1);
   });
 }
