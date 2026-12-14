@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 官方车辆字段使用的方向名称；自动状态不假设具体出风口。
 int airflowMask(String? mode) => switch (mode) {
@@ -22,15 +23,15 @@ String? airflowMode(int mask) => switch (mask) {
       _ => null,
     };
 String airflowLabel(String? mode) => switch (mode) {
-      'auto' => '自动风向',
-      'defrost' => '前挡风',
-      'face' => '面部出风',
-      'floor' => '脚部出风',
-      'face-defrost' => '前挡风和面部',
-      'floor-defrost' => '前挡风和脚部',
-      'floor-face' => '面部和脚部',
-      'all' => '全部出风',
-      _ => '风向未知',
+      'auto' => l10n('自动风向'),
+      'defrost' => l10n('前挡风'),
+      'face' => l10n('面部出风'),
+      'floor' => l10n('脚部出风'),
+      'face-defrost' => l10n('前挡风和面部'),
+      'floor-defrost' => l10n('前挡风和脚部'),
+      'floor-face' => l10n('面部和脚部'),
+      'all' => l10n('全部出风'),
+      _ => l10n('风向未知'),
     };
 
 class AirflowIcon extends StatelessWidget {

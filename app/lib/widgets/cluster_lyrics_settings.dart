@@ -13,6 +13,7 @@ import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'setting_block.dart';
 import 'tap_feedback.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Settings for the lyric cast: which display the words land on, where exactly they sit on
 /// that display, how big they are and what they look like.
@@ -276,7 +277,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
   /// 小标签：设计稿 `.lb`，13.5 / 40% 墨色。
   Widget _label(SurfaceStyle s, String text) => Padding(
       padding: EdgeInsets.only(bottom: Design.dz(4)),
-      child: Text(text,
+      child: Text(l10n(text),
           style: TextStyle(fontSize: Design.dz(15), color: s.muted)));
 
   /// 开关放在标题行右侧（设计稿 `.sw` 的位置），不用整行 SwitchTile。
@@ -284,10 +285,10 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
       DesignSwitch(key: ValueKey(key), value: value, onChanged: onChanged);
 
   Widget _castBlock(SurfaceStyle s) => SettingBlock(
-        title: '歌词投到仪表盘',
+        title: l10n('歌词投到仪表盘'),
         dense: true,
         padding: _pad,
-        note: _status.enabled ? '已开启' : '未开启',
+        note: l10n(_status.enabled ? l10n('已开启') : l10n('未开启')),
         trailing: _headerSwitch(
             'cluster-lyrics-switch',
             _status.enabled,
@@ -313,23 +314,23 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                     color: _status.enabled ? s.accent : s.disabled)),
             SizedBox(width: Design.dz(8)),
             Expanded(
-                child: Text(_status.report.isEmpty ? '尚未尝试投射' : _status.report,
+                child: Text(l10n(_status.report.isEmpty ? l10n('尚未尝试投射') : _status.report),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         fontSize: Design.dz(12.5),
                         color: _status.enabled ? s.accent : s.muted))),
-            Text('窗口随屏重建',
+            Text(l10n('窗口随屏重建'),
                 style: TextStyle(fontSize: Design.dz(11.5), color: s.muted))
           ]),
           SizedBox(height: Design.dz(6)),
-          Text('只叠加歌词窗口，不接管那个屏幕的触摸，也不修改原车机的仪表界面',
+          Text(l10n('只叠加歌词窗口，不接管那个屏幕的触摸，也不修改原车机的仪表界面'),
               style: TextStyle(
                   fontSize: Design.dz(11.5),
                   color: s.muted,
                   height: LauncherType.lineLoose)),
           SizedBox(height: Design.dz(6)),
-          Text(_status.lyricSummary,
+          Text(l10n(_status.lyricSummary),
               key: const ValueKey('cluster-lyric-summary'),
               style: TextStyle(
                   fontSize: Design.dz(11.5),
@@ -338,11 +339,10 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
       );
 
   Widget _placeBlock(SurfaceStyle s, double x, double y) => SettingBlock(
-        title: '位置大小',
+        title: l10n('位置大小'),
         dense: true,
         padding: _pad,
-        note: '${(x * 100).round()}% · ${(y * 100).round()}% · '
-            '宽 ${(ClusterLayout.widthRatio(_status.widthRatio) * 100).round()}%',
+        note: ('${(x * 100).round()}% · ${(y * 100).round()}% · ' + l10n('宽 ${(ClusterLayout.widthRatio(_status.widthRatio) * 100).round()}%')),
         trailing: TextButton(
             key: const ValueKey('cluster-position-reset'),
             onPressed: _loading
@@ -352,10 +352,10 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                       yRatio: ClusterLayout.defaultY,
                       widthRatio: ClusterLayout.defaultWidth,
                     ),
-            child: const Text('回到中间')),
+            child: Text(l10n('回到中间'))),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _label(s, '可见行数'),
+          _label(s, l10n('可见行数')),
           Row(children: [
             for (final (index, count) in const [1, 2, 3].indexed)
               Expanded(
@@ -369,11 +369,11 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                           radius: 11,
                           selected: _status.rows == count,
                           onPressed: () => _apply(rows: count),
-                          child: Text('$count 行',
+                          child: Text(l10n('$count 行'),
                               style: TextStyle(fontSize: Design.dz(13.5))))))
           ]),
           SizedBox(height: Design.dz(9)),
-          _label(s, '宽度'),
+          _label(s, l10n('宽度')),
           Row(children: [
             for (final (index, ratio)
                 in const [0.5, 0.7, 0.86, 0.94, 1.0].indexed)
@@ -400,16 +400,16 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
       );
 
   Widget _displayBlock(SurfaceStyle s) => SettingBlock(
-        title: '目标屏幕',
+        title: l10n('目标屏幕'),
         dense: true,
         padding: _pad,
-        note: _loading ? '读取中' : '${_displays.length} 个',
+        note: l10n(_loading ? l10n('读取中') : l10n('${_displays.length} 个')),
         trailing: TextButton(
-            onPressed: _loading ? null : _load, child: const Text('重新扫描')),
+            onPressed: _loading ? null : _load, child: Text(l10n('重新扫描'))),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (!_loading && _displays.isEmpty)
-            Text('这台车机没有向应用暴露任何副屏，歌词无法投出。',
+            Text(l10n('这台车机没有向应用暴露任何副屏，歌词无法投出。'),
                 style: TextStyle(fontSize: Design.dz(13), color: s.muted))
           else
             Row(children: [
@@ -438,16 +438,15 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                                 child: Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      Text(display.name,
+                                      Text(l10n(display.name),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                               fontSize: Design.dz(14))),
                                       SizedBox(height: Design.dz(2)),
-                                      Text(
-                                          display.width > 0
+                                      Text(l10n(display.width > 0
                                               ? '${display.width}×${display.height}'
-                                              : '分辨率未知',
+                                              : l10n('分辨率未知')),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -458,11 +457,9 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
           SizedBox(height: Design.dz(9)),
           // 把「现在（或下次打开时）会投到哪块屏」的原始身份摊开：
           // 出问题时这是唯一能对得上的线索，也不至于让用户猜默认目标是哪块。
-          Text(
-              (_selected ?? _firstSecondary) == null
-                  ? '选择后立刻生效，并会被记住；重启后按屏幕名称重新匹配。'
-                  : '${(_selected ?? _firstSecondary)!.label} · '
-                      '${(_selected ?? _firstSecondary)!.presentation ? '系统标记为副屏' : '系统未标记为副屏'}',
+          Text(l10n((_selected ?? _firstSecondary) == null
+                  ? l10n('选择后立刻生效，并会被记住；重启后按屏幕名称重新匹配。')
+                  : ('${(_selected ?? _firstSecondary)!.label} · ' + l10n('${(_selected ?? _firstSecondary)!.presentation ? l10n('系统标记为副屏') : l10n('系统未标记为副屏')}'))),
               style: TextStyle(
                   fontSize: Design.dz(11.5),
                   color: s.muted,
@@ -471,13 +468,11 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
       );
 
   Widget _howBlock(SurfaceStyle s) => SettingBlock(
-        title: '实现方式',
+        title: l10n('实现方式'),
         dense: true,
         padding: _pad,
         child: Text(
-          '系统悬浮窗直接画在目标屏上，不抢焦点、不拦截触摸；'
-          '位置按屏幕百分比保存，预览即仪表。'
-          '歌词由投射服务自行获取，桌面不在前台也照常滚动。',
+          (l10n('系统悬浮窗直接画在目标屏上，不抢焦点、不拦截触摸；') + l10n('位置按屏幕百分比保存，预览即仪表。') + l10n('歌词由投射服务自行获取，桌面不在前台也照常滚动。')),
           style: TextStyle(
               fontSize: Design.dz(11.5),
               color: s.muted,
@@ -486,13 +481,13 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
       );
 
   Widget _previewBlock(SurfaceStyle s, double x, double y) => SettingBlock(
-        title: '预览 · ${_selected?.name ?? '中控副屏'}',
+        title: l10n('预览 · ${_selected?.name ?? l10n('中控副屏')}'),
         // 原来块底还有一行「按住歌词块拖到想放的位置……」：一屏放不下时，
         // 那 20 逻辑像素正好把「字形与配色」顶出屏幕。指引并没有丢，收进
         // 标题右侧这行副标题里——未开启时先提示去开开关。
-        note: _status.enabled
-            ? 'x ${(x * 100).round()}% · y ${(y * 100).round()}% · 按住歌词块拖动，松手生效'
-            : '先打开上面的开关，再拖动预览里的歌词块',
+        note: l10n(_status.enabled
+            ? l10n('x ${(x * 100).round()}% · y ${(y * 100).round()}% · 按住歌词块拖动，松手生效')
+            : l10n('先打开上面的开关，再拖动预览里的歌词块')),
         dense: true,
         padding: _pad,
         child:
@@ -577,7 +572,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                      Text(title,
+                      Text(l10n(title),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -585,7 +580,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                               color: s.text.withValues(
                                   alpha: onChanged == null ? .5 : .9))),
                       SizedBox(height: Design.dz(2)),
-                      Text(subtitle,
+                      Text(l10n(subtitle),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -609,26 +604,25 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                Text('歌词动效',
+                Text(l10n('歌词动效'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         fontSize: Design.dz(13.5),
                         color: s.text.withValues(alpha: .9))),
                 SizedBox(height: Design.dz(2)),
-                Text(
-                    enabled
-                        ? '沿用音乐卡片动效：逐字柔和擦除、360ms 缓动切行与主题光晕'
-                        : '省电模式：只在换行的那一刻重绘一次，两句之间完全不占帧',
+                Text(l10n(enabled
+                        ? l10n('沿用音乐卡片动效：逐字柔和擦除、360ms 缓动切行与主题光晕')
+                        : l10n('省电模式：只在换行的那一刻重绘一次，两句之间完全不占帧')),
                     key: const ValueKey('cluster-motion-note'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: Design.dz(11), color: s.muted)),
               ])),
           SizedBox(width: Design.dz(10)),
-          for (final (index, option) in const [
-            (ClusterLayout.motionNone, '无'),
-            (ClusterLayout.motionWords, '逐字动效'),
+          for (final (index, option) in [
+            (ClusterLayout.motionNone, l10n('无')),
+            (ClusterLayout.motionWords, l10n('逐字动效')),
           ].indexed)
             Padding(
                 padding: EdgeInsets.only(right: index == 1 ? 0 : Design.dz(6)),
@@ -639,13 +633,13 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                     radius: 9,
                     selected: ClusterLayout.motion(_status.motion) == option.$1,
                     onPressed: () => _apply(motion: option.$1),
-                    child: Text(option.$2,
+                    child: Text(l10n(option.$2),
                         style: TextStyle(fontSize: Design.dz(11.5))))),
         ]));
   }
 
   Widget _typeBlock(SurfaceStyle s) => SettingBlock(
-        title: '字形配色',
+        title: l10n('字形配色'),
         note: '${_status.fontSp.round()} sp',
         dense: true,
         padding: EdgeInsets.fromLTRB(
@@ -655,7 +649,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
           Row(children: [
             SizedBox(
                 width: Design.dz(78),
-                child: Text('字号',
+                child: Text(l10n('字号'),
                     style:
                         TextStyle(fontSize: Design.dz(13.5), color: s.muted))),
             _stepButton(
@@ -680,7 +674,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
           ]),
           SizedBox(height: Design.dz(6)),
           Row(children: [
-            _label(s, '高亮色'),
+            _label(s, l10n('高亮色')),
             const Spacer(),
             ChoiceButton(
               key: const ValueKey('cluster-follow-theme'),
@@ -694,7 +688,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                 followTheme: true,
                 accent: s.tintedText.toARGB32(),
               ),
-              child: Text('跟随主题', style: TextStyle(fontSize: Design.dz(11.5))),
+              child: Text(l10n('跟随主题'), style: TextStyle(fontSize: Design.dz(11.5))),
             ),
           ]),
           Wrap(spacing: Design.dz(9), runSpacing: Design.dz(9), children: [
@@ -707,7 +701,7 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
               ),
           ]),
           SizedBox(height: Design.dz(6)),
-          _label(s, '样式'),
+          _label(s, l10n('样式')),
           Row(children: [
             for (final (index, option) in _styles.indexed)
               Expanded(
@@ -722,15 +716,15 @@ class _ClusterLyricsSettingsTabState extends State<ClusterLyricsSettingsTab> {
                           radius: 11,
                           selected: _status.style == option.$1,
                           onPressed: () => _apply(style: option.$1),
-                          child: Text(option.$2,
+                          child: Text(l10n(option.$2),
                               style: TextStyle(fontSize: Design.dz(13.5))))))
           ]),
           SizedBox(height: Design.dz(4)),
           _switchRow(
               s,
               'cluster-background-switch',
-              '文字下方加深色底板',
-              '关闭后文字直接压在原车画面，适合纯黑仪表底',
+              l10n('文字下方加深色底板'),
+              l10n('关闭后文字直接压在原车画面，适合纯黑仪表底'),
               _status.solidBackground,
               (value) => _apply(solidBackground: value)),
           // 这一行设计稿是开关，但"跟随"没有独立开关：逐字时间轴有没有
@@ -954,7 +948,7 @@ class _CastPreviewState extends State<_CastPreview> {
               left: Design.px(16),
               top: Design.px(12),
               child: Text(
-                '${_displayWidth}×$_displayHeight · ${display?.name ?? '预览'}',
+                l10n('${_displayWidth}×$_displayHeight · ${display?.name ?? l10n('预览')}'),
                 style:
                     TextStyle(fontSize: Design.px(14), color: Colors.white38),
               ),
@@ -1025,10 +1019,10 @@ class _PreviewBlock extends StatelessWidget {
     final unsung = Colors.white.withValues(alpha: 0.44);
     final activeIndex = rows >= 3 ? 1 : 0;
     final lines = rows >= 3
-        ? ['上一句歌词', '此刻正在唱的这句', '下一句歌词']
+        ? [l10n('上一句歌词'), l10n('此刻正在唱的这句'), l10n('下一句歌词')]
         : rows == 2
-            ? ['此刻正在唱的这句', '下一句歌词']
-            : ['此刻正在唱的这句'];
+            ? [l10n('此刻正在唱的这句'), l10n('下一句歌词')]
+            : [l10n('此刻正在唱的这句')];
     final activeShadows = [
       if (!plain)
         Shadow(
@@ -1078,11 +1072,11 @@ class _PreviewBlock extends StatelessWidget {
                           Text.rich(
                             TextSpan(children: [
                               TextSpan(
-                                  text: '此刻正在',
+                                  text: l10n('此刻正在'),
                                   style: TextStyle(
                                       color: accent, shadows: activeShadows)),
                               TextSpan(
-                                  text: '唱的这句',
+                                  text: l10n('唱的这句'),
                                   style: TextStyle(color: unsung)),
                             ]),
                             maxLines: 1,
@@ -1095,8 +1089,7 @@ class _PreviewBlock extends StatelessWidget {
                             ),
                           )
                         else
-                          Text(
-                            lines[i],
+                          Text(l10n(lines[i]),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,

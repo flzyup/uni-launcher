@@ -4,6 +4,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'native_slice_builder.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Raw candidate values are read only and intentionally do not imply door state.
 class BodyDiagnostics extends StatelessWidget {
@@ -44,8 +45,8 @@ class BodyDiagnostics extends StatelessWidget {
             return GlassSurface(
                 child: ExpansionTile(
               key: const ValueKey('body-diagnostics'),
-              title: const Text('车门数据诊断'),
-              subtitle: const Text('只读原始值，开关含义待实车核对'),
+              title: Text(l10n('车门数据诊断')),
+              subtitle: Text(l10n('只读原始值，开关含义待实车核对')),
               children: [
                 for (final entry in labels.entries)
                   Builder(builder: (context) {
@@ -57,12 +58,12 @@ class BodyDiagnostics extends StatelessWidget {
                     final active = fresh && sample['active'] == true;
                     final raw = active ? '${sample['raw'] ?? '—'}' : '—';
                     final reason = !fresh
-                        ? '等待数据'
-                        : '${sample['reason'] ?? (active ? '待核对' : '不可用')}';
+                        ? l10n('等待数据')
+                        : l10n('${sample['reason'] ?? (active ? l10n('待核对') : l10n('不可用'))}');
                     return ListTile(
                         key: ValueKey('body-diagnostic-${entry.key}'),
-                        title: Text('${entry.value}  原始值 $raw'),
-                        subtitle: Text(reason,
+                        title: Text(l10n('${entry.value}  原始值 $raw')),
+                        subtitle: Text(l10n(reason),
                             style: TextStyle(
                                 color: s.muted, fontSize: Design.px(16))));
                   }),

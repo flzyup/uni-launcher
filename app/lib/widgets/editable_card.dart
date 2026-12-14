@@ -12,6 +12,7 @@ import 'launcher_dialog.dart';
 import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'uni_icon.dart';
+import '../l10n/uni_l10n.dart';
 
 part 'card_editor_sheet.dart';
 
@@ -172,10 +173,10 @@ class _EditCardBadge extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     final dim = Design.px(36);
     return Tooltip(
-        message: '编辑${card.title}',
+        message: l10n('编辑${l10n(card.title)}'),
         child: Semantics(
             button: true,
-            label: '编辑${card.title}',
+            label: l10n('编辑${l10n(card.title)}'),
             child: Material(
                 color: s.strong.withValues(alpha: .84),
                 shape: RoundedRectangleBorder(
@@ -200,11 +201,11 @@ class _DeleteCardAction extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     final dim = Design.px(36);
     return Tooltip(
-        message: '删除${card.title}',
+        message: l10n('删除${l10n(card.title)}'),
         child: LiquidPress(
             child: Semantics(
                 button: true,
-                label: '删除${card.title}',
+                label: l10n('删除${l10n(card.title)}'),
                 child: Material(
                     color: const Color(0xFFE05252),
                     shape: RoundedRectangleBorder(
@@ -217,7 +218,7 @@ class _DeleteCardAction extends StatelessWidget {
                         key: ValueKey('delete-${card.id}'),
                         onTap: () {
                           controller.remove(card.id);
-                          showLauncherToast(context, '卡片已移除');
+                          showLauncherToast(context, l10n('卡片已移除'));
                         },
                         child: SizedBox.square(
                             dimension: dim,

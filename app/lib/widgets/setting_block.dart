@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 设计稿 `.blk`：分组块。
 ///
@@ -54,7 +55,7 @@ class SettingBlock extends StatelessWidget {
           if (title != null)
             Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
               Expanded(
-                  child: Text(title!,
+                  child: Text(l10n(title!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -65,7 +66,7 @@ class SettingBlock extends StatelessWidget {
           if (note != null)
             Padding(
                 padding: EdgeInsets.only(top: Design.dz(3)),
-                child: Text(note!,
+                child: Text(l10n(note!),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style:

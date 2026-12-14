@@ -5,6 +5,7 @@ import '../theme/launcher_theme.dart';
 import 'liquid_press.dart';
 import 'liquid_material.dart';
 import 'setting_block.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 设计稿里设置页的四种「可选控件」形态。选中态是四套不同的画法，不是
 /// 同一个样式换透明度——之前把这些混成一套，所以每页的选中态都跟稿子对不上。
@@ -254,7 +255,7 @@ class DesignTextAction extends StatelessWidget {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(label,
+                  Text(l10n(label),
                       style: TextStyle(fontSize: Design.dz(15), color: color)),
                   if (chevron) ...[
                     SizedBox(width: Design.dz(4)),
@@ -294,7 +295,7 @@ class DesignSmallAction extends StatelessWidget {
             Icon(icon, size: Design.dz(17), color: color),
             SizedBox(width: Design.dz(6))
           ],
-          Text(label, style: TextStyle(fontSize: Design.dz(15), color: color))
+          Text(l10n(label), style: TextStyle(fontSize: Design.dz(15), color: color))
         ]));
     return SizedBox(
         height: Design.compactControlHeight,
@@ -316,7 +317,7 @@ class DesignFieldLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return Text(text,
+    return Text(l10n(text),
         style: TextStyle(fontSize: Design.dz(15), color: s.muted));
   }
 }
@@ -423,8 +424,9 @@ class DesignSwitch extends StatelessWidget {
                                       blurRadius: Design.dz(3),
                                       offset: Offset(0, Design.dz(1)))
                                 ])))))));
+    final spoken = semanticLabel;
     final control = Semantics(
-        label: semanticLabel,
+        label: spoken == null ? null : l10n(spoken),
         toggled: value,
         enabled: enabled,
         button: true,
@@ -510,8 +512,8 @@ class DesignCircleButton extends StatelessWidget {
         enabled: enabled,
         borderRadius: radius,
         child: Semantics(
-            button: true, enabled: enabled, label: label, child: surface));
-    return tooltip ? Tooltip(message: label, child: button) : button;
+            button: true, enabled: enabled, label: l10n(label), child: surface));
+    return tooltip ? Tooltip(message: l10n(label), child: button) : button;
   }
 }
 
@@ -541,7 +543,7 @@ class DesignPlayButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final active = enabled && onTap != null;
-    final label = playing ? '暂停' : '播放';
+    final label = playing ? l10n('暂停') : l10n('播放');
     final radius = BorderRadius.circular(size / 2);
     final ink = Material(
       type: MaterialType.transparency,
@@ -638,11 +640,11 @@ class DesignPlayButton extends StatelessWidget {
       child: Semantics(
         button: true,
         enabled: active,
-        label: label,
+        label: l10n(label),
         child: surface,
       ),
     );
-    return tooltip ? Tooltip(message: label, child: button) : button;
+    return tooltip ? Tooltip(message: l10n(label), child: button) : button;
   }
 }
 
@@ -811,7 +813,7 @@ class SettingRow extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text(label,
+            Text(l10n(label),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -820,7 +822,7 @@ class SettingRow extends StatelessWidget {
             if (note != null)
               Padding(
                   padding: EdgeInsets.only(top: Design.dz(3)),
-                  child: Text(note!,
+                  child: Text(l10n(note!),
                       maxLines: noteLines,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

@@ -15,6 +15,7 @@ import '../widgets/music_app_picker.dart';
 import '../widgets/recent_tasks_panel.dart';
 import '../widgets/scene_background.dart';
 import '../widgets/shortcut_grid_picker.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Separate, reusable window above the dock; never resizes its surface.
 class GlobalPanelApp extends StatefulWidget {
@@ -136,7 +137,8 @@ class _GlobalPanelAppState extends State<GlobalPanelApp> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => SystemLocaleScope(
+      child: AnimatedBuilder(
       animation: Listenable.merge([widget.controller, AdaptiveQuality.shared]),
       builder: (context, _) {
         final panel =
@@ -174,5 +176,5 @@ class _GlobalPanelAppState extends State<GlobalPanelApp> {
                                     measureBrightness: false,
                                     child: const SizedBox.expand())
                                 : null)));
-      });
+      }));
 }

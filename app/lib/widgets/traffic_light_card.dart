@@ -8,6 +8,7 @@ import '../theme/launcher_theme.dart';
 import 'embedded_navigation.dart';
 import 'signal_arrow.dart';
 import 'uni_icon.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Shares the outer GlassSurface with all desktop cards. Its second-level timer
 /// repaints this card only; it is stopped off-page, in settings and in background.
@@ -16,7 +17,7 @@ class TrafficLightCard extends StatefulWidget {
   final String title, sourceLabel;
   final VoidCallback? onOpenMap;
   final bool editing;
-  const TrafficLightCard(
+  TrafficLightCard(
       {super.key,
       required this.snapshot,
       this.title = '红绿灯',
@@ -268,7 +269,7 @@ class _TrafficLightCardState extends State<TrafficLightCard>
                       Expanded(child: body),
                     ]));
       return Semantics(
-          label: '${widget.title}，${data.demo ? '示例数据' : widget.sourceLabel}',
+          label: '${l10n(widget.title)}，${data.demo ? '示例数据' : widget.sourceLabel}',
           child: content);
     });
   }
@@ -299,7 +300,7 @@ class _TrafficLightCardState extends State<TrafficLightCard>
                       size: Design.dz(small ? 16 : 18), lit: color),
                   SizedBox(width: Design.dz(8)),
                   Flexible(
-                      child: Text(widget.title,
+                      child: Text(l10n(widget.title),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -382,10 +383,10 @@ class _TrafficLightCardState extends State<TrafficLightCard>
                 size: Design.px(32), color: s.muted),
             SizedBox(width: Design.px(18)),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(expired ? '信号暂未更新' : '等待路口信号',
+              Text(l10n(expired ? '信号暂未更新' : '等待路口信号'),
                   style: TextStyle(fontSize: Design.px(22))),
               SizedBox(height: Design.px(10)),
-              Text(expired ? '倒计时已隐藏' : '有可用信号时自动显示',
+              Text(l10n(expired ? '倒计时已隐藏' : '有可用信号时自动显示'),
                   style: TextStyle(fontSize: Design.px(16), color: s.muted)),
             ]),
           ])));
@@ -416,7 +417,7 @@ class _SignalReading extends StatelessWidget {
     final ring = compact ? 56.0 : (large ? 66.0 : 60.0);
     return Semantics(
         label:
-            '${signal.directionLabel}，${TrafficSignal.lampLabelOf(lamp)}，${seconds == null ? '倒计时未知' : '$seconds 秒'}',
+            l10n('${l10n(signal.directionLabel)}，${TrafficSignal.lampLabelOf(lamp)}，${seconds == null ? l10n('倒计时未知') : l10n('$seconds 秒')}'),
         excludeSemantics: true,
         child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -461,7 +462,7 @@ class _SignalReading extends StatelessWidget {
                                   size: arrow,
                                   color: Colors.white))),
                   SizedBox(width: Design.dz(compact ? 10 : 16)),
-                  Text(seconds?.toString() ?? '—',
+                  Text(l10n(seconds?.toString() ?? '—'),
                       key: const ValueKey('traffic-light-seconds'),
                       style: TextStyle(
                           fontSize: Design.dz(seconds == null

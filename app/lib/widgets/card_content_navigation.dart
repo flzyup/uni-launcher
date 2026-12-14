@@ -68,12 +68,12 @@ class _NavigationDemoState extends State<_NavigationDemo> {
                                               fit: BoxFit.fill,
                                               colorMapper: _MapColors(s))),
                                       // Flutter overlays the original map labels (SVG text is unsupported).
-                                      for (final label in const [
-                                        ('城市公园', 110.0, 337.0, false),
-                                        ('文化广场', 724.0, 530.0, false),
-                                        ('城市大道', 710.0, 205.0, false),
-                                        ('滨河路', 225.0, 440.0, false),
-                                        ('环城东路', 836.0, 350.0, true),
+                                      for (final label in [
+                                        (l10n('城市公园'), 110.0, 337.0, false),
+                                        (l10n('文化广场'), 724.0, 530.0, false),
+                                        (l10n('城市大道'), 710.0, 205.0, false),
+                                        (l10n('滨河路'), 225.0, 440.0, false),
+                                        (l10n('环城东路'), 836.0, 350.0, true),
                                       ])
                                         Positioned(
                                             left: label.$2,
@@ -82,7 +82,7 @@ class _NavigationDemoState extends State<_NavigationDemo> {
                                                 angle:
                                                     label.$4 ? math.pi / 2 : 0,
                                                 alignment: Alignment.topLeft,
-                                                child: Text(label.$1,
+                                                child: Text(l10n(label.$1),
                                                     style: TextStyle(
                                                         fontSize: 22,
                                                         height: 1,
@@ -125,13 +125,13 @@ class _NavigationDemoState extends State<_NavigationDemo> {
                       Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('600 米后右转',
+                            Text(l10n('600 米后右转'),
                                 style: TextStyle(
                                     fontSize: Design.px(compact ? 28 : 38),
                                     height: 1.2,
                                     fontWeight: FontWeight.w500)),
                             SizedBox(height: Design.px(8)),
-                            Text('进入城市大道',
+                            Text(l10n('进入城市大道'),
                                 style: TextStyle(
                                     fontSize: Design.px(compact ? 18 : 24),
                                     height: 1.2,
@@ -162,7 +162,7 @@ class _NavigationDemoState extends State<_NavigationDemo> {
                     child: Column(children: [
                       IconAction(
                           icon: Icons.add,
-                          label: '放大示例地图',
+                          label: l10n('放大示例地图'),
                           size: Design.px(64),
                           iconSize: Design.px(32),
                           onTap: zoom < 1.8
@@ -174,7 +174,7 @@ class _NavigationDemoState extends State<_NavigationDemo> {
                           child: Divider(height: 1, color: s.edge)),
                       IconAction(
                           icon: Icons.remove,
-                          label: '缩小示例地图',
+                          label: l10n('缩小示例地图'),
                           size: Design.px(64),
                           iconSize: Design.px(32),
                           onTap: zoom > 1
@@ -197,7 +197,7 @@ class _NavigationDemoState extends State<_NavigationDemo> {
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                            Text('前往 · 城市中心',
+                            Text(l10n('前往 · 城市中心'),
                                 style: TextStyle(
                                     fontSize: Design.px(20), color: s.muted)),
                             SizedBox(height: Design.px(8)),
@@ -205,7 +205,7 @@ class _NavigationDemoState extends State<_NavigationDemo> {
                                 crossAxisAlignment: CrossAxisAlignment.baseline,
                                 textBaseline: TextBaseline.alphabetic,
                                 children: [
-                                  Text('10:08 到达',
+                                  Text(l10n('10:08 到达'),
                                       style: TextStyle(
                                           fontSize:
                                               Design.px(compact ? 28 : 36),
@@ -213,7 +213,7 @@ class _NavigationDemoState extends State<_NavigationDemo> {
                                           fontWeight: FontWeight.w500)),
                                   SizedBox(width: Design.px(20)),
                                   Flexible(
-                                      child: Text('27 分钟 · 12.6 公里',
+                                      child: Text(l10n('27 分钟 · 12.6 公里'),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -253,9 +253,9 @@ class _NavigationWaiting extends StatelessWidget {
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
             UniIcon('nav', size: Design.px(60), color: s.accent),
             SizedBox(height: Design.px(18)),
-            Text('等待导航信息', style: TextStyle(fontSize: Design.px(28))),
+            Text(l10n('等待导航信息'), style: TextStyle(fontSize: Design.px(28))),
           ]))),
-          _OpenCardButton('打开导航',
+          _OpenCardButton(l10n('打开导航'),
               onTap: () => controller.command('open-official', value: 'nav')),
         ]));
   }

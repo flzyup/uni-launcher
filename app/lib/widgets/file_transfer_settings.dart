@@ -5,6 +5,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'native_slice_builder.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 局域网传文件：开启后本机起一个微型 HTTP 服务器，把地址编进二维码，
 /// 手机扫码后在浏览器里把 APK 上传到车机，车机端可选择安装或删除。
@@ -69,15 +70,14 @@ class FileTransferSettings extends StatelessWidget {
                                             key: const ValueKey(
                                                 'transfer-switch'),
                                             contentPadding: EdgeInsets.zero,
-                                            title: Text('开启传文件',
+                                            title: Text(l10n('开启传文件'),
                                                 style: TextStyle(
                                                     fontSize: Design.px(26),
                                                     fontWeight:
                                                         FontWeight.w500)),
-                                            subtitle: Text(
-                                                running
-                                                    ? '服务器运行中，手机与车机需在同一网络'
-                                                    : '开启后在车机屏幕显示二维码',
+                                            subtitle: Text(l10n(running
+                                                    ? l10n('服务器运行中，手机与车机需在同一网络')
+                                                    : l10n('开启后在车机屏幕显示二维码')),
                                                 style: TextStyle(
                                                     fontSize: Design.px(18),
                                                     color: s.muted)),
@@ -115,7 +115,7 @@ class FileTransferSettings extends StatelessWidget {
                                                               height:
                                                                   Design.px(
                                                                       18)),
-                                                          Text(url,
+                                                          Text(l10n(url),
                                                               style: TextStyle(
                                                                   fontSize: Design
                                                                       .px(22),
@@ -123,7 +123,7 @@ class FileTransferSettings extends StatelessWidget {
                                                           SizedBox(
                                                               height: Design
                                                                   .px(6)),
-                                                          Text('$mode · 手机扫码后浏览器打开上传页',
+                                                          Text(l10n('$mode · 手机扫码后浏览器打开上传页'),
                                                               style: TextStyle(
                                                                   fontSize:
                                                                       Design.px(
@@ -132,10 +132,9 @@ class FileTransferSettings extends StatelessWidget {
                                                                       s.muted))
                                                         ]))
                                                 : Center(
-                                                    child: Text(
-                                                        running
-                                                            ? '未检测到可用网络地址\n请确认已连接 WiFi 或开启车机热点后重试'
-                                                            : '开启后此处显示二维码\n手机扫码即可向车机上传 APK',
+                                                    child: Text(l10n(running
+                                                            ? l10n('未检测到可用网络地址\n请确认已连接 WiFi 或开启车机热点后重试')
+                                                            : l10n('开启后此处显示二维码\n手机扫码即可向车机上传 APK')),
                                                         textAlign:
                                                             TextAlign.center,
                                                         style: TextStyle(
@@ -153,12 +152,12 @@ class FileTransferSettings extends StatelessWidget {
                                           CrossAxisAlignment.stretch,
                                       children: [
                                         Row(children: [
-                                          Text('已接收文件',
+                                          Text(l10n('已接收文件'),
                                               style: TextStyle(
                                                   fontSize: Design.px(26),
                                                   fontWeight: FontWeight.w500)),
                                           const Spacer(),
-                                          Text('${files.length} 个',
+                                          Text(l10n('${files.length} 个'),
                                               style: TextStyle(
                                                   fontSize: Design.px(18),
                                                   color: s.muted))
@@ -167,7 +166,7 @@ class FileTransferSettings extends StatelessWidget {
                                         Expanded(
                                             child: files.isEmpty
                                                 ? Center(
-                                                    child: Text('尚未收到文件',
+                                                    child: Text(l10n('尚未收到文件'),
                                                         style: TextStyle(
                                                             fontSize: Design.px(
                                                                 20),
@@ -204,7 +203,7 @@ class FileTransferSettings extends StatelessWidget {
                                                                         CrossAxisAlignment
                                                                             .start,
                                                                     children: [
-                                                                      Text(name,
+                                                                      Text(l10n(name),
                                                                           maxLines: 1,
                                                                           overflow:
                                                                               TextOverflow.ellipsis,
@@ -225,16 +224,16 @@ class FileTransferSettings extends StatelessWidget {
                                                                         'transfer-install',
                                                                         value:
                                                                             name),
-                                                                child: const Text(
-                                                                    '安装')),
+                                                                child: Text(
+                                                                    l10n('安装'))),
                                                             TextButton(
                                                                 onPressed: () => c
                                                                     .command(
                                                                         'transfer-delete',
                                                                         value:
                                                                             name),
-                                                                child: const Text(
-                                                                    '删除'))
+                                                                child: Text(
+                                                                    l10n('删除')))
                                                           ]));
                                                     }))
                                       ])))

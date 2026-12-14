@@ -8,6 +8,7 @@ import '../model/minus_one_layout.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'lyric_karaoke.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Full-stage lyric presentation modes for the Minus-One desktop.
 ///
@@ -603,8 +604,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
             if (fill.completed.isEmpty && fill.currentWord.isEmpty) {
               // 还没开口时保留投影：SoftKaraokeLine 的未唱分支会连投影一起丢掉，
               // 第一个字一开口投影才冒出来，会闪一下。
-              return Text(
-                text,
+              return Text(l10n(text),
                 key: ValueKey('$keyPrefix-lyric-line-$i'),
                 maxLines: 1,
                 softWrap: false,
@@ -627,8 +627,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
           },
         );
       } else {
-        label = Text(
-          text,
+        label = Text(l10n(text),
           key: ValueKey('$keyPrefix-lyric-line-$i'),
           maxLines: 1,
           softWrap: false,
@@ -673,7 +672,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       behavior: HitTestBehavior.translucent,
       onTap: widget.onTapLyric,
       child: Semantics(
-        label: lines[activeIdx].text,
+        label: l10n(lines[activeIdx].text),
         excludeSemantics: true,
         child: Stack(
           fit: StackFit.expand,
@@ -972,8 +971,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
           alignment: const Alignment(0, .42),
           transform: matrix,
           child: Center(
-            child: Text(
-              token.text,
+            child: Text(l10n(token.text),
               key: ValueKey('glyph-char-$lineNo-$index'),
               maxLines: 1,
               softWrap: false,
@@ -1009,8 +1007,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
           final whisperFont = baseFont * (.46 + wake * .03);
           final whisperTop =
               lineY + whisperOffsetY - wake * Design.px(10) - whisperFont * .6;
-          Widget whisper = Text(
-            nextText,
+          Widget whisper = Text(l10n(nextText),
             key: ValueKey('glyph-whisper-${activeIdx + 1}'),
             maxLines: 1,
             softWrap: false,
@@ -1085,8 +1082,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     if (layout.tokens.isEmpty) {
       // 整句只有标点：原样居中显示，不拆词元。
       children.add(Center(
-        child: Text(
-          text,
+        child: Text(l10n(text),
           key: ValueKey('spatial-lyric-line-$activeIdx'),
           maxLines: 1,
           textAlign: TextAlign.center,
@@ -1174,7 +1170,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       behavior: HitTestBehavior.translucent,
       onTap: widget.onTapLyric,
       child: Semantics(
-        label: text,
+        label: l10n(text),
         excludeSemantics: true,
         child: RepaintBoundary(
           child: Stack(
@@ -1485,7 +1481,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       behavior: HitTestBehavior.translucent,
       onTap: widget.onTapLyric,
       child: Semantics(
-        label: lines[activeIdx].text,
+        label: l10n(lines[activeIdx].text),
         child: RepaintBoundary(
           child: CustomPaint(
             painter: _ParticleMorphPainter(

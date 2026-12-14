@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import '../l10n/uni_l10n.dart';
 
 /// One display the unit exposes, as reported by the native cast service.
 ///
@@ -185,13 +186,13 @@ class ClusterCastStatus {
 
   /// One line for the settings header: whether lyrics actually reached the panel.
   String get lyricSummary {
-    if (!enabled) return '未开启';
+    if (!enabled) return l10n('未开启');
     if (lyricLines > 0) {
-      final source = lyricLabel.isEmpty ? '歌词' : lyricLabel;
-      return '$source · $lyricLines 行 · ${track.isEmpty ? '当前曲目未命名' : track}';
+      final source = lyricLabel.isEmpty ? l10n('歌词') : lyricLabel;
+      return l10n('$source · $lyricLines 行 · ${track.isEmpty ? l10n('当前曲目未命名') : track}');
     }
-    if (track.isEmpty) return '等待播放';
-    return '正在匹配「$track」的歌词';
+    if (track.isEmpty) return l10n('等待播放');
+    return l10n('正在匹配「$track」的歌词');
   }
 
   @override
@@ -319,7 +320,7 @@ class ClusterLyrics {
       if (raw == null) return ClusterCastStatus.unknown;
       return ClusterCastStatus.fromJson(raw);
     } on PlatformException catch (error) {
-      return ClusterCastStatus.unknown.copyWith(report: error.message ?? '投射控制失败');
+      return ClusterCastStatus.unknown.copyWith(report: error.message ?? l10n('投射控制失败'));
     } on MissingPluginException {
       return ClusterCastStatus.unknown.copyWith(report: bridgeUnavailable);
     }

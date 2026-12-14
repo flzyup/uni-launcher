@@ -11,6 +11,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'color_picker.dart';
 import 'glass_surface.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Settings block for the music driven ambient light.
 ///
@@ -109,14 +110,14 @@ class _AmbientLightSettingsPanelState extends State<AmbientLightSettingsPanel> {
                         SizedBox(height: Design.dz(10)),
                         Align(
                             alignment: Alignment.centerLeft,
-                            child: DesignSmallAction('授权录音权限以启用频谱',
+                            child: DesignSmallAction(l10n('授权录音权限以启用频谱'),
                                 key: const ValueKey(
                                     'ambient-request-permission'),
                                 onPressed:
                                     widget.service.spectrum.requestPermission))
                       ],
                       SizedBox(height: Design.dz(12)),
-                      const DesignFieldLabel('实时状态'),
+                      DesignFieldLabel(l10n('实时状态')),
                       SizedBox(height: Design.dz(8)),
                       AmbientLightPreview(
                           service: widget.service, settings: _draft),
@@ -142,13 +143,13 @@ class _LampBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final rhythm = settings.engine == AmbientLightSettings.engineRhythm;
     return SettingBlock(
-        title: '音乐律动氛围灯',
+        title: l10n('音乐律动氛围灯'),
         padding: EdgeInsets.fromLTRB(
             Design.dz(17), Design.dz(10), Design.dz(17), Design.dz(11)),
         trailing: DesignSwitch(
             key: const ValueKey('ambient-light-switch'),
             value: settings.enabled,
-            semanticLabel: '音乐律动氛围灯',
+            semanticLabel: l10n('音乐律动氛围灯'),
             onChanged: (value) => onChanged(settings.copyWith(enabled: value))),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -167,13 +168,13 @@ class _LampBlock extends StatelessWidget {
           // 节奏引擎把频段映射到三个颜色区，取色面板只能整行铺开。
           if (rhythm && settings.mode == AmbientPalette.modeSpectrum) ...[
             SizedBox(height: Design.dz(12)),
-            const DesignFieldLabel('低频 / 中频 / 高频 分别取色'),
+            DesignFieldLabel(l10n('低频 / 中频 / 高频 分别取色')),
             SizedBox(height: Design.dz(8)),
             Row(children: [
               Expanded(
                   child: _RhythmColorCard(
                       id: 'bass',
-                      label: '低频',
+                      label: l10n('低频'),
                       hue: settings.bassHue,
                       custom: settings.bassCustom,
                       onChanged: (selection) => onChanged(settings.copyWith(
@@ -182,7 +183,7 @@ class _LampBlock extends StatelessWidget {
               Expanded(
                   child: _RhythmColorCard(
                       id: 'mid',
-                      label: '中频',
+                      label: l10n('中频'),
                       hue: settings.midHue,
                       custom: settings.midCustom,
                       onChanged: (selection) => onChanged(settings.copyWith(
@@ -191,7 +192,7 @@ class _LampBlock extends StatelessWidget {
               Expanded(
                   child: _RhythmColorCard(
                       id: 'treble',
-                      label: '高频',
+                      label: l10n('高频'),
                       hue: settings.trebleHue,
                       custom: settings.trebleCustom,
                       onChanged: (selection) => onChanged(settings.copyWith(
@@ -222,7 +223,7 @@ class _ColourColumn extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const DesignFieldLabel('颜色跟随'),
+          DesignFieldLabel(l10n('颜色跟随')),
           SizedBox(height: Design.dz(8)),
           Wrap(
               spacing: Design.dz(11.67),
@@ -240,7 +241,7 @@ class _ColourColumn extends StatelessWidget {
           SizedBox(height: Design.dz(10)),
           // 设计稿这一排色点常驻。点一下就是「用这个颜色」——顺带把
           // 「颜色跟随」切到 固定色，否则改了 fixedHue 灯不会变色。
-          const DesignFieldLabel('氛围灯色彩'),
+          DesignFieldLabel(l10n('氛围灯色彩')),
           SizedBox(height: Design.dz(8)),
           _HueRow(
               hue: settings.fixedHue,
@@ -291,7 +292,7 @@ class _EngineColumn extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const DesignFieldLabel('动感引擎'),
+          DesignFieldLabel(l10n('动感引擎')),
           SizedBox(height: Design.dz(8)),
           Wrap(
               spacing: Design.dz(11.67),
@@ -300,13 +301,13 @@ class _EngineColumn extends StatelessWidget {
                 for (var engine = 0; engine < 3; engine++)
                   ambientChip(
                       key: ValueKey('ambient-engine-$engine'),
-                      label: kAmbientEngineLabels[engine],
+                      label: l10n(kAmbientEngineLabels[engine]),
                       selected: settings.engine == engine,
                       onTap: () => onChanged(settings.copyWith(engine: engine)))
               ]),
           if (v2) ...[
             SizedBox(height: Design.dz(10)),
-            const DesignFieldLabel('预设'),
+            DesignFieldLabel(l10n('预设')),
             SizedBox(height: Design.dz(8)),
             Wrap(
                 spacing: Design.dz(11.67),
@@ -321,14 +322,14 @@ class _EngineColumn extends StatelessWidget {
                             onChanged(_apply(settings, AmbientPresets.all[i]))),
                   ambientChip(
                       key: const ValueKey('ambient-preset-custom'),
-                      label: '自定义',
+                      label: l10n('自定义'),
                       selected: settings.customMode,
                       onTap: () =>
                           onChanged(settings.copyWith(customMode: true)))
                 ]),
             if (!settings.customMode && index >= 0) ...[
               SizedBox(height: Design.dz(6)),
-              Text(AmbientPresets.all[index].summary,
+              Text(l10n(AmbientPresets.all[index].summary),
                   key: const ValueKey('ambient-preset-summary'),
                   style: TextStyle(
                       fontSize: Design.dz(12.5), height: 1.45, color: s.muted))
@@ -395,8 +396,8 @@ class _SliderBlock extends StatelessWidget {
     final bright = <Widget>[
       if (rhythm)
         _SliderRow(
-            label: '节拍提前量',
-            hint: '补偿原车氛围灯过渡延迟；灯光偏慢则调大',
+            label: l10n('节拍提前量'),
+            hint: l10n('补偿原车氛围灯过渡延迟；灯光偏慢则调大'),
             value: settings.beatLeadMs.toDouble(),
             min: 0,
             max: 250,
@@ -405,8 +406,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(
                 settings.copyWith(beatLeadMs: value.round().clamp(0, 250)))),
       _SliderRow(
-          label: '灵敏度',
-          hint: '数值越大，微弱的声音也越能点亮氛围灯',
+          label: l10n('灵敏度'),
+          hint: l10n('数值越大，微弱的声音也越能点亮氛围灯'),
           value: settings.sensitivity,
           min: AmbientPalette.minSensitivity,
           max: AmbientPalette.maxSensitivity,
@@ -415,8 +416,8 @@ class _SliderBlock extends StatelessWidget {
           onChanged: (value) =>
               onChanged(settings.copyWith(sensitivity: value))),
       _SliderRow(
-          label: '车机亮度',
-          hint: '车机氛围灯的绝对亮度，厂商只有高／低／关三档',
+          label: l10n('车机亮度'),
+          hint: l10n('车机氛围灯的绝对亮度，厂商只有高／低／关三档'),
           value: settings.vehicleBrightness.toDouble(),
           min: 0,
           max: 100,
@@ -428,8 +429,8 @@ class _SliderBlock extends StatelessWidget {
       // 的线性映射）。新版压根不读这两个值，放在这儿拖了没反应，只能藏起来。
       if (legacy) ...[
         _SliderRow(
-            label: '最低亮度',
-            hint: '音乐停止时颜色保留的最低明暗',
+            label: l10n('最低亮度'),
+            hint: l10n('音乐停止时颜色保留的最低明暗'),
             value: settings.minBrightness.toDouble(),
             min: 0,
             max: 100,
@@ -439,8 +440,8 @@ class _SliderBlock extends StatelessWidget {
                 minBrightness:
                     value.round().clamp(0, settings.maxBrightness)))),
         _SliderRow(
-            label: '最高亮度',
-            hint: '音乐最响时颜色能达到的最亮明暗',
+            label: l10n('最高亮度'),
+            hint: l10n('音乐最响时颜色能达到的最亮明暗'),
             value: settings.maxBrightness.toDouble(),
             min: 0,
             max: 100,
@@ -452,8 +453,8 @@ class _SliderBlock extends StatelessWidget {
       ],
       if (v2) ...[
         _SliderRow(
-            label: '基础亮度',
-            hint: '音乐停了也保留的底光',
+            label: l10n('基础亮度'),
+            hint: l10n('音乐停了也保留的底光'),
             value: settings.floor.toDouble(),
             min: 0,
             max: 30,
@@ -462,8 +463,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(
                 settings.copyWith(floor: value.round().clamp(0, 30)))),
         _SliderRow(
-            label: '空闲呼吸',
-            hint: '没有音乐时底光的呼吸幅度',
+            label: l10n('空闲呼吸'),
+            hint: l10n('没有音乐时底光的呼吸幅度'),
             value: settings.breath,
             min: 0,
             max: 0.4,
@@ -472,8 +473,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) =>
                 onChanged(settings.copyWith(breath: value.clamp(0, 0.4)))),
         _SliderRow(
-            label: '起拍闪光',
-            hint: '每次起拍把亮度顶多高：0.35× 是旧值，跳跃用 1.20×',
+            label: l10n('起拍闪光'),
+            hint: l10n('每次起拍把亮度顶多高：0.35× 是旧值，跳跃用 1.20×'),
             value: settings.pulseGainHundredths.toDouble(),
             min: 0,
             max: 200,
@@ -484,8 +485,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(settings.copyWith(
                 pulseGainHundredths: value.round().clamp(0, 200)))),
         _SliderRow(
-            label: '起拍间隔',
-            hint: '两次起拍闪光之间至少隔多久：越小闪得越密',
+            label: l10n('起拍间隔'),
+            hint: l10n('两次起拍闪光之间至少隔多久：越小闪得越密'),
             value: settings.beatMinGapMs.toDouble(),
             min: 80,
             max: 600,
@@ -500,8 +501,8 @@ class _SliderBlock extends StatelessWidget {
     final colour = <Widget>[
       if (v2) ...[
         _SliderRow(
-            label: '亮度起 attack',
-            hint: '声音变大时颜色变亮的快慢',
+            label: l10n('亮度起 attack'),
+            hint: l10n('声音变大时颜色变亮的快慢'),
             value: settings.attackMs.toDouble(),
             min: 10,
             max: 300,
@@ -510,8 +511,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(
                 settings.copyWith(attackMs: value.round().clamp(10, 300)))),
         _SliderRow(
-            label: '亮度落 decay',
-            hint: '声音变小后颜色变暗的快慢（越慢越有余韵）',
+            label: l10n('亮度落 decay'),
+            hint: l10n('声音变小后颜色变暗的快慢（越慢越有余韵）'),
             value: settings.decayMs.toDouble(),
             min: 60,
             max: 1200,
@@ -520,8 +521,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(
                 settings.copyWith(decayMs: value.round().clamp(60, 1200)))),
         _SliderRow(
-            label: '色相平滑 τ',
-            hint: '颜色在色相环上移动时的时间常数',
+            label: l10n('色相平滑 τ'),
+            hint: l10n('颜色在色相环上移动时的时间常数'),
             value: settings.hueTauMs.toDouble(),
             min: 60,
             max: 1200,
@@ -530,8 +531,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(
                 settings.copyWith(hueTauMs: value.round().clamp(60, 1200)))),
         _SliderRow(
-            label: '色相跨度',
-            hint: '色相最多能走多远：150° 是安全带，360° 是整圈',
+            label: l10n('色相跨度'),
+            hint: l10n('色相最多能走多远：150° 是安全带，360° 是整圈'),
             value: settings.hueSpanDeg.toDouble(),
             min: AmbientPalette.hueSpanMin,
             max: AmbientPalette.hueSpanMax,
@@ -540,8 +541,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(
                 settings.copyWith(hueSpanDeg: value.round().clamp(150, 360)))),
         _SliderRow(
-            label: '饱和度上限',
-            hint: '颜色最多能有多艳',
+            label: l10n('饱和度上限'),
+            hint: l10n('颜色最多能有多艳'),
             value: settings.saturation,
             min: 0,
             max: 1,
@@ -550,8 +551,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) =>
                 onChanged(settings.copyWith(saturation: value.clamp(0, 1)))),
         _SliderRow(
-            label: '彩度上限',
-            hint: '颜色最多能有多艳（0.22 是旧上限，0.32 才能出红绿）',
+            label: l10n('彩度上限'),
+            hint: l10n('颜色最多能有多艳（0.22 是旧上限，0.32 才能出红绿）'),
             value: settings.maxChromaHundredths.toDouble(),
             min: 10,
             max: 40,
@@ -560,8 +561,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(settings.copyWith(
                 maxChromaHundredths: value.round().clamp(10, 40)))),
         _SliderRow(
-            label: '每帧色差上限',
-            hint: '相邻两帧允许的最大感知色差（ΔE00），越小越平滑',
+            label: l10n('每帧色差上限'),
+            hint: l10n('相邻两帧允许的最大感知色差（ΔE00），越小越平滑'),
             value: settings.maxDeltaE,
             min: 0.2,
             max: 6.0,
@@ -570,8 +571,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) =>
                 onChanged(settings.copyWith(maxDeltaE: value.clamp(0.2, 6.0)))),
         _SliderRow(
-            label: '色相限速',
-            hint: '颜色每秒最多转多少度',
+            label: l10n('色相限速'),
+            hint: l10n('颜色每秒最多转多少度'),
             value: settings.hueMaxDeg.toDouble(),
             min: 10,
             max: 180,
@@ -580,8 +581,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(
                 settings.copyWith(hueMaxDeg: value.round().clamp(10, 180)))),
         _SliderRow(
-            label: '色相限加速',
-            hint: '色相加速的上限：消掉「甩过去再顿一下」',
+            label: l10n('色相限加速'),
+            hint: l10n('色相加速的上限：消掉「甩过去再顿一下」'),
             value: settings.hueMaxAccel.toDouble(),
             min: 30,
             max: 800,
@@ -590,8 +591,8 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(
                 settings.copyWith(hueMaxAccel: value.round().clamp(30, 800)))),
         _SliderRow(
-            label: '色相自转',
-            hint: '质心不动时（副歌反复）靠时间把色相推着走',
+            label: l10n('色相自转'),
+            hint: l10n('质心不动时（副歌反复）靠时间把色相推着走'),
             value: settings.hueRotateDegPerSec.toDouble(),
             min: 0,
             max: AmbientPalette.maxHueRotateDegPerSec,
@@ -600,25 +601,25 @@ class _SliderBlock extends StatelessWidget {
             onChanged: (value) => onChanged(settings.copyWith(
                 hueRotateDegPerSec: value.round().clamp(0, 30)))),
         _SliderRow(
-            label: '色相跳变',
-            hint: '0 是连续平滑；120° 是每次大跳 1/3 圈（三段一组）',
+            label: l10n('色相跳变'),
+            hint: l10n('0 是连续平滑；120° 是每次大跳 1/3 圈（三段一组）'),
             value: settings.hueJumpDeg.toDouble(),
             min: 0,
             max: 180,
             divisions: 12,
             sliderKey: 'ambient-hue-jump',
-            display: settings.hueJumpDeg == 0 ? '关' : '${settings.hueJumpDeg}°',
+            display: settings.hueJumpDeg == 0 ? l10n('关') : '${settings.hueJumpDeg}°',
             onChanged: (value) => onChanged(
                 settings.copyWith(hueJumpDeg: value.round().clamp(0, 180)))),
         _SliderRow(
-            label: '换色间隔',
-            hint: '没鼓点时也强制换色的上限：0 是只跟拍子',
+            label: l10n('换色间隔'),
+            hint: l10n('没鼓点时也强制换色的上限：0 是只跟拍子'),
             value: settings.jumpHoldMs.toDouble(),
             min: 0,
             max: 1000,
             divisions: 50,
             sliderKey: 'ambient-jump-hold',
-            display: settings.jumpHoldMs == 0 ? '跟拍' : '${settings.jumpHoldMs}',
+            display: settings.jumpHoldMs == 0 ? l10n('跟拍') : '${settings.jumpHoldMs}',
             onChanged: (value) => onChanged(settings.copyWith(
                 jumpHoldMs:
                     value.round() == 0 ? 0 : value.round().clamp(80, 1000)))),
@@ -634,7 +635,7 @@ class _SliderBlock extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                const DesignFieldLabel('亮度节拍'),
+                DesignFieldLabel(l10n('亮度节拍')),
                 SizedBox(height: Design.dz(2)),
                 ...bright
               ])),
@@ -645,24 +646,17 @@ class _SliderBlock extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                 DesignFieldLabel(v2
-                    ? '动感引擎参数 · ${kAmbientEngineLabels[settings.engine]}'
-                    : '动感引擎参数'),
+                    ? l10n('动感引擎参数 · ${kAmbientEngineLabels[settings.engine]}')
+                    : l10n('动感引擎参数')),
                 SizedBox(height: Design.dz(2)),
                 if (v2)
                   ...colour
                 else
                   Padding(
                       padding: EdgeInsets.only(top: Design.dz(6)),
-                      child: Text(
-                        rhythm
-                            ? '节奏引擎每拍写一次峰值（颜色 + 车机高亮档）与一次谷值'
-                                '（暗一档），两拍之间不写，所以是「一拍一个冲击」'
-                                '而不是连续流动。\n\n'
-                                '低频／中频／高频各有一个颜色区域，可以在上面分别取色。'
-                            : '旧版是实车验证过的现网链路：10Hz 步进、HSV 配色、'
-                                '亮度线性缩放。\n\n'
-                                '它被评价为「灯在跳，不是灯在流动」。保留它是为了在'
-                                '同一台车、同一首歌上直接对比。',
+                      child: Text(l10n(rhythm
+                            ? (l10n('节奏引擎每拍写一次峰值（颜色 + 车机高亮档）与一次谷值') + l10n('（暗一档），两拍之间不写，所以是「一拍一个冲击」') + l10n('而不是连续流动。\n\n') + l10n('低频／中频／高频各有一个颜色区域，可以在上面分别取色。'))
+                            : (l10n('旧版是实车验证过的现网链路：10Hz 步进、HSV 配色、') + l10n('亮度线性缩放。\n\n') + l10n('它被评价为「灯在跳，不是灯在流动」。保留它是为了在') + l10n('同一台车、同一首歌上直接对比。'))),
                         key: const ValueKey('ambient-engine-note'),
                         style: TextStyle(
                             fontSize: Design.dz(12.5),
@@ -707,14 +701,14 @@ class _ZoneBlock extends StatelessWidget {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SettingRow(
-              label: '分区编排 · 区域巡游',
-              note: '三个分区轮流点亮（仅建议驻车 / 展示时开启）',
+              label: l10n('分区编排 · 区域巡游'),
+              note: l10n('三个分区轮流点亮（仅建议驻车 / 展示时开启）'),
               height: 44,
               divider: false,
               trailing: DesignSwitch(
                   key: const ValueKey('ambient-zone-choreo'),
                   value: settings.zoneChoreo,
-                  semanticLabel: '分区编排',
+                  semanticLabel: l10n('分区编排'),
                   onChanged: (value) =>
                       onChanged(settings.copyWith(zoneChoreo: value)))),
           SizedBox(height: Design.dz(6)),
@@ -727,9 +721,9 @@ class _ZoneBlock extends StatelessWidget {
           ]),
           SizedBox(height: Design.dz(6)),
           Row(children: [
-            for (final (index, label) in const ['主驾区', '中控区', '副驾区'].indexed)
+            for (final (index, label) in [l10n('主驾区'), l10n('中控区'), l10n('副驾区')].indexed)
               Expanded(
-                  child: Text(label,
+                  child: Text(l10n(label),
                       textAlign: index == 0
                           ? TextAlign.left
                           : (index == 1 ? TextAlign.center : TextAlign.right),
@@ -739,8 +733,8 @@ class _ZoneBlock extends StatelessWidget {
           if (settings.zoneChoreo) ...[
             SizedBox(height: Design.dz(6)),
             _SliderRow(
-                label: '分区驻留',
-                hint: '每个分区停留多久：低于 700ms 会看出硬边',
+                label: l10n('分区驻留'),
+                hint: l10n('每个分区停留多久：低于 700ms 会看出硬边'),
                 value: settings.zoneDwellMs.toDouble(),
                 min: 700,
                 max: 2000,
@@ -751,8 +745,7 @@ class _ZoneBlock extends StatelessWidget {
           ],
           SizedBox(height: Design.dz(6)),
           Text(
-            '这台车机只有分区开关，没有分区颜色和分区亮度，所以切换必然是硬边：'
-            '一片亮、一片黑。编排用「先开新的、再关旧的」让中间态是多一片亮着。',
+            (l10n('这台车机只有分区开关，没有分区颜色和分区亮度，所以切换必然是硬边：') + l10n('一片亮、一片黑。编排用「先开新的、再关旧的」让中间态是多一片亮着。')),
             style:
                 TextStyle(fontSize: Design.dz(12), height: 1.5, color: s.muted),
           ),
@@ -797,16 +790,15 @@ class AmbientLightPreview extends StatelessWidget {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text('当前颜色',
+                  Text(l10n('当前颜色'),
                       style:
                           TextStyle(fontSize: Design.px(20), color: s.muted)),
                   SizedBox(height: Design.px(6)),
                   ValueListenableBuilder<AmbientColor?>(
                       valueListenable: service.color,
-                      builder: (context, color, _) => Text(
-                          color == null
-                              ? '等待音乐'
-                              : '${color.hex} · 明暗 ${color.brightness}',
+                      builder: (context, color, _) => Text(l10n(color == null
+                              ? l10n('等待音乐')
+                              : l10n('${color.hex} · 明暗 ${color.brightness}')),
                           key: const ValueKey('ambient-color-readout'),
                           style: TextStyle(fontSize: Design.px(22))))
                 ])),
@@ -816,19 +808,21 @@ class AmbientLightPreview extends StatelessWidget {
           SizedBox(height: Design.px(12)),
           _SpectrumStrip(service: service, surface: s),
           SizedBox(height: Design.px(12)),
-          Text(_statusText(service),
+          Text(l10n(_statusText(service)),
               key: const ValueKey('ambient-status'),
               style: TextStyle(fontSize: Design.px(18), color: s.muted)),
           SizedBox(height: Design.px(4)),
-          Text(_spectrumDiagnostics(service),
+          Text(l10n(_spectrumDiagnostics(service)),
               key: const ValueKey('ambient-spectrum-diagnostics'),
               style: TextStyle(fontSize: Design.px(16), color: s.muted)),
           if (service.unresolved.isNotEmpty) ...[
             SizedBox(height: Design.px(6)),
             Text(
-              '车机上按名解析不到的功能号：'
-              '${service.unresolved.take(6).join('、')}'
-              '${service.unresolved.length > 6 ? ' 等 ${service.unresolved.length} 个' : ''}',
+              l10n('车机上按名解析不到的功能号：') +
+                  service.unresolved.take(6).join('、') +
+                  (service.unresolved.length > 6
+                      ? l10n(' 等 ${service.unresolved.length} 个')
+                      : ''),
               key: const ValueKey('ambient-unresolved'),
               style: TextStyle(fontSize: Design.px(16), color: s.muted),
             )
@@ -1041,9 +1035,9 @@ class _SliderRow extends StatelessWidget {
           SizedBox(
               width: Design.dz(104),
               child: Tooltip(
-                  message: hint,
+                  message: l10n(hint),
                   waitDuration: const Duration(milliseconds: 500),
-                  child: Text(label,
+                  child: Text(l10n(label),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1071,7 +1065,7 @@ class _SliderRow extends StatelessWidget {
                               _AmbientSliderScope.of(context)?.call())))),
           SizedBox(
               width: Design.dz(48),
-              child: Text(display,
+              child: Text(l10n(display),
                   textAlign: TextAlign.right,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1112,7 +1106,7 @@ class _RhythmColorCard extends StatelessWidget {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Text(label, style: TextStyle(fontSize: Design.px(20))),
+            Text(l10n(label), style: TextStyle(fontSize: Design.px(20))),
             const Spacer(),
             Container(
                 width: Design.px(24),
@@ -1135,7 +1129,7 @@ class _RhythmColorCard extends StatelessWidget {
                 Padding(
                     padding: EdgeInsets.only(right: last ? 0 : Design.dz(6)),
                     child: Tooltip(
-                        message: selected ? '$label·当前' : label,
+                        message: l10n(selected ? '$label·当前' : label),
                         child: ChoiceButton(
                           key: key,
                           kind: ChoiceKind.tinted,
@@ -1282,8 +1276,7 @@ class _HueRow extends StatelessWidget {
               dotBottom: Color.lerp(base, Colors.black, .22),
             ),
             SizedBox(height: Design.dz(8)),
-            Text(
-              preset.$2,
+            Text(l10n(preset.$2),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1312,4 +1305,4 @@ Widget ambientChip(
         selected: selected,
         onPressed: onTap,
         padding: EdgeInsets.symmetric(horizontal: Design.dz(26)),
-        child: Text(label, style: TextStyle(fontSize: Design.dz(16))));
+        child: Text(l10n(label), style: TextStyle(fontSize: Design.dz(16))));

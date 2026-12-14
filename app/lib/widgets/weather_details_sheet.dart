@@ -8,13 +8,14 @@ import 'glass_surface.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
 import 'weather_icon.dart';
+import '../l10n/uni_l10n.dart';
 
 Future<void> showWeatherDetails(
     BuildContext context, LauncherController controller) async {
   unawaited(controller.command('weather-forecast-refresh'));
   await showLauncherSheet<void>(context,
-      title: '天气详情',
-      closeLabel: '关闭天气详情',
+      title: l10n('天气详情'),
+      closeLabel: l10n('关闭天气详情'),
       width: Design.px(1320),
       height: Design.px(740),
       glowType: 'weather',
@@ -50,8 +51,8 @@ class WeatherDetailsContent extends StatelessWidget {
 
   String _windDirection(num? degrees) {
     if (degrees == null) return '';
-    const names = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
-    return '${names[((degrees.toDouble() + 22.5) ~/ 45) % 8]}风 ';
+    final names = [l10n('北'), l10n('东北'), l10n('东'), l10n('东南'), l10n('南'), l10n('西南'), l10n('西'), l10n('西北')];
+    return l10n('${names[((degrees.toDouble() + 22.5) ~/ 45) % 8]}风 ');
   }
 
   @override
@@ -80,7 +81,7 @@ class WeatherDetailsContent extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(weather.city,
+                          Text(l10n(weather.city),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -89,7 +90,7 @@ class WeatherDetailsContent extends StatelessWidget {
                           Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(_number(weather.temperature),
+                                Text(l10n(_number(weather.temperature)),
                                     style: TextStyle(
                                         fontSize: Design.px(72),
                                         height: .95,
@@ -98,19 +99,19 @@ class WeatherDetailsContent extends StatelessWidget {
                                     style: TextStyle(fontSize: Design.px(38)))
                               ]),
                           SizedBox(height: Design.px(8)),
-                          Text(weather.description,
+                          Text(l10n(weather.description),
                               style: TextStyle(fontSize: Design.px(24))),
                           // 稿子 `#f8` 那一行「今夜最低 / 明日最高」：数据取自
                           // forecasts[0].minimum 与 forecasts[1].maximum，读不到就不画
                           // （用户 2026-11-14：稿子上源码读不到的信息去掉）。
                           if (_tonightLow != null || _tomorrowHigh != null) ...[
                             SizedBox(height: Design.px(8)),
-                            Text([
+                            Text(l10n([
                               if (_tonightLow != null)
-                                '今夜 ${_number(_tonightLow, suffix: '°')}',
+                                l10n('今夜 ${_number(_tonightLow, suffix: '°')}'),
                               if (_tomorrowHigh != null)
-                                '明日 ${_number(_tomorrowHigh, suffix: '°')}',
-                            ].join(' · '),
+                                l10n('明日 ${_number(_tomorrowHigh, suffix: '°')}'),
+                            ].join(' · ')),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -126,45 +127,45 @@ class WeatherDetailsContent extends StatelessWidget {
                         children: [
                       _WeatherMetric(
                           icon: Icons.thermostat_outlined,
-                          label: '体感温度',
+                          label: l10n('体感温度'),
                           value: _number(weather.apparentTemperature,
                               suffix: '°')),
                       _WeatherMetric(
                           icon: Icons.water_drop_outlined,
-                          label: '相对湿度',
+                          label: l10n('相对湿度'),
                           value: _number(weather.humidity, suffix: '%')),
                       _WeatherMetric(
                           icon: Icons.air,
-                          label: '风速',
+                          label: l10n('风速'),
                           value:
                               '${_windDirection(weather.windDirection)}${_number(weather.windSpeed, suffix: ' km/h')}'),
                       _WeatherMetric(
                           icon: Icons.update,
-                          label: '当前天气更新',
+                          label: l10n('当前天气更新'),
                           value: _time(weather.syncedAtMs)),
                     ]))
               ]))),
       SizedBox(height: Design.px(24)),
       Row(children: [
-        Text('未来天气',
+        Text(l10n('未来天气'),
             style: TextStyle(
                 fontSize: Design.px(27), fontWeight: FontWeight.w500)),
         SizedBox(width: Design.px(16)),
         if (weather.forecastLocation.isNotEmpty) ...[
           Flexible(
               child: Text(
-                  '${weather.forecastLocation}${weather.forecastCityFallback ? ' · 城市预报' : ''}',
+                  l10n('${weather.forecastLocation}${weather.forecastCityFallback ? l10n(' · 城市预报') : ''}'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.px(17), color: s.muted))),
           SizedBox(width: Design.px(16)),
         ],
         if (weather.forecastUpdatedAtMs != null)
-          Text('更新于 ${_time(weather.forecastUpdatedAtMs)}',
+          Text(l10n('更新于 ${_time(weather.forecastUpdatedAtMs)}'),
               style: TextStyle(fontSize: Design.px(17), color: s.muted)),
         const Spacer(),
         if (weather.forecastSource.isNotEmpty)
-          Text('数据来源：${weather.forecastSource}',
+          Text(l10n('数据来源：${weather.forecastSource}'),
               style: TextStyle(fontSize: Design.px(17), color: s.muted))
       ]),
       SizedBox(height: Design.px(16)),
@@ -208,10 +209,10 @@ class _WeatherMetric extends StatelessWidget {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                Text(label,
+                Text(l10n(label),
                     style: TextStyle(fontSize: Design.px(16), color: s.muted)),
                 SizedBox(height: Design.px(3)),
-                Text(value,
+                Text(l10n(value),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: Design.px(20)))
@@ -226,11 +227,11 @@ class _ForecastDay extends StatelessWidget {
   const _ForecastDay({required this.forecast, required this.index});
 
   String _label() {
-    if (index == 0) return '今天';
-    if (index == 1) return '明天';
-    const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    if (index == 0) return l10n('今天');
+    if (index == 1) return l10n('明天');
+    final weekdays = [l10n('周一'), l10n('周二'), l10n('周三'), l10n('周四'), l10n('周五'), l10n('周六'), l10n('周日')];
     return forecast.date == null
-        ? '第 ${index + 1} 天'
+        ? l10n('第 ${index + 1} 天')
         : weekdays[forecast.date!.weekday - 1];
   }
 
@@ -248,7 +249,7 @@ class _ForecastDay extends StatelessWidget {
         padding: EdgeInsets.symmetric(
             horizontal: Design.px(12), vertical: Design.px(18)),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text(_label(), style: TextStyle(fontSize: Design.px(20))),
+          Text(l10n(_label()), style: TextStyle(fontSize: Design.px(20))),
           if (forecast.date != null) ...[
             SizedBox(height: Design.px(4)),
             Text('${forecast.date!.month}/${forecast.date!.day}',
@@ -261,7 +262,7 @@ class _ForecastDay extends StatelessWidget {
               size: Design.px(70),
               color: s.accent),
           SizedBox(height: Design.px(8)),
-          Text(forecast.condition.label,
+          Text(l10n(forecast.condition.label),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: Design.px(18))),
@@ -271,10 +272,9 @@ class _ForecastDay extends StatelessWidget {
               style: TextStyle(
                   fontSize: Design.px(21), fontWeight: FontWeight.w500)),
           SizedBox(height: Design.px(8)),
-          Text(
-              forecast.precipitation == null
-                  ? '降水 —'
-                  : '降水 ${forecast.precipitation!.round()}%',
+          Text(l10n(forecast.precipitation == null
+                  ? l10n('降水 —')
+                  : l10n('降水 ${forecast.precipitation!.round()}%')),
               style: TextStyle(fontSize: Design.px(15), color: s.muted)),
         ]));
   }
@@ -295,9 +295,9 @@ class _ForecastUnavailable extends StatelessWidget {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.cloud_sync_outlined, size: Design.px(50), color: s.muted),
           SizedBox(height: Design.px(16)),
-          Text('未来天气暂不可用', style: TextStyle(fontSize: Design.px(23))),
+          Text(l10n('未来天气暂不可用'), style: TextStyle(fontSize: Design.px(23))),
           SizedBox(height: Design.px(8)),
-          Text(reason.isEmpty ? '原车接口仅提供当前天气，联网后会自动补充未来预报' : reason,
+          Text(l10n(reason.isEmpty ? l10n('原车接口仅提供当前天气，联网后会自动补充未来预报') : reason),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: Design.px(17), color: s.muted))
         ])));

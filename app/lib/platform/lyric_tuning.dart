@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Lyric timing and cache preferences, as stored by the native side.
 ///
@@ -69,7 +70,7 @@ class LyricTuning {
       LyricTuning(
         globalMs: globalMs ?? this.globalMs,
         trackMs: trackMs ?? this.trackMs,
-        title: title ?? this.title,
+        title: l10n(title ?? this.title),
         artist: artist ?? this.artist,
         policy: policy ?? this.policy,
         limitMb: limitMb ?? this.limitMb,

@@ -29,6 +29,7 @@ import 'native_slice_builder.dart';
 import 'scene_background.dart';
 import 'tap_feedback.dart';
 import 'car_showroom_page.dart';
+import '../l10n/uni_l10n.dart';
 
 part 'desktop_drag.dart';
 
@@ -91,10 +92,9 @@ class Header extends StatelessWidget {
                       builder: (context, native) =>
                           Row(mainAxisSize: MainAxisSize.min, children: [
                             if (native['demo'] == true) ...[
-                              Text(
-                                  native['simulationMode'] == 'highFidelity'
-                                      ? '高保真'
-                                      : '演示',
+                              Text(l10n(native['simulationMode'] == 'highFidelity'
+                                      ? l10n('高保真')
+                                      : l10n('演示')),
                                   style: TextStyle(
                                       color: s.muted, fontSize: Design.px(17))),
                               SizedBox(width: Design.px(20)),
@@ -105,10 +105,10 @@ class Header extends StatelessWidget {
                                 (native['transfer'] as Map)['running'] ==
                                     true) ...[
                               Tooltip(
-                                  message: '文件服务运行中，打开传文件',
+                                  message: l10n('文件服务运行中，打开传文件'),
                                   child: Semantics(
                                       button: true,
-                                      label: '文件服务运行中，打开传文件',
+                                      label: l10n('文件服务运行中，打开传文件'),
                                       child: InkWell(
                                           key: const ValueKey(
                                               'status-file-transfer'),
@@ -264,7 +264,7 @@ class _HeaderEditControls extends StatelessWidget {
         return Row(mainAxisSize: MainAxisSize.min, children: [
           if (onMinusOne) ...[
             Tooltip(
-              message: '负一屏操作引导',
+              message: l10n('负一屏操作引导'),
               child: GlassSurface(
                 radius: outerRadius,
                 padding: EdgeInsets.all(Design.px(4)),
@@ -314,13 +314,13 @@ class _HeaderEditControls extends StatelessWidget {
                     : () {
                         c.setDefaultPage(page);
                         showLauncherToast(
-                            context, '已将「${c.pageLabel(page)}」设为默认主屏');
+                            context, l10n('已将「${c.pageLabel(page)}」设为默认主屏'));
                       },
                 icon: Icon(
                   isDefault ? Icons.home_rounded : Icons.home_outlined,
                   size: Design.px(17),
                 ),
-                label: Text(isDefault ? '当前默认屏' : '设为默认屏'),
+                label: Text(isDefault ? l10n('当前默认屏') : l10n('设为默认屏')),
               ),
             ),
             SizedBox(width: Design.px(10)),
@@ -335,7 +335,7 @@ class _HeaderEditControls extends StatelessWidget {
                   foregroundColor: WidgetStatePropertyAll(s.text),
                 ),
                 onPressed: c.cancelEdit,
-                child: const Text('取消'),
+                child: Text(l10n('取消')),
               ),
               SizedBox(width: gap),
               TextButton.icon(
@@ -347,7 +347,7 @@ class _HeaderEditControls extends StatelessWidget {
                     ? showCompactWidgetLibrary(context, c)
                     : showCardLibrary(context, c),
                 icon: Icon(Icons.add, size: Design.px(18)),
-                label: Text(onMinusOne ? '添加紧凑卡片' : '添加卡片'),
+                label: Text(onMinusOne ? l10n('添加紧凑卡片') : l10n('添加卡片')),
               ),
               SizedBox(width: gap),
               FilledButton(
@@ -358,7 +358,7 @@ class _HeaderEditControls extends StatelessWidget {
                       WidgetStatePropertyAll(foregroundOn(s.accent)),
                 ),
                 onPressed: c.finishEdit,
-                child: const Text('完成'),
+                child: Text(l10n('完成')),
               ),
             ]),
           ),
@@ -376,7 +376,7 @@ class _HeaderWeather extends StatelessWidget {
     final weather = WeatherSnapshot.fromNative(native),
         s = SurfaceStyle.of(context);
     if (!weather.available)
-      return Text('天气暂未更新',
+      return Text(l10n('天气暂未更新'),
           style: TextStyle(color: s.muted, fontSize: Design.px(19)));
     return Row(mainAxisSize: MainAxisSize.min, children: [
       WeatherIcon(
@@ -617,7 +617,7 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
                             if (context.mounted) showCardLibrary(context, c);
                           },
                           icon: const Icon(Icons.add),
-                          label: const Text('添加一张卡片')))),
+                          label: Text(l10n('添加一张卡片'))))),
             if (target != null && target.page == page)
               Positioned(
                   left: target.x * unitX,
@@ -812,7 +812,7 @@ class _CardFocusState extends State<_CardFocus>
                       child: IconAction(
                           key: const ValueKey('card-focus-close'),
                           icon: Icons.keyboard_arrow_down,
-                          label: '收起',
+                          label: l10n('收起'),
                           size: Design.px(48),
                           iconSize: Design.px(26),
                           soft: true,
@@ -1062,9 +1062,9 @@ class _DesktopPageIndicator extends StatelessWidget {
                             top: 0,
                             bottom: 0,
                             child: Semantics(
-                                label: isMinusOne
-                                    ? '负一屏壁纸桌面'
-                                    : '桌面第${logical + 1}页',
+                                label: l10n(isMinusOne
+                                    ? l10n('负一屏壁纸桌面')
+                                    : l10n('桌面第${logical + 1}页')),
                                 button: true,
                                 child: GestureDetector(
                                     key: ValueKey(isMinusOne
@@ -1079,7 +1079,7 @@ class _DesktopPageIndicator extends StatelessWidget {
                   ])),
               if (c.editing)
                 IconAction(
-                    icon: Icons.add, label: '新建桌面页', size: 32, onTap: c.newPage)
+                    icon: Icons.add, label: l10n('新建桌面页'), size: 32, onTap: c.newPage)
             ]));
   }
 }

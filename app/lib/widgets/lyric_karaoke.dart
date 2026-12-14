@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../model/lyric_timeline.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Single-[Text] pixel-level karaoke line with a soft gradient wipe edge.
 ///
@@ -105,8 +106,7 @@ class _SoftKaraokeLineState extends State<SoftKaraokeLine> {
     // Fully unsung or fully sung short-circuits without building a shader.
     if (widget.completed.isEmpty &&
         (widget.currentWord.isEmpty || progress <= 0.001)) {
-      return Text(
-        widget.text,
+      return Text(l10n(widget.text),
         key: widget.textKey,
         maxLines: 1,
         softWrap: false,
@@ -117,8 +117,7 @@ class _SoftKaraokeLineState extends State<SoftKaraokeLine> {
     }
     if (widget.completed.length >= widget.text.length &&
         widget.currentWord.isEmpty) {
-      return Text(
-        widget.text,
+      return Text(l10n(widget.text),
         key: widget.textKey,
         maxLines: 1,
         softWrap: false,
@@ -133,8 +132,7 @@ class _SoftKaraokeLineState extends State<SoftKaraokeLine> {
           ? constraints.maxWidth
           : 0.0;
       if (maxW <= 0.0) {
-        return Text(
-          widget.text,
+        return Text(l10n(widget.text),
           key: widget.textKey,
           maxLines: 1,
           softWrap: false,
@@ -153,7 +151,7 @@ class _SoftKaraokeLineState extends State<SoftKaraokeLine> {
           '${measureStyle.letterSpacing}|${measureStyle.fontFamily}|'
           '${dir.index}|$scaler';
 
-      final fullKey = '${widget.text}|$styleSig';
+      final fullKey = '${l10n(widget.text)}|$styleSig';
       if (_fullKey != fullKey) {
         _fullKey = fullKey;
         _fullW = _measureWidth(widget.text, measureStyle, dir, scaler);
@@ -201,8 +199,7 @@ class _SoftKaraokeLineState extends State<SoftKaraokeLine> {
 
       return SizedBox(
         width: double.infinity,
-        child: Text(
-          widget.text,
+        child: Text(l10n(widget.text),
           key: widget.textKey,
           maxLines: 1,
           softWrap: false,
@@ -419,8 +416,7 @@ class KaraokeText extends StatelessWidget {
 
   Widget _layer(String value, TextStyle textStyle) => SizedBox(
         width: double.infinity,
-        child: Text(
-          value,
+        child: Text(l10n(value),
           maxLines: 1,
           softWrap: false,
           overflow: TextOverflow.ellipsis,
@@ -458,7 +454,7 @@ class LyricKaraokePanel extends StatelessWidget {
   final double rowHeight;
   final bool estimatedKaraoke;
 
-  const LyricKaraokePanel({
+  LyricKaraokePanel({
     super.key,
     required this.timeline,
     required this.positionMs,
@@ -478,8 +474,7 @@ class LyricKaraokePanel extends StatelessWidget {
       return SizedBox(
         height: row * 3,
         child: Center(
-          child: Text(
-            emptyReason,
+          child: Text(l10n(emptyReason),
             key: const ValueKey('lyric-karaoke-empty'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -546,7 +541,7 @@ class LyricKaraokePanel extends StatelessWidget {
           muted);
     }
     return Semantics(
-      label: '歌词',
+      label: l10n('歌词'),
       child: SizedBox(
         height: row * 3,
         child: Column(

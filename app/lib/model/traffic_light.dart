@@ -1,4 +1,5 @@
 import 'traffic_countdown.dart';
+import '../l10n/uni_l10n.dart';
 
 /// A received batch is atomic. No directions are accumulated between updates.
 class TrafficSignal {
@@ -10,13 +11,13 @@ class TrafficSignal {
       this.countdownSeconds});
 
   String get directionLabel =>
-      const {
-        'left': '左转',
-        'straight': '直行',
-        'right': '右转',
-        'uturn': '掉头',
+      {
+        'left': l10n('左转'),
+        'straight': l10n('直行'),
+        'right': l10n('右转'),
+        'uturn': l10n('掉头'),
       }[direction] ??
-      '路口信号';
+      l10n('路口信号');
   static const _lampLabels = {
     'red': '红灯',
     'green': '绿灯',

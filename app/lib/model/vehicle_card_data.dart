@@ -1,4 +1,5 @@
 import 'vehicle_data.dart';
+import '../l10n/uni_l10n.dart';
 
 const vehicleModeLabels = {
   'ECO': '经济',
@@ -34,20 +35,20 @@ const vehicleEnergyLabels = {
 String vehicleStatusLabel(Map<String, dynamic> native, String key,
     {int? nowMs}) {
   final vehicle = native['vehicle'];
-  if (vehicle is! Map || vehicle['connected'] != true) return '未连接';
+  if (vehicle is! Map || vehicle['connected'] != true) return l10n('未连接');
   final fields = vehicle['fields'];
   final field = fields is Map ? fields[key] : null;
-  if (field is! Map) return '待同步';
+  if (field is! Map) return l10n('待同步');
   final stamp = field['updatedAtMs'];
   if (stamp is! num || !stamp.isFinite || stamp <= 0 || field['valid'] != true)
-    return '待同步';
+    return l10n('待同步');
   final age = (nowMs ?? DateTime.now().millisecondsSinceEpoch) - stamp;
-  if (age < -1000) return '等待更新';
+  if (age < -1000) return l10n('等待更新');
   final value = field['value'];
-  if (key == 'driveMode') return vehicleModeLabels[value] ?? '待同步';
-  if (key == 'energyFlow') return vehicleEnergyLabels[value] ?? '待同步';
-  if (key == 'hybridSelected' && value is bool) return value ? '已选混动' : '未选混动';
-  return '待同步';
+  if (key == 'driveMode') return vehicleModeLabels[value] ?? l10n('待同步');
+  if (key == 'energyFlow') return vehicleEnergyLabels[value] ?? l10n('待同步');
+  if (key == 'hybridSelected' && value is bool) return value ? l10n('已选混动') : l10n('未选混动');
+  return l10n('待同步');
 }
 
 enum VehicleReadingState {
@@ -70,11 +71,11 @@ class VehicleCardReading {
 
   bool get available => value != null;
   String get status => switch (state) {
-        VehicleReadingState.live => '已同步',
-        VehicleReadingState.disconnected => '未连接',
-        VehicleReadingState.stale => '等待更新',
-        VehicleReadingState.unconfirmedUnit => '单位待确认',
-        VehicleReadingState.unavailable => '暂无数据',
+        VehicleReadingState.live => l10n('已同步'),
+        VehicleReadingState.disconnected => l10n('未连接'),
+        VehicleReadingState.stale => l10n('等待更新'),
+        VehicleReadingState.unconfirmedUnit => l10n('单位待确认'),
+        VehicleReadingState.unavailable => l10n('暂无数据'),
       };
   String get display {
     if (value == null) return '\u2014';

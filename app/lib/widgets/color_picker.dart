@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
+import '../l10n/uni_l10n.dart';
 
 const standardPickerColors = <Color>[
   Color(0xFFF44336),
@@ -39,9 +40,9 @@ Future<String?> showCustomColorPicker(
   var hsv = HSVColor.fromColor(initial);
   final input = TextEditingController(text: colorHex(initial));
   final result = await showLauncherSheet<String>(context,
-      title: title,
-      subtitle: subtitle,
-      closeLabel: '关闭取色器',
+      title: l10n(title),
+      subtitle: subtitle == null ? null : l10n(subtitle),
+      closeLabel: l10n('关闭取色器'),
       width: Design.px(780),
       builder: (context) => StatefulBuilder(builder: (context, setState) {
             final color = hsv.toColor(),
@@ -61,7 +62,7 @@ Future<String?> showCustomColorPicker(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                  Text('常用颜色',
+                  Text(l10n('常用颜色'),
                       style:
                           TextStyle(fontSize: Design.px(20), color: s.muted)),
                   SizedBox(height: Design.px(14)),
@@ -76,7 +77,7 @@ Future<String?> showCustomColorPicker(
                               onTap: () => select(HSVColor.fromColor(preset)))
                       ]),
                   SizedBox(height: Design.px(24)),
-                  Text('颜色',
+                  Text(l10n('颜色'),
                       style:
                           TextStyle(fontSize: Design.px(20), color: s.muted)),
                   SizedBox(height: Design.px(12)),
@@ -108,8 +109,8 @@ Future<String?> showCustomColorPicker(
                               FilteringTextInputFormatter.allow(
                                   RegExp(r'[#0-9a-fA-F]'))
                             ],
-                            decoration: const InputDecoration(
-                                counterText: '', labelText: 'HEX 色值'),
+                            decoration: InputDecoration(
+                                counterText: '', labelText: l10n('HEX 色值')),
                             onSubmitted: (value) {
                               if (RegExp(r'^#[0-9a-fA-F]{6}$')
                                   .hasMatch(value)) {
@@ -120,7 +121,7 @@ Future<String?> showCustomColorPicker(
                     SizedBox(width: Design.px(18)),
                     FilledButton(
                         onPressed: () => Navigator.pop(context, hex),
-                        child: const Text('应用颜色'))
+                        child: Text(l10n('应用颜色')))
                   ])
                 ]));
           }));

@@ -14,6 +14,7 @@ import '../platform/ambient_light.dart';
 import '../platform/ui_routes.dart';
 import '../platform/uni_log.dart';
 import '../theme/design_tokens.dart';
+import '../l10n/uni_l10n.dart';
 
 class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   final NativeGateway gateway;
@@ -102,8 +103,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
         pageCount: pageCount,
       );
   String pageLabel(int logicalPage) => switch (logicalPage) {
-        -1 => '负一屏',
-        _ => '第 ${logicalPage + 1} 页',
+        -1 => l10n('负一屏'),
+        _ => l10n('第 ${logicalPage + 1} 页'),
       };
   int get visiblePageCount => pageCount + (hasMinusOne ? 1 : 0);
   int stackIndexOf(int logicalPage) =>
@@ -520,14 +521,14 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       _receive(state);
       if (state['initialSettings'] == true) settings = true;
       _subscription = gateway.events.listen(_receive, onError: (Object e) {
-        message = '原生连接暂不可用';
+        message = l10n('原生连接暂不可用');
         UniLog.w(UniLogTags.app, '原生事件流中断', fields: {'error': '$e'});
         notifyListeners();
       });
       UniLog.done(UniLogTags.app, 'launcher/bootstrap',
           fields: {'cards': cards.length, 'pages': pageCount});
     } catch (e) {
-      message = '等待 Android 接入';
+      message = l10n('等待 Android 接入');
       UniLog.fail(UniLogTags.app, 'launcher/bootstrap',
           fields: {'error': '$e'});
     }
@@ -640,7 +641,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       _syncSharedShortcuts(resolvedShortcuts);
       if (restoredSeen) unawaited(persist());
     } catch (_) {
-      message = '旧布局无法读取，已恢复默认卡片';
+      message = l10n('旧布局无法读取，已恢复默认卡片');
       UniLog.w(UniLogTags.app, '旧布局无法读取，已恢复默认卡片');
     }
     _finishDesignApply();

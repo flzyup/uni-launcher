@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../model/lyrics.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import '../l10n/uni_l10n.dart';
 
 class MediaProgress extends StatefulWidget {
   final Map<String, dynamic> media;
@@ -162,7 +163,7 @@ class _MediaProgressState extends State<MediaProgress>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   for (final label in [currentLabel, totalLabel])
-                    Text(label,
+                    Text(l10n(label),
                         style: TextStyle(
                             fontSize: widget.labelSize ??
                                 (widget.dense ? Design.dz(11) : Design.px(17)),

@@ -11,7 +11,7 @@ String _mediaValue(
 }
 
 String mediaSourceLabel(Map<String, dynamic> state) {
-  if (mediaIsDemo(state)) return '媒体播放示例';
+  if (mediaIsDemo(state)) return l10n('媒体播放示例');
   final media = mapOf(state['media']);
   final carSource = media['carSourceType'];
   final label = media['sourceLabel'];
@@ -28,7 +28,7 @@ String mediaSourceLabel(Map<String, dynamic> state) {
       return '${app['label'] ?? source}';
   }
   if (label is String && label.isNotEmpty) return label;
-  return source?.toString() ?? '音乐播放器';
+  return source?.toString() ?? l10n('音乐播放器');
 }
 
 class _MediaCover extends StatelessWidget {
@@ -182,7 +182,7 @@ class _CompactControlsRow extends StatelessWidget {
         DesignCircleButton(
             key: ValueKey(key),
             icon: icon,
-            label: label,
+            label: l10n(label),
             size: side,
             iconSize: side * .5,
             iconColor: roundIconColor,
@@ -204,7 +204,7 @@ class _CompactControlsRow extends StatelessWidget {
           round(
               key: 'music-card-transport-previous',
               icon: Icons.skip_previous_rounded,
-              label: '上一首',
+              label: l10n('上一首'),
               onTap: send('previous', 'canPrevious')),
           SizedBox(width: Design.dz(22)),
           DesignPlayButton(
@@ -218,7 +218,7 @@ class _CompactControlsRow extends StatelessWidget {
           round(
               key: 'music-card-transport-next',
               icon: Icons.skip_next_rounded,
-              label: '下一首',
+              label: l10n('下一首'),
               onTap: send('next', 'canNext')),
         ]));
   }
@@ -270,7 +270,7 @@ class _TransportRow extends StatelessWidget {
         DesignCircleButton(
             key: ValueKey(key),
             icon: icon,
-            label: label,
+            label: l10n(label),
             size: side,
             iconSize: side * .5,
             iconColor: roundIconColor,
@@ -293,7 +293,7 @@ class _TransportRow extends StatelessWidget {
       round(
           key: 'music-card-transport-previous',
           icon: Icons.skip_previous_rounded,
-          label: '上一首',
+          label: l10n('上一首'),
           onTap: send('previous', 'canPrevious')),
       SizedBox(width: gap),
       play,
@@ -301,7 +301,7 @@ class _TransportRow extends StatelessWidget {
       round(
           key: 'music-card-transport-next',
           icon: Icons.skip_next_rounded,
-          label: '下一首',
+          label: l10n('下一首'),
           onTap: send('next', 'canNext')),
     ]);
   }
@@ -509,9 +509,9 @@ class _MusicCard extends StatelessWidget {
     final canFavorite = caps['favorite'] == true;
     final canPlayMode = caps['playMode'] == true;
     final metadata = _MusicMetadata(
-        title: _mediaValue(state, 'title', '午夜立交', '暂无播放'),
-        artist: _mediaValue(state, 'artist', '昼夜电台', '等待媒体会话'),
-        album: _mediaValue(state, 'collection', '环线', ''),
+        title: l10n(_mediaValue(state, 'title', l10n('午夜立交'), l10n('暂无播放'))),
+        artist: _mediaValue(state, 'artist', l10n('昼夜电台'), l10n('等待媒体会话')),
+        album: _mediaValue(state, 'collection', l10n('环线'), ''),
         // 「收藏 / 播放模式」两个按钮要拿当前音源的能力与状态。
         media: media,
         controller: controller,
@@ -697,9 +697,9 @@ class _MusicCard extends StatelessWidget {
       final s = SurfaceStyle.of(context);
       final size = Size(box.maxWidth, box.maxHeight);
       final k = spec.scale(size);
-      final title = _mediaValue(state, 'title', '午夜立交', '暂无播放');
-      final artist = _mediaValue(state, 'artist', '昼夜电台', '等待媒体会话');
-      final album = _mediaValue(state, 'collection', '环线', '');
+      final title = _mediaValue(state, 'title', l10n('午夜立交'), l10n('暂无播放'));
+      final artist = _mediaValue(state, 'artist', l10n('昼夜电台'), l10n('等待媒体会话'));
+      final album = _mediaValue(state, 'collection', l10n('环线'), '');
       final coverSide = spec.cover(size);
       // 4×4 新增上一首/播放/下一首底部控制行后，正常态与编辑态适当收紧垂直间距以给歌词留足空间。
       final compactH = spec.gridHeight <= 4;
@@ -865,8 +865,8 @@ class _MusicCard extends StatelessWidget {
         // 一样大；上限 62 而不是 px(56)=46.7——那个值实心圆只剩 36，比环小一圈。
         // 比例 .78 照旧管着编辑态被压矮时跟着缩，FittedBox 再兜一层。
         final play = math.min(side * .78, Design.dz(62));
-        final artist = _mediaValue(state, 'artist', '昼夜电台', '等待媒体会话');
-        final album = _mediaValue(state, 'collection', '环线', '');
+        final artist = _mediaValue(state, 'artist', l10n('昼夜电台'), l10n('等待媒体会话'));
+        final album = _mediaValue(state, 'collection', l10n('环线'), '');
         final subtitle =
             [artist, album].where((value) => value.isNotEmpty).join(' · ');
         // 标题只放两行：一行档的高度放三行会把字缩到看不清，专辑并进副标题。
@@ -915,7 +915,7 @@ class _MusicCard extends StatelessWidget {
                             MarqueeText(
                                 key: const ValueKey('music-card-title'),
                                 data:
-                                    _mediaValue(state, 'title', '午夜立交', '暂无播放'),
+                                    _mediaValue(state, 'title', l10n('午夜立交'), l10n('暂无播放')),
                                 style: TextStyle(
                                     fontSize: titleSize,
                                     height: 1.2,

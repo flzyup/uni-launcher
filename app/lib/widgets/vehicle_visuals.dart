@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../model/vehicle_data.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Optional opening-state contract used by vehicle visuals.
 ///
@@ -84,21 +85,21 @@ class VehicleDoorSnapshot {
       hood == true;
 
   String get statusLabel {
-    if (!hasData) return '车门状态未接入';
+    if (!hasData) return l10n('车门状态未接入');
     final open = <String>[
-      if (frontLeft == true) '左前门',
-      if (frontRight == true) '右前门',
-      if (rearLeft == true) '左后门',
-      if (rearRight == true) '右后门',
-      if (tailgate == true) '尾门',
-      if (hood == true) '机舱盖',
+      if (frontLeft == true) l10n('左前门'),
+      if (frontRight == true) l10n('右前门'),
+      if (rearLeft == true) l10n('左后门'),
+      if (rearRight == true) l10n('右后门'),
+      if (tailgate == true) l10n('尾门'),
+      if (hood == true) l10n('机舱盖'),
     ];
-    if (open.isNotEmpty) return '${open.join('、')}开启';
+    if (open.isNotEmpty) return l10n('${open.join('、')}开启');
     if ([frontLeft, frontRight, rearLeft, rearRight, tailgate, hood]
         .any((value) => value == null)) {
-      return '部分车门状态未知';
+      return l10n('部分车门状态未知');
     }
-    return '车门均已关闭';
+    return l10n('车门均已关闭');
   }
 
   @override
@@ -125,7 +126,7 @@ class VehicleBodyDiagram extends StatelessWidget {
   Widget build(BuildContext context) {
     final doors = VehicleDoorSnapshot.fromNative(native);
     return Semantics(
-        label: '领克05车身示意，${doors.statusLabel}',
+        label: l10n('领克05车身示意，${doors.statusLabel}'),
         child: Center(
             child: AspectRatio(
                 aspectRatio: 1826 / 833,
@@ -195,7 +196,7 @@ class VehicleStatusDiagram extends StatelessWidget {
             rect: rect,
             child: _VehiclePressureLabel(
                 key: ValueKey('tire-pressure-$field'),
-                label: label,
+                label: l10n(label),
                 value: reading.display(decimals: 2),
                 available: reading.valid,
                 warn: numeric is num && numeric < warnBelow,
@@ -209,11 +210,11 @@ class VehicleStatusDiagram extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   child: _DoorMarker(
                       key: ValueKey('vehicle-door-$id'),
-                      label: label,
+                      label: l10n(label),
                       compact: compact))));
 
       return Semantics(
-          label: '车辆状态与胎压示意，${doors.statusLabel}',
+          label: l10n('车辆状态与胎压示意，${doors.statusLabel}'),
           child: Stack(fit: StackFit.expand, children: [
             Positioned.fromRect(
                 rect: imageRect,
@@ -228,22 +229,22 @@ class VehicleStatusDiagram extends StatelessWidget {
                       key: const ValueKey('vehicle-status-artwork'),
                       fit: BoxFit.contain,
                       filterQuality: FilterQuality.low,
-                      semanticLabel: '车辆立体示意图'),
+                      semanticLabel: l10n('车辆立体示意图')),
                 ]))),
             pressure(
-                '右前',
+                l10n('右前'),
                 'pressureFrontRight',
                 centered(
                     imageRect.left - gap - pressureWidth / 2,
                     imageRect.top + imageHeight * .46,
                     pressureWidth,
                     pressureHeight)),
-            pressure('右后', 'pressureRearRight',
+            pressure(l10n('右后'), 'pressureRearRight',
                 above(.82, pressureWidth, pressureHeight)),
-            pressure('左前', 'pressureFrontLeft',
+            pressure(l10n('左前'), 'pressureFrontLeft',
                 below(.40, pressureWidth, pressureHeight)),
             pressure(
-                '左后',
+                l10n('左后'),
                 'pressureRearLeft',
                 centered(
                     imageRect.right + gap + pressureWidth / 2,
@@ -251,16 +252,16 @@ class VehicleStatusDiagram extends StatelessWidget {
                     pressureWidth,
                     pressureHeight)),
             if (doors.frontRight == true)
-              marker('front-right', '右前门', nearBody(.16, .16)),
+              marker('front-right', l10n('右前门'), nearBody(.16, .16)),
             if (doors.rearRight == true)
               marker(
-                  'rear-right', '右后门', above(.52, markerWidth, markerHeight)),
+                  'rear-right', l10n('右后门'), above(.52, markerWidth, markerHeight)),
             if (doors.frontLeft == true)
-              marker('front-left', '左前门', nearBody(.66, .88)),
+              marker('front-left', l10n('左前门'), nearBody(.66, .88)),
             if (doors.rearLeft == true)
-              marker('rear-left', '左后门', nearBody(.90, .83)),
+              marker('rear-left', l10n('左后门'), nearBody(.90, .83)),
             if (doors.tailgate == true)
-              marker('tailgate', '尾门', nearBody(1.04, .05)),
+              marker('tailgate', l10n('尾门'), nearBody(1.04, .05)),
             if (doors.anyOpen)
               const SizedBox(key: ValueKey('vehicle-opening-alert')),
           ]));
@@ -288,14 +289,14 @@ class _VehiclePressureLabel extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     const warnColor = Color(0xFFFFB057);
     return Semantics(
-        label: available
-            ? '$label胎压 $value bar${warn ? '，低于 2.1，偏低' : ''}'
-            : '$label胎压 无数据',
+        label: l10n(available
+            ? l10n('$label胎压 $value bar${warn ? l10n('，低于 2.1，偏低') : ''}')
+            : l10n('$label胎压 无数据')),
         child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(label,
+              Text(l10n(label),
                   style: TextStyle(
                       color: warn ? warnColor.withValues(alpha: .85) : s.muted,
                       fontSize: Design.px(compact ? 11 : 13),
@@ -308,7 +309,7 @@ class _VehiclePressureLabel extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.baseline,
                       textBaseline: TextBaseline.alphabetic,
                       children: [
-                        Text(value,
+                        Text(l10n(value),
                             style: TextStyle(
                                 color: warn
                                     ? warnColor
@@ -396,7 +397,7 @@ class _DoorMarker extends StatelessWidget {
                 decoration: const BoxDecoration(
                     color: Color(0xffffb983), shape: BoxShape.circle)),
             SizedBox(width: Design.px(4)),
-            Text(label,
+            Text(l10n(label),
                 style: TextStyle(
                     color: const Color(0xffffd8bc),
                     fontSize: Design.px(compact ? 10 : 12),
@@ -441,7 +442,7 @@ class TireDiagram extends StatelessWidget {
             nowMs: nowMs ?? DateTime.now().millisecondsSinceEpoch);
         return _PressureNode(
             key: ValueKey('tire-pressure-$field'),
-            label: label,
+            label: l10n(label),
             value: reading.display(decimals: 2),
             available: reading.valid,
             compact: compact,
@@ -547,7 +548,7 @@ class _PressureNode extends StatelessWidget {
                                 decoration: BoxDecoration(
                                     shape: BoxShape.circle, color: color)),
                             SizedBox(width: Design.px(6)),
-                            Text(label,
+                            Text(l10n(label),
                                 style: TextStyle(
                                     fontSize: Design.px(compact ? 12 : 14),
                                     height: 1,
@@ -561,7 +562,7 @@ class _PressureNode extends StatelessWidget {
                                       CrossAxisAlignment.baseline,
                                   textBaseline: TextBaseline.alphabetic,
                                   children: [
-                                    Text(value,
+                                    Text(l10n(value),
                                         style: TextStyle(
                                             fontSize:
                                                 Design.px(compact ? 24 : 31),

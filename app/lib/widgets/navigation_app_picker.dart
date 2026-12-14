@@ -9,12 +9,13 @@ import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
 import 'navigation_options.dart';
 import 'picker_row.dart';
+import '../l10n/uni_l10n.dart';
 
 Future<void> showNavigationPicker(
     BuildContext context, LauncherController c) async {
   if (await c.presentGlobalPanel('navigation') || !context.mounted) return;
   final picked = await showLauncherSheet<String>(context,
-      title: '选择导航应用',
+      title: l10n('选择导航应用'),
       // 稿子 `.dlg.pick` 收窄到 600（1600 画布），比 760×5/6 的 633 窄 33：
       // 该块单独写死了宽度和更小的内边距，是手工调过的值，不是换算笔误。
       width: Design.px(720),
@@ -93,9 +94,9 @@ class _NavigationAppPickerState extends State<NavigationAppPicker> {
                   key: const ValueKey('nav-option-auto'),
                   leading: PickerIcon(
                       fallback: Icons.auto_awesome_outlined, brand: accent),
-                  name: '自动选择',
-                  detail: '按已安装的导航应用自动切换',
-                  tag: selected == 'auto' ? '使用中' : null,
+                  name: l10n('自动选择'),
+                  detail: l10n('按已安装的导航应用自动切换'),
+                  tag: selected == 'auto' ? l10n('使用中') : null,
                   selected: selected == 'auto',
                   onTap: () => Navigator.pop(context, 'auto')),
               for (final entry in options.entries)
@@ -107,8 +108,8 @@ class _NavigationAppPickerState extends State<NavigationAppPicker> {
                         fallback: Icons.navigation_outlined,
                         brand: _brand[entry.key]?.$1),
                     name: entry.value,
-                    detail: selected == entry.key ? '默认应用' : '已安装',
-                    tag: selected == entry.key ? '使用中' : null,
+                    detail: selected == entry.key ? l10n('默认应用') : l10n('已安装'),
+                    tag: selected == entry.key ? l10n('使用中') : null,
                     selected: selected == entry.key,
                     onTap: () => Navigator.pop(context, entry.key)),
               for (final app in _showAll ? rest : const <Map<String, dynamic>>[])
@@ -122,7 +123,7 @@ class _NavigationAppPickerState extends State<NavigationAppPicker> {
                         fallback: Icons.apps,
                         brand: _brand['${app['package']}']?.$1),
                     name: widget.controller.appName(app),
-                    detail: '已安装',
+                    detail: l10n('已安装'),
                     selected: selected == app['package'],
                     onTap: () =>
                         Navigator.pop(context, '${app['package']}')),
@@ -140,12 +141,11 @@ class _NavigationAppPickerState extends State<NavigationAppPicker> {
                   if (!_showAll && rest.isNotEmpty)
                     PickerGoRow(
                         key: const ValueKey('nav-show-all'),
-                        label: '其他已安装应用',
+                        label: l10n('其他已安装应用'),
                         onTap: () => setState(() => _showAll = true)),
                   if (options.isEmpty && !_showAll)
-                    const PickerEmpty('尚未识别到已安装的导航应用'),
-                  const PickerFoot('切换后地图卡与红绿灯卡同步换源；'
-                      '默认应用在「设置 · 导航与媒体」修改。')
+                    PickerEmpty(l10n('尚未识别到已安装的导航应用')),
+                  PickerFoot((l10n('切换后地图卡与红绿灯卡同步换源；') + l10n('默认应用在「设置 · 导航与媒体」修改。')))
                 ]);
           });
 

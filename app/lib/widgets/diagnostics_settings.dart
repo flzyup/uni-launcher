@@ -7,6 +7,7 @@ import '../theme/launcher_theme.dart';
 import '../widgets/choice_button.dart';
 import '../widgets/launcher_dialog.dart';
 import '../widgets/setting_block.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Diagnostics panel: export the log package, share it, and inspect the log
 /// system state.
@@ -83,7 +84,7 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
     });
     UniLog.event(UniLogTags.log, '申请存储权限', fields: {'granted': granted});
     if (!granted) {
-      showLauncherToast(context, '没有存储权限，请在系统设置里允许「文件和存储」');
+      showLauncherToast(context, l10n('没有存储权限，请在系统设置里允许「文件和存储」'));
     }
     return granted;
   }
@@ -152,26 +153,26 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
         ? '—'
         : '${(value / 1024 / 1024).toStringAsFixed(value % (1024 * 1024) == 0 ? 0 : 1)} MB';
     return SettingBlock(
-        title: '诊断日志',
-        note: degraded ? '日志落盘已降级：磁盘空间不足，只写 Logcat' : null,
+        title: l10n('诊断日志'),
+        note: degraded ? l10n('日志落盘已降级：磁盘空间不足，只写 Logcat') : null,
         trailing: _busy
             ? SizedBox(
                 width: Design.dz(16),
                 height: Design.dz(16),
                 child: const CircularProgressIndicator(strokeWidth: 2))
-            : DesignTextAction('刷新',
+            : DesignTextAction(l10n('刷新'),
                 chevron: false, onPressed: () => _refresh()),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // 三列统计：k 10.5 小字 + v 19 的细数字。
           Row(children: [
-            Expanded(child: _Stat('已落盘占用', '${bytes ~/ 1024}', 'KB')),
-            Expanded(child: _Stat('锚点节点', '$anchors', '个')),
-            Expanded(child: _Stat('日志文件', files == null ? '—' : '$files', '份')),
+            Expanded(child: _Stat(l10n('已落盘占用'), '${bytes ~/ 1024}', 'KB')),
+            Expanded(child: _Stat(l10n('锚点节点'), '$anchors', l10n('个'))),
+            Expanded(child: _Stat(l10n('日志文件'), files == null ? '—' : '$files', l10n('份'))),
           ]),
           SizedBox(height: Design.dz(14)),
           Row(children: [
-            DesignFieldLabel('导出目录'),
+            DesignFieldLabel(l10n('导出目录')),
             SizedBox(width: Design.dz(10)),
             Expanded(
                 child: Text('Download/UNI/',
@@ -182,7 +183,7 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
                         color: s.text.withValues(alpha: .82)))),
             if (!_storageWritable) ...[
               SizedBox(width: Design.dz(8)),
-              DesignSmallAction('申请存储权限',
+              DesignSmallAction(l10n('申请存储权限'),
                   icon: Icons.lock_open_outlined,
                   onPressed: _requestPermission),
             ],
@@ -190,14 +191,14 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
             _PermissionTag(granted: _storageWritable)
           ]),
           SizedBox(height: Design.dz(12)),
-          const DesignFieldLabel('落盘级别'),
+          DesignFieldLabel(l10n('落盘级别')),
           SizedBox(height: Design.dz(8)),
           Row(children: [
             for (final (index, item) in [
-              ('DEBUG', '调试'),
-              ('INFO', '信息'),
-              ('WARN', '警告'),
-              ('ERROR', '仅错误')
+              ('DEBUG', l10n('调试')),
+              ('INFO', l10n('信息')),
+              ('WARN', l10n('警告')),
+              ('ERROR', l10n('仅错误'))
             ].indexed) ...[
               if (index > 0) SizedBox(width: Design.dz(8)),
               Expanded(
@@ -207,29 +208,29 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
                       radius: 11,
                       selected: level == item.$1,
                       onPressed: _busy ? null : () => _setLevel(item.$1),
-                      child: Text(item.$2,
+                      child: Text(l10n(item.$2),
                           style: TextStyle(fontSize: Design.dz(13.5)))))
             ]
           ]),
           SizedBox(height: Design.dz(8)),
-          Text('「调试」会把全部细节写入文件，车机存储紧张时建议用「信息」。',
+          Text(l10n('「调试」会把全部细节写入文件，车机存储紧张时建议用「信息」。'),
               style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
           SizedBox(height: Design.dz(12)),
           Wrap(spacing: Design.dz(9), runSpacing: Design.dz(8), children: [
-            _DiagButton('导出诊断包',
+            _DiagButton(l10n('导出诊断包'),
                 primary: true,
                 icon: Icons.file_download_outlined,
                 onPressed:
-                    _busy ? null : () => _export('导出诊断包', LogTools.export)),
-            _DiagButton('导出并分享',
+                    _busy ? null : () => _export(l10n('导出诊断包'), LogTools.export)),
+            _DiagButton(l10n('导出并分享'),
                 icon: Icons.ios_share,
                 onPressed: _busy
                     ? null
-                    : () => _export('导出并分享诊断包', LogTools.exportAndShare)),
-            _DiagButton('预览最近日志',
+                    : () => _export(l10n('导出并分享诊断包'), LogTools.exportAndShare)),
+            _DiagButton(l10n('预览最近日志'),
                 icon: Icons.visibility_outlined,
                 onPressed: _busy ? null : _loadPreview),
-            _DiagButton('清空日志', ghost: true, onPressed: _busy ? null : _clear),
+            _DiagButton(l10n('清空日志'), ghost: true, onPressed: _busy ? null : _clear),
           ]),
           if (_previewOpen) ...[
             SizedBox(height: Design.dz(10)),
@@ -242,7 +243,7 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
                     borderRadius: BorderRadius.circular(Design.dz(12)),
                     border: Border.all(color: s.text.withValues(alpha: .07))),
                 child: SingleChildScrollView(
-                    child: Text(_preview,
+                    child: Text(l10n(_preview),
                         style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: Design.dz(10.5),
@@ -250,25 +251,25 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
                             color: s.muted)))),
           ],
           SizedBox(height: Design.dz(14)),
-          const DesignFieldLabel('磁盘余量'),
+          DesignFieldLabel(l10n('磁盘余量')),
           SizedBox(height: Design.dz(6)),
-          _KvRow('日志目录', 'filesDir/logs/'),
-          _KvRow('单文件 / 份数',
-              '${kb(maxFileBytes)} · ${maxFiles == null ? '—' : '$maxFiles 份'}'),
-          _KvRow('总字节上限', mb(maxTotalBytes), muted: '两道约束取更严'),
-          _KvRow('余量保护',
-              minFreeBytes == null ? '—' : '剩余 < ${mb(minFreeBytes)} 停写'),
+          _KvRow(l10n('日志目录'), 'filesDir/logs/'),
+          _KvRow(l10n('单文件 / 份数'),
+              l10n('${kb(maxFileBytes)} · ${maxFiles == null ? '—' : l10n('$maxFiles 份')}')),
+          _KvRow(l10n('总字节上限'), mb(maxTotalBytes), muted: l10n('两道约束取更严')),
+          _KvRow(l10n('余量保护'),
+              minFreeBytes == null ? '—' : l10n('剩余 < ${mb(minFreeBytes)} 停写')),
           SizedBox(height: Design.dz(14)),
-          const DesignFieldLabel('包内有什么'),
+          DesignFieldLabel(l10n('包内有什么')),
           SizedBox(height: Design.dz(8)),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
                 child: _InfoCard(
-                    'summary.txt', '环境、版本、权限、车机通道、子系统快照、锚点统计、设置全部取值')),
+                    'summary.txt', l10n('环境、版本、权限、车机通道、子系统快照、锚点统计、设置全部取值'))),
             SizedBox(width: Design.dz(9)),
             Expanded(
                 child: _InfoCard(
-                    'logs/', '全部日志文件，按超限后不超过 4 MB；超出了只在最新的一条写 summary 注明'))
+                    'logs/', l10n('全部日志文件，按超限后不超过 4 MB；超出了只在最新的一条写 summary 注明')))
           ])
         ]));
   }
@@ -296,7 +297,7 @@ class _PermissionTag extends StatelessWidget {
               height: Design.dz(5),
               decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
           SizedBox(width: Design.dz(6)),
-          Text(granted ? '存储权限已授予' : '存储权限未授予',
+          Text(granted ? l10n('存储权限已授予') : l10n('存储权限未授予'),
               style: TextStyle(fontSize: Design.dz(12), color: color))
         ]));
   }
@@ -309,7 +310,7 @@ class _Stat extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label,
+      Text(l10n(label),
           style: TextStyle(
               fontSize: Design.dz(12.5),
               color: s.muted)),
@@ -318,13 +319,13 @@ class _Stat extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
-            Text(value,
+            Text(l10n(value),
                 style: TextStyle(
                     fontSize: Design.dz(19),
                     fontWeight: FontWeight.w300,
                     color: s.text.withValues(alpha: .9))),
             SizedBox(width: Design.dz(2)),
-            Text(unit,
+            Text(l10n(unit),
                 style: TextStyle(fontSize: Design.dz(12.5), color: s.muted))
           ])
     ]);
@@ -343,16 +344,16 @@ class _KvRow extends StatelessWidget {
         child: Row(children: [
           SizedBox(
               width: Design.dz(104),
-              child: Text(name,
+              child: Text(l10n(name),
                   style: TextStyle(fontSize: Design.dz(14), color: s.muted))),
           Expanded(
-              child: Text(value,
+              child: Text(l10n(value),
                   textAlign: TextAlign.left,
                   style: TextStyle(
                       fontSize: Design.dz(14),
                       color: s.text.withValues(alpha: .82)))),
           if (muted != null)
-            Text(muted!,
+            Text(l10n(muted!),
                 style: TextStyle(fontSize: Design.dz(12), color: s.muted))
         ]));
   }
@@ -373,13 +374,13 @@ class _InfoCard extends StatelessWidget {
             border: Border.all(
                 color: s.text.withValues(alpha: s.nocturne ? .07 : .09))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(name,
+          Text(l10n(name),
               style: TextStyle(
                   fontSize: Design.dz(13.5),
                   fontWeight: FontWeight.w500,
                   color: s.tintedText)),
           SizedBox(height: Design.dz(4)),
-          Text(body,
+          Text(l10n(body),
               style: TextStyle(
                   fontSize: Design.dz(12), height: 1.5, color: s.muted))
         ]));
@@ -401,7 +402,7 @@ class _DiagButton extends StatelessWidget {
         Icon(icon, size: Design.dz(15)),
         SizedBox(width: Design.dz(7))
       ],
-      Text(label, style: TextStyle(fontSize: Design.dz(13.5)))
+      Text(l10n(label), style: TextStyle(fontSize: Design.dz(13.5)))
     ]);
     if (ghost) return TextButton(onPressed: onPressed, child: content);
     return ChoiceButton(

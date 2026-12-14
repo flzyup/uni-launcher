@@ -28,6 +28,8 @@ import 'vehicle_readout.dart';
 import 'climate_panel.dart';
 import 'circulation_icon.dart';
 import 'climate_airflow.dart';
+import '../l10n/uni_l10n.dart';
+
 export 'climate_panel.dart' show showClimatePanel;
 
 /// 快捷应用少时，空调栏和音乐栏按 1:3 比例吸纳多出来的剩余宽度（确保空调图标均匀
@@ -154,7 +156,7 @@ class BottomDock extends StatelessWidget {
             IconAction(
                 key: ValueKey(key),
                 icon: Icons.circle,
-                label: label,
+                label: l10n(label),
                 size: Design.px(_DockMetrics.action),
                 iconSize: Design.px(_DockMetrics.navIcon * dockScale),
                 framed: false,
@@ -173,7 +175,7 @@ class BottomDock extends StatelessWidget {
             IconAction(
                 key: ValueKey(key),
                 icon: icon,
-                label: label,
+                label: l10n(label),
                 size: Design.px(width),
                 iconSize: Design.px(iconScale * dockScale),
                 borderRadius: buttonRadius,
@@ -208,13 +210,13 @@ class BottomDock extends StatelessWidget {
         Widget capsuleItem(
                 String key, String label, VoidCallback? onTap, Widget child) =>
             Tooltip(
-                message: label,
+                message: l10n(label),
                 child: LiquidPress(
                     enabled: onTap != null,
                     borderRadius: buttonRadius,
                     child: Semantics(
                         button: true,
-                        label: label,
+                        label: l10n(label),
                         enabled: onTap != null,
                         child: SizedBox(
                             key: ValueKey(key),
@@ -349,7 +351,7 @@ class BottomDock extends StatelessWidget {
                                       BoxConstraints(maxWidth: Design.px(84)),
                                   child: FittedBox(
                                       fit: BoxFit.scaleDown,
-                                      child: Text(label,
+                                      child: Text(l10n(label),
                                           maxLines: 1,
                                           softWrap: false,
                                           textAlign: TextAlign.center,
@@ -688,7 +690,7 @@ class BottomDock extends StatelessWidget {
                                           icon: playing
                                               ? Icons.pause
                                               : Icons.play_arrow,
-                                          label: playing ? '暂停' : '播放',
+                                          label: l10n(playing ? '暂停' : '播放'),
                                           size: Design.px(musicBtn),
                                           iconSize:
                                               Design.px(musicIcon * dockScale),
@@ -973,12 +975,12 @@ class _DockShortcutsInlineStrip extends StatelessWidget {
             final bytes = app['iconBytes'];
             final shortcutRadius = BorderRadius.circular(s.controlRadius);
             return Tooltip(
-              message: '$name（长按管理）',
+              message: l10n('$name（长按管理）'),
               child: LiquidPress(
                 borderRadius: shortcutRadius,
                 child: Semantics(
                   button: true,
-                  label: name,
+                  label: l10n(name),
                   child: SizedBox(
                     width: btnSize,
                     height: btnSize,
@@ -1060,12 +1062,12 @@ class _DockShortcutsFoldButton extends StatelessWidget {
     final size = Design.px(_DockMetrics.shortcutButton);
     final foldRadius = BorderRadius.circular(s.controlRadius);
     return Tooltip(
-      message: '快捷应用（$count）',
+      message: l10n('快捷应用（$count）'),
       child: LiquidPress(
         borderRadius: foldRadius,
         child: Semantics(
           button: true,
-          label: '快捷应用菜单',
+          label: l10n('快捷应用菜单'),
           child: SizedBox(
             width: size,
             height: size,
@@ -1171,7 +1173,7 @@ class _DockShortcutsPopupRoute extends PopupRoute<String> {
   @override
   bool get barrierDismissible => true;
   @override
-  String? get barrierLabel => '关闭快捷应用菜单';
+  String? get barrierLabel => l10n('关闭快捷应用菜单');
   @override
   Duration get transitionDuration => const Duration(milliseconds: 260);
   @override
@@ -1240,7 +1242,7 @@ class _DockShortcutsPopupRoute extends PopupRoute<String> {
                                 ),
                         ),
                       ),
-                      title: launcher.appName(app),
+                      title: l10n(launcher.appName(app)),
                       onTap: () => Navigator.pop(context, id),
                     );
                   }),
@@ -1253,7 +1255,7 @@ class _DockShortcutsPopupRoute extends PopupRoute<String> {
                     size: 26,
                     color: s.accent.withValues(alpha: .9),
                   ),
-                  title: '管理快捷应用',
+                  title: l10n('管理快捷应用'),
                   onTap: () => Navigator.pop(context, '__manage__'),
                 ),
               ],
@@ -1338,7 +1340,7 @@ class _UniDockPopupRoute extends PopupRoute<String> {
   @override
   bool get barrierDismissible => true;
   @override
-  String? get barrierLabel => '关闭UNI菜单';
+  String? get barrierLabel => l10n('关闭UNI菜单');
   @override
   Duration get transitionDuration => const Duration(milliseconds: 260);
   @override
@@ -1366,28 +1368,28 @@ class _UniDockPopupRoute extends PopupRoute<String> {
                       key: const ValueKey('uni-menu-transfer'),
                       icon: UniIcon('uni-transfer',
                           size: 28, color: s.tintedText),
-                      title: '传文件 / 通网盘',
+                      title: l10n('传文件 / 通网盘'),
                       onTap: () => Navigator.pop(context, 'transfer')),
                   const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-cleaner'),
                       icon: UniIcon('uni-trash',
                           size: 28, color: s.tintedText),
-                      title: '垃圾清理',
+                      title: l10n('垃圾清理'),
                       onTap: () => Navigator.pop(context, 'cleaner')),
                   const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-dock-shortcuts'),
                       icon: Icon(Icons.grid_view_rounded,
                           size: 26, color: s.tintedText),
-                      title: '底栏快捷应用',
+                      title: l10n('底栏快捷应用'),
                       onTap: () => Navigator.pop(context, 'dock-shortcuts')),
                   const SizedBox(height: 5.2),
                   _UniPopupItem(
                       key: const ValueKey('uni-menu-settings'),
                       icon: UniIcon('uni-slider',
                           size: 28, color: s.tintedText),
-                      title: 'UNI 桌面设置',
+                      title: l10n('UNI 桌面设置'),
                       onTap: () => Navigator.pop(context, 'settings')),
                 ]))),
       ),
@@ -1471,7 +1473,7 @@ class _UniPopupItem extends StatelessWidget {
                           // 设计稿每行是「标题 + 10.1 的说明」两行；实车菜单只有
                           // 四项、不需要说明，说明整行去掉，标题因此从 17.6 抬到
                           // 20。行高仍是稿子的 58.5（触控区不变），单行垂直居中。
-                          child: Text(title,
+                          child: Text(l10n(title),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1495,8 +1497,8 @@ Future<void> showVehiclePanel(
     BuildContext context, LauncherController c) async {
   if (await c.presentGlobalPanel('vehicle') || !context.mounted) return;
   await showLauncherSheet<void>(context,
-      title: '车辆信息',
-      closeLabel: '关闭车辆信息',
+      title: l10n('车辆信息'),
+      closeLabel: l10n('关闭车辆信息'),
       width: Design.dz(1466),
       // 稿子是 760：那在 900 高的画布上居中后底边正好贴着常驻底栏，
       // 实机看着像被压住。收到 700，居中的上下留白各 100，离底栏还有 30 空隙。

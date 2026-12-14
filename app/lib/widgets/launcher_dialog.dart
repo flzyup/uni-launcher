@@ -5,6 +5,7 @@ import '../theme/launcher_theme.dart';
 import 'canvas_scope.dart';
 import 'glass_surface.dart';
 import 'dock_window_scope.dart';
+import '../l10n/uni_l10n.dart';
 
 /// One glass sheet and one design-coordinate system for every desktop overlay.
 Future<T?> showLauncherSheet<T>(
@@ -68,10 +69,10 @@ Future<T?> showLauncherSheet<T>(
                 // 模拟器/小窗下按同比例缩，不会被裁。
                 child: CanvasScope(
                     child: LauncherSheet(
-                        title: title,
+                        title: l10n(title),
                         titleWidget: titleWidget,
-                        subtitle: subtitle,
-                        closeLabel: closeLabel,
+                        subtitle: subtitle == null ? null : l10n(subtitle),
+                        closeLabel: l10n(closeLabel),
                         width: width,
                         height: height,
                         glowType: glowType,
@@ -111,7 +112,7 @@ void showLauncherToast(BuildContext context, String message) {
                         tone: SurfaceTone.strong,
                         padding: EdgeInsets.symmetric(
                             horizontal: Design.px(30), vertical: Design.px(14)),
-                        child: Text(message,
+                        child: Text(l10n(message),
                             style: TextStyle(
                                 fontSize: Design.px(20), color: s.text)))))));
   });
@@ -226,7 +227,7 @@ class LauncherSheet extends StatelessWidget {
                                                               CrossAxisAlignment
                                                                   .start,
                                                           children: [
-                                                            Text(title,
+                                                            Text(l10n(title),
                                                                 style: TextStyle(
                                                                     fontSize: compact
                                                                         ? Design
@@ -247,7 +248,7 @@ class LauncherSheet extends StatelessWidget {
                                                                   height:
                                                                       Design.px(
                                                                           12)),
-                                                              Text(subtitle!,
+                                                              Text(l10n(subtitle!),
                                                                   style: TextStyle(
                                                                       fontSize:
                                                                           Design.px(
@@ -264,13 +265,13 @@ class LauncherSheet extends StatelessWidget {
                                               ],
                                               if (compact)
                                                 _CompactClose(
-                                                    label: closeLabel,
+                                                    label: l10n(closeLabel),
                                                     onTap: () =>
                                                         Navigator.pop(context))
                                               else
                                                 IconAction(
                                                     icon: Icons.close,
-                                                    label: closeLabel,
+                                                    label: l10n(closeLabel),
                                                     size: Design.px(54),
                                                     iconSize: Design.px(25),
                                                     soft: true,
@@ -304,7 +305,7 @@ class _CompactClose extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IconAction(
       icon: Icons.close,
-      label: label,
+      label: l10n(label),
       size: Design.dz(36),
       iconSize: Design.dz(17),
       soft: true,

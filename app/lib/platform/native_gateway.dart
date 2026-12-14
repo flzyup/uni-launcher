@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
+import '../l10n/uni_l10n.dart';
 
 class PickedWallpaper {
   final String path;
@@ -93,7 +94,7 @@ class AndroidGateway implements NativeGateway {
   @override
   Future<void> save(String value) async {
     if (await methods.invokeMethod<bool>('saveDesign', value) != true)
-      throw StateError('保存未完成');
+      throw StateError(l10n('保存未完成'));
   }
 
   @override

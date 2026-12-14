@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import '../l10n/uni_l10n.dart';
 
 class ClockCard extends StatefulWidget {
   final String title;
@@ -80,9 +81,9 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
     _lastMinuteKey = d.hour * 60 + d.minute;
     // This card explicitly represents system time. OEM calendar dates are handled
     // separately and never fall back to the system clock.
-    const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+    final weekdays = [l10n('星期一'), l10n('星期二'), l10n('星期三'), l10n('星期四'), l10n('星期五'), l10n('星期六'), l10n('星期日')];
     return Semantics(
-        label: '系统时间',
+        label: l10n('系统时间'),
         child: LayoutBuilder(builder: (context, box) {
           final width = math.max(box.maxWidth, Design.px(280));
           final height = math.max(box.maxHeight, Design.px(160));
@@ -120,7 +121,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
                             softWrap: false)),
                     SizedBox(height: Design.px(10)),
                     Text(
-                        '${d.month}月${d.day}日 · ${weekdays[d.weekday - 1]}',
+                        l10n('${d.month}月${d.day}日 · ${weekdays[d.weekday - 1]}'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

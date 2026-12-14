@@ -6,6 +6,7 @@ import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'native_slice_builder.dart';
 import 'scene_background.dart';
+import '../l10n/uni_l10n.dart';
 
 Map<String, dynamic> _mapOf(Object? value) =>
     value is Map ? Map<String, dynamic>.from(value) : const {};
@@ -183,17 +184,17 @@ class _Header extends StatelessWidget {
           Icon(Icons.check_box_outline_blank_rounded,
               size: Design.px(30), color: s.accent),
           SizedBox(width: Design.px(16)),
-          Text('最近任务',
+          Text(l10n('最近任务'),
               style: TextStyle(
                   fontSize: Design.px(30), fontWeight: FontWeight.w500)),
           SizedBox(width: Design.px(16)),
-          Text('$count 个应用',
+          Text(l10n('$count 个应用'),
               style: TextStyle(fontSize: Design.px(18), color: s.muted)),
           const Spacer(),
           IconAction(
               key: const ValueKey('recent-tasks-close'),
               icon: Icons.close,
-              label: '关闭最近任务',
+              label: l10n('关闭最近任务'),
               size: Design.px(52),
               iconSize: Design.px(26),
               soft: true,
@@ -281,7 +282,7 @@ class _DismissBackground extends StatelessWidget {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Icon(up ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
                   size: Design.px(34), color: s.accent),
-              Text(locked ? '已锁定' : '松开清除',
+              Text(locked ? l10n('已锁定') : l10n('松开清除'),
                   style: TextStyle(fontSize: Design.px(18), color: s.muted)),
             ])));
   }
@@ -334,7 +335,7 @@ class _TaskCard extends StatelessWidget {
                         _TaskIcon(bytes: icon),
                         SizedBox(width: Design.px(14)),
                         Expanded(
-                            child: Text(label,
+                            child: Text(l10n(label),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: Design.px(23)))),
@@ -343,7 +344,7 @@ class _TaskCard extends StatelessWidget {
                             icon: locked
                                 ? Icons.lock_rounded
                                 : Icons.lock_open_rounded,
-                            label: locked ? '解锁最近任务' : '锁定最近任务',
+                            label: l10n(locked ? l10n('解锁最近任务') : l10n('锁定最近任务')),
                             size: Design.px(44),
                             iconSize: Design.px(25),
                             framed: false,
@@ -405,7 +406,7 @@ class _Footer extends StatelessWidget {
                   ? () => controller.command('clear-system-recents')
                   : null,
               icon: const Icon(Icons.cleaning_services_outlined),
-              label: const Text('一键清理'),
+              label: Text(l10n('一键清理')),
               style: const ButtonStyle(
                   backgroundColor: WidgetStatePropertyAll(Colors.transparent))),
           const Spacer(),
@@ -422,7 +423,7 @@ class _Footer extends StatelessWidget {
                 if (total == null || used == null) {
                   return const SizedBox.shrink();
                 }
-                return Text('已用 ${gib(used)} GB / ${gib(total)} GB',
+                return Text(l10n('已用 ${gib(used)} GB / ${gib(total)} GB'),
                     style: TextStyle(fontSize: Design.px(20), color: s.muted));
               }),
         ]));
@@ -439,7 +440,7 @@ class _EmptyTasks extends StatelessWidget {
       Icon(Icons.check_circle_outline_rounded,
           size: Design.px(72), color: s.accent),
       SizedBox(height: Design.px(20)),
-      Text('暂无最近任务', style: TextStyle(fontSize: Design.px(26), color: s.muted)),
+      Text(l10n('暂无最近任务'), style: TextStyle(fontSize: Design.px(26), color: s.muted)),
     ]));
   }
 }

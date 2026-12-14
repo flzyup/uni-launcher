@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../platform/lyric_tuning.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Lyric calibration, sitting directly under the player picker.
 ///
@@ -41,7 +42,7 @@ class _LyricTuningPanelState extends State<LyricTuningPanel> {
     setState(() => _tuning = next);
     await LyricTuning.saveOffset(
       globalMs: next.globalMs,
-      title: next.title,
+      title: l10n(next.title),
       artist: next.artist,
       trackMs: next.trackMs,
     );
@@ -72,7 +73,7 @@ class _LyricTuningPanelState extends State<LyricTuningPanel> {
     Widget nudge(String key, int valueMs, VoidCallback? back,
             VoidCallback? forward, String caption) =>
         Row(children: [
-          Expanded(child: Text(caption, style: label)),
+          Expanded(child: Text(l10n(caption), style: label)),
           IconButton(
               key: ValueKey('$key-down'),
               onPressed: back,
@@ -88,20 +89,18 @@ class _LyricTuningPanelState extends State<LyricTuningPanel> {
         ]);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('歌词偏移与缓存', style: TextStyle(fontSize: Design.px(21), color: s.text)),
+      Text(l10n('歌词偏移与缓存'), style: TextStyle(fontSize: Design.px(21), color: s.text)),
       SizedBox(height: Design.px(6)),
       Row(children: [
         Expanded(
-          child: Text(
-              _loaded
-                  ? '当前生效 ${_seconds}s（正数让歌词更晚，负数更早）。微调只作用于当前曲目 '
-                      '${_tuning.hasTrack ? '「${_tuning.title}」' : '（尚未在播放）'}。'
-                  : '正在读取当前设置…',
+          child: Text(l10n(_loaded
+                  ? (l10n('当前生效 ${_seconds}s（正数让歌词更晚，负数更早）。微调只作用于当前曲目 ') + l10n('${_tuning.hasTrack ? '「${l10n(_tuning.title)}」' : l10n('（尚未在播放）')}。'))
+                  : l10n('正在读取当前设置…')),
               style: label),
         ),
         IconButton(
             key: const ValueKey('lyric-tuning-refresh'),
-            tooltip: '换曲后刷新当前曲目',
+            tooltip: l10n('换曲后刷新当前曲目'),
             onPressed: () async {
               final value = await LyricTuning.load();
               if (!mounted) return;
@@ -122,7 +121,7 @@ class _LyricTuningPanelState extends State<LyricTuningPanel> {
           _tuning.globalMs >= LyricTuning.limitMs
               ? null
               : () => _saveOffset(global: _step(_tuning.globalMs, 100)),
-          '全局偏移（每 100 ms）'),
+          l10n('全局偏移（每 100 ms）')),
       nudge(
           'lyric-track-offset',
           _tuning.trackMs,
@@ -132,7 +131,7 @@ class _LyricTuningPanelState extends State<LyricTuningPanel> {
           !_tuning.hasTrack || _tuning.trackMs >= LyricTuning.limitMs
               ? null
               : () => _saveOffset(track: _step(_tuning.trackMs, 100)),
-          '当前曲目微调'),
+          l10n('当前曲目微调')),
       SizedBox(height: Design.px(10)),
       DropdownButtonFormField<String>(
           // key 带上当前值：FormField 只在 initState 读一次 initialValue，
@@ -141,11 +140,11 @@ class _LyricTuningPanelState extends State<LyricTuningPanel> {
           initialValue: LyricCachePolicy.normalise(_tuning.policy),
           isExpanded: true,
           decoration: InputDecoration(
-              labelText: '歌词缓存',
-              helperText: _saving ? '正在保存…' : LyricCachePolicy.label(_tuning.policy)),
+              labelText: l10n('歌词缓存'),
+              helperText: l10n(_saving ? l10n('正在保存…') : LyricCachePolicy.label(_tuning.policy))),
           items: LyricCachePolicy.all
               .map((policy) => DropdownMenuItem(
-                  value: policy, child: Text(LyricCachePolicy.label(policy))))
+                  value: policy, child: Text(l10n(LyricCachePolicy.label(policy)))))
               .toList(),
           onChanged: (policy) {
             if (policy != null) _saveCache(policy: policy);
@@ -155,7 +154,7 @@ class _LyricTuningPanelState extends State<LyricTuningPanel> {
             key: ValueKey('lyric-cache-limit-${_tuning.limitMb}'),
             initialValue: _tuning.limitMb,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: '容量上限'),
+            decoration: InputDecoration(labelText: l10n('容量上限')),
             items: const [8, 16, 24, 48, 96]
                 .map((mb) =>
                     DropdownMenuItem(value: mb, child: Text('$mb MB')))

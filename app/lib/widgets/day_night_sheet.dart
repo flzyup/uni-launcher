@@ -7,14 +7,15 @@ import 'choice_button.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 真实日夜模式联动弹窗：车机大灯光感（AdaptAPI）、高德广播、定时昼夜与系统跟随。
 Future<void> showDayNightSheet(
         BuildContext context, LauncherController controller) =>
     showLauncherSheet<void>(
       context,
-      title: '日夜模式联动',
-      closeLabel: '关闭日夜联动',
+      title: l10n('日夜模式联动'),
+      closeLabel: l10n('关闭日夜联动'),
       width: Design.px(1220),
       glowType: 'clockWeather',
       builder: (context) => NativeSliceBuilder(
@@ -83,18 +84,17 @@ class _DayNightBody extends StatelessWidget {
                         selected: strategy == item.$1,
                         onPressed: () => controller.command('daynight-strategy',
                             value: item.$1),
-                        child: Text(item.$2,
+                        child: Text(l10n(item.$2),
                             style: TextStyle(fontSize: Design.dz(15))),
                       ),
                     ),
                   ],
                 ]),
                 SizedBox(height: Design.dz(10)),
-                Text(
-                  _strategies
+                Text(l10n(_strategies
                       .firstWhere((e) => e.$1 == strategy,
                           orElse: () => _strategies.first)
-                      .$3,
+                      .$3),
                   style: TextStyle(fontSize: Design.dz(13), color: s.muted),
                 ),
               ],
@@ -178,7 +178,7 @@ class _DayNightBody extends StatelessWidget {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontSize: Design.dz(13), color: s.muted)),
+          Text(l10n(label), style: TextStyle(fontSize: Design.dz(13), color: s.muted)),
           SizedBox(height: Design.dz(8)),
           Wrap(
             spacing: Design.dz(8),
@@ -191,7 +191,7 @@ class _DayNightBody extends StatelessWidget {
                   shrink: true,
                   selected: value == m,
                   onPressed: () => onPick(m),
-                  child: Text(_fmtMin(m),
+                  child: Text(l10n(_fmtMin(m)),
                       style: TextStyle(fontSize: Design.dz(13.5))),
                 ),
             ],
@@ -207,6 +207,6 @@ class _DayNightBody extends StatelessWidget {
           borderRadius: BorderRadius.circular(s.controlRadius * .6),
           border: Border.all(color: s.edge),
         ),
-        child: Text(text, style: TextStyle(fontSize: Design.dz(13), color: s.text)),
+        child: Text(l10n(text), style: TextStyle(fontSize: Design.dz(13), color: s.text)),
       );
 }

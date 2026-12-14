@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../model/weather_condition.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Original scalable line art: no bitmap assets or missing font glyphs.
 class WeatherIcon extends StatelessWidget {
@@ -16,7 +17,7 @@ class WeatherIcon extends StatelessWidget {
       this.size = 96});
   @override
   Widget build(BuildContext context) => Semantics(
-      label: '${night ? '夜间' : '日间'}${condition.label}',
+      label: '${l10n(night ? '夜间' : '日间')} ${l10n(condition.label)}',
       child: SizedBox(
           width: size,
           height: size,

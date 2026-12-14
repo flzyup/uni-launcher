@@ -7,6 +7,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'uni_icon.dart';
 import 'weather_icon.dart';
+import '../l10n/uni_l10n.dart';
 
 class ClockWeatherLayoutOption {
   final String id, label;
@@ -119,7 +120,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
     final id = clockWeatherLayoutId(widget.card.layout);
     return Semantics(
         label:
-            '时钟与天气·${clockWeatherLayouts.firstWhere((e) => e.id == id).label}',
+            l10n('时钟与天气·${clockWeatherLayouts.firstWhere((e) => e.id == id).label}'),
         child: LayoutBuilder(builder: (context, box) {
           final width = math.max(box.maxWidth, Design.px(320));
           final height = math.max(box.maxHeight, Design.px(180));
@@ -148,8 +149,8 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
     final s = SurfaceStyle.of(context);
     final weather = WeatherSnapshot.fromNative(widget.native);
     final d = DateTime.now();
-    const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
-    final dateText = '${d.month}月${d.day}日  ${weekdays[d.weekday - 1]}';
+    final weekdays = [l10n('星期一'), l10n('星期二'), l10n('星期三'), l10n('星期四'), l10n('星期五'), l10n('星期六'), l10n('星期日')];
+    final dateText = l10n('${d.month}月${d.day}日  ${weekdays[d.weekday - 1]}');
     final today = weather.forecasts.isNotEmpty ? weather.forecasts.first : null;
     final rangeText = today != null &&
             today.minimum != null &&
@@ -159,8 +160,8 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
     final metrics = <String>[
       if (rangeText != null) rangeText,
       if (weather.apparentTemperature != null)
-        '体感 ${weather.apparentTemperature!.round()}°',
-      if (weather.humidity != null) '湿度 ${weather.humidity!.round()}%',
+        l10n('体感 ${weather.apparentTemperature!.round()}°'),
+      if (weather.humidity != null) l10n('湿度 ${weather.humidity!.round()}%'),
     ];
 
     return LayoutBuilder(builder: (context, box) {
@@ -216,8 +217,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
                           fontFeatures: const [FontFeature.tabularFigures()],
                           color: s.text.withValues(alpha: .95))),
                   SizedBox(height: Design.px(short ? 4 : 6)),
-                  Text(
-                      weather.description,
+                  Text(l10n(weather.description),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -240,7 +240,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
                         alignment: Alignment.centerLeft,
                         child: timeWidget),
                     SizedBox(height: Design.px(8)),
-                    Text(dateText,
+                    Text(l10n(dateText),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -259,7 +259,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
                       UniIcon('pin', size: Design.px(14), color: s.muted),
                       SizedBox(width: Design.px(4)),
                       Flexible(
-                          child: Text(weather.city,
+                          child: Text(l10n(weather.city),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -273,7 +273,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
         // Subtle single-line meta bar: Date on left, City pin on right
         Row(children: [
           Expanded(
-              child: Text(dateText,
+              child: Text(l10n(dateText),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -286,7 +286,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
             SizedBox(width: Design.px(5)),
             ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: w * .45),
-                child: Text(weather.city,
+                child: Text(l10n(weather.city),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: Design.px(16), color: s.muted))),
@@ -322,7 +322,7 @@ class _ClockWeatherCardState extends State<ClockWeatherCard>
               children: [
                 for (final item in metrics)
                   Flexible(
-                      child: Text(item,
+                      child: Text(l10n(item),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -359,8 +359,8 @@ class _ClockFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = DateTime.now(), s = SurfaceStyle.of(context);
-    const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
-    final date = Text('${d.month}月${d.day}日 · ${weekdays[d.weekday - 1]}',
+    final weekdays = [l10n('星期一'), l10n('星期二'), l10n('星期三'), l10n('星期四'), l10n('星期五'), l10n('星期六'), l10n('星期日')];
+    final date = Text(l10n('${d.month}月${d.day}日 · ${weekdays[d.weekday - 1]}'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: Design.px(18), color: s.muted));
@@ -446,15 +446,14 @@ class _WeatherFace extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-              Text(weather.description,
+              Text(l10n(weather.description),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.px(19), color: s.text)),
               SizedBox(height: Design.px(4)),
-              Text(
-                  rangeText != null
+              Text(l10n(rangeText != null
                       ? '${weather.city} · $rangeText'
-                      : weather.city,
+                      : weather.city),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.px(15), color: s.muted)),
@@ -466,12 +465,12 @@ class _WeatherFace extends StatelessWidget {
         UniIcon('pin', size: Design.px(16), color: s.muted),
         SizedBox(width: Design.px(6)),
         Expanded(
-            child: Text(weather.city,
+            child: Text(l10n(weather.city),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: Design.px(17), color: s.muted))),
         if (rangeText != null)
-          Text(rangeText,
+          Text(l10n(rangeText),
               style: TextStyle(fontSize: Design.px(16), color: s.muted)),
       ]),
       Expanded(
@@ -486,7 +485,7 @@ class _WeatherFace extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: temp),
               SizedBox(height: Design.px(8)),
-              Text(weather.description,
+              Text(l10n(weather.description),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.px(20), color: s.muted)),

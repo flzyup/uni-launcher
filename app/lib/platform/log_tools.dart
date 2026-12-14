@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import 'uni_log.dart';
+import '../l10n/uni_l10n.dart';
 
 /// The outcome of a diagnostic package export.
 class LogExportResult {
@@ -47,7 +48,7 @@ class LogExportResult {
         files: 0,
         bytes: 0,
         reason: '',
-        message: fallbackMessage);
+        message: l10n(fallbackMessage));
   }
 }
 

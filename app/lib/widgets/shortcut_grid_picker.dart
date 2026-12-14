@@ -7,6 +7,7 @@ import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Opens the unified shortcut-app grid picker shared by both normal desktop
 /// shortcut cards and Negative-One compact shortcut cards.
@@ -23,8 +24,8 @@ Future<List<String>?> showSharedShortcutPicker(
       .toList();
   return showLauncherSheet<List<String>>(
     context,
-    title: '管理快捷应用',
-    closeLabel: '关闭快捷应用管理',
+    title: l10n('管理快捷应用'),
+    closeLabel: l10n('关闭快捷应用管理'),
     width: Design.px(900),
     height: Design.px(660),
     glowType: 'shortcuts',
@@ -70,8 +71,8 @@ Future<void> showDockShortcutPicker(
       .toList();
   final picked = await showLauncherSheet<List<String>>(
     context,
-    title: '底栏快捷应用',
-    closeLabel: '关闭底栏快捷应用管理',
+    title: l10n('底栏快捷应用'),
+    closeLabel: l10n('关闭底栏快捷应用管理'),
     width: Design.px(900),
     height: Design.px(660),
     glowType: 'shortcuts',
@@ -207,7 +208,7 @@ class _ShortcutGridPickerState extends State<ShortcutGridPicker> {
       children: [
         Row(children: [
           Text(
-            '已选 ${selected.length} / ${widget.capacity}',
+            l10n('已选 ${selected.length} / ${widget.capacity}'),
             style: TextStyle(
               fontSize: Design.px(16),
               fontWeight: FontWeight.w500,
@@ -217,7 +218,7 @@ class _ShortcutGridPickerState extends State<ShortcutGridPicker> {
           const Spacer(),
           if (selected.isNotEmpty)
             DesignTextAction(
-              '清空',
+              l10n('清空'),
               onPressed: () {
                 setState(selected.clear);
                 _notifyChanged();
@@ -248,7 +249,7 @@ class _ShortcutGridPickerState extends State<ShortcutGridPicker> {
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Text(
-                          '不可用：$id',
+                          l10n('不可用：$id'),
                           style: TextStyle(
                               fontSize: Design.px(13), color: s.muted),
                         ),
@@ -267,7 +268,7 @@ class _ShortcutGridPickerState extends State<ShortcutGridPicker> {
           child: launchableApps.isEmpty
               ? Center(
                   child: Text(
-                    '暂无可添加的应用',
+                    l10n('暂无可添加的应用'),
                     style: TextStyle(fontSize: Design.px(18), color: s.muted),
                   ),
                 )
@@ -357,8 +358,7 @@ class _ShortcutGridPickerState extends State<ShortcutGridPicker> {
                                     ),
                                   ),
                                   SizedBox(height: Design.px(8)),
-                                  Text(
-                                    name,
+                                  Text(l10n(name),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.center,
@@ -431,7 +431,7 @@ class _ShortcutGridPickerState extends State<ShortcutGridPicker> {
             padding: EdgeInsets.symmetric(horizontal: Design.px(24)),
             onPressed: () => Navigator.pop(context, selected),
             child: Text(
-              '完成',
+              l10n('完成'),
               style: TextStyle(
                 fontSize: Design.px(16),
                 fontWeight: FontWeight.w500,

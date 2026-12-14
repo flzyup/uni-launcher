@@ -1,4 +1,5 @@
 import 'appearance.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Resolves the brand & vehicle model string from live `native['vehicle']`
 /// metadata (`displayName`, or `brand` + `model`), falling back to [fallback]
@@ -86,9 +87,9 @@ class VehicleField {
       : value is num
           ? (value as num).toStringAsFixed(decimals)
           : value == true
-              ? '开启'
+              ? l10n('开启')
               : value == false
-                  ? '关闭'
+                  ? l10n('关闭')
                   : '$value';
 }
 
@@ -140,10 +141,10 @@ String vehicleCommandLabel(Map<String, dynamic> native) {
   final command =
       vehicle['lastCommand'] is Map ? vehicle['lastCommand'] as Map : const {};
   return switch (command['status']) {
-    'queued' || 'sent' => '正在等待车辆确认…',
-    'confirmed' => '已同步车辆状态',
-    'unchanged' => '当前已是所选状态',
-    'failed' || 'timeout' || 'cancelled' => '车辆未确认，请稍后重试',
+    'queued' || 'sent' => l10n('正在等待车辆确认…'),
+    'confirmed' => l10n('已同步车辆状态'),
+    'unchanged' => l10n('当前已是所选状态'),
+    'failed' || 'timeout' || 'cancelled' => l10n('车辆未确认，请稍后重试'),
     _ => '',
   };
 }

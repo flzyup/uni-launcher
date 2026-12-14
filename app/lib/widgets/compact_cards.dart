@@ -29,6 +29,7 @@ import 'traffic_light_card.dart';
 import 'uni_icon.dart';
 import 'weather_details_sheet.dart';
 import 'weather_icon.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Compact card rendered inside the Negative-One bottom strip (~158px height).
 class CompactWidgetCard extends StatelessWidget {
@@ -195,7 +196,8 @@ class _CompactMediaSources extends StatelessWidget {
       _ when source is String &&
           source.isNotEmpty &&
           source != 'ecarx.xsf.mediacenter' &&
-          source != 'com.tencent.wecarflow' =>
+          source != 'com.tencent.wecarflow' &&
+          source != 'com.ecarx.multimedia' =>
         'online',
       _ => '',
     };
@@ -248,7 +250,7 @@ class _CompactMediaSources extends StatelessWidget {
           key: ValueKey('compact-media-source-$id'),
           button: true,
           selected: active,
-          label: label,
+          label: l10n(label),
           child: LiquidPress(
             borderRadius: tileRadius,
             child: AnimatedContainer(
@@ -286,8 +288,7 @@ class _CompactMediaSources extends StatelessWidget {
                         SizedBox(height: Design.px(7)),
                         FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text(
-                            label,
+                          child: Text(l10n(label),
                             maxLines: 1,
                             softWrap: false,
                             style: TextStyle(
@@ -444,7 +445,7 @@ class _CompactMusic extends StatelessWidget {
                         icon: playing
                             ? Icons.pause_rounded
                             : Icons.play_arrow_rounded,
-                        label: playing ? '暂停' : '播放',
+                        label: l10n(playing ? '暂停' : '播放'),
                         playing: playing,
                         primary: true,
                         onTap: () => controller.command('media-toggle'),
@@ -497,7 +498,7 @@ class _CompactMediaBtn extends StatelessWidget {
     }
     return DesignCircleButton(
       icon: icon,
-      label: label,
+      label: l10n(label),
       onTap: onTap,
       size: size,
       iconSize: Design.px(20),
@@ -601,9 +602,9 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
           _CompactAppTile(
             key: ValueKey('compact-shortcut-$id'),
             app: byId[id],
-            label: byId[id] == null
+            label: l10n(byId[id] == null
                 ? '应用不可用'
-                : widget.controller.appName(byId[id]!),
+                : widget.controller.appName(byId[id]!)),
             side: iconSide,
             onTap: byId[id] == null
                 ? null
@@ -825,8 +826,7 @@ class _CompactAppTile extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: Design.px(7)),
-                Text(
-                  label,
+                Text(l10n(label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -878,8 +878,7 @@ class _CompactTpms extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          Text(
-            field.display(decimals: 2),
+          Text(l10n(field.display(decimals: 2)),
             style: TextStyle(
               fontSize: Design.px(21),
               height: 1.05,
@@ -897,8 +896,7 @@ class _CompactTpms extends StatelessWidget {
           ],
         ],
       );
-      final tagWidget = Text(
-        tag,
+      final tagWidget = Text(l10n(tag),
         style: TextStyle(
           fontSize: Design.px(12.5),
           fontWeight: FontWeight.w500,
@@ -1051,8 +1049,7 @@ class _CompactDoors extends StatelessWidget {
                     ),
                     SizedBox(width: Design.px(9)),
                     Expanded(
-                      child: Text(
-                        doors.statusLabel,
+                      child: Text(l10n(doors.statusLabel),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1066,12 +1063,11 @@ class _CompactDoors extends StatelessWidget {
                   ],
                 ),
                 SizedBox(height: Design.px(7)),
-                Text(
-                  doors.hasData
+                Text(l10n(doors.hasData
                       ? (doors.tailgate == true
                           ? '尾门已开启'
                           : (doors.hood == true ? '机舱盖已开启' : '尾门与机舱盖正常'))
-                      : '连接车辆后自动同步',
+                      : '连接车辆后自动同步'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.px(13), color: s.muted),
@@ -1182,66 +1178,78 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
         onTap: () => showWeatherDetails(context, widget.controller),
         child: Padding(
           padding: EdgeInsets.symmetric(
-              horizontal: Design.px(24), vertical: Design.px(18)),
+              horizontal: Design.px(20), vertical: Design.px(12)),
           child: Row(children: [
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    time,
+                  Text(l10n(time),
                     maxLines: 1,
                     style: TextStyle(
-                      fontSize: Design.px(42),
+                      fontSize: Design.px(44),
                       height: 1.0,
                       fontWeight: FontWeight.w200,
                       fontFeatures: const [FontFeature.tabularFigures()],
                       color: s.text,
                     ),
                   ),
-                  SizedBox(height: Design.px(8)),
-                  Text(
-                    date,
+                  SizedBox(height: Design.px(10)),
+                  Text(l10n(date),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: Design.px(14), color: s.muted),
+                    style: TextStyle(
+                      fontSize: Design.px(18),
+                      height: 1.15,
+                      fontWeight: FontWeight.w500,
+                      color: s.text.withValues(alpha: .78),
+                    ),
                   ),
                 ],
               ),
             ),
-            SizedBox(width: Design.px(16)),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  WeatherIcon(
-                      condition: weather.condition,
-                      night: weather.night,
-                      size: Design.px(34),
-                      color: s.accent),
-                  SizedBox(width: Design.px(8)),
-                  Text(
-                    weather.available ? '${weather.temperature}°' : '—°',
+            SizedBox(width: Design.px(12)),
+            Flexible(
+              fit: FlexFit.loose,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    WeatherIcon(
+                        condition: weather.condition,
+                        night: weather.night,
+                        size: Design.px(44),
+                        color: s.accent),
+                    SizedBox(width: Design.px(8)),
+                    Text(l10n(weather.available ? '${weather.temperature}°' : '—°'),
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: Design.px(38),
+                        height: 1.0,
+                        fontWeight: FontWeight.w300,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: s.text,
+                      ),
+                    ),
+                  ]),
+                  SizedBox(height: Design.px(10)),
+                  Text(l10n(weather.available
+                        ? '${weather.city} · ${weather.description}'
+                        : '天气暂未更新'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
                     style: TextStyle(
-                      fontSize: Design.px(28),
-                      fontWeight: FontWeight.w300,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: s.text,
+                      fontSize: Design.px(17.5),
+                      height: 1.15,
+                      fontWeight: FontWeight.w500,
+                      color: s.text.withValues(alpha: .78),
                     ),
                   ),
-                ]),
-                SizedBox(height: Design.px(6)),
-                Text(
-                  weather.available
-                      ? '${weather.city} · ${weather.description}'
-                      : '天气暂未更新',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: Design.px(13), color: s.muted),
-                ),
-              ],
+                ],
+              ),
             ),
           ]),
         ),
@@ -1280,8 +1288,7 @@ class _CompactVehicle extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(
-                    range.display,
+                  Text(l10n(range.display),
                     style: TextStyle(
                       fontSize: Design.px(36),
                       fontWeight: FontWeight.w300,
@@ -1316,11 +1323,10 @@ class _CompactVehicle extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(energyLabel,
+              Text(l10n(energyLabel),
                   style: TextStyle(fontSize: Design.px(12), color: s.muted)),
               SizedBox(height: Design.px(2)),
-              Text(
-                energy.available ? '${energy.display}%' : '—',
+              Text(l10n(energy.available ? '${energy.display}%' : '—'),
                 style: TextStyle(
                   fontSize: Design.px(22),
                   fontWeight: FontWeight.w600,
@@ -1553,10 +1559,9 @@ Future<void> showCompactWidgetLibrary(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  remainingSlots > 0
+                Text(l10n(remainingSlots > 0
                       ? '四等分工整排布，还可添加 $remainingSlots 张紧凑卡片'
-                      : '底部 4 个位置已满，请先移除一张卡片后再添加',
+                      : '底部 4 个位置已满，请先移除一张卡片后再添加'),
                   style: TextStyle(fontSize: Design.dz(14), color: s.muted),
                 ),
                 SizedBox(height: Design.dz(18)),
@@ -1642,8 +1647,7 @@ class _CompactLibraryTile extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      spec.label,
+                    Text(l10n(spec.label),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1653,8 +1657,7 @@ class _CompactLibraryTile extends StatelessWidget {
                       ),
                     ),
                     SizedBox(height: Design.dz(4)),
-                    Text(
-                      spec.description,
+                    Text(l10n(spec.description),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: Design.dz(12.5), color: s.muted),

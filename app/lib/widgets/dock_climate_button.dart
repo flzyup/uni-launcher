@@ -7,6 +7,7 @@ import 'climate_panel.dart';
 import 'liquid_press.dart';
 import 'oem_climate_icon.dart';
 import 'tap_feedback.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 底栏风量柱：七根斜柱，柱顶偏右、柱底偏左（`/` 方向倾斜 24°）。
 ///
@@ -71,10 +72,10 @@ class FanBars extends StatelessWidget {
                           : s.text.withValues(alpha: .16))))));
     }
     return Tooltip(
-        message: '风量，${fanKnown ? '$fanLevel' : '未知'}档（共七档）',
+        message: l10n('风量，${fanKnown ? '$fanLevel' : l10n('未知')}档（共七档）'),
         child: Semantics(
             button: true,
-            label: '风量，${fanKnown ? '$fanLevel' : '未知'}档（共七档）',
+            label: l10n('风量，${fanKnown ? '$fanLevel' : l10n('未知')}档（共七档）'),
             enabled: writable,
             child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -140,15 +141,15 @@ class DockFanCluster extends StatelessWidget {
         ? int.tryParse('${demo ? climate['fan'] : fanField.value}') ?? 0
         : 0;
     final label =
-        '空调与座椅，${powerOff ? "已关闭" : automatic ? "自动风量" : "风量 ${fanKnown ? "$fanLevel" : "未知"} 档"}';
+        l10n('空调与座椅，${powerOff ? l10n("已关闭") : automatic ? l10n("自动风量") : l10n("风量 ${fanKnown ? "$fanLevel" : l10n("未知")} 档")}');
     final fanRadius = BorderRadius.circular(s.controlRadius);
     return Tooltip(
-        message: label,
+        message: l10n(label),
         child: LiquidPress(
             borderRadius: fanRadius,
             child: Semantics(
                 button: true,
-                label: label,
+                label: l10n(label),
                 child: SizedBox(
                     key: const ValueKey('climate'),
                     height: Design.px(72),

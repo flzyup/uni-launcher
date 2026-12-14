@@ -2,6 +2,8 @@
 /// 都在 `StorageCleaner` + `CleanerRules` 里完成，界面不做第二套逻辑。
 library;
 
+import '../l10n/uni_l10n.dart';
+
 /// 一个清理类目。`available == false` 表示权限或系统接口缺失，界面显示原因、不给勾。
 class CleanerCategory {
   final String id, name, group, risk, note;
@@ -128,21 +130,21 @@ class CleanerState {
   int get usedBytes => totalBytes - freeBytes;
 
   String get phaseLabel => switch (phase) {
-        'scan' => '扫描中',
-        'clean' => '清理中',
-        'refresh' => '重新统计',
+        'scan' => l10n('扫描中'),
+        'clean' => l10n('清理中'),
+        'refresh' => l10n('重新统计'),
         _ => '',
       };
 
   /// 清理中的文件级进度；规则类目能数到文件，只清应用缓存时退化成类目百分比。
   String get purgeLabel {
     if (!cleaning) return '';
-    if (purgeTotal <= 0) return '正在清理缓存…';
+    if (purgeTotal <= 0) return l10n('正在清理缓存…');
     // 应用缓存走系统接口、没有文件粒度，顺手把 current（「应用缓存 12/33」）接在数字后面。
     // 否则清 124 个系统应用那几分钟里数字一动不动，看着就是卡死。
     return current.isEmpty
-        ? '正在清理 $purgeFiles / $purgeTotal 个文件'
-        : '正在清理 $purgeFiles / $purgeTotal 个文件 · $current';
+        ? l10n('正在清理 $purgeFiles / $purgeTotal 个文件')
+        : l10n('正在清理 $purgeFiles / $purgeTotal 个文件 · $current');
   }
 
   /// 扫完才有意义：交代这次到底看了多少条目、花了多久。
@@ -150,9 +152,9 @@ class CleanerState {
     if (running || scanned <= 0) return '';
     final seconds = scanMs / 1000;
     final took = seconds < 10
-        ? '${seconds.toStringAsFixed(1)} 秒'
-        : '${seconds.round()} 秒';
-    return '扫描 $scanned 项 · $took';
+        ? l10n('${seconds.toStringAsFixed(1)} 秒')
+        : l10n('${seconds.round()} 秒');
+    return l10n('扫描 $scanned 项 · $took');
   }
 }
 
@@ -173,5 +175,5 @@ String lastCleanLabel(int at) {
   final sameDay = time.year == now.year && time.month == now.month && time.day == now.day;
   String two(int n) => n.toString().padLeft(2, '0');
   final clock = '${two(time.hour)}:${two(time.minute)}';
-  return sameDay ? '今天 $clock' : '${two(time.month)}-${two(time.day)} $clock';
+  return sameDay ? l10n('今天 $clock') : '${two(time.month)}-${two(time.day)} $clock';
 }

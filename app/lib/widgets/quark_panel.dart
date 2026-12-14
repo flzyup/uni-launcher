@@ -6,6 +6,7 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'native_slice_builder.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 夸克网盘：扫码登录 → 目录浏览 → 勾选后交给传文件队列。
 ///
@@ -72,7 +73,7 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                   padding: EdgeInsets.symmetric(horizontal: Design.px(10)),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap),
               onPressed: onTap,
-              child: Text(label,
+              child: Text(l10n(label),
                   style: TextStyle(
                       fontSize: Design.px(18),
                       color: onTap == null
@@ -82,7 +83,7 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
   Widget _status(String text, SurfaceStyle s, {Color? color, Key? key}) => Padding(
       key: key,
       padding: EdgeInsets.symmetric(vertical: Design.px(6)),
-      child: Text(text,
+      child: Text(l10n(text),
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: Design.px(17), color: color ?? s.muted)));
 
@@ -148,8 +149,8 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                         filterQuality: FilterQuality.none)),
                 _status(
                     state == 'scanned'
-                        ? '已扫码，请在手机上确认'
-                        : '手机夸克 App › 扫一扫 › 确认授权',
+                        ? l10n('已扫码，请在手机上确认')
+                        : l10n('手机夸克 App › 扫一扫 › 确认授权'),
                     s),
               ] else ...[
                 Icon(Icons.qr_code_2, size: Design.px(96), color: s.muted),
@@ -157,27 +158,27 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                     errorText.isNotEmpty
                         ? errorText
                         : state == 'expired'
-                            ? '二维码已过期'
-                            : '扫码登录后可浏览夸克网盘目录',
+                            ? l10n('二维码已过期')
+                            : l10n('扫码登录后可浏览夸克网盘目录'),
                     s,
                     key: const ValueKey('quark-status'),
                     color: errorText.isNotEmpty ? s.accent : null),
               ],
               SizedBox(height: Design.px(12)),
               Row(mainAxisSize: MainAxisSize.min, children: [
-                _button(waiting ? '刷新二维码' : '扫码登录',
+                _button(waiting ? l10n('刷新二维码') : l10n('扫码登录'),
                     key: const ValueKey('quark-login'),
                     filled: true,
                     width: 150,
                     onTap: () => _command(
                         waiting ? 'quark-login-refresh' : 'quark-login')),
                 SizedBox(width: Design.px(10)),
-                _button('从手机上传',
+                _button(l10n('从手机上传'),
                     width: 130,
                     onTap: widget.onShowPhone),
               ]),
               if (state == 'waiting')
-                _status('登录一次长期有效，失效时再来扫一次', s),
+                _status(l10n('登录一次长期有效，失效时再来扫一次'), s),
             ])));
           }
 
@@ -190,8 +191,7 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
               Icon(Icons.cloud_done_outlined, size: Design.px(22), color: s.accent),
               SizedBox(width: Design.px(8)),
               Expanded(
-                  child: Text(
-                      nickname.isEmpty ? '已登录夸克网盘' : nickname,
+                  child: Text(l10n(nickname.isEmpty ? l10n('已登录夸克网盘') : nickname),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: Design.px(20)))),
@@ -199,10 +199,10 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                 Text('${_size(useCap)} / ${_size(totalCap)}',
                     style: TextStyle(fontSize: Design.px(15), color: s.muted)),
               SizedBox(width: Design.px(8)),
-              Text(_member(memberType),
+              Text(l10n(_member(memberType)),
                   style: TextStyle(fontSize: Design.px(15), color: s.accent)),
               SizedBox(width: Design.px(6)),
-              _button('退出',
+              _button(l10n('退出'),
                   key: const ValueKey('quark-logout'),
                   onTap: () => _command('quark-logout')),
             ]),
@@ -217,12 +217,12 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                             padding: EdgeInsets.symmetric(horizontal: Design.px(4)),
                             child: Text('›',
                                 style: TextStyle(color: s.muted, fontSize: Design.px(16)))),
-                      _button('${_map(crumbs[i])['name'] ?? '目录'}',
+                      _button(l10n('${_map(crumbs[i])['name'] ?? l10n('目录')}'),
                           onTap: () => _command('quark-open',
                               '${_map(crumbs[i])['fid'] ?? '0'}|')),
                     ]),
                   if (pdir != '0')
-                    _button('返回上级', onTap: () => _command('quark-open', '..')),
+                    _button(l10n('返回上级'), onTap: () => _command('quark-open', '..')),
                 ])),
             if (errorText.isNotEmpty)
               _status(errorText, s, color: s.accent,
@@ -230,7 +230,7 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
             Expanded(
                 child: entries.isEmpty
                     ? Center(
-                        child: Text('这个目录是空的',
+                        child: Text(l10n('这个目录是空的'),
                             style: TextStyle(fontSize: Design.px(18), color: s.muted)))
                     : ListView.separated(
                         itemCount: entries.length + (entries.length < total ? 1 : 0),
@@ -238,7 +238,7 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                         itemBuilder: (context, i) {
                           if (i >= entries.length) {
                             return Center(
-                                child: _button('加载更多',
+                                child: _button(l10n('加载更多'),
                                     key: const ValueKey('quark-more'),
                                     onTap: () => _command('quark-more')));
                           }
@@ -284,21 +284,20 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                          Text(name,
+                                          Text(l10n(name),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style:
                                                   TextStyle(fontSize: Design.px(19))),
-                                          Text(
-                                              isDir
-                                                  ? '文件夹'
-                                                  : '${_size((e['size'] as num?) ?? 0)} · ${_time((e['updatedAt'] as num?) ?? 0)}',
+                                          Text(l10n(isDir
+                                                  ? l10n('文件夹')
+                                                  : '${_size((e['size'] as num?) ?? 0)} · ${_time((e['updatedAt'] as num?) ?? 0)}'),
                                               style: TextStyle(
                                                   fontSize: Design.px(14),
                                                   color: s.muted)),
                                         ])),
                                     if (!isDir)
-                                      _button(picked ? '取消' : '选择',
+                                      _button(picked ? l10n('取消') : l10n('选择'),
                                           onTap: () => setState(() {
                                                 if (picked) {
                                                   _selected.remove(fid);
@@ -313,9 +312,9 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                   padding: EdgeInsets.only(top: Design.px(6)),
                   child: Row(children: [
                     Expanded(
-                        child: Text('已选 ${_selected.length} 个文件',
+                        child: Text(l10n('已选 ${_selected.length} 个文件'),
                             style: TextStyle(fontSize: Design.px(17), color: s.muted))),
-                    _button('下载选中',
+                    _button(l10n('下载选中'),
                         key: const ValueKey('quark-enqueue'),
                         filled: true,
                         width: 130,

@@ -11,6 +11,7 @@ import 'liquid_press.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
 import 'uni_icon.dart';
+import '../l10n/uni_l10n.dart';
 
 Widget _cleanerSurface(SurfaceStyle s, BorderRadius radius, Widget child) {
   if (!s.nocturne) {
@@ -31,8 +32,8 @@ Future<void> showCleanerPanel(
     BuildContext context, LauncherController c) async {
   if (await c.presentGlobalPanel('cleaner') || !context.mounted) return;
   await showLauncherSheet<void>(context,
-      title: '垃圾清理',
-      closeLabel: '关闭垃圾清理',
+      title: l10n('垃圾清理'),
+      closeLabel: l10n('关闭垃圾清理'),
       width: Design.px(880),
       height: Design.px(780),
       glowType: 'broom',
@@ -126,8 +127,8 @@ class _CleanerPanelState extends State<CleanerPanel> {
       showLauncherToast(
           context,
           stopped
-              ? (bytes > 0 ? '已停止 · 释放 ${formatBytes(bytes)}' : '已停止清理')
-              : (bytes > 0 ? '清理完成 · 释放 ${formatBytes(bytes)}' : '清理完成'));
+              ? (bytes > 0 ? l10n('已停止 · 释放 ${formatBytes(bytes)}') : l10n('已停止清理'))
+              : (bytes > 0 ? l10n('清理完成 · 释放 ${formatBytes(bytes)}') : l10n('清理完成')));
     });
   }
 
@@ -288,10 +289,10 @@ class _Summary extends StatelessWidget {
     final running = state.running;
     final (value, unit) = running ? ('$percent', '%') : splitBytes(shown);
     final label = state.scanning
-        ? '已扫描'
+        ? l10n('已扫描')
         : state.cleaning
-            ? '清理中'
-            : '可清理';
+            ? l10n('清理中')
+            : l10n('可清理');
     final used = state.usedBytes;
     final capacity = state.totalBytes;
     final releaseFraction =
@@ -302,13 +303,12 @@ class _Summary extends StatelessWidget {
         state.categories.where((c) => c.available && c.bytes > 0).length;
     final last = lastCleanLabel(state.lastCleanAt);
     final note = state.scanning
-        ? '正在遍历存储 · 完成后自动勾选安全项'
+        ? l10n('正在遍历存储 · 完成后自动勾选安全项')
         : state.cleaning
-            ? (state.purgeLabel.isEmpty ? '正在清理选中类目' : state.purgeLabel)
+            ? (state.purgeLabel.isEmpty ? l10n('正在清理选中类目') : state.purgeLabel)
             : shown > 0
-                ? '${state.categories.length} 个类目 · $hit 项命中'
-                    '${last.isEmpty ? '' : ' · 上次清理 $last'}'
-                : '已清理干净';
+                ? (l10n('${state.categories.length} 个类目 · $hit 项命中') + l10n('${last.isEmpty ? '' : l10n(' · 上次清理 $last')}'))
+                : l10n('已清理干净');
     final cardRadius = BorderRadius.circular(s.radius);
     final summaryContent = Padding(
         padding: EdgeInsets.fromLTRB(
@@ -318,7 +318,7 @@ class _Summary extends StatelessWidget {
         child: LayoutBuilder(builder: (context, box) {
           final body =
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label,
+            Text(l10n(label),
                 key: const ValueKey('cleaner-headline-label'),
                 style: TextStyle(
                     fontSize: Design.dz(13.5),
@@ -329,7 +329,7 @@ class _Summary extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(value,
+                  Text(l10n(value),
                       key: const ValueKey('cleaner-headline'),
                       style: TextStyle(
                           fontSize: Design.dz(compact ? 60 : 92),
@@ -338,14 +338,14 @@ class _Summary extends StatelessWidget {
                           letterSpacing: Design.dz(-.4),
                           color: s.text.withValues(alpha: .94))),
                   SizedBox(width: Design.dz(8)),
-                  Text(unit,
+                  Text(l10n(unit),
                       style: TextStyle(
                           fontSize: Design.dz(compact ? 17 : 22),
                           fontWeight: FontWeight.w300,
                           color: s.muted))
                 ]),
             SizedBox(height: Design.dz(8)),
-            Text(note,
+            Text(l10n(note),
                 key: const ValueKey('cleaner-headline-note'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -374,7 +374,7 @@ class _Summary extends StatelessWidget {
                       ]))),
             ],
             SizedBox(height: Design.dz(26)),
-            _kv(s, '存储占用',
+            _kv(s, l10n('存储占用'),
                 capacity > 0 ? '${gbLabel(used)} / ${gbLabel(capacity)}' : '—',
                 mono: true),
             SizedBox(height: Design.dz(10)),
@@ -405,15 +405,15 @@ class _Summary extends StatelessWidget {
                     ]))),
             SizedBox(height: Design.dz(11)),
             Row(children: [
-              _legendDot(s, s.accent, '本次可释放'),
+              _legendDot(s, s.accent, l10n('本次可释放')),
               SizedBox(width: Design.dz(18)),
-              _legendDot(s, s.text.withValues(alpha: .22), '已占用')
+              _legendDot(s, s.text.withValues(alpha: .22), l10n('已占用'))
             ]),
             // 窄屏（面板弹窗）只留「可清理 + 存储占用」：体积分布、四项统计
             // 在 733 宽的弹窗里会把类目列表顶到屏幕外。
             if (!compact) ...[
               SizedBox(height: Design.dz(26)),
-              _kv(s, '体积分布', '按类目', tiny: true),
+              _kv(s, l10n('体积分布'), l10n('按类目'), tiny: true),
               SizedBox(height: Design.dz(11)),
               ClipRRect(
                   borderRadius: BorderRadius.circular(Design.dz(5)),
@@ -447,19 +447,19 @@ class _Summary extends StatelessWidget {
               ]),
               SizedBox(height: Design.dz(22)),
               Row(children: [
-                Expanded(child: _stat(s, '遍历条目', _thousands(state.scanned))),
+                Expanded(child: _stat(s, l10n('遍历条目'), _thousands(state.scanned))),
                 SizedBox(width: Design.dz(12)),
-                Expanded(child: _stat(s, '命中类目', '$hit'))
+                Expanded(child: _stat(s, l10n('命中类目'), '$hit'))
               ]),
               SizedBox(height: Design.dz(14)),
               Row(children: [
                 Expanded(
-                    child: _stat(s, '可清理', splitBytes(shown).$1,
+                    child: _stat(s, l10n('可清理'), splitBytes(shown).$1,
                         tail: splitBytes(shown).$2)),
                 SizedBox(width: Design.dz(12)),
                 Expanded(
                     child: _stat(
-                        s, '扫描用时', (state.scanMs / 1000).toStringAsFixed(1),
+                        s, l10n('扫描用时'), (state.scanMs / 1000).toStringAsFixed(1),
                         tail: 's', dim: true))
               ]),
             ],
@@ -472,7 +472,7 @@ class _Summary extends StatelessWidget {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('保留项目',
+                      Text(l10n('保留项目'),
                           style: TextStyle(
                               fontSize: Design.dz(13.5),
                               fontWeight: FontWeight.w500,
@@ -482,17 +482,16 @@ class _Summary extends StatelessWidget {
                           spacing: Design.dz(7),
                           runSpacing: Design.dz(7),
                           children: [
-                            for (final keep in const [
-                              '照片 / 行车记录',
-                              '导航离线地图',
-                              '用户媒体'
+                            for (final keep in [
+                              l10n('照片 / 行车记录'),
+                              l10n('导航离线地图'),
+                              l10n('用户媒体')
                             ])
                               _keep(s, keep)
                           ]),
                       SizedBox(height: Design.dz(12)),
                       Text(
-                        '共 10 条内置保护规则（含 OTA 包、系统备份、数据库），清单中不可勾选也无法删除。'
-                        '勾选「需确认」项前请核对；清理不可撤销。',
+                        (l10n('共 10 条内置保护规则（含 OTA 包、系统备份、数据库），清单中不可勾选也无法删除。') + l10n('勾选「需确认」项前请核对；清理不可撤销。')),
                         style: TextStyle(
                             fontSize: Design.dz(12),
                             height: 1.55,
@@ -539,18 +538,18 @@ class _Summary extends StatelessWidget {
             height: Design.dz(6),
             decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         SizedBox(width: Design.dz(7)),
-        Text(label, style: TextStyle(fontSize: Design.dz(12), color: s.muted))
+        Text(l10n(label), style: TextStyle(fontSize: Design.dz(12), color: s.muted))
       ]);
 
   static Widget _kv(SurfaceStyle s, String label, String value,
           {bool mono = false, bool tiny = false}) =>
       Row(children: [
-        Text(label,
+        Text(l10n(label),
             style: TextStyle(
                 fontSize: Design.dz(tiny ? 12.5 : 13.5), color: s.muted)),
         const Spacer(),
         Flexible(
-            child: Text(value,
+            child: Text(l10n(value),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -561,20 +560,20 @@ class _Summary extends StatelessWidget {
   static Widget _stat(SurfaceStyle s, String label, String value,
           {String? tail, bool dim = false}) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
+        Text(l10n(label), style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
         SizedBox(height: Design.dz(4)),
         Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(value,
+              Text(l10n(value),
                   style: TextStyle(
                       fontSize: Design.dz(23),
                       fontWeight: FontWeight.w300,
                       color: s.text.withValues(alpha: dim ? .65 : .9))),
               if (tail != null) ...[
                 SizedBox(width: Design.dz(4)),
-                Text(tail,
+                Text(l10n(tail),
                     style: TextStyle(
                         fontSize: Design.dz(13),
                         fontWeight: FontWeight.w400,
@@ -590,7 +589,7 @@ class _Summary extends StatelessWidget {
           color: s.text.withValues(alpha: .03),
           border: Border.all(color: s.text.withValues(alpha: .09)),
           borderRadius: BorderRadius.circular(Design.dz(8))),
-      child: Text(label,
+      child: Text(l10n(label),
           style: TextStyle(fontSize: Design.dz(12), color: s.muted)));
 }
 
@@ -619,7 +618,7 @@ class _ListCard extends StatelessWidget {
     final rows = <Widget>[];
     // 重新扫描时列表里是上一轮的结果：先说清楚，别让人以为新数据已经出来了。
     if (state.scanning && state.categories.isNotEmpty) {
-      rows.add(_hint(s, '正在重新扫描 · 以下为上次扫描结果'));
+      rows.add(_hint(s, l10n('正在重新扫描 · 以下为上次扫描结果')));
       rows.add(SizedBox(height: Design.dz(10)));
     }
     for (final group in cleanerGroupOrder) {
@@ -637,7 +636,7 @@ class _ListCard extends StatelessWidget {
             Design.dz(20), Design.dz(16), Design.dz(20), Design.dz(10)),
         child: rows.isEmpty
             ? Center(
-                child: Text(state.scanning ? '正在扫描…' : '还没有扫描结果',
+                child: Text(l10n(state.scanning ? l10n('正在扫描…') : l10n('还没有扫描结果')),
                     style: TextStyle(fontSize: Design.dz(15), color: s.muted)))
             : ListView(
                 key: const PageStorageKey('cleaner-list-scroll'),
@@ -652,13 +651,13 @@ class _ListCard extends StatelessWidget {
       decoration: BoxDecoration(
           color: s.accent.withValues(alpha: .08),
           borderRadius: BorderRadius.circular(Design.dz(9))),
-      child: Text(text,
+      child: Text(l10n(text),
           style: TextStyle(fontSize: Design.dz(12.5), color: s.tintedText)));
 
   Widget _header(SurfaceStyle s, String group, int count) => Padding(
       padding: EdgeInsets.only(bottom: Design.dz(4)),
       child: Row(children: [
-        Text(cleanerGroupLabels[group] ?? group,
+        Text(l10n(cleanerGroupLabels[group] ?? group),
             style: TextStyle(
                 fontSize: Design.dz(13.5),
                 fontWeight: FontWeight.w500,
@@ -666,7 +665,7 @@ class _ListCard extends StatelessWidget {
         SizedBox(width: Design.dz(10)),
         const Expanded(child: SettingsDivider()),
         SizedBox(width: Design.dz(10)),
-        Text('$count 项',
+        Text(l10n('$count 项'),
             style: TextStyle(fontSize: Design.dz(12.5), color: s.muted))
       ]));
 
@@ -704,7 +703,7 @@ class _ListCard extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                            Text(category.name,
+                            Text(l10n(category.name),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -713,7 +712,7 @@ class _ListCard extends StatelessWidget {
                                         alpha: selectable ? .84 : .5))),
                             if (category.note.isNotEmpty) ...[
                               SizedBox(height: Design.dz(3)),
-                              Text(category.note,
+                              Text(l10n(category.note),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -721,20 +720,19 @@ class _ListCard extends StatelessWidget {
                             ]
                           ])),
                       if (category.needsReview) ...[
-                        _risk(s, '需确认', const Color(0xD1FF5FA8),
+                        _risk(s, l10n('需确认'), const Color(0xD1FF5FA8),
                             const Color(0x42FF5FA8)),
                         SizedBox(width: Design.dz(10)),
                       ] else if (!category.verified) ...[
-                        _risk(s, '待确认', const Color(0xD1FFB057),
+                        _risk(s, l10n('待确认'), const Color(0xD1FFB057),
                             const Color(0x42FFB057)),
                         SizedBox(width: Design.dz(10)),
                       ],
                       SizedBox(
                           width: Design.dz(90),
-                          child: Text(
-                              category.bytes > 0
+                          child: Text(l10n(category.bytes > 0
                                   ? formatBytes(category.bytes)
-                                  : '—',
+                                  : '—'),
                               textAlign: TextAlign.right,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -786,7 +784,7 @@ class _ListCard extends StatelessWidget {
               color: border.withValues(alpha: .12),
               border: Border.all(color: border),
               borderRadius: BorderRadius.circular(Design.dz(7))),
-          child: Text(label,
+          child: Text(l10n(label),
               style: TextStyle(
                   fontSize: Design.dz(10),
                   height: 1,
@@ -828,19 +826,19 @@ class _FootBar extends StatelessWidget {
       if (state.error.isNotEmpty) state.error,
       if (state.rulesIssue.isNotEmpty) state.rulesIssue,
       if (!state.running && state.lastCleanBytes > 0 && last.isNotEmpty)
-        '上次清理 $last，释放 ${formatBytes(state.lastCleanBytes)}',
+        l10n('上次清理 $last，释放 ${formatBytes(state.lastCleanBytes)}'),
       if (state.scanLabel.isNotEmpty) state.scanLabel,
     ].join(' · ');
     final status = waitingPermission
-        ? '正在获取存储权限…'
+        ? l10n('正在获取存储权限…')
         : state.cleaning && state.purgeTotal > 0
             ? state.purgeLabel
             : state.running
                 ? '${state.phaseLabel} ${(state.progress * 100).round()}%'
                     '${state.current.isEmpty ? '' : ' · ${state.current}'}'
                 : selectedBytes > 0
-                    ? '已选 ${selected.length} 项 · ${formatBytes(selectedBytes)}'
-                    : '没有选中任何内容';
+                    ? l10n('已选 ${selected.length} 项 · ${formatBytes(selectedBytes)}')
+                    : l10n('没有选中任何内容');
     final canClean = !state.running && !waitingPermission && selectedBytes > 0;
     final barRadius = BorderRadius.circular(s.controlRadius);
     final barContent = SizedBox(
@@ -862,7 +860,7 @@ class _FootBar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                    Text(status,
+                    Text(l10n(status),
                         key: const ValueKey('cleaner-status'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -873,7 +871,7 @@ class _FootBar extends StatelessWidget {
                                 : s.muted)),
                     if (note.isNotEmpty) ...[
                       SizedBox(height: Design.dz(2)),
-                      Text(note,
+                      Text(l10n(note),
                           key: const ValueKey('cleaner-note'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -883,32 +881,32 @@ class _FootBar extends StatelessWidget {
                   ])),
               SizedBox(width: Design.dz(12)),
               if (waitingPermission) ...[
-                _ghost(s, '重试授权', onGrant),
+                _ghost(s, l10n('重试授权'), onGrant),
                 SizedBox(width: Design.dz(10))
               ],
               if (state.running) ...[
-                _ghost(s, state.cleaning ? '停止清理' : '停止扫描', onStop),
+                _ghost(s, state.cleaning ? l10n('停止清理') : l10n('停止扫描'), onStop),
                 SizedBox(width: Design.dz(10))
               ],
               if (!state.running && !waitingPermission && !confirming) ...[
-                _ghost(s, '重新扫描', onRescan),
+                _ghost(s, l10n('重新扫描'), onRescan),
                 SizedBox(width: Design.dz(10))
               ],
               if (confirming) ...[
-                _ghost(s, '取消', onCancelConfirm),
+                _ghost(s, l10n('取消'), onCancelConfirm),
                 SizedBox(width: Design.dz(10))
               ],
               _primary(
                   s,
                   confirming
-                      ? '确认清理 ${formatBytes(selectedBytes)}'
+                      ? l10n('确认清理 ${formatBytes(selectedBytes)}')
                       : waitingPermission
-                          ? '等待存储权限'
+                          ? l10n('等待存储权限')
                           : state.running
-                              ? (state.cleaning ? '清理中…' : '扫描中…')
+                              ? (state.cleaning ? l10n('清理中…') : l10n('扫描中…'))
                               : selectedBytes > 0
-                                  ? '清理 ${formatBytes(selectedBytes)}'
-                                  : '暂无可清理内容',
+                                  ? l10n('清理 ${formatBytes(selectedBytes)}')
+                                  : l10n('暂无可清理内容'),
                   canClean ? (confirming ? onClean : onConfirm) : null)
             ])));
     return _cleanerSurface(s, barRadius, barContent);
@@ -956,7 +954,7 @@ class _FootBar extends StatelessWidget {
                 padding: EdgeInsets.symmetric(horizontal: Design.dz(26)),
                 alignment: Alignment.center,
                 decoration: deco,
-                child: Text(label,
+                child: Text(l10n(label),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -984,7 +982,7 @@ class _FootBar extends StatelessWidget {
                 child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: Design.dz(18)),
                     child: Center(
-                        child: Text(label,
+                        child: Text(l10n(label),
                             maxLines: 1,
                             style: TextStyle(
                                 fontSize: Design.dz(14.5),

@@ -18,6 +18,7 @@ import 'native_slice_builder.dart';
 import 'spatial_lyrics_view.dart';
 import 'uni_icon.dart';
 import 'wallpaper_library_sheet.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Wallpaper-first Negative-One screen (`logical page = -1`).
 ///
@@ -555,7 +556,7 @@ class _HeroLyrics extends StatelessWidget {
     return RepaintBoundary(
       child: SizedBox.expand(
         child: SpatialLyricsView(
-          key: ValueKey('minus1-hero-${lyricStyle.name}'),
+          key: ValueKey('minus1-hero-${l10n(lyricStyle.name)}'),
           media: media,
           style: lyricStyle,
           editing: editing,
@@ -703,8 +704,7 @@ class _HeroSongPill extends StatelessWidget {
           Icon(Icons.music_note_rounded, size: Design.px(16), color: s.accent),
           SizedBox(width: Design.px(8)),
           Flexible(
-            child: Text(
-              artist.isNotEmpty ? '$title · $artist' : title,
+            child: Text(l10n(artist.isNotEmpty ? '$title · $artist' : title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -793,13 +793,12 @@ class _CenterModeSwitcher extends StatelessWidget {
               borderRadius: BorderRadius.circular(innerRadius),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                key: ValueKey('minus1-mode-${value.name}'),
+                key: ValueKey('minus1-mode-${l10n(value.name)}'),
                 onTap: () => onSelect(value),
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                       horizontal: Design.px(20), vertical: Design.px(13)),
-                  child: Text(
-                    label,
+                  child: Text(l10n(label),
                     style: TextStyle(
                       fontSize: Design.px(18),
                       fontWeight:
@@ -849,13 +848,12 @@ class _LyricOptionsPill extends StatelessWidget {
                 borderRadius: BorderRadius.circular(innerRadius),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  key: ValueKey('minus1-lyric-style-${value.name}'),
+                  key: ValueKey('minus1-lyric-style-${l10n(value.name)}'),
                   onTap: () => onSelectStyle(value),
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                         horizontal: Design.px(18), vertical: Design.px(10)),
-                    child: Text(
-                      value.label,
+                    child: Text(l10n(value.label),
                       style: TextStyle(
                         fontSize: Design.px(16),
                         fontWeight:
@@ -1463,7 +1461,7 @@ class _FloatingCircleBadge extends StatelessWidget {
     final dim = Design.px(size);
     return Semantics(
       button: true,
-      label: label,
+      label: l10n(label),
       child: Material(
         color: color,
         shape: RoundedRectangleBorder(

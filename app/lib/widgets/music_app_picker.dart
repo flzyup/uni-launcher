@@ -8,6 +8,7 @@ import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
 import 'picker_row.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Only packages with an installed media capability or an active session.
 List<Map<String, dynamic>> musicAppOptions(Map<String, dynamic> state) {
@@ -34,7 +35,7 @@ Future<void> showMusicPicker(BuildContext context, LauncherController c,
   if (!quickSwitch && await c.presentGlobalPanel('music-picker')) return;
   if (!context.mounted) return;
   final selected = await showLauncherSheet<String>(context,
-      title: '选择音乐应用',
+      title: l10n('选择音乐应用'),
       // 与导航选择器同构，取稿子的 600（见 navigation_app_picker.dart 注释）。
       width: Design.px(720),
       compact: true,
@@ -95,9 +96,9 @@ class _MusicAppPickerState extends State<MusicAppPicker> {
                   key: const ValueKey('music-option-auto'),
                   leading: PickerIcon(
                       fallback: Icons.auto_awesome_outlined, brand: accent),
-                  name: '自动选择',
-                  detail: '按已安装的音乐应用自动切换',
-                  tag: selected == 'auto' ? '使用中' : null,
+                  name: l10n('自动选择'),
+                  detail: l10n('按已安装的音乐应用自动切换'),
+                  tag: selected == 'auto' ? l10n('使用中') : null,
                   selected: selected == 'auto',
                   onTap: () => Navigator.pop(context, 'auto')),
               for (final app in apps)
@@ -110,8 +111,8 @@ class _MusicAppPickerState extends State<MusicAppPicker> {
                         fallback: Icons.music_note_outlined,
                         brand: accent),
                     name: widget.controller.appName(app),
-                    detail: selected == app['package'] ? '当前播放源' : '已安装',
-                    tag: selected == app['package'] ? '使用中' : null,
+                    detail: selected == app['package'] ? l10n('当前播放源') : l10n('已安装'),
+                    tag: selected == app['package'] ? l10n('使用中') : null,
                     selected: selected == app['package'],
                     onTap: () =>
                         Navigator.pop(context, '${app['package']}')),
@@ -125,7 +126,7 @@ class _MusicAppPickerState extends State<MusicAppPicker> {
                         fallback: Icons.apps,
                         brand: accent),
                     name: widget.controller.appName(app),
-                    detail: '已安装',
+                    detail: l10n('已安装'),
                     selected: selected == app['package'],
                     onTap: () =>
                         Navigator.pop(context, '${app['package']}')),
@@ -143,12 +144,11 @@ class _MusicAppPickerState extends State<MusicAppPicker> {
                   if (!_showAll && rest.isNotEmpty)
                     PickerGoRow(
                         key: const ValueKey('music-show-all'),
-                        label: '其他已安装应用',
+                        label: l10n('其他已安装应用'),
                         onTap: () => setState(() => _showAll = true)),
                   if (apps.isEmpty && !_showAll)
-                    const PickerEmpty('未识别到音乐应用；可先打开播放器并授权媒体访问'),
-                  const PickerFoot('切换后音乐卡片及控制同步跟随；'
-                      '默认应用在「设置 · 应用设置」修改。')
+                    PickerEmpty(l10n('未识别到音乐应用；可先打开播放器并授权媒体访问')),
+                  PickerFoot((l10n('切换后音乐卡片及控制同步跟随；') + l10n('默认应用在「设置 · 应用设置」修改。')))
                 ]);
           });
 }

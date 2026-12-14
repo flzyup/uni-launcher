@@ -6,6 +6,7 @@ import '../model/vehicle_data.dart';
 import '../platform/uni_log.dart';
 import '../theme/design_tokens.dart';
 import 'tap_feedback.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Read-only vehicle data over the cabin image. The background moves less than
 /// the foreground so that the cabin remains recognizable while scrolling.
@@ -34,7 +35,7 @@ class _VehicleReadoutState extends State<VehicleReadout> {
         'width': size?.width.round(),
         'height': size?.height.round(),
       });
-      _logSnapshot('打开');
+      _logSnapshot(l10n('打开'));
     });
   }
 
@@ -45,7 +46,7 @@ class _VehicleReadoutState extends State<VehicleReadout> {
       'offset': _scroll.offset.round(),
       'maxOffset': _scroll.position.maxScrollExtent.round(),
     });
-    _logSnapshot('滚动');
+    _logSnapshot(l10n('滚动'));
   }
 
   void _logSnapshot(String stage) {
@@ -102,7 +103,7 @@ class _VehicleReadoutState extends State<VehicleReadout> {
 
   @override
   void dispose() {
-    _logSnapshot('关闭');
+    _logSnapshot(l10n('关闭'));
     UniLog.event(UniLogTags.vehicle, '车辆信息页关闭', fields: {
       'scrolled': _loggedScroll,
     });
@@ -194,7 +195,7 @@ class _VehicleReadoutState extends State<VehicleReadout> {
                             Expanded(
                                 flex: 6,
                                 child: _Section(
-                                    title: '车辆信息',
+                                    title: l10n('车辆信息'),
                                     child: Row(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -202,38 +203,38 @@ class _VehicleReadoutState extends State<VehicleReadout> {
                                         Expanded(
                                             child: Column(children: [
                                           _DataRow(
-                                              '左前胎压',
+                                              l10n('左前胎压'),
                                               reading('pressureFrontLeft',
                                                   decimals: 2, unit: 'bar')),
                                           _DataRow(
-                                              '左后胎压',
+                                              l10n('左后胎压'),
                                               reading('pressureRearLeft',
                                                   decimals: 2, unit: 'bar')),
-                                          _DataRow('最高胎压', extreme(true)),
+                                          _DataRow(l10n('最高胎压'), extreme(true)),
                                         ])),
                                         SizedBox(width: Design.dz(24)),
                                         Expanded(
                                             child: Column(children: [
                                           _DataRow(
-                                              '右前胎压',
+                                              l10n('右前胎压'),
                                               reading('pressureFrontRight',
                                                   decimals: 2, unit: 'bar')),
                                           _DataRow(
-                                              '右后胎压',
+                                              l10n('右后胎压'),
                                               reading('pressureRearRight',
                                                   decimals: 2, unit: 'bar')),
-                                          _DataRow('最低胎压', extreme(false)),
+                                          _DataRow(l10n('最低胎压'), extreme(false)),
                                         ])),
                                         SizedBox(width: Design.dz(24)),
                                         Expanded(
                                             child: Column(children: [
                                           if (powertrain != PowertrainType.ice)
                                             _DataRow(
-                                                '电量', sensor('batteryPercent')),
+                                                l10n('电量'), sensor('batteryPercent')),
                                           if (powertrain != PowertrainType.ev)
                                             _DataRow(
-                                                '油量', sensor('fuelPercent')),
-                                          _DataRow('剩余续航', sensor('range')),
+                                                l10n('油量'), sensor('fuelPercent')),
+                                          _DataRow(l10n('剩余续航'), sensor('range')),
                                         ])),
                                       ],
                                     ))),
@@ -241,19 +242,19 @@ class _VehicleReadoutState extends State<VehicleReadout> {
                             Expanded(
                                 flex: 4,
                                 child: _Section(
-                                    title: '行驶信息',
+                                    title: l10n('行驶信息'),
                                     child: Column(children: [
-                                      _DataRow('车速', sensor('speed')),
-                                      _DataRow('总里程', sensor('odometer')),
-                                      _DataRow('小计里程',
+                                      _DataRow(l10n('车速'), sensor('speed')),
+                                      _DataRow(l10n('总里程'), sensor('odometer')),
+                                      _DataRow(l10n('小计里程'),
                                           reading('tripDistance', decimals: 1)),
                                       _DataRow(
-                                          '平均能耗',
+                                          l10n('平均能耗'),
                                           reading('avgConsumption',
                                               decimals: 1)),
                                       _DataRow(
-                                          '驾驶模式',
-                                          const {'未连接', '待同步', '等待更新'}
+                                          l10n('驾驶模式'),
+                                          {l10n('未连接'), l10n('待同步'), l10n('等待更新')}
                                                   .contains(driveMode)
                                               ? '—'
                                               : driveMode),
@@ -268,19 +269,19 @@ class _VehicleReadoutState extends State<VehicleReadout> {
                     horizontal, Design.dz(76), horizontal, Design.dz(40)),
                 child: _GlassBand(
                     child: _Section(
-                        title: '座椅信息',
+                        title: l10n('座椅信息'),
                         child: Row(children: [
                           Expanded(
                               child: _DataRow(
-                                  '主驾通风强度', reading('driverVent', unit: '档'))),
+                                  l10n('主驾通风强度'), reading('driverVent', unit: l10n('档')))),
                           SizedBox(width: Design.dz(32)),
                           Expanded(
-                              child: _DataRow('副驾通风强度',
-                                  reading('passengerVent', unit: '档'))),
+                              child: _DataRow(l10n('副驾通风强度'),
+                                  reading('passengerVent', unit: l10n('档')))),
                           SizedBox(width: Design.dz(32)),
                           Expanded(
                               child: _DataRow(
-                                  '主驾加热强度', reading('driverHeat', unit: '档'))),
+                                  l10n('主驾加热强度'), reading('driverHeat', unit: l10n('档')))),
                         ]))),
               ),
               SizedBox(height: h * .30),
@@ -292,12 +293,12 @@ class _VehicleReadoutState extends State<VehicleReadout> {
             right: horizontal,
             child: Row(children: [
               const Spacer(),
-              Text(connected ? '同步中' : '未连接',
+              Text(connected ? l10n('同步中') : l10n('未连接'),
                   style: TextStyle(
                       color: Colors.white70, fontSize: Design.dz(13))),
               SizedBox(width: Design.dz(14)),
               Tooltip(
-                message: '关闭车辆信息',
+                message: l10n('关闭车辆信息'),
                 child: IconButton(
                   onPressed: () {
                     tapFeedback();
@@ -340,7 +341,7 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title,
+          Text(l10n(title),
               style: TextStyle(
                   color: Colors.white,
                   fontSize: Design.dz(18),
@@ -361,13 +362,13 @@ class _DataRow extends StatelessWidget {
         height: Design.dz(32),
         child: Row(children: [
           Expanded(
-              child: Text(label,
+              child: Text(l10n(label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       color: Colors.white70, fontSize: Design.dz(13)))),
           SizedBox(width: Design.dz(6)),
-          Text(value,
+          Text(l10n(value),
               key: ValueKey('vehicle-readout-$label'),
               style: TextStyle(
                   color: Colors.white,

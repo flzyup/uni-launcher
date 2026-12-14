@@ -4,6 +4,7 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 「收藏 / 播放模式」两个按钮（移植自 CarDesk 音乐卡的同名实现）。
 ///
@@ -99,7 +100,7 @@ class MusicActionButtons extends StatelessWidget {
     return IconAction(
         key: key,
         icon: icon,
-        label: label,
+        label: l10n(label),
         size: Design.px(38) * scale * sizeFactor,
         iconSize: Design.px(iconSize) * scale * sizeFactor,
         framed: false,
@@ -123,7 +124,7 @@ class MusicActionButtons extends StatelessWidget {
       widgets.add(_button(
           key: const ValueKey('music-favorite-button'),
           icon: filled ? Icons.favorite : Icons.favorite_border,
-          label: filled ? '取消收藏' : '收藏',
+          label: l10n(filled ? l10n('取消收藏') : l10n('收藏')),
           color: color,
           onTap: () => controller.command('favorite-toggle')));
     }
@@ -138,12 +139,12 @@ class MusicActionButtons extends StatelessWidget {
             // 不知道时点一下就是切到顺序播放（见原生侧的 nextPlayMode）。
             _ => Icons.repeat,
           },
-          label: switch (mode) {
-            'REPEAT_ONE' => '播放模式：单曲',
-            'SHUFFLE' => '播放模式：随机',
-            'REPEAT_ALL' => '播放模式：顺序',
-            _ => '播放模式：顺序',
-          },
+          label: l10n(switch (mode) {
+            'REPEAT_ONE' => l10n('播放模式：单曲'),
+            'SHUFFLE' => l10n('播放模式：随机'),
+            'REPEAT_ALL' => l10n('播放模式：顺序'),
+            _ => l10n('播放模式：顺序'),
+          }),
           // 模式未知时用更弱的色：此时显示的是「点完会切到的模式」，不是当前模式。
           color: mode == null ? s.disabled : s.muted,
           onTap: () => controller.command('play-mode-toggle')));

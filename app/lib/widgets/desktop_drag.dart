@@ -280,7 +280,7 @@ mixin _DesktopDrag on State<Desktop> {
                                               size: 42,
                                               color: s.accent),
                                           const SizedBox(height: 12),
-                                          Text(card?.title ?? '移动卡片',
+                                          Text(card?.title ?? l10n('移动卡片'),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis),
                                         ]))))))));

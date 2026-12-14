@@ -10,6 +10,7 @@ import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
+import '../l10n/uni_l10n.dart';
 
 class ShowroomVehicleInfo extends StatelessWidget {
   final LauncherController controller;
@@ -45,7 +46,7 @@ class ShowroomVehicleInfo extends StatelessWidget {
         return field.available ? field.value?.clamp(0, 100).toDouble() : null;
       }
       final driveMode = vehicleStatusLabel(live, 'driveMode');
-      final mode = const {'未连接', '待同步', '等待更新'}.contains(driveMode) ? '—' : driveMode;
+      final mode = {l10n('未连接'), l10n('待同步'), l10n('等待更新')}.contains(driveMode) ? '—' : driveMode;
       final rangeSplit = splitSensor('range');
       final odoSplit = splitSensor('odometer');
       final evRange = VehicleCardReading.fromNative(live, 'electricRange');
@@ -73,15 +74,15 @@ class ShowroomVehicleInfo extends StatelessWidget {
               opacity: showTires ? 1 : 0,
               duration: const Duration(milliseconds: 300),
               child: _TyreLabel(key: ValueKey('showroom-overview-tyre-$title'),
-                title: title, value: pressure.valid ? pressure.display(decimals: 2) : '—'),
+                title: l10n(title), value: pressure.valid ? pressure.display(decimals: 2) : '—'),
             ),
           );
         }
         return Stack(key: const ValueKey('showroom-vehicle-overview'), children: [
-          tyre('左前', 'pressureFrontLeft', .235, .18),
-          tyre('右前', 'pressureFrontRight', .50, .18),
-          tyre('左后', 'pressureRearLeft', .235, .72),
-          tyre('右后', 'pressureRearRight', .50, .72),
+          tyre(l10n('左前'), 'pressureFrontLeft', .235, .18),
+          tyre(l10n('右前'), 'pressureFrontRight', .50, .18),
+          tyre(l10n('左后'), 'pressureRearLeft', .235, .72),
+          tyre(l10n('右后'), 'pressureRearRight', .50, .72),
           Positioned(
             top: Design.px(24), right: Design.px(28), bottom: Design.px(24),
             width: bounds.maxWidth * .32,
@@ -102,7 +103,7 @@ class ShowroomVehicleInfo extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(children: [
-                          Text('车辆信息', style: TextStyle(
+                          Text(l10n('车辆信息'), style: TextStyle(
                             color: s.text, fontSize: Design.px(22), fontWeight: FontWeight.w600)),
                           SizedBox(width: Design.px(10)),
                           Container(
@@ -117,8 +118,7 @@ class ShowroomVehicleInfo extends StatelessWidget {
                                 color: s.accent.withValues(alpha: s.dark ? 0.36 : 0.30),
                               ),
                             ),
-                            child: Text(
-                              mode,
+                            child: Text(l10n(mode),
                               key: const ValueKey('showroom-overview-驾驶模式'),
                               style: TextStyle(
                                 color: s.tintedText,
@@ -129,14 +129,14 @@ class ShowroomVehicleInfo extends StatelessWidget {
                           ),
                           const Spacer(),
                           if (state['demo'] == true) ...[
-                            Text('演示数据', style: TextStyle(
+                            Text(l10n('演示数据'), style: TextStyle(
                               color: s.muted, fontSize: Design.px(13))),
                             SizedBox(width: Design.px(10)),
                           ],
                           IconAction(
                             key: const ValueKey('showroom-overview-close'),
                             icon: Icons.close,
-                            label: '关闭车辆信息',
+                            label: l10n('关闭车辆信息'),
                             soft: true,
                             size: Design.px(36),
                             iconSize: Design.px(19),
@@ -149,7 +149,7 @@ class ShowroomVehicleInfo extends StatelessWidget {
                           children: [
                             Expanded(
                               child: _PrimaryMetric(
-                                label: '综合续航',
+                                label: l10n('综合续航'),
                                 value: rangeSplit.value,
                                 unit: rangeSplit.unit,
                                 valueKey: const ValueKey('showroom-overview-剩余续航'),
@@ -158,7 +158,7 @@ class ShowroomVehicleInfo extends StatelessWidget {
                             SizedBox(width: Design.px(16)),
                             Expanded(
                               child: _PrimaryMetric(
-                                label: '总里程',
+                                label: l10n('总里程'),
                                 value: odoSplit.value,
                                 unit: odoSplit.unit,
                                 valueKey: const ValueKey('showroom-overview-总里程'),
@@ -171,7 +171,7 @@ class ShowroomVehicleInfo extends StatelessWidget {
                           if (powertrain != PowertrainType.ice)
                             Expanded(
                               child: _EnergyCapsule(
-                                label: evSub == null ? '纯电' : '纯电 · $evSub',
+                                label: l10n(evSub == null ? l10n('纯电') : l10n('纯电 · $evSub')),
                                 value: sensor('batteryPercent'),
                                 valueKey: const ValueKey('showroom-overview-电量'),
                                 percent: percentage('batteryPercent'),
@@ -183,7 +183,7 @@ class ShowroomVehicleInfo extends StatelessWidget {
                           if (powertrain != PowertrainType.ev)
                             Expanded(
                               child: _EnergyCapsule(
-                                label: fuelSub == null ? '燃油' : '燃油 · $fuelSub',
+                                label: l10n(fuelSub == null ? l10n('燃油') : l10n('燃油 · $fuelSub')),
                                 value: sensor('fuelPercent'),
                                 valueKey: const ValueKey('showroom-overview-油量'),
                                 percent: percentage('fuelPercent'),
@@ -193,19 +193,19 @@ class ShowroomVehicleInfo extends StatelessWidget {
                         ]),
                         SettingsDivider(margin: EdgeInsets.symmetric(vertical: Design.px(18))),
                         Row(children: [
-                          Expanded(child: _SpecCell('车速', sensor('speed'))),
+                          Expanded(child: _SpecCell(l10n('车速'), sensor('speed'))),
                           SizedBox(width: Design.px(10)),
-                          Expanded(child: _SpecCell('小计里程', reading('tripDistance', decimals: 1))),
+                          Expanded(child: _SpecCell(l10n('小计里程'), reading('tripDistance', decimals: 1))),
                           SizedBox(width: Design.px(10)),
-                          Expanded(child: _SpecCell('平均能耗', reading('avgConsumption', decimals: 1))),
+                          Expanded(child: _SpecCell(l10n('平均能耗'), reading('avgConsumption', decimals: 1))),
                         ]),
                         SettingsDivider(margin: EdgeInsets.symmetric(vertical: Design.px(18))),
                         Row(children: [
-                          Expanded(child: _SpecCell('主驾通风', reading('driverVent', unit: '档'))),
+                          Expanded(child: _SpecCell(l10n('主驾通风'), reading('driverVent', unit: l10n('档')))),
                           SizedBox(width: Design.px(10)),
-                          Expanded(child: _SpecCell('主驾加热', reading('driverHeat', unit: '档'))),
+                          Expanded(child: _SpecCell(l10n('主驾加热'), reading('driverHeat', unit: l10n('档')))),
                           SizedBox(width: Design.px(10)),
-                          Expanded(child: _SpecCell('副驾通风', reading('passengerVent', unit: '档'))),
+                          Expanded(child: _SpecCell(l10n('副驾通风'), reading('passengerVent', unit: l10n('档')))),
                         ]),
                       ],
                     ),
@@ -230,10 +230,10 @@ class _TyreLabel extends StatelessWidget {
       radius: s.controlRadius,
       padding: EdgeInsets.symmetric(horizontal: Design.px(10), vertical: Design.px(8)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: TextStyle(color: s.muted, fontSize: Design.px(16))),
+        Text(l10n(title), style: TextStyle(color: s.muted, fontSize: Design.px(16))),
         Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
           Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-            child: Text(value, style: TextStyle(
+            child: Text(l10n(value), style: TextStyle(
               color: s.text,
               fontSize: Design.px(36),
               fontWeight: FontWeight.w600,
@@ -264,7 +264,7 @@ class _PrimaryMetric extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, maxLines: 1, style: TextStyle(
+        Text(l10n(label), maxLines: 1, style: TextStyle(
           color: s.muted,
           fontSize: Design.px(14),
           fontWeight: FontWeight.w500,
@@ -277,8 +277,7 @@ class _PrimaryMetric extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(
-                displayText,
+              Text(l10n(displayText),
                 key: valueKey,
                 style: TextStyle(
                   color: s.text,
@@ -334,8 +333,7 @@ class _EnergyCapsule extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  label,
+                child: Text(l10n(label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -346,8 +344,7 @@ class _EnergyCapsule extends StatelessWidget {
                 ),
               ),
               SizedBox(width: Design.px(6)),
-              Text(
-                value,
+              Text(l10n(value),
                 key: valueKey,
                 style: TextStyle(
                   color: color,
@@ -385,8 +382,7 @@ class _SpecCell extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
+        Text(l10n(label),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -399,8 +395,7 @@ class _SpecCell extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text(
-            value,
+          child: Text(l10n(value),
             key: ValueKey('showroom-overview-$label'),
             style: TextStyle(
               color: isEmpty ? s.muted.withValues(alpha: 0.65) : s.text,

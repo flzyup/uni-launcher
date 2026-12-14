@@ -8,6 +8,7 @@ import '../theme/design_tokens.dart';
 import 'glass_surface.dart';
 import 'uni_icon.dart';
 import 'navigation_app_picker.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Desktop preview must never start a second map instance.
 class EmbeddedContentPolicy extends InheritedWidget {
@@ -205,7 +206,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
       }
     } catch (error) {
       if (mounted && epoch == generation) {
-        updateStatus({'phase': 'failed', 'ready': false, 'reason': '地图连接已断开'});
+        updateStatus({'phase': 'failed', 'ready': false, 'reason': l10n('地图连接已断开')});
       }
     } finally {
       syncing = false;
@@ -350,8 +351,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                                   size: Design.px(44),
                                   color: SurfaceStyle.of(context).accent),
                               SizedBox(height: Design.px(14)),
-                              Text(
-                                  status['reason']?.toString() ?? '正在载入实时地图',
+                              Text(l10n(status['reason']?.toString() ?? l10n('正在载入实时地图')),
                                   style: TextStyle(
                                       fontSize: Design.px(18),
                                       color: SurfaceStyle.of(context).muted)),
@@ -387,7 +387,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
       if (channel != null) _forgetNative();
     }
     final displayName = c.appName(
-        {'package': package, 'label': widget.navigation['label'] ?? '高德地图'});
+        {'package': package, 'label': widget.navigation['label'] ?? l10n('高德地图')});
     final allowed = EmbeddedContentPolicy.allowed(context);
     final canEmbed = widget.navigation['canEmbed'] == true &&
         allowed &&
@@ -417,7 +417,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                       onTap: () => c.command('launch-navigation'),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Flexible(
-                            child: Text(displayName,
+                            child: Text(l10n(displayName),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: Design.px(23)))),
@@ -425,12 +425,12 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
               IconAction(
                   key: const ValueKey('nav-app-picker'),
                   icon: Icons.swap_horiz,
-                  label: '选择导航应用',
+                  label: l10n('选择导航应用'),
                   size: Design.px(38),
                   onTap: () => showNavigationPicker(context, c)),
               IconAction(
                   icon: Icons.open_in_full,
-                  label: '全屏打开导航',
+                  label: l10n('全屏打开导航'),
                   size: Design.px(38),
                   onTap: () => c.command('launch-navigation')),
             ])),
@@ -444,14 +444,13 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         UniIcon('nav', size: Design.px(60), color: s.accent),
                         SizedBox(height: Design.px(20)),
-                        Text(
-                            !allowed
-                                ? '地图卡片预览'
+                        Text(l10n(!allowed
+                                ? l10n('地图卡片预览')
                                 : (!canEmbed
                                         ? widget.navigation['reason']
                                             ?.toString()
                                         : status['reason']?.toString()) ??
-                                    '等待导航应用',
+                                    l10n('等待导航应用')),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontSize: Design.px(23), color: s.muted)),
@@ -459,7 +458,7 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                         if (allowed)
                           FilledButton(
                               onPressed: () => c.command('launch-navigation'),
-                              child: const Text('全屏打开导航')),
+                              child: Text(l10n('全屏打开导航'))),
                         if (failed && allowed)
                           Wrap(
                               spacing: Design.px(12),
@@ -467,11 +466,11 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
                               children: [
                                 TextButton(
                                     onPressed: () => setState(releaseNative),
-                                    child: const Text('重新尝试嵌入')),
+                                    child: Text(l10n('重新尝试嵌入'))),
                                 TextButton(
                                     onPressed: () =>
                                         showNavigationPicker(context, c),
-                                    child: const Text('切换导航应用')),
+                                    child: Text(l10n('切换导航应用'))),
                               ]),
                       ]))))
     ]);

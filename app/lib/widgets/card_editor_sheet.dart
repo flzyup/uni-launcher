@@ -31,22 +31,22 @@ const _desktopTypes = {
 /// **不拆独立弹层**，仍作为这里的第一组下半段，所以列数统一 4 列。
 Future<void> showCardLibrary(BuildContext context, LauncherController c) =>
     showLauncherSheet<void>(context,
-        title: '添加卡片',
-        closeLabel: '关闭卡片库',
+        title: l10n('添加卡片'),
+        closeLabel: l10n('关闭卡片库'),
         width: Design.dz(1120),
         height: Design.dz(694),
         glowType: 'shortcuts',
         builder: (context) {
       final groups = [
-        ('原车卡片', false, '来自原车服务 · 共 ${_libraryCount(false)} 张'),
-        ('桌面扩展', true, '系统级卡片 · 共 ${_libraryCount(true)} 张'),
+        (l10n('原车卡片'), false, l10n('来自原车服务 · 共 ${_libraryCount(false)} 张')),
+        (l10n('桌面扩展'), true, l10n('系统级卡片 · 共 ${_libraryCount(true)} 张')),
       ];
       return SingleChildScrollView(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (var i = 0; i < groups.length; i++) ...[
           if (i > 0) SizedBox(height: Design.dz(26)),
           _LibraryGroupHeader(
-              label: groups[i].$1, note: groups[i].$3),
+              label: l10n(groups[i].$1), note: l10n(groups[i].$3)),
           SizedBox(height: Design.dz(14)),
           GridView.count(
               crossAxisCount: 4,
@@ -67,7 +67,7 @@ Future<void> showCardLibrary(BuildContext context, LauncherController c) =>
                         if (c.add(spec.type)) {
                           Navigator.pop(context);
                         } else {
-                          showLauncherToast(context, '桌面页已满，请先移除一张卡片');
+                          showLauncherToast(context, l10n('桌面页已满，请先移除一张卡片'));
                         }
                       }),
               ]),
@@ -86,7 +86,7 @@ class _LibraryGroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     return Row(children: [
-      Text(label,
+      Text(l10n(label),
           style: TextStyle(
               fontSize: Design.dz(13),
               letterSpacing: Design.dz(1.6),
@@ -101,7 +101,7 @@ class _LibraryGroupHeader extends StatelessWidget {
                 s.text.withValues(alpha: 0)
               ])))),
       SizedBox(width: Design.dz(12)),
-      Text(note,
+      Text(l10n(note),
           style: TextStyle(fontSize: Design.dz(12), color: s.muted)),
     ]);
   }
@@ -191,8 +191,7 @@ class _LibraryTile extends StatelessWidget {
                         Expanded(
                             child: Row(children: [
                           Flexible(
-                              child: Text(
-                                  spec.type == 'member' ? '账号' : spec.label,
+                              child: Text(l10n(spec.type == 'member' ? l10n('账号') : spec.label),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -200,7 +199,7 @@ class _LibraryTile extends StatelessWidget {
                                       color: s.text.withValues(alpha: .86)))),
                           if (spec.type == 'air') ...[
                             SizedBox(width: Design.dz(8)),
-                            Text('按车型',
+                            Text(l10n('按车型'),
                                 style: TextStyle(
                                     fontSize: Design.dz(11), color: s.muted)),
                           ],
@@ -210,7 +209,7 @@ class _LibraryTile extends StatelessWidget {
                             color: s.accent),
                       ]),
                       SizedBox(height: Design.dz(4)),
-                      Text(_libraryDescriptions[spec.type] ?? spec.source,
+                      Text(l10n(_libraryDescriptions[spec.type] ?? spec.source),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -226,8 +225,8 @@ class _LibraryTile extends StatelessWidget {
 Future<void> editCard(
         BuildContext context, LauncherController c, LauncherCard card) =>
     showLauncherSheet<void>(context,
-        title: '编辑${specFor(card.type).label}卡片',
-        closeLabel: '关闭卡片设置',
+        title: l10n('编辑${specFor(card.type).label}卡片'),
+        closeLabel: l10n('关闭卡片设置'),
         width: Design.px(780),
         glowType: card.type,
         builder: (context) => _CardEditor(controller: c, card: card));
@@ -251,7 +250,7 @@ class _CardEditorState extends State<_CardEditor> {
     final previewCity = draft.type == 'weather' &&
         widget.controller.native.value['demo'] == true;
     input = TextEditingController(
-        text: previewCity && draft.title == '天气' ? '杭州' : draft.title);
+        text: previewCity && draft.title == '天气' ? l10n('杭州') : draft.title);
   }
 
   @override
@@ -306,7 +305,7 @@ class _CardEditorState extends State<_CardEditor> {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(height: Design.px(10)),
-      Text(previewCity ? '预览城市（示例）' : '卡片名称',
+      Text(previewCity ? l10n('预览城市（示例）') : l10n('卡片名称'),
           style: TextStyle(fontSize: Design.px(22), color: s.muted)),
       SizedBox(height: Design.px(14)),
       TextField(
@@ -320,7 +319,7 @@ class _CardEditorState extends State<_CardEditor> {
                   horizontal: Design.px(20), vertical: Design.px(16)))),
       if (draft.type == 'clockWeather') ...[
         SizedBox(height: Design.px(30)),
-        Text('卡片布局', style: TextStyle(fontSize: Design.px(22), color: s.muted)),
+        Text(l10n('卡片布局'), style: TextStyle(fontSize: Design.px(22), color: s.muted)),
         SizedBox(height: Design.px(18)),
         Wrap(spacing: Design.px(14), runSpacing: Design.px(14), children: [
           for (final option in clockWeatherLayouts)
@@ -338,12 +337,12 @@ class _CardEditorState extends State<_CardEditor> {
                         clockWeatherLayoutId(draft.layout) == option.id,
                     onPressed: () => setState(
                         () => draft = draft.copyWith(layout: option.id)),
-                    child: Text(option.label,
+                    child: Text(l10n(option.label),
                         style: TextStyle(fontSize: Design.px(19)))))
         ]),
       ],
       SizedBox(height: Design.px(30)),
-      Text('卡片尺寸', style: TextStyle(fontSize: Design.px(22), color: s.muted)),
+      Text(l10n('卡片尺寸'), style: TextStyle(fontSize: Design.px(22), color: s.muted)),
       SizedBox(height: Design.px(18)),
       Row(children: [
         for (int i = 0; i < sizes.length; i++) ...[
@@ -356,7 +355,7 @@ class _CardEditorState extends State<_CardEditor> {
                         final next = place(
                             draft.copyWith(w: sizes[i].$1, h: sizes[i].$2));
                         if (next == null) {
-                          error = '此页空间不足，请先缩小或移动其他卡片';
+                          error = l10n('此页空间不足，请先缩小或移动其他卡片');
                         } else {
                           draft = next;
                           error = null;
@@ -366,36 +365,36 @@ class _CardEditorState extends State<_CardEditor> {
       ]),
       SizedBox(height: Design.px(30)),
       Row(children: [
-        Text('信息来源', style: TextStyle(fontSize: Design.px(22), color: s.muted)),
+        Text(l10n('信息来源'), style: TextStyle(fontSize: Design.px(22), color: s.muted)),
         const Spacer(),
         Flexible(
-            child: Text(spec.source,
+            child: Text(l10n(spec.source),
                 style: TextStyle(fontSize: Design.px(22)),
                 textAlign: TextAlign.end))
       ]),
       if (error != null) ...[
         SizedBox(height: Design.px(18)),
-        Text(error!,
+        Text(l10n(error!),
             style: TextStyle(fontSize: Design.px(18), color: s.accent)),
       ],
       SizedBox(height: Design.px(36)),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
         TextButton(
-            onPressed: () => Navigator.pop(context), child: const Text('取消')),
+            onPressed: () => Navigator.pop(context), child: Text(l10n('取消'))),
         SizedBox(width: Design.px(20)),
         FilledButton(
             onPressed: () {
               final next = place(draft.copyWith(
-                  title: input.text.trim().isEmpty
+                  title: l10n(input.text.trim().isEmpty
                       ? spec.label
-                      : input.text.trim()));
+                      : input.text.trim())));
               if (next != null && widget.controller.transform(next)) {
                 Navigator.pop(context);
               } else {
-                setState(() => error = '此页空间不足，请先缩小或移动其他卡片');
+                setState(() => error = l10n('此页空间不足，请先缩小或移动其他卡片'));
               }
             },
-            child: const Text('保存卡片')),
+            child: Text(l10n('保存卡片'))),
       ]),
     ]));
   }
@@ -411,7 +410,7 @@ class _SizeOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final label = '${size.$1}×${size.$2}${selected ? ' · 当前' : ''}';
+    final label = l10n('${size.$1}×${size.$2}${selected ? l10n(' · 当前') : ''}');
     return Semantics(
         selected: selected,
         label: '${size.$1} × ${size.$2}',
@@ -426,7 +425,7 @@ class _SizeOption extends StatelessWidget {
             selectedBorder: s.accent.withValues(alpha: .5),
             border: s.text.withValues(alpha: .1),
             onPressed: onTap,
-            child: Text(label,
+            child: Text(l10n(label),
                 style: TextStyle(
                     fontSize: Design.dz(13),
                     color: selected

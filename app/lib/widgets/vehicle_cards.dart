@@ -7,6 +7,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'vehicle_visuals.dart';
 import 'card_glyph.dart' show CardTint;
+import '../l10n/uni_l10n.dart';
 
 typedef VehicleCardClock = int Function();
 
@@ -16,13 +17,13 @@ class BatteryCard extends StatelessWidget {
   final Map<String, dynamic> native;
   final String title;
   final VehicleCardClock? nowMs;
-  const BatteryCard(
+  BatteryCard(
       {super.key, required this.native, this.title = '动力电池', this.nowMs});
   @override
   Widget build(BuildContext context) {
     // 纯燃油车没有电池，走燃油版（这一条原来在 BatteryCard 里，重写时漏了）。
     if (detectPowertrain(native, nowMs: nowMs?.call()) == PowertrainType.ice) {
-      return FuelCard(native: native, title: title, nowMs: nowMs);
+      return FuelCard(native: native, title: l10n(title), nowMs: nowMs);
     }
     return _VehicleFrame(
         native: native,
@@ -88,7 +89,7 @@ class BatteryCard extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text('综合续航',
+                                Text(l10n('综合续航'),
                                     style: TextStyle(
                                         fontSize: Design.px(13.8),
                                         letterSpacing: Design.px(1.9),
@@ -106,11 +107,11 @@ class BatteryCard extends StatelessWidget {
                                     height: 1,
                                     color: s.accent.withValues(alpha: .18)),
                                 SizedBox(height: Design.px(12)),
-                                if (!compact) EnergyFlowStrip(label: energy),
+                                if (!compact) EnergyFlowStrip(label: l10n(energy)),
                                 if (!compact) SizedBox(height: Design.px(12)),
-                                if (!compact) _CardRow('驾驶模式', mode),
+                                if (!compact) _CardRow(l10n('驾驶模式'), mode),
                                 _CardRow(
-                                    '总里程',
+                                    l10n('总里程'),
                                     odo.value == null
                                         ? '—'
                                         : '${odo.display} km'),
@@ -129,7 +130,7 @@ class FuelCard extends StatelessWidget {
   final Map<String, dynamic> native;
   final String title;
   final VehicleCardClock? nowMs;
-  const FuelCard(
+  FuelCard(
       {super.key, required this.native, this.title = '剩余油量', this.nowMs});
   @override
   Widget build(BuildContext context) => _VehicleFrame(
@@ -147,7 +148,7 @@ class FuelCard extends StatelessWidget {
         final capacity = vehicle['fuelCapacity'];
         final capacityText = capacity is num && capacity > 0
             ? '${capacity.toStringAsFixed(0)} L'
-            : '待同步';
+            : l10n('待同步');
         final percentValue = percent.value;
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -176,7 +177,7 @@ class FuelCard extends StatelessWidget {
                             valueKey:
                                 const ValueKey('vehicle-value-fuelPercent')),
                         SizedBox(height: Design.px(6)),
-                        Text('油量',
+                        Text(l10n('油量'),
                             style: TextStyle(
                                 fontSize: Design.px(15), color: s.muted)),
                       ])),
@@ -191,7 +192,7 @@ class FuelCard extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('燃油续航',
+                              Text(l10n('燃油续航'),
                                   style: TextStyle(
                                       fontSize: Design.px(13.8),
                                       letterSpacing: Design.px(1.9),
@@ -209,17 +210,17 @@ class FuelCard extends StatelessWidget {
                               SizedBox(height: Design.px(8)),
                               // 剩余油量是这张卡的第二主信息，紧凑档也留着
                               _CardRow(
-                                  '剩余油量',
+                                  l10n('剩余油量'),
                                   liters.value == null
-                                      ? '待同步'
+                                      ? l10n('待同步')
                                       : liters.display,
                                   unit: 'L'),
-                              if (!compact) _CardRow('油箱容积', capacityText),
+                              if (!compact) _CardRow(l10n('油箱容积'), capacityText),
                               if (!compact)
                                 _CardRow(
-                                    '总里程',
+                                    l10n('总里程'),
                                     odo.value == null
-                                        ? '待同步'
+                                        ? l10n('待同步')
                                         : '${odo.display} km'),
                             ]),
                       ),
@@ -235,7 +236,7 @@ class AirQualityCard extends StatelessWidget {
   final Map<String, dynamic> native;
   final String title;
   final VehicleCardClock? nowMs;
-  const AirQualityCard(
+  AirQualityCard(
       {super.key, required this.native, this.title = '车内空气', this.nowMs});
   @override
   Widget build(BuildContext context) => _VehicleFrame(
@@ -265,7 +266,7 @@ class AirQualityCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (!compact) ...[
-                _VehicleHeading(title, badge: level.isEmpty ? null : level),
+                _VehicleHeading(title, badge: level.isEmpty ? null : l10n(level)),
                 SizedBox(height: Design.px(8)),
               ],
               Expanded(child: LayoutBuilder(builder: (context, box) {
@@ -307,11 +308,11 @@ class AirQualityCard extends StatelessWidget {
                                 valueKey:
                                     const ValueKey('vehicle-value-pm25')),
                             if (!compact)
-                              _CardRow('温度', temp.valid ? temp.display() : '—',
+                              _CardRow(l10n('温度'), temp.valid ? temp.display() : '—',
                                   unit: temp.valid ? '°C' : '',
                                   valueKey: const ValueKey(
                                       'vehicle-value-cabin-temp')),
-                            _CardRow('净化', isPurifying ? '已开启' : '未开启',
+                            _CardRow(l10n('净化'), isPurifying ? l10n('已开启') : l10n('未开启'),
                                 valueKey:
                                     const ValueKey('vehicle-value-air-purifier')),
                           ],
@@ -329,7 +330,7 @@ class DrivingInfoCard extends StatelessWidget {
   final Map<String, dynamic> native;
   final String title;
   final VehicleCardClock? nowMs;
-  const DrivingInfoCard(
+  DrivingInfoCard(
       {super.key, required this.native, this.title = '行车信息', this.nowMs});
   @override
   Widget build(BuildContext context) => _VehicleFrame(
@@ -357,16 +358,16 @@ class DrivingInfoCard extends StatelessWidget {
                               unitSize: compact ? 18 : 28)))),
               if (compact)
                 _CardRow(
-                    '续航', range.value == null ? '待同步' : '${range.display} km')
+                    l10n('续航'), range.value == null ? l10n('待同步') : '${range.display} km')
               else ...[
                 _CardRow(
-                    '总里程', odo.value == null ? '待同步' : '${odo.display} km'),
+                    l10n('总里程'), odo.value == null ? l10n('待同步') : '${odo.display} km'),
                 _CardRow(
-                    '续航', range.value == null ? '待同步' : '${range.display} km'),
+                    l10n('续航'), range.value == null ? l10n('待同步') : '${range.display} km'),
                 _CardRow(
-                    '距保养',
+                    l10n('距保养'),
                     maintenance.value == null
-                        ? '待同步'
+                        ? l10n('待同步')
                         : '${maintenance.display} km'),
               ],
             ]);
@@ -394,7 +395,7 @@ class _BigNumber extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(text,
+              Text(l10n(text),
                   key: valueKey,
                   style: TextStyle(
                       // 设计稿 px 值 × 1.2 再交 Design.px 才是 1:1（与 `.k-num`
@@ -406,7 +407,7 @@ class _BigNumber extends StatelessWidget {
                       color: s.text.withValues(alpha: .95))),
               if (unit.isNotEmpty) ...[
                 SizedBox(width: Design.px(6)),
-                Text(unit,
+                Text(l10n(unit),
                     style: TextStyle(
                         fontSize: Design.px(unitSize * 1.2),
                         height: 1,
@@ -443,7 +444,7 @@ class EnergyFlowStrip extends StatelessWidget {
                   height: Design.px(28.8),
                   child: CustomPaint(painter: _EnergyFlowStripPainter(tint))))),
       SizedBox(width: Design.px(14.4)),
-      Text(label,
+      Text(l10n(label),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -529,11 +530,11 @@ class _CardRow extends StatelessWidget {
         height: Design.px(45.6),
         child: Row(children: [
           Expanded(
-              child: Text(label,
+              child: Text(l10n(label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.px(16.2), color: s.muted))),
-          Text(value,
+          Text(l10n(value),
               key: valueKey,
               maxLines: 1,
               style: TextStyle(
@@ -542,7 +543,7 @@ class _CardRow extends StatelessWidget {
                   fontFeatures: const [FontFeature.tabularFigures()])),
           if (unit.isNotEmpty) ...[
             SizedBox(width: Design.px(4)),
-            Text(unit,
+            Text(l10n(unit),
                 style: TextStyle(fontSize: Design.px(13.8), color: s.muted)),
           ],
         ]));
@@ -551,11 +552,11 @@ class _CardRow extends StatelessWidget {
 
 /// AQI 等级字（稿子「优 · 可深呼吸」里的前半句）。国内口径：50/100/150/200 分档。
 String _aqiLevel(double value) {
-  if (value <= 50) return '优';
-  if (value <= 100) return '良';
-  if (value <= 150) return '轻度污染';
-  if (value <= 200) return '中度污染';
-  return '重度污染';
+  if (value <= 50) return l10n('优');
+  if (value <= 100) return l10n('良');
+  if (value <= 150) return l10n('轻度污染');
+  if (value <= 200) return l10n('中度污染');
+  return l10n('重度污染');
 }
 
 /// Minimal single-line metric card heading: drops the bulky 48px circular glyph
@@ -570,7 +571,7 @@ class _VehicleHeading extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     return Row(children: [
       Expanded(
-          child: Text(title,
+          child: Text(l10n(title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -588,7 +589,7 @@ class _VehicleHeading extends StatelessWidget {
                 color: s.accent.withValues(alpha: .14),
                 borderRadius: BorderRadius.circular(Design.px(999)),
                 border: Border.all(color: s.accent.withValues(alpha: .32))),
-            child: Text(badge!,
+            child: Text(l10n(badge!),
                 style: TextStyle(
                     fontSize: Design.px(12.5),
                     height: 1.15,

@@ -4,6 +4,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
 import 'spectrum_painter.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 设置页里「可视图卡」的公共骨架：sim `.fxcard` / `.spcard`。
 ///
@@ -56,7 +57,7 @@ class SettingsChoiceCard extends StatelessWidget {
                 if (title != null)
                   Padding(
                       padding: EdgeInsets.only(right: Design.dz(22)),
-                      child: Text(title!,
+                      child: Text(l10n(title!),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -67,7 +68,7 @@ class SettingsChoiceCard extends StatelessWidget {
                                       .withValues(alpha: compact ? .7 : .82)))),
                 if (detail != null) ...[
                   SizedBox(height: Design.dz(3)),
-                  Text(detail!,
+                  Text(l10n(detail!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style:
@@ -212,7 +213,7 @@ class SpectrumChoiceCard extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     return SettingsChoiceCard(
         key: ValueKey('spectrum-style-$style'),
-        title: label,
+        title: l10n(label),
         selected: selected,
         onTap: onTap,
         compact: true,

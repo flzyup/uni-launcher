@@ -12,6 +12,7 @@ import 'lyric_karaoke.dart';
 import 'lyric_tuning_panel.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 词级歌词 · 时间轴（eclipse 设计稿 f40）。
 ///
@@ -25,8 +26,8 @@ Future<void> showWordLyricSheet(
         BuildContext context, LauncherController controller) =>
     showLauncherSheet<void>(
       context,
-      title: '词级歌词 · 时间轴',
-      closeLabel: '关闭词级歌词',
+      title: l10n('词级歌词 · 时间轴'),
+      closeLabel: l10n('关闭词级歌词'),
       width: Design.px(1440),
       glowType: 'music',
       builder: (context) => _WordLyricBody(controller: controller),
@@ -116,13 +117,14 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                   Expanded(flex: 9, child: _rules(s, line, progress)),
                 ]),
                 SizedBox(height: Design.px(10)),
-                Text(
-                    timeline.isEmpty
-                        ? '当前没有歌词时间轴：media.lyricTimeline 为空，底栏与音乐卡会退回纯文本歌词。'
-                        : '共 ${timeline.lineCount} 行'
-                            '${timeline.hasWordTiming ? ' · 含逐字时间戳' : ' · 无逐字时间戳'}'
-                            '${timeline.hasTranslation ? ' · 含翻译行' : ''}'
-                            ' · 播放位置 ${_mmss(now)} / ${_mmss(clock.durationMs)}',
+                Text(timeline.isEmpty
+                        ? l10n('当前没有歌词时间轴：media.lyricTimeline 为空，底栏与音乐卡会退回纯文本歌词。')
+                        : l10n('共 ${timeline.lineCount} 行') +
+                            (timeline.hasWordTiming
+                                ? l10n(' · 含逐字时间戳')
+                                : l10n(' · 无逐字时间戳')) +
+                            (timeline.hasTranslation ? l10n(' · 含翻译行') : '') +
+                            l10n(' · 播放位置 ${_mmss(now)} / ${_mmss(clock.durationMs)}'),
                     style: TextStyle(fontSize: Design.px(16), color: s.muted)),
                 SizedBox(height: Design.px(18)),
                 // 偏移校准原本挂在导航与媒体页右栏；design 版式里那一页没有位置，
@@ -134,7 +136,7 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
 
   Widget _preview(SurfaceStyle s, Map<String, dynamic> media, LyricLine? line,
       LyricLine? next, double progress, int now, MediaTimeline clock) {
-    final title = '${media['title'] ?? '暂无播放'}';
+    final title = l10n('${media['title'] ?? l10n('暂无播放')}');
     final current = line == null ? '—' : line.text;
     final upcoming = next?.text ?? '';
     final fill = line?.wordFillAt(now) ?? LyricWordFill.empty;
@@ -149,10 +151,10 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Text('底栏歌词位 · 1.9× 特写',
+            Text(l10n('底栏歌词位 · 1.9× 特写'),
                 style: TextStyle(fontSize: Design.px(15), color: s.muted)),
             const Spacer(),
-            Text(title,
+            Text(l10n(title),
                 style: TextStyle(fontSize: Design.px(15), color: s.muted)),
           ]),
           SizedBox(height: Design.px(18)),
@@ -169,12 +171,12 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
               softEdgePx: 14.0,
             )
           else
-            Text(current,
+            Text(l10n(current),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: previewStyle.copyWith(color: s.muted)),
           SizedBox(height: Design.px(12)),
-          Text(upcoming,
+          Text(l10n(upcoming),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -183,7 +185,7 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                   color: s.text.withValues(alpha: .2))),
           SizedBox(height: Design.px(22)),
           Row(children: [
-            Text(_mmss(now),
+            Text(l10n(_mmss(now)),
                 style: TextStyle(fontSize: Design.px(15), color: s.muted)),
             SizedBox(width: Design.px(14)),
             Expanded(
@@ -198,11 +200,11 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                         backgroundColor: s.soft,
                         valueColor: AlwaysStoppedAnimation(s.accent)))),
             SizedBox(width: Design.px(14)),
-            Text(_mmss(clock.durationMs),
+            Text(l10n(_mmss(clock.durationMs)),
                 style: TextStyle(fontSize: Design.px(15), color: s.muted)),
           ]),
           SizedBox(height: Design.px(8)),
-          Text('当前句填充 ${(progress * 100).round()}%',
+          Text(l10n('当前句填充 ${(progress * 100).round()}%'),
               style: TextStyle(fontSize: Design.px(14), color: s.muted)),
         ]));
   }
@@ -210,7 +212,7 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
   Widget _wordTable(SurfaceStyle s, LyricLine? line) {
     Widget cell(String text, {bool head = false, Color? color}) => Padding(
         padding: EdgeInsets.symmetric(vertical: Design.px(7)),
-        child: Text(text,
+        child: Text(l10n(text),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -226,27 +228,27 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Text('当前句时间轴',
+            Text(l10n('当前句时间轴'),
                 style: TextStyle(
                     fontSize: Design.px(20),
                     fontWeight: FontWeight.w500,
                     color: s.text)),
             const Spacer(),
-            Text(words.isEmpty ? '无逐字数据' : '${words.length} 词',
+            Text(l10n(words.isEmpty ? l10n('无逐字数据') : l10n('${words.length} 词')),
                 style: TextStyle(fontSize: Design.px(15), color: s.muted)),
           ]),
           SizedBox(height: Design.px(8)),
           Row(children: [
-            SizedBox(width: Design.px(64), child: cell('词', head: true)),
-            Expanded(child: cell('起', head: true)),
-            Expanded(child: cell('止', head: true)),
-            SizedBox(width: Design.px(78), child: cell('时长', head: true)),
+            SizedBox(width: Design.px(64), child: cell(l10n('词'), head: true)),
+            Expanded(child: cell(l10n('起'), head: true)),
+            Expanded(child: cell(l10n('止'), head: true)),
+            SizedBox(width: Design.px(78), child: cell(l10n('时长'), head: true)),
           ]),
           const Divider(height: 1),
           if (words.isEmpty)
             Padding(
                 padding: EdgeInsets.symmetric(vertical: Design.px(18)),
-                child: Text('这一行没有逐字时间戳：整句淡入，不假装对齐（estimated 路径）。',
+                child: Text(l10n('这一行没有逐字时间戳：整句淡入，不假装对齐（estimated 路径）。'),
                     style: TextStyle(
                         fontSize: Design.px(16), color: s.muted, height: 1.6)))
           else
@@ -267,10 +269,10 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
               width: Design.px(110),
-              child: Text(mono,
+              child: Text(l10n(mono),
                   style: TextStyle(fontSize: Design.px(14), color: s.accent))),
           Expanded(
-              child: Text(text,
+              child: Text(l10n(text),
                   style: TextStyle(
                       fontSize: Design.px(16), color: s.muted, height: 1.6))),
         ]));
@@ -282,16 +284,16 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
             borderRadius: BorderRadius.circular(s.controlRadius * .7)),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('填充规则',
+          Text(l10n('填充规则'),
               style: TextStyle(
                   fontSize: Design.px(20),
                   fontWeight: FontWeight.w500,
                   color: s.text)),
           SizedBox(height: Design.px(12)),
-          rule('sungPrefix', '整句已有前缀时长，句首直接铺满'),
-          rule('wordTiming', '逐词时间戳优先；缺词按字数均分句长'),
-          rule('estimated', '无逐字数据时退回整句淡入，不假装对齐'),
-          rule('en / ja', '按空格与音节切，长词内部不再细分'),
+          rule('sungPrefix', l10n('整句已有前缀时长，句首直接铺满')),
+          rule('wordTiming', l10n('逐词时间戳优先；缺词按字数均分句长')),
+          rule('estimated', l10n('无逐字数据时退回整句淡入，不假装对齐')),
+          rule('en / ja', l10n('按空格与音节切，长词内部不再细分')),
           SizedBox(height: Design.px(8)),
           ClipRRect(
               borderRadius: BorderRadius.circular(Design.px(3)),
@@ -301,14 +303,13 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                   backgroundColor: s.strong,
                   valueColor: AlwaysStoppedAnimation(s.accent))),
           SizedBox(height: Design.px(8)),
-          Text(
-              line == null
-                  ? '当前没有活跃的行'
-                  : '当前句 ${line.words.length} 词 · 填充 ${(progress * 100).round()}%',
+          Text(l10n(line == null
+                  ? l10n('当前没有活跃的行')
+                  : l10n('当前句 ${line.words.length} 词 · 填充 ${(progress * 100).round()}%')),
               style: TextStyle(fontSize: Design.px(14), color: s.muted)),
           SizedBox(height: Design.px(12)),
           Wrap(spacing: Design.px(8), runSpacing: Design.px(8), children: [
-            for (final tag in ['纯音乐行', '未对齐行', '翻译行'])
+            for (final tag in [l10n('纯音乐行'), l10n('未对齐行'), l10n('翻译行')])
               Container(
                   padding: EdgeInsets.symmetric(
                       horizontal: Design.px(12), vertical: Design.px(7)),
@@ -316,7 +317,7 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                       color: s.strong,
                       borderRadius: BorderRadius.circular(s.controlRadius * .5),
                       border: Border.all(color: s.edge)),
-                  child: Text(tag,
+                  child: Text(l10n(tag),
                       style:
                           TextStyle(fontSize: Design.px(14), color: s.text))),
           ]),

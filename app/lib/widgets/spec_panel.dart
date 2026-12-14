@@ -5,6 +5,7 @@ import '../theme/design_tokens.dart';
 import 'liquid_press.dart';
 import 'liquid_material.dart';
 import 'tap_feedback.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 设计稿里 `.vh-g` / 温度卡 / 座椅卡共用的「平面描边块」：
 /// 3.5% 墨色底 + 7% 描边 + 16 圆角，不带玻璃高光、不带投影。
@@ -69,7 +70,7 @@ class SpecStepButton extends StatelessWidget {
     final button = Semantics(
         button: true,
         enabled: enabled,
-        label: label,
+        label: l10n(label),
         child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onTap == null

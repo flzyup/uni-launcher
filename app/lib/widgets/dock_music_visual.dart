@@ -5,6 +5,7 @@ import '../model/lyrics.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'audio_spectrum.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Live audio spectrum block placed at the right end of the dock music bar.
 /// Only mounted when the user enables "底栏频谱" in settings (default OFF).
@@ -25,7 +26,7 @@ class DockMusicVisual extends StatelessWidget {
     return RepaintBoundary(
       key: const ValueKey('dock-music-spectrum'),
       child: Semantics(
-        label: '底栏音频频谱',
+        label: l10n('底栏音频频谱'),
         child: SizedBox(
           width: double.infinity,
           height: Design.px(height),
@@ -262,8 +263,7 @@ class _DockInlineLyricState extends State<DockInlineLyric>
           key: ValueKey('dock-lyric-line-$text'),
           alignment: Alignment.centerLeft,
           heightFactor: 1,
-          child: Text(
-            text,
+          child: Text(l10n(text),
             softWrap: true,
             overflow: TextOverflow.clip,
             textAlign: TextAlign.left,

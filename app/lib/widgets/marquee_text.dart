@@ -5,6 +5,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'border_beam.dart';
 import 'page_transition.dart';
+import '../l10n/uni_l10n.dart';
 
 /// A one-line text that scrolls only when it does not fit its parent.
 ///
@@ -146,7 +147,7 @@ class _MarqueeTextState extends State<MarqueeText> {
           _offset.value = 0;
           _syncClock();
         }
-        return Text(widget.data,
+        return Text(l10n(widget.data),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: widget.style,
@@ -161,7 +162,7 @@ class _MarqueeTextState extends State<MarqueeText> {
           _offset.value = 0;
           _syncClock();
         }
-        return Text(widget.data,
+        return Text(l10n(widget.data),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: widget.style,

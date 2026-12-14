@@ -10,6 +10,7 @@ import 'liquid_press.dart';
 import 'liquid_material.dart';
 import 'uni_icon.dart';
 import 'border_beam.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 把浮层面板的底色抬到至少 98% 不透明。
 ///
@@ -682,13 +683,13 @@ class IconAction extends StatelessWidget {
           child: ink);
     }
     return Tooltip(
-        message: label,
+        message: l10n(label),
         child: LiquidPress(
             enabled: enabled,
             borderRadius: radius,
             child: Semantics(
                 button: true,
-                label: label,
+                label: l10n(label),
                 enabled: enabled,
                 child: SizedBox(width: size, height: size, child: body))));
   }
@@ -705,13 +706,13 @@ class CardHeading extends StatelessWidget {
       DesignIcon(icon, size: Design.px(27), color: s.accent),
       SizedBox(width: Design.px(12)),
       Expanded(
-          child: Text(title,
+          child: Text(l10n(title),
               style: TextStyle(fontSize: Design.px(25)),
               maxLines: 1,
               overflow: TextOverflow.ellipsis)),
       SizedBox(width: Design.px(14)),
       Flexible(
-          child: Text(source,
+          child: Text(l10n(source),
               style: TextStyle(fontSize: Design.px(16), color: s.muted),
               maxLines: 1,
               overflow: TextOverflow.ellipsis))
@@ -728,7 +729,7 @@ class DesignToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DesignSwitch(
-        semanticLabel: label, value: value, onChanged: onChanged);
+        semanticLabel: l10n(label), value: value, onChanged: onChanged);
   }
 }
 
@@ -753,6 +754,8 @@ class DesignSwitchTile extends StatelessWidget {
     // splashes may be invisible"。自带一层透明 Material 即可，视觉零变化。
     Widget tiled(Widget child) =>
         Material(type: MaterialType.transparency, child: child);
+    final titleWidget = title;
+    final titleText = titleWidget is Text ? titleWidget.data : null;
     return tiled(ListTile(
         title: title,
         subtitle: subtitle,
@@ -760,7 +763,7 @@ class DesignSwitchTile extends StatelessWidget {
         enabled: onChanged != null,
         onTap: onChanged == null ? null : () => onChanged!(!value),
         trailing: DesignSwitch(
-            semanticLabel: title is Text ? (title as Text).data : null,
+            semanticLabel: titleText == null ? null : l10n(titleText),
             value: value,
             onChanged: onChanged)));
   }

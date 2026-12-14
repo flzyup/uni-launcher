@@ -7,6 +7,7 @@ import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
 import 'choice_button.dart';
 import 'tap_feedback.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 设计稿 `#f20`（`theme-styles/eclipse/simulator.html`）：
 /// `.nm-dlg` 566.7 宽、内边距 34·38、整体居中；标题 21/500；输入框 56 高、
@@ -20,8 +21,8 @@ Future<void> showDesktopNameDialog(
   final vehicleDefault = vehicleHeaderTitle(c.native.value);
   final initial = resolveDesktopName(c.appearance, c.native.value);
   final name = await showLauncherSheet<String>(context,
-      title: '桌面名称',
-      closeLabel: '关闭名称编辑',
+      title: l10n('桌面名称'),
+      closeLabel: l10n('关闭名称编辑'),
       width: Design.dz(566.7),
       showHeader: false,
       padding: EdgeInsets.symmetric(
@@ -74,7 +75,7 @@ class _DesktopNameEditorState extends State<_DesktopNameEditor> {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context), ink = s.text;
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('桌面名称',
+      Text(l10n('桌面名称'),
           textAlign: TextAlign.center,
           style: TextStyle(
               fontSize: Design.dz(21),
@@ -112,7 +113,7 @@ class _DesktopNameEditorState extends State<_DesktopNameEditor> {
                   isDense: true,
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.zero,
-                  hintText: '给桌面起个名字',
+                  hintText: l10n('给桌面起个名字'),
                   hintStyle: TextStyle(
                       fontSize: Design.dz(17),
                       letterSpacing: Design.dz(1.02),
@@ -133,7 +134,7 @@ class _DesktopNameEditorState extends State<_DesktopNameEditor> {
             },
             child: Padding(
                 padding: EdgeInsets.symmetric(vertical: Design.dz(2)),
-                child: Text('恢复默认',
+                child: Text(l10n('恢复默认'),
                     style: TextStyle(
                         fontSize: Design.dz(11.5),
                         color: ink.withValues(alpha: .38))))),
@@ -149,14 +150,14 @@ class _DesktopNameEditorState extends State<_DesktopNameEditor> {
       Row(children: [
         Expanded(
             child: _NameButton(
-                label: '取消',
+                label: l10n('取消'),
                 onTap: () => Navigator.pop(context),
                 soft: true)),
         SizedBox(width: Design.dz(12)),
         Expanded(
             child: _NameButton(
                 key: const ValueKey('desktop-name-save'),
-                label: '保存',
+                label: l10n('保存'),
                 onTap: () => Navigator.pop(context, input.text.trim())))
       ])
     ]);
@@ -177,6 +178,6 @@ class _NameButton extends StatelessWidget {
         height: Design.controlHeight,
         selected: !soft,
         onPressed: onTap,
-        child: Text(label, style: TextStyle(fontSize: Design.dz(15))));
+        child: Text(l10n(label), style: TextStyle(fontSize: Design.dz(15))));
   }
 }

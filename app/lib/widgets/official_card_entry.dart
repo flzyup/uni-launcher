@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import 'choice_button.dart';
+import '../l10n/uni_l10n.dart';
 
 /// An explicit OEM entry; it does not claim to supply the unified card's fields.
 class OfficialCardEntry extends StatelessWidget {
@@ -30,7 +31,7 @@ class OfficialCardEntry extends StatelessWidget {
               textStyle: TextStyle(fontSize: Design.px(18)),
               onPressed: () =>
                   controller.command('official-widget', value: type),
-              child: Text('打开$label',
+              child: Text(l10n('打开$label'),
                   maxLines: 1, overflow: TextOverflow.ellipsis))),
     ]);
   }

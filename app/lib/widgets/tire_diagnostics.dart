@@ -5,6 +5,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'native_slice_builder.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Read-only view of already collected OEM fields; no extra vehicle calls.
 class TireDiagnostics extends StatelessWidget {
@@ -40,8 +41,8 @@ class TireDiagnostics extends StatelessWidget {
             return GlassSurface(
               child: ExpansionTile(
                 key: const ValueKey('tire-diagnostics'),
-                title: const Text('胎压数据诊断'),
-                subtitle: const Text('对照原车胎压，查看四轮数据来源'),
+                title: Text(l10n('胎压数据诊断')),
+                subtitle: Text(l10n('对照原车胎压，查看四轮数据来源')),
                 children: [
                   for (final (key, label) in wheels)
                     Builder(builder: (context) {
@@ -56,7 +57,7 @@ class TireDiagnostics extends StatelessWidget {
                         title: Text(
                             '$label  ${value.display(decimals: 2)}${value.valid ? ' ${value.unit}' : ''}'),
                         subtitle: Text(
-                            '原始值 $sample · ${source.isEmpty ? '来源未知' : source}${!value.valid && reason.isNotEmpty ? ' · $reason' : ''}',
+                            l10n('原始值 $sample · ${source.isEmpty ? l10n('来源未知') : source}${!value.valid && reason.isNotEmpty ? ' · $reason' : ''}'),
                             style: TextStyle(
                                 color: s.muted, fontSize: Design.px(16))),
                       );

@@ -5,6 +5,7 @@ import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
+import '../l10n/uni_l10n.dart';
 
 class SimulationSettings extends StatelessWidget {
   final LauncherController controller;
@@ -24,15 +25,15 @@ class SimulationSettings extends StatelessWidget {
         return Padding(
             padding: EdgeInsets.only(bottom: Design.dz(12)),
             child: SettingBlock(
-                title: '模拟器运行模式',
+                title: l10n('模拟器运行模式'),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(children: [
-                        for (final item in const [
-                          ('live', '真实模式'),
-                          ('demo', '演示模式'),
-                          ('highFidelity', '高保真模式')
+                        for (final item in [
+                          ('live', l10n('真实模式')),
+                          ('demo', l10n('演示模式')),
+                          ('highFidelity', l10n('高保真模式'))
                         ]) ...[
                           if (item.$1 != 'live') SizedBox(width: Design.dz(8)),
                           Expanded(
@@ -43,25 +44,24 @@ class SimulationSettings extends StatelessWidget {
                                   onPressed: () => controller.command(
                                       'simulation-mode',
                                       value: item.$1),
-                                  child: Text(item.$2,
+                                  child: Text(l10n(item.$2),
                                       style: TextStyle(
                                           fontSize: Design.dz(14)))))
                         ]
                       ]),
                       if (mode == 'highFidelity') ...[
                         SizedBox(height: Design.dz(12)),
-                        Text(
-                            info['locationActive'] == true
-                                ? '${info['locationLabel']} · 静止定位'
-                                : '${info['reason'] ?? '正在启用模拟定位'}',
+                        Text(l10n(info['locationActive'] == true
+                                ? l10n('${info['locationLabel']} · 静止定位')
+                                : l10n('${info['reason'] ?? l10n('正在启用模拟定位')}')),
                             style: TextStyle(
                                 color: s.muted, fontSize: Design.dz(14))),
                         SizedBox(height: Design.dz(10)),
                         Row(children: [
-                          for (final item in const [
-                            ('left', '左转测试'),
-                            ('straight', '直行测试'),
-                            ('right', '右转测试')
+                          for (final item in [
+                            ('left', l10n('左转测试')),
+                            ('straight', l10n('直行测试')),
+                            ('right', l10n('右转测试'))
                           ]) ...[
                             if (item.$1 != 'left')
                               SizedBox(width: Design.dz(8)),
@@ -75,14 +75,14 @@ class SimulationSettings extends StatelessWidget {
                                           value: item.$1);
                                       controller.home();
                                     },
-                                    child: Text(item.$2,
+                                    child: Text(l10n(item.$2),
                                         style: TextStyle(
                                             fontSize: Design.dz(14)))))
                           ]
                         ]),
                         SizedBox(height: Design.dz(6)),
                         Text(
-                            '点击发起测试导航；人民大道 × 西藏中路不支持直行，直行测试会切至西藏南路 × 金陵东路。',
+                            l10n('点击发起测试导航；人民大道 × 西藏中路不支持直行，直行测试会切至西藏南路 × 金陵东路。'),
                             style: TextStyle(
                                 color: s.muted, fontSize: Design.dz(12.5)))
                       ]

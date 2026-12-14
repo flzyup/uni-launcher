@@ -44,6 +44,8 @@ import 'traffic_light_card.dart';
 import 'shortcut_grid_picker.dart';
 import 'tap_feedback.dart';
 
+import '../l10n/uni_l10n.dart';
+
 export 'vehicle_visuals.dart' show CardRing, TireDiagram, VehicleDoorSnapshot;
 
 part 'card_content_music.dart';
@@ -247,7 +249,7 @@ class CardContent extends StatelessWidget {
         builder: (context, native) => switch (card.type) {
           'trafficLight' => TrafficLightCard(
               snapshot: TrafficLightSnapshot.fromNative(native),
-              title: card.title,
+              title: l10n(card.title),
               editing: controller.editing,
               sourceLabel: controller.appName({
                 'package': mapOf(native['navigation'])['package'],
@@ -282,19 +284,19 @@ class CardContent extends StatelessWidget {
                   card: card,
                   controller: controller,
                   demo: native['demo'] == true)),
-          'clock' => ClockCard(title: card.title),
+          'clock' => ClockCard(title: l10n(card.title)),
           'clockWeather' => _ClockWeatherCardEntry(
               card: card, controller: controller, native: native),
-          'battery' => BatteryCard(native: native, title: card.title),
-          'fuel' => FuelCard(native: native, title: card.title),
+          'battery' => BatteryCard(native: native, title: l10n(card.title)),
+          'fuel' => FuelCard(native: native, title: l10n(card.title)),
           'air' => AirQualityCard(
               native: native,
-              title: card.title == '空气质量' ? '车内空气' : card.title),
+              title: l10n(card.title == '空气质量' ? '车内空气' : card.title)),
           'vehicle' => DrivingInfoCard(
               native: native,
-              title: const ['车辆信息', '行驶信息'].contains(card.title)
+              title: l10n(const ['车辆信息', '行驶信息'].contains(card.title)
                   ? '行车信息'
-                  : card.title),
+                  : card.title)),
           'body' => _BodyCard(card: card, native: native),
           'shortcuts' => _ShortcutCard(card: card, controller: controller),
           _ => _OemCard(
@@ -369,7 +371,7 @@ class _Heading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return Text(title,
+    return Text(l10n(title),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -398,7 +400,7 @@ class _OpenCardButton extends StatelessWidget {
         onPressed: onTap,
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Flexible(
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              child: Text(l10n(label), maxLines: 1, overflow: TextOverflow.ellipsis)),
           SizedBox(width: Design.px(10)),
           arrow,
         ]));

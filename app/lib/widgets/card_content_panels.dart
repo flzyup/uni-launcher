@@ -211,7 +211,7 @@ class _AppPanelState extends State<AppPanel> {
         final grid = Expanded(
             child: apps.isEmpty
                 ? Center(
-                    child: Text(enabled ? '暂无已启用应用' : '暂无已禁用应用',
+                    child: Text(enabled ? l10n('暂无已启用应用') : l10n('暂无已禁用应用'),
                         style:
                             TextStyle(color: s.muted, fontSize: Design.px(24))))
                 : LayoutBuilder(builder: (context, box) {
@@ -281,7 +281,7 @@ class _AppPanelState extends State<AppPanel> {
       SizedBox(
           height: Design.px(58),
           child: Row(children: [
-            Text('全部应用',
+            Text(l10n('全部应用'),
                 style: TextStyle(
                     fontSize: Design.px(32),
                     fontWeight: FontWeight.w500,
@@ -292,7 +292,7 @@ class _AppPanelState extends State<AppPanel> {
             IconAction(
                 key: const ValueKey('apps-close'),
                 icon: Icons.close,
-                label: '关闭全部应用',
+                label: l10n('关闭全部应用'),
                 size: Design.px(54),
                 iconSize: Design.px(25),
                 soft: true,
@@ -318,8 +318,8 @@ class _FilterPills extends StatelessWidget {
     final row = Padding(
         padding: EdgeInsets.all(Design.px(4.8)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          _pill(s, 'apps-enabled', '已启用', enabledCount, enabled, true),
-          _pill(s, 'apps-disabled', '已禁用', disabledCount, !enabled, false),
+          _pill(s, 'apps-enabled', l10n('已启用'), enabledCount, enabled, true),
+          _pill(s, 'apps-disabled', l10n('已禁用'), disabledCount, !enabled, false),
         ]));
     if (s.liquidGlass) {
       return LiquidMaterial(radius: outerRadius, shadow: false, child: row);
@@ -379,7 +379,7 @@ class _FilterPills extends StatelessWidget {
                 padding: EdgeInsets.symmetric(horizontal: Design.px(26.4)),
                 decoration: deco,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(label,
+                  Text(l10n(label),
                       style: TextStyle(
                           fontSize: Design.px(18.6),
                           fontWeight: on ? FontWeight.w600 : FontWeight.w400,
@@ -469,10 +469,10 @@ class _AppTile extends StatelessWidget {
         child: Column(children: [
       Semantics(
           button: true,
-          label: label,
+          label: l10n(label),
           enabled: tap != null,
           child: Tooltip(
-              message: label,
+              message: l10n(label),
               child: LiquidPress(enabled: tap != null, child: frame))),
       SizedBox(height: Design.px(9)),
       // 名称行给死高度：中英混排的字体度量会差出 1px，交给 Column 自适应就会
@@ -491,7 +491,7 @@ class _AppTile extends StatelessWidget {
                               tap();
                             },
                       onLongPress: () => showAppMenu(context, controller, app),
-                      child: Text(label,
+                      child: Text(l10n(label),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
@@ -509,8 +509,8 @@ class _AppTile extends StatelessWidget {
 Future<void> showAppMenu(BuildContext context, LauncherController c,
     Map<String, dynamic> app) async {
   final action = await showLauncherSheet<String>(context,
-      title: c.appName(app),
-      closeLabel: '关闭应用菜单',
+      title: l10n(c.appName(app)),
+      closeLabel: l10n('关闭应用菜单'),
       width: Design.px(520),
       height: Design.px(480),
       glowType: 'shortcuts',
@@ -518,19 +518,19 @@ Future<void> showAppMenu(BuildContext context, LauncherController c,
             ListTile(
                 key: const ValueKey('app-menu-rename'),
                 leading: const Icon(Icons.edit_outlined),
-                title: const Text('重命名'),
+                title: Text(l10n('重命名')),
                 onTap: () => Navigator.pop(context, 'rename')),
             ListTile(
                 key: const ValueKey('app-menu-info'),
                 leading: const Icon(Icons.info_outline),
-                title: const Text('应用信息'),
+                title: Text(l10n('应用信息')),
                 onTap: () => Navigator.pop(context, 'app-info')),
             ListTile(
                 key: const ValueKey('app-menu-toggle-enabled'),
                 leading: Icon(app['enabled'] == false
                     ? Icons.check_circle_outline
                     : Icons.block),
-                title: Text(app['enabled'] == false ? '启用' : '禁用'),
+                title: Text(l10n(app['enabled'] == false ? l10n('启用') : l10n('禁用'))),
                 enabled: app['canChangeEnabled'] != false,
                 onTap: app['canChangeEnabled'] == false
                     ? null
@@ -542,7 +542,7 @@ Future<void> showAppMenu(BuildContext context, LauncherController c,
             ListTile(
                 key: const ValueKey('app-menu-uninstall'),
                 leading: const Icon(Icons.delete_outline),
-                title: const Text('卸载'),
+                title: Text(l10n('卸载')),
                 enabled: app['canUninstall'] == true,
                 onTap: app['canUninstall'] == true
                     ? () => Navigator.pop(context, 'request-uninstall')
@@ -550,9 +550,9 @@ Future<void> showAppMenu(BuildContext context, LauncherController c,
           ]));
   if (action == 'rename' && context.mounted) {
     final name = await showLauncherSheet<String>(context,
-        title: '重命名应用',
+        title: l10n('重命名应用'),
         subtitle: '${app['label'] ?? app['package'] ?? ''}',
-        closeLabel: '关闭应用重命名',
+        closeLabel: l10n('关闭应用重命名'),
         width: Design.px(680),
         height: Design.px(390),
         glowType: 'shortcuts',
@@ -590,19 +590,19 @@ class _AppNameEditorState extends State<_AppNameEditor> {
             controller: input,
             maxLength: 24,
             maxLines: 1,
-            decoration: const InputDecoration(labelText: '桌面显示名称'),
+            decoration: InputDecoration(labelText: l10n('桌面显示名称')),
             onSubmitted: (value) => Navigator.pop(context, value)),
         SizedBox(height: Design.px(24)),
         Row(mainAxisAlignment: MainAxisAlignment.end, children: [
           TextButton(
               key: const ValueKey('app-name-reset'),
               onPressed: () => Navigator.pop(context, ''),
-              child: const Text('恢复系统名称')),
+              child: Text(l10n('恢复系统名称'))),
           SizedBox(width: Design.px(16)),
           FilledButton(
               key: const ValueKey('app-name-save'),
               onPressed: () => Navigator.pop(context, input.text),
-              child: const Text('保存')),
+              child: Text(l10n('保存'))),
         ])
       ]));
 }

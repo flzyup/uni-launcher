@@ -9,6 +9,7 @@ import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'oem_climate_icon.dart';
 import 'spec_panel.dart';
+import '../l10n/uni_l10n.dart';
 
 enum _SeatRole { vent, heat, off }
 
@@ -89,11 +90,11 @@ class SeatControls extends StatelessWidget {
                         color: vent.ink,
                         size: Design.dz(22)),
                     role: _SeatRole.vent,
-                    label: driverVent.level == null
+                    label: l10n(driverVent.level == null
                         ? '通风 · —'
                         : (driverVent.level == 0
                             ? '通风 · 关'
-                            : '通风 · ${driverVent.level}')),
+                            : '通风 · ${driverVent.level}'))),
                 _SeatChip(
                     key: const ValueKey('seat-chip-driverHeat'),
                     active: (driverHeat.level ?? 0) > 0,
@@ -102,11 +103,11 @@ class SeatControls extends StatelessWidget {
                         color: heat.ink,
                         size: Design.dz(22)),
                     role: _SeatRole.heat,
-                    label: driverHeat.level == null
+                    label: l10n(driverHeat.level == null
                         ? '加热 · —'
                         : (driverHeat.level == 0
                             ? '加热 · 关'
-                            : '加热 · ${driverHeat.level}')),
+                            : '加热 · ${driverHeat.level}'))),
               ],
               writable: driverHeat.writable || driverVent.writable,
               steps: [
@@ -179,11 +180,11 @@ class SeatControls extends StatelessWidget {
                         color: heat.ink,
                         size: Design.dz(22)),
                     role: _SeatRole.heat,
-                    label: passengerHeat.level == null
+                    label: l10n(passengerHeat.level == null
                         ? '加热 · —'
                         : (passengerHeat.level == 0
                             ? '加热 · 关'
-                            : '加热 · ${passengerHeat.level}')),
+                            : '加热 · ${passengerHeat.level}'))),
               ],
               writable: passengerHeat.writable,
               steps: [
@@ -239,7 +240,7 @@ class _SeatChip extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           icon,
           SizedBox(width: Design.dz(5)),
-          Text(label,
+          Text(l10n(label),
               style: TextStyle(
                   fontSize: Design.dz(12.5),
                   fontWeight: active ? FontWeight.w600 : FontWeight.w500,
@@ -286,7 +287,7 @@ class _SeatCard extends StatelessWidget {
             Design.dz(16), Design.dz(14), Design.dz(16), Design.dz(16)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Text(title,
+            Text(l10n(title),
                 style: TextStyle(
                     fontSize: Design.dz(14.5),
                     fontWeight: FontWeight.w500,
@@ -358,7 +359,7 @@ class _SeatCard extends StatelessWidget {
             shape: RoundedRectangleBorder(borderRadius: radius),
             foregroundColor: foreground,
             disabledForegroundColor: foreground),
-        child: Text(step.label,
+        child: Text(l10n(step.label),
             style: TextStyle(
                 fontSize: Design.dz(15),
                 fontWeight: on ? FontWeight.w600 : FontWeight.w500,
@@ -455,7 +456,7 @@ class _SeatFooter extends StatelessWidget {
     final p = _SeatPalette.of(s, role);
     return Expanded(
         flex: flex,
-        child: Text(label,
+        child: Text(l10n(label),
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: Design.dz(12),

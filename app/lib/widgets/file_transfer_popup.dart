@@ -14,6 +14,7 @@ import 'native_slice_builder.dart';
 import 'quark_panel.dart';
 import 'dock_window_scope.dart';
 import 'tap_feedback.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 设计稿 `#f30`（`theme-styles/eclipse/simulator.html`）里的轻浮层：
 /// 贴在底栏右上方的 533.33×716.67 面板（源 640×860 ×5/6），圆角 22.5，
@@ -38,7 +39,7 @@ class _TransferRoute extends PopupRoute<void> {
   @override
   bool get barrierDismissible => true;
   @override
-  String get barrierLabel => '关闭传文件';
+  String get barrierLabel => l10n('关闭传文件');
   @override
   Duration get transitionDuration => const Duration(milliseconds: 180);
   @override
@@ -164,7 +165,7 @@ class _TransferPanelState extends State<_TransferPanel> {
           decoration: BoxDecoration(
               border: Border.all(color: s.text.withValues(alpha: .13)),
               borderRadius: BorderRadius.circular(Design.dz(5.5))),
-          child: Text(label,
+          child: Text(l10n(label),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               softWrap: false,
@@ -188,7 +189,7 @@ class _TransferPanelState extends State<_TransferPanel> {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             foregroundColor: color,
             disabledForegroundColor: color),
-        child: Text(label,
+        child: Text(l10n(label),
             style: TextStyle(
                 fontSize: Design.dz(13), letterSpacing: Design.dz(.26))));
   }
@@ -213,7 +214,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text(title,
+                  Text(l10n(title),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -221,7 +222,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                           color: s.text.withValues(alpha: .88))),
                   if (note != null && note.isNotEmpty) ...[
                     SizedBox(height: Design.dz(2)),
-                    Text(note,
+                    Text(l10n(note),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style:
@@ -240,18 +241,18 @@ class _TransferPanelState extends State<_TransferPanel> {
     return _row(s,
         key: ValueKey('transfer-link-$id'),
         source: host,
-        title: name.isEmpty ? host : name,
-        note: _linkStatus(link),
+        title: l10n(name.isEmpty ? host : name),
+        note: l10n(_linkStatus(link)),
         actions: [
           // 手机只能入队；真正开始下载必须由车机点这一下触发。
           _button(
-              busy ? '下载中' : '下载',
+              busy ? l10n('下载中') : l10n('下载'),
               busy
                   ? null
                   : () =>
                       controller.command('transfer-link-download', value: id)),
           _button(
-              '删除', () => controller.command('transfer-link-remove', value: id),
+              l10n('删除'), () => controller.command('transfer-link-remove', value: id),
               dim: true),
         ]);
   }
@@ -283,25 +284,25 @@ class _TransferPanelState extends State<_TransferPanel> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(children: [
-                        _sourceTag('手机文本', s),
+                        _sourceTag(l10n('手机文本'), s),
                         SizedBox(width: Design.dz(7)),
                         Expanded(
-                            child: Text(copied ? '已复制 ✓' : '点击复制',
+                            child: Text(copied ? l10n('已复制 ✓') : l10n('点击复制'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                     fontSize: Design.dz(10.5),
                                     color: copied ? s.accent : s.muted))),
                         _button(
-                            copied ? '已复制' : '复制', () => _copyText(id, text)),
+                            copied ? l10n('已复制') : l10n('复制'), () => _copyText(id, text)),
                         _button(
-                            '删除',
+                            l10n('删除'),
                             () => controller.command('transfer-text-remove',
                                 value: id),
                             dim: true),
                       ]),
                       SizedBox(height: Design.dz(5)),
-                      Text(text,
+                      Text(l10n(text),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -314,13 +315,13 @@ class _TransferPanelState extends State<_TransferPanel> {
     final name = '${file['name'] ?? ''}';
     return _row(s,
         key: ValueKey('transfer-file-$name'),
-        source: (host == null || host.isEmpty) ? '手机上传' : host,
-        title: name,
+        source: (host == null || host.isEmpty) ? l10n('手机上传') : host,
+        title: l10n(name),
         actions: [
           _button(
-              '安装', () => controller.command('transfer-install', value: name)),
+              l10n('安装'), () => controller.command('transfer-install', value: name)),
           _button(
-              '删除', () => controller.command('transfer-delete', value: name),
+              l10n('删除'), () => controller.command('transfer-delete', value: name),
               dim: true),
         ]);
   }
@@ -337,7 +338,7 @@ class _TransferPanelState extends State<_TransferPanel> {
               radius: 8.33,
               padding: EdgeInsets.zero,
               onPressed: () => setState(() => _tab = index),
-              child: Text(label,
+              child: Text(l10n(label),
                   style: TextStyle(
                       fontSize: Design.dz(15),
                       fontWeight:
@@ -347,9 +348,9 @@ class _TransferPanelState extends State<_TransferPanel> {
     return Padding(
         padding: EdgeInsets.only(top: Design.dz(11)),
         child: Row(children: [
-          item('手机扫码', 0, 'transfer-tab-phone'),
+          item(l10n('手机扫码'), 0, 'transfer-tab-phone'),
           SizedBox(width: Design.dz(6.67)),
-          item('夸克网盘', 1, 'transfer-tab-quark'),
+          item(l10n('夸克网盘'), 1, 'transfer-tab-quark'),
         ]));
   }
 
@@ -371,25 +372,25 @@ class _TransferPanelState extends State<_TransferPanel> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('开启传文件',
+                  Text(l10n('开启传文件'),
                       style: TextStyle(
                           fontSize: Design.dz(15.5),
                           color: s.text.withValues(alpha: .88))),
                   SizedBox(height: Design.dz(3)),
-                  Text(running ? '手机与车机连接同一网络' : '开启后扫码上传文件',
+                  Text(running ? l10n('手机与车机连接同一网络') : l10n('开启后扫码上传文件'),
                       style: TextStyle(fontSize: Design.dz(12), color: s.muted))
                 ]),
             const Spacer(),
             DesignSwitch(
                 value: running,
-                semanticLabel: '开启传文件',
+                semanticLabel: l10n('开启传文件'),
                 onChanged: (v) =>
                     controller.command(v ? 'transfer-start' : 'transfer-stop'))
           ])));
 
   Widget _closeButton(SurfaceStyle s) => IconAction(
       icon: Icons.close,
-      label: '关闭传文件',
+      label: l10n('关闭传文件'),
       size: Design.dz(36),
       iconSize: Design.dz(17),
       soft: true,
@@ -438,7 +439,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                   shape: BoxShape.circle,
                   color: s.accent.withValues(alpha: .8))),
           SizedBox(width: Design.dz(6)),
-          Text('WiFi 局域网 · 手机扫码后浏览器打开上传页',
+          Text(l10n('WiFi 局域网 · 手机扫码后浏览器打开上传页'),
               style: TextStyle(fontSize: Design.dz(11.5), color: s.muted))
         ])
       ]));
@@ -481,7 +482,7 @@ class _TransferPanelState extends State<_TransferPanel> {
               SizedBox(
                   height: Design.dz(36),
                   child: Row(children: [
-                    Text('传文件',
+                    Text(l10n('传文件'),
                         style: TextStyle(
                             fontSize: Design.dz(21.67),
                             fontWeight: FontWeight.w500,
@@ -498,7 +499,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                 else
                   Padding(
                       padding: EdgeInsets.symmetric(vertical: Design.dz(26)),
-                      child: Text(running ? '未检测到可用网络地址' : '开启后显示二维码与访问地址',
+                      child: Text(running ? l10n('未检测到可用网络地址') : l10n('开启后显示二维码与访问地址'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: Design.dz(12), color: s.muted))),
@@ -511,7 +512,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                             top: BorderSide(
                                 color: s.text.withValues(alpha: .07)))),
                     child: Row(children: [
-                      Text('已接收 $received',
+                      Text(l10n('已接收 $received'),
                           style: TextStyle(
                               fontSize: Design.dz(11.5),
                               letterSpacing: Design.dz(1.15),
@@ -524,7 +525,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                               tapFeedback();
                               controller.command('transfer-text-clear');
                             },
-                            child: Text('清空文本',
+                            child: Text(l10n('清空文本'),
                                 style: TextStyle(
                                     fontSize: Design.dz(11.5), color: s.muted)))
                     ]))
@@ -540,7 +541,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                           alignment: Alignment.topCenter,
                           child: Padding(
                               padding: EdgeInsets.only(top: Design.dz(16)),
-                              child: Text('还没有文件，扫码上传或让手机发送链接/文本',
+                              child: Text(l10n('还没有文件，扫码上传或让手机发送链接/文本'),
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                       fontSize: Design.dz(12),
@@ -562,7 +563,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                               color: s.text.withValues(alpha: .28))),
                       SizedBox(width: Design.dz(7)),
                       Expanded(
-                          child: Text('APK 上传后可直接安装 · 链接任务需在车机点「下载」',
+                          child: Text(l10n('APK 上传后可直接安装 · 链接任务需在车机点「下载」'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

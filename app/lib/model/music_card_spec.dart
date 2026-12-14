@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import '../theme/design_tokens.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 音乐卡的版式档位。
 ///
@@ -201,7 +202,7 @@ class MusicCardSpec {
 /// 「宽而矮」，横向有余、纵向不够，适合频谱而不是多行歌词）。
 MusicCardSpec solveMusicCard({required int w, required int h}) {
   // 铺满档（w ≥ 12 且 h ≥ 6）走 `_MusicCardFull`，不进这里。
-  assert(w < 12 || h < 6, '铺满档由 _MusicCardFull 处理');
+  assert(w < 12 || h < 6, l10n('铺满档由 _MusicCardFull 处理'));
   final layout = h <= 1
       ? MusicCardLayout.bare
       : h <= 2

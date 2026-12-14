@@ -11,6 +11,7 @@ import '../model/ambient_motion_legacy.dart';
 import '../model/ambient_rhythm.dart';
 import '../model/spectrum_perception.dart';
 import 'audio_spectrum.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Drives the head unit ambient strip from the music that is playing.
 ///
@@ -367,13 +368,13 @@ class AmbientLightService extends ChangeNotifier {
       final raw = await methods.invokeMapMethod<String, dynamic>('status');
       if (raw == null) {
         _channelAvailable = false;
-        _reason = '此设备没有原车氛围灯接口';
+        _reason = l10n('此设备没有原车氛围灯接口');
       } else {
         applyNativeState(raw);
       }
     } catch (_) {
       _channelAvailable = false;
-      _reason = '氛围灯通道暂不可用';
+      _reason = l10n('氛围灯通道暂不可用');
     }
     // The spectrum state lives in its own channel, so it is read there too.
     // Without this the page would keep the values of the last packet and
@@ -439,7 +440,7 @@ class AmbientLightService extends ChangeNotifier {
     _channelAvailable = available;
     _reason = nativeReason;
     if (!available && _reason.isEmpty) {
-      _reason = '此设备没有原车氛围灯接口';
+      _reason = l10n('此设备没有原车氛围灯接口');
     }
     _switchApplied = raw['switchApplied'] == true;
     final lastWrite = raw['lastWrite'];

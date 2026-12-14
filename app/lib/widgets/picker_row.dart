@@ -9,6 +9,7 @@ import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'uni_icon.dart';
 import 'tap_feedback.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 选择器弹层（导航 / 音乐）里的一行。
 ///
@@ -59,7 +60,7 @@ class PickerRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                Text(name,
+                Text(l10n(name),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -68,7 +69,7 @@ class PickerRow extends StatelessWidget {
                 if (detail != null)
                   Padding(
                       padding: EdgeInsets.only(top: Design.dz(3)),
-                      child: Text(detail!,
+                      child: Text(l10n(detail!),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -83,7 +84,7 @@ class PickerRow extends StatelessWidget {
         child: Semantics(
             button: true,
             selected: selected,
-            label: name,
+            label: l10n(name),
             child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
@@ -110,7 +111,7 @@ class PickerTag extends StatelessWidget {
             border: Border.all(color: s.accent.withValues(alpha: .26)),
             borderRadius: BorderRadius.circular(
                 (s.controlRadius * .5).clamp(0.0, Design.dz(8)))),
-        child: Text(text,
+        child: Text(l10n(text),
             style: TextStyle(
                 fontSize: Design.dz(10.5),
                 letterSpacing: Design.dz(10.5) * .10,
@@ -195,7 +196,7 @@ class PickerGoRow extends StatelessWidget {
                     top: BorderSide(color: ink.withValues(alpha: .07)))),
             child: Row(children: [
               Expanded(
-                  child: Text(label,
+                  child: Text(l10n(label),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -220,7 +221,7 @@ class PickerFoot extends StatelessWidget {
         decoration: BoxDecoration(
             border: Border(
                 top: BorderSide(color: ink.withValues(alpha: .06)))),
-        child: Text(text,
+        child: Text(l10n(text),
             style: TextStyle(
                 fontSize: Design.dz(11.5),
                 height: 1.6,
@@ -237,7 +238,7 @@ class PickerEmpty extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
       padding: EdgeInsets.symmetric(
           horizontal: Design.dz(16), vertical: Design.dz(18)),
-      child: Text(text,
+      child: Text(l10n(text),
           style: TextStyle(
               fontSize: Design.dz(12),
               color: SurfaceStyle.of(context).muted)));

@@ -9,6 +9,7 @@ import 'choice_button.dart';
 import 'launcher_dialog.dart';
 import 'scene_background.dart';
 import 'uni_icon.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 壁纸库（eclipse 设计稿 f28）：独立网格屏，替代「外观与壁纸」里那条内联横排。
 ///
@@ -21,9 +22,9 @@ Future<void> showWallpaperLibrary(
 ) =>
     showLauncherSheet<void>(
       context,
-      title: '壁纸库',
+      title: l10n('壁纸库'),
       subtitle: null,
-      closeLabel: '关闭壁纸库',
+      closeLabel: l10n('关闭壁纸库'),
       width: Design.px(1440),
       glowType: 'clockWeather',
       titleWidget: _LibraryHeader(controller: controller),
@@ -46,11 +47,11 @@ class _LibraryHeader extends StatelessWidget {
                 orElse: () => const WallpaperPreset('', '自定义图片'))
             .name;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('壁纸库',
+          Text(l10n('壁纸库'),
               style: TextStyle(
                   fontSize: Design.px(34), fontWeight: FontWeight.w500)),
           SizedBox(height: Design.px(12)),
-          Text('${_buildItems(a).length} 张 · 当前「$name」',
+          Text(l10n('${_buildItems(a).length} 张 · 当前「$name」'),
               style: TextStyle(fontSize: Design.px(20), color: s.muted)),
         ]);
       },
@@ -85,14 +86,14 @@ List<_WallpaperItem> _buildItems(Appearance a) {
         customPath: customPaths[i],
         carouselEntry: customPaths[i],
       ),
-    const _WallpaperItem(
-        id: 'custom', name: '本地图片', category: _Category.local),
+    _WallpaperItem(
+        id: 'custom', name: l10n('本地图片'), category: _Category.local),
   ];
 }
 
 String _basenameOf(String path, int index) {
   final seg = path.split('/').where((e) => e.isNotEmpty).lastOrNull ?? '';
-  if (seg.isEmpty) return '本地壁纸 $index';
+  if (seg.isEmpty) return l10n('本地壁纸 $index');
   final dot = seg.lastIndexOf('.');
   final clean = dot > 0 ? seg.substring(0, dot) : seg;
   return clean.length > 14 ? '${clean.substring(0, 14)}…' : clean;
@@ -145,7 +146,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
     if (picked == null) {
       // 取消、没给存储权限、当前环境根本没有文件选择器（Windows 预览）都走
       // 这里。以前直接 return，点下去一点反馈都没有，看起来就是按键坏了。
-      if (mounted) showLauncherToast(context, '没有选中图片：本地导入需要文件选择器与存储权限');
+      if (mounted) showLauncherToast(context, l10n('没有选中图片：本地导入需要文件选择器与存储权限'));
       return;
     }
     final a = c.appearance;
@@ -226,7 +227,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            Text('日夜双槽壁纸',
+            Text(l10n('日夜双槽壁纸'),
                 style: TextStyle(fontSize: Design.px(19), color: s.text)),
             SizedBox(width: Design.px(12)),
             DesignSwitch(
@@ -245,7 +246,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                 shrink: true,
                 selected: !_editingNight,
                 onPressed: () => setState(() => _editingNight = false),
-                child: Text('日间槽位', style: TextStyle(fontSize: Design.px(15))),
+                child: Text(l10n('日间槽位'), style: TextStyle(fontSize: Design.px(15))),
               ),
               SizedBox(width: Design.px(8)),
               ChoiceButton(
@@ -255,11 +256,11 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                 shrink: true,
                 selected: _editingNight,
                 onPressed: () => setState(() => _editingNight = true),
-                child: Text('夜间槽位', style: TextStyle(fontSize: Design.px(15))),
+                child: Text(l10n('夜间槽位'), style: TextStyle(fontSize: Design.px(15))),
               ),
             ],
             const Spacer(),
-            Text('叠加主题渐变',
+            Text(l10n('叠加主题渐变'),
                 style: TextStyle(
                     fontSize: Design.px(17),
                     color: s.text.withValues(alpha: .85))),
@@ -285,7 +286,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
           ]),
           SizedBox(height: Design.px(12)),
           Row(children: [
-            Text('定时轮播壁纸',
+            Text(l10n('定时轮播壁纸'),
                 style: TextStyle(fontSize: Design.px(19), color: s.text)),
             SizedBox(width: Design.px(12)),
             DesignSwitch(
@@ -294,14 +295,14 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                 onChanged: (v) =>
                     c.setAppearance(a.copyWith(wallpaperCarousel: v))),
             SizedBox(width: Design.px(14)),
-            for (final (secs, label, keySuffix) in const [
-              (15, '15秒', '15s'),
-              (30, '30秒', '30s'),
-              (60, '1分钟', '1'),
-              (300, '5分钟', '5'),
-              (900, '15分钟', '15'),
-              (1800, '30分钟', '30'),
-              (3600, '60分钟', '60'),
+            for (final (secs, label, keySuffix) in [
+              (15, l10n('15秒'), '15s'),
+              (30, l10n('30秒'), '30s'),
+              (60, l10n('1分钟'), '1'),
+              (300, l10n('5分钟'), '5'),
+              (900, l10n('15分钟'), '15'),
+              (1800, l10n('30分钟'), '30'),
+              (3600, l10n('60分钟'), '60'),
             ]) ...[
               Padding(
                 padding: EdgeInsets.only(right: Design.px(6)),
@@ -315,19 +316,19 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                     wallpaperCarouselSeconds: secs,
                     wallpaperCarouselMinutes: (secs / 60).ceil().clamp(1, 1440),
                   )),
-                  child: Text(label, style: TextStyle(fontSize: Design.px(13.5))),
+                  child: Text(l10n(label), style: TextStyle(fontSize: Design.px(13.5))),
                 ),
               ),
             ],
             const Spacer(),
-            DesignTextAction('立即轮换',
+            DesignTextAction(l10n('立即轮换'),
                 key: const ValueKey('wallpaper-carousel-next'),
                 chevron: false,
                 onPressed: c.advanceWallpaperCarousel),
           ]),
           SizedBox(height: Design.px(12)),
           Row(children: [
-            Text('切换动画',
+            Text(l10n('切换动画'),
                 style: TextStyle(fontSize: Design.px(17), color: s.muted)),
             SizedBox(width: Design.px(14)),
             for (final id in Appearance.wallpaperTransitions) ...[
@@ -349,15 +350,14 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
             ],
             const Spacer(),
             if (a.wallpaperCarousel)
-              Text(
-                selectedCount > 0 ? '已选 $selectedCount 张' : '点按壁纸加入轮播',
+              Text(l10n(selectedCount > 0 ? l10n('已选 $selectedCount 张') : l10n('点按壁纸加入轮播')),
                 key: const ValueKey('wallpaper-carousel-count'),
                 style: TextStyle(fontSize: Design.px(14), color: s.muted),
               ),
             if (selectedCount > 0) ...[
               SizedBox(width: Design.px(10)),
               DesignTextAction(
-                '清空已选',
+                l10n('清空已选'),
                 key: const ValueKey('wallpaper-carousel-clear'),
                 chevron: false,
                 onPressed: c.clearCarouselWallpapers,
@@ -383,7 +383,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
               horizontal: Design.px(22), vertical: Design.px(11)),
           onPressed: () => setState(() => _filter = filter),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(label, style: TextStyle(fontSize: Design.px(19), color: fg)),
+            Text(l10n(label), style: TextStyle(fontSize: Design.px(19), color: fg)),
             SizedBox(width: Design.px(8)),
             Text('$count',
                 style: TextStyle(fontSize: Design.px(16), color: s.muted)),
@@ -394,10 +394,10 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
         ? all.length
         : all.where((i) => i.category == filter).length;
     return Wrap(spacing: Design.px(10), runSpacing: Design.px(10), children: [
-      tab('全部', null, countOf(null)),
-      tab('静态', _Category.system, countOf(_Category.system)),
-      tab('动态', _Category.dynamic, countOf(_Category.dynamic)),
-      tab('我的图片', _Category.local, countOf(_Category.local)),
+      tab(l10n('全部'), null, countOf(null)),
+      tab(l10n('静态'), _Category.system, countOf(_Category.system)),
+      tab(l10n('动态'), _Category.dynamic, countOf(_Category.dynamic)),
+      tab(l10n('我的图片'), _Category.local, countOf(_Category.local)),
     ]);
   }
 
@@ -410,7 +410,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         UniIcon('camera', size: Design.px(38), color: s.muted),
         SizedBox(height: Design.px(14)),
-        Text('这一分类暂时没有壁纸',
+        Text(l10n('这一分类暂时没有壁纸'),
             style: TextStyle(fontSize: Design.px(20), color: s.text)),
       ]));
 
@@ -585,7 +585,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
               SizedBox(
                   height: Design.px(38),
                   child: Center(
-                      child: Text(item.name,
+                      child: Text(l10n(item.name),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: Design.px(16))))),
@@ -597,12 +597,12 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
             key: const ValueKey('wallpaper-import'),
             onPressed: _pickLocal,
             icon: UniIcon('plus', size: Design.px(20), color: s.text),
-            label: Text('导入本地图片',
+            label: Text(l10n('导入本地图片'),
                 style: TextStyle(fontSize: Design.px(19)))),
         SizedBox(width: Design.px(16)),
         Expanded(
             child: Text(
-                '支持静态与动态壁纸自由加入轮播，导入的本地图片会自动加入轮播池',
+                l10n('支持静态与动态壁纸自由加入轮播，导入的本地图片会自动加入轮播池'),
                 style: TextStyle(fontSize: Design.px(16), color: s.muted))),
       ]);
 }

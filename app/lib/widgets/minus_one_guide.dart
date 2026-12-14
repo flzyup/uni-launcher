@@ -8,6 +8,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'glass_surface.dart';
 import 'launcher_dialog.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Holds live-shell [GlobalKey] anchors for the Negative-One spotlight tutorial.
 ///
@@ -657,7 +658,7 @@ class _LongPressHintBadge extends StatelessWidget {
             ),
             SizedBox(height: Design.px(14)),
             Text(
-              '长按空白壁纸',
+              l10n('长按空白壁纸'),
               style: TextStyle(
                 fontSize: Design.px(19),
                 fontWeight: FontWeight.w600,
@@ -702,8 +703,7 @@ class _ImmersiveGestureHintBadge extends StatelessWidget {
               child: diagram,
             ),
             SizedBox(height: Design.px(10)),
-            Text(
-              title,
+            Text(l10n(title),
               style: TextStyle(
                 fontSize: Design.px(18),
                 fontWeight: FontWeight.w600,
@@ -711,8 +711,7 @@ class _ImmersiveGestureHintBadge extends StatelessWidget {
               ),
             ),
             SizedBox(height: Design.px(3)),
-            Text(
-              detail,
+            Text(l10n(detail),
               style: TextStyle(
                 fontSize: Design.px(14),
                 color: Colors.white.withValues(alpha: .76),
@@ -734,24 +733,24 @@ class _ImmersiveGestureHintBadge extends StatelessWidget {
             CustomPaint(
               painter: _FourFingerGesturePainter(spread: true, accent: accent),
             ),
-            '四指弹开',
-            '隐藏歌词与卡片',
+            l10n('四指弹开'),
+            l10n('隐藏歌词与卡片'),
             key: const ValueKey('minus1-gesture-spread'),
           ),
           _card(
             CustomPaint(
               painter: _FourFingerGesturePainter(spread: false, accent: accent),
             ),
-            '四指抓拢',
-            '恢复歌词与卡片',
+            l10n('四指抓拢'),
+            l10n('恢复歌词与卡片'),
             key: const ValueKey('minus1-gesture-pinch'),
           ),
           _card(
             CustomPaint(
               painter: _DoubleTapGesturePainter(accent: accent),
             ),
-            '双击壁纸',
-            '快速显隐切换',
+            l10n('双击壁纸'),
+            l10n('快速显隐切换'),
             key: const ValueKey('minus1-gesture-double-tap'),
           ),
         ],
@@ -1081,7 +1080,7 @@ class _GuideCalloutCard extends StatelessWidget {
                     Icon(spec.icon, size: Design.px(17), color: s.accent),
                     SizedBox(width: Design.px(7)),
                     Text(
-                      '步骤 ${step + 1} / ${_guideSteps.length} · ${spec.badge}',
+                      l10n('步骤 ${step + 1} / ${_guideSteps.length} · ${l10n(spec.badge)}'),
                       style: TextStyle(
                         fontSize: Design.px(14.5),
                         fontWeight: FontWeight.w600,
@@ -1104,17 +1103,16 @@ class _GuideCalloutCard extends StatelessWidget {
                 onPressed: () =>
                     controller.dismissMinusOneGuide(markSeen: true),
                 child: Text(
-                  '跳过引导',
+                  l10n('跳过引导'),
                   style: TextStyle(fontSize: Design.px(15.5)),
                 ),
               ),
             ],
           ),
           SizedBox(height: Design.px(14)),
-          Text(
-            step == 4 && controller.dockShortcutApps.isEmpty
-                ? '自定义底栏快捷应用'
-                : spec.title,
+          Text(l10n(step == 4 && controller.dockShortcutApps.isEmpty
+                ? l10n('自定义底栏快捷应用')
+                : spec.title),
             style: TextStyle(
               fontSize: Design.px(26),
               fontWeight: FontWeight.w600,
@@ -1123,12 +1121,11 @@ class _GuideCalloutCard extends StatelessWidget {
             ),
           ),
           SizedBox(height: Design.px(8)),
-          Text(
-            controller.dockShortcutApps.isEmpty && step == 3
-                ? '打开右侧 UNI 菜单即可添加底栏快捷应用'
+          Text(l10n(controller.dockShortcutApps.isEmpty && step == 3
+                ? l10n('打开右侧 UNI 菜单即可添加底栏快捷应用')
                 : controller.dockShortcutApps.isEmpty && step == 4
-                    ? '在 UNI 菜单「快捷应用」中勾选增删与排序'
-                    : spec.body,
+                    ? l10n('在 UNI 菜单「快捷应用」中勾选增删与排序')
+                    : spec.body),
             style: TextStyle(
               fontSize: Design.px(17),
               color: s.text.withValues(alpha: .78),
@@ -1156,10 +1153,9 @@ class _GuideCalloutCard extends StatelessWidget {
                   ),
                   SizedBox(width: Design.px(8)),
                   Expanded(
-                    child: Text(
-                      minusOneIsDefault
-                          ? '当前默认：负一屏'
-                          : '当前默认：$currentDefaultLabel',
+                    child: Text(l10n(minusOneIsDefault
+                          ? l10n('当前默认：负一屏')
+                          : l10n('当前默认：$currentDefaultLabel')),
                       style: TextStyle(
                         fontSize: Design.px(15),
                         color: s.text.withValues(alpha: .88),
@@ -1205,7 +1201,7 @@ class _GuideCalloutCard extends StatelessWidget {
                     ),
                   ),
                   onPressed: controller.previousMinusOneGuideStep,
-                  child: Text('上一步', style: TextStyle(fontSize: Design.px(15.5))),
+                  child: Text(l10n('上一步'), style: TextStyle(fontSize: Design.px(15.5))),
                 ),
                 SizedBox(width: Design.px(10)),
               ],
@@ -1224,11 +1220,11 @@ class _GuideCalloutCard extends StatelessWidget {
                   onPressed: () async {
                     await controller.setMinusOneDefaultAndFinishGuide();
                     if (context.mounted) {
-                      showLauncherToast(context, '已将「负一屏」设为默认主屏');
+                      showLauncherToast(context, l10n('已将「负一屏」设为默认主屏'));
                     }
                   },
                   child: Text(
-                    '将负一屏设为默认',
+                    l10n('将负一屏设为默认'),
                     style: TextStyle(
                       fontSize: Design.px(15.5),
                       fontWeight: FontWeight.w500,
@@ -1252,12 +1248,11 @@ class _GuideCalloutCard extends StatelessWidget {
                 onPressed: isLast
                     ? () => controller.dismissMinusOneGuide(markSeen: true)
                     : controller.nextMinusOneGuideStep,
-                child: Text(
-                  isLast
-                      ? '开始使用'
+                child: Text(l10n(isLast
+                      ? l10n('开始使用')
                       : (step == LauncherController.minusOneGuideFirstEditStep - 1
-                          ? '下一步 · 进入编辑'
-                          : '下一步'),
+                          ? l10n('下一步 · 进入编辑')
+                          : l10n('下一步'))),
                   style: TextStyle(
                     fontSize: Design.px(15.5),
                     fontWeight: FontWeight.w600,

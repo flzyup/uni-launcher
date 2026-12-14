@@ -37,7 +37,7 @@ class _BodyCard extends StatelessWidget {
                         border: Border.all(
                             color: const Color(0xFFF5A623)
                                 .withValues(alpha: .42))),
-                    child: Text('车门未关 · $open 处',
+                    child: Text(l10n('车门未关 · $open 处'),
                         style: TextStyle(
                             fontSize: Design.px(13),
                             fontWeight: FontWeight.w500,
@@ -57,19 +57,19 @@ String _memoryUsed(Map<String, dynamic> memory) {
 /// 大数字下面那行：有总容量就写「已用 / 共 N GB」，否则退回原来的文案。
 String _memoryDetail(Map<String, dynamic> memory) {
   final total = memory['totalBytes'] as num?;
-  if (memory['usedBytes'] == null || total == null) return '释放运行内存';
-  return '已用 / 共 ${_gib(total)} GB';
+  if (memory['usedBytes'] == null || total == null) return l10n('释放运行内存');
+  return l10n('已用 / 共 ${_gib(total)} GB');
 }
 
 String _calendarDetail(Map<String, dynamic> calendar) {
-  if (calendar['authorized'] != true) return '轻触授权读取系统日历';
-  if (calendar['eventAvailable'] != true) return '系统日历';
+  if (calendar['authorized'] != true) return l10n('轻触授权读取系统日历');
+  if (calendar['eventAvailable'] != true) return l10n('系统日历');
   final location = '${calendar['location'] ?? ''}'.trim();
   final begin = (calendar['beginMs'] as num?)?.toInt();
-  if (begin == null) return location.isEmpty ? '系统日历' : location;
+  if (begin == null) return location.isEmpty ? l10n('系统日历') : location;
   final time = DateTime.fromMillisecondsSinceEpoch(begin);
   final clock = calendar['allDay'] == true
-      ? '全天'
+      ? l10n('全天')
       : '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
   return location.isEmpty ? clock : '$clock · $location';
 }
@@ -98,7 +98,7 @@ class _OemCard extends StatelessWidget {
       final compact =
           box.maxHeight < Design.px(card.type == 'member' ? 700 : 380);
       final title =
-          card.type == 'member' && card.title == '领克账号' ? '账号' : card.title;
+          card.type == 'member' && card.title == '领克账号' ? l10n('账号') : card.title;
       final content = _CardCanvas(
           // 账号卡是 4×6（502×733 画布单位 = 602×880 源码 px）：版式里有头像、
           // 4 行键值和一个主按钮，按 340 的下限排会被压到溢出。给足设计尺寸，
@@ -151,7 +151,7 @@ class _OemCard extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.baseline,
                               textBaseline: TextBaseline.alphabetic,
                               children: [
-                                Text(_memoryUsed(memory),
+                                Text(l10n(_memoryUsed(memory)),
                                     key: const ValueKey('cleanup-memory-used'),
                                     style: TextStyle(
                                         fontSize: Design.px(66),
@@ -166,7 +166,7 @@ class _OemCard extends StatelessWidget {
                                 ],
                               ])),
                       SizedBox(height: Design.px(12)),
-                      Text(_memoryDetail(memory),
+                      Text(l10n(_memoryDetail(memory)),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -174,7 +174,7 @@ class _OemCard extends StatelessWidget {
                               color: s.muted)),
                     ])),
               ])),
-              _OpenCardButton('打开清理',
+              _OpenCardButton(l10n('打开清理'),
                   compact: false,
                   onTap: () =>
                       controller.command('official-widget', value: 'cleanup')),
@@ -191,16 +191,15 @@ class _OemCard extends StatelessWidget {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                      Text(demo ? '星期六' : '${calendar['weekday'] ?? '—'}',
+                      Text(demo ? l10n('星期六') : l10n('${calendar['weekday'] ?? '—'}'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style:
                               TextStyle(fontSize: Design.px(26), height: 1.2)),
                       SizedBox(height: Design.px(10)),
-                      Text(
-                          demo
-                              ? '2026 年 10 月'
-                              : '${calendar['monthLabel'] ?? '等待日期'}',
+                      Text(l10n(demo
+                              ? l10n('2026 年 10 月')
+                              : l10n('${calendar['monthLabel'] ?? l10n('等待日期')}')),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -245,26 +244,24 @@ class _OemCard extends StatelessWidget {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                      Text(
-                                          demo
-                                              ? '10:30  车辆保养预约'
+                                      Text(l10n(demo
+                                              ? l10n('10:30  车辆保养预约')
                                               : calendar['eventAvailable'] ==
                                                       true
-                                                  ? '${calendar['title'] ?? '未命名日程'}'
+                                                  ? l10n('${calendar['title'] ?? l10n('未命名日程')}')
                                                   : calendar['authorized'] ==
                                                           true
-                                                      ? '暂无日程'
-                                                      : '点击授权日历',
+                                                      ? l10n('暂无日程')
+                                                      : l10n('点击授权日历')),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                               fontSize: Design.px(22),
                                               height: 1.2)),
                                       SizedBox(height: Design.px(8)),
-                                      Text(
-                                          demo
-                                              ? '领克中心'
-                                              : _calendarDetail(calendar),
+                                      Text(l10n(demo
+                                              ? l10n('领克中心')
+                                              : _calendarDetail(calendar)),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -280,8 +277,8 @@ class _OemCard extends StatelessWidget {
                   VehicleField.fromNative(
                               controller.native.value, 'pressureFrontLeft')
                           .valid
-                      ? '实时胎压 · bar'
-                      : '等待车辆数据',
+                      ? l10n('实时胎压 · bar')
+                      : l10n('等待车辆数据'),
                   dot: true),
             ] else ...[
               Expanded(
@@ -290,10 +287,10 @@ class _OemCard extends StatelessWidget {
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   UniIcon('ride', size: Design.px(60), color: s.accent),
                   SizedBox(width: Design.px(18)),
-                  Text('出行服务', style: TextStyle(fontSize: Design.px(30))),
+                  Text(l10n('出行服务'), style: TextStyle(fontSize: Design.px(30))),
                 ]),
               ]))),
-              const _StateLine('其他车型配置 · 本车未确认'),
+              _StateLine(l10n('其他车型配置 · 本车未确认')),
             ],
           ]));
       if (card.type != 'member') return content;
@@ -342,10 +339,10 @@ class _AccountCardBody extends StatelessWidget {
     // 账号类型原生没有字段，改用同源真实数据「账号名称」顶上——不编字段，
     // 也让键值块的节奏跟稿子一致（否则 4×6 的卡下半截会空一大片）。
     final rows = <(String, String)>[
-      ('账号名称', a.name),
-      if (a.level.isNotEmpty) ('会员等级', a.level),
-      ('登录状态', a.status),
-      ('信息来源', a.source),
+      (l10n('账号名称'), a.name),
+      if (a.level.isNotEmpty) (l10n('会员等级'), a.level),
+      (l10n('登录状态'), a.status),
+      (l10n('信息来源'), a.source),
     ];
     final avatarRow = Row(children: [
       AccountAvatar(
@@ -356,7 +353,7 @@ class _AccountCardBody extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text(a.name,
+            Text(l10n(a.name),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -366,7 +363,7 @@ class _AccountCardBody extends StatelessWidget {
             SizedBox(height: Design.px(compact ? 10 : 16)),
             if (a.known)
               Wrap(spacing: Design.px(9), runSpacing: Design.px(9), children: [
-                AccountStatusChip(label: a.status, active: a.loggedIn)
+                AccountStatusChip(label: l10n(a.status), active: a.loggedIn)
               ]),
           ])),
     ]);
@@ -386,12 +383,12 @@ class _AccountCardBody extends StatelessWidget {
       SizedBox(height: Design.px(24)),
       for (final row in rows)
         AccountInfoRow(
-            label: row.$1,
+            label: l10n(row.$1),
             value: row.$2,
             height: Design.px(86),
             divider: row != rows.last),
       const Spacer(),
-      if (onOpen != null) _OpenCardButton('进入账号中心', onTap: onOpen!),
+      if (onOpen != null) _OpenCardButton(l10n('进入账号中心'), onTap: onOpen!),
     ]);
   }
 }
@@ -415,7 +412,7 @@ class _StateLine extends StatelessWidget {
             SizedBox(width: Design.px(10)),
           ],
           Flexible(
-              child: Text(text,
+              child: Text(l10n(text),
                   maxLines: 2,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
@@ -451,17 +448,17 @@ class _WeatherCard extends StatelessWidget {
         : null;
     final detailBits = <String>[
       if (weather.apparentTemperature != null)
-        '体感 ${weather.apparentTemperature!.round()}°',
-      if (weather.humidity != null) '湿度 ${weather.humidity!.round()}%',
-      if (weather.windSpeed != null) '风速 ${weather.windSpeed!.round()} km/h',
+        l10n('体感 ${weather.apparentTemperature!.round()}°'),
+      if (weather.humidity != null) l10n('湿度 ${weather.humidity!.round()}%'),
+      if (weather.windSpeed != null) l10n('风速 ${weather.windSpeed!.round()} km/h'),
     ];
     final showForecast = card.h >= 3 && weather.forecasts.length >= 2;
-    const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    final weekdays = [l10n('周一'), l10n('周二'), l10n('周三'), l10n('周四'), l10n('周五'), l10n('周六'), l10n('周日')];
     String dayLabel(WeatherForecast f, int idx) {
-      if (idx == 0) return '今天';
-      if (idx == 1) return '明天';
+      if (idx == 0) return l10n('今天');
+      if (idx == 1) return l10n('明天');
       final dt = f.date;
-      return dt == null ? '第${idx + 1}天' : weekdays[dt.weekday - 1];
+      return dt == null ? l10n('第${idx + 1}天') : weekdays[dt.weekday - 1];
     }
 
     return Material(
@@ -486,7 +483,7 @@ class _WeatherCard extends StatelessWidget {
                         UniIcon('pin', size: Design.px(18), color: s.muted),
                         SizedBox(width: Design.px(7)),
                         Expanded(
-                            child: Text(city,
+                            child: Text(l10n(city),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -494,7 +491,7 @@ class _WeatherCard extends StatelessWidget {
                                     height: 1.2,
                                     color: s.muted))),
                         if (rangeText != null)
-                          Text(rangeText,
+                          Text(l10n(rangeText),
                               style: TextStyle(
                                   fontSize: Design.px(17), color: s.muted)),
                       ]),
@@ -525,7 +522,7 @@ class _WeatherCard extends StatelessWidget {
                                                 letterSpacing: Design.px(-2))),
                                         SizedBox(width: Design.px(14)),
                                         Flexible(
-                                            child: Text(weather.description,
+                                            child: Text(l10n(weather.description),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
@@ -535,7 +532,7 @@ class _WeatherCard extends StatelessWidget {
                                       ]),
                                   if (detailBits.isNotEmpty) ...[
                                     SizedBox(height: Design.px(8)),
-                                    Text(detailBits.take(2).join(' · '),
+                                    Text(l10n(detailBits.take(2).join(' · ')),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -562,7 +559,7 @@ class _WeatherCard extends StatelessWidget {
                                 child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                  Text(dayLabel(weather.forecasts[i], i),
+                                  Text(l10n(dayLabel(weather.forecasts[i], i)),
                                       style: TextStyle(
                                           fontSize: Design.px(13.5),
                                           color: s.muted)),
@@ -640,12 +637,12 @@ class _ShortcutCard extends StatelessWidget {
     Widget tile(String id, double side, bool showLabel) {
       final app = byId[id];
       final bytes = app?['iconBytes'];
-      final name = app == null ? '应用不可用' : controller.appName(app);
+      final name = app == null ? l10n('应用不可用') : controller.appName(app);
       return _MiniAppTile(
           key: ValueKey('shortcut-$id'),
           side: side,
           showLabel: showLabel,
-          label: name,
+          label: l10n(name),
           icon: bytes is Uint8List
               ? Image.memory(bytes,
                   filterQuality: FilterQuality.medium,
@@ -693,7 +690,7 @@ class _ShortcutCard extends StatelessWidget {
               dashed: true,
               side: side,
               showLabel: showLabel,
-              label: '添加',
+              label: l10n('添加'),
               icon: Icon(Icons.add,
                   // Material 的 + 字形在 em 框里只占六成，.58 会显得比
                   // 旁边的图标小一圈，这里补到 .8。
@@ -804,7 +801,7 @@ class _MiniAppTile extends StatelessWidget {
                   mark,
                   if (showLabel) ...[
                     SizedBox(height: Design.px(7.5)),
-                    Text(label,
+                    Text(l10n(label),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

@@ -5,6 +5,7 @@ import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 账号详情弹层（稿子 `#f25`）。
 ///
@@ -14,8 +15,8 @@ import 'setting_block.dart';
 Future<void> showAccountDetails(
     BuildContext context, LauncherController controller) async {
   await showLauncherSheet<void>(context,
-      title: '账号详情',
-      closeLabel: '关闭账号详情',
+      title: l10n('账号详情'),
+      closeLabel: l10n('关闭账号详情'),
       width: Design.px(980),
       height: Design.px(650),
       padding: EdgeInsets.symmetric(
@@ -56,9 +57,9 @@ class AccountSummary {
   bool get loggedIn => demo || account['loggedIn'] == true;
 
   String get name =>
-      demo ? '演示账号' : (loggedIn ? _text(account['name'], '领克账号') : '领克账号');
+      demo ? l10n('演示账号') : (loggedIn ? _text(account['name'], l10n('领克账号')) : l10n('领克账号'));
 
-  String get status => !known ? '—' : (loggedIn ? '已登录' : '未登录');
+  String get status => !known ? '—' : (loggedIn ? l10n('已登录') : l10n('未登录'));
 
   String get level {
     final levelName = _text(account['memberLevelName'], '');
@@ -68,11 +69,11 @@ class AccountSummary {
   }
 
   String get source => demo
-      ? '演示数据'
+      ? l10n('演示数据')
       : switch (account['source']) {
-          'member-provider' => '原车会员中心',
-          'user-api' => '原车用户服务',
-          _ => '原车用户服务',
+          'member-provider' => l10n('原车会员中心'),
+          'user-api' => l10n('原车用户服务'),
+          _ => l10n('原车用户服务'),
         };
 }
 
@@ -91,10 +92,10 @@ class AccountDetailsContent extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     final a = AccountSummary(account, demo);
     final rows = <(String, String)>[
-      ('账号名称', a.name),
-      ('登录状态', a.status),
-      if (a.level.isNotEmpty) ('会员等级', a.level),
-      ('信息来源', a.source),
+      (l10n('账号名称'), a.name),
+      (l10n('登录状态'), a.status),
+      if (a.level.isNotEmpty) (l10n('会员等级'), a.level),
+      (l10n('信息来源'), a.source),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
@@ -105,7 +106,7 @@ class AccountDetailsContent extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-              Text(a.name,
+              Text(l10n(a.name),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -115,14 +116,14 @@ class AccountDetailsContent extends StatelessWidget {
               SizedBox(height: Design.px(16)),
               if (a.known)
                 Row(children: [
-                  AccountStatusChip(label: a.status, active: a.loggedIn)
+                  AccountStatusChip(label: l10n(a.status), active: a.loggedIn)
                 ]),
             ])),
       ]),
       SizedBox(height: Design.px(18)),
       for (final row in rows)
         AccountInfoRow(
-            label: row.$1,
+            label: l10n(row.$1),
             value: row.$2,
             height: Design.px(58),
             divider: row != rows.last),
@@ -130,12 +131,11 @@ class AccountDetailsContent extends StatelessWidget {
       SizedBox(height: Design.px(12)),
       Row(children: [
         Expanded(
-            child: Text(
-                !a.known
-                    ? '账号服务暂未返回状态，可进入账号中心查看或登录。'
+            child: Text(l10n(!a.known
+                    ? l10n('账号服务暂未返回状态，可进入账号中心查看或登录。')
                     : a.loggedIn
-                        ? '账号状态由原车账号服务同步。'
-                        : '当前未登录，进入账号中心可完成登录。',
+                        ? l10n('账号状态由原车账号服务同步。')
+                        : l10n('当前未登录，进入账号中心可完成登录。')),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: Design.px(15), color: s.muted))),
@@ -149,7 +149,7 @@ class AccountDetailsContent extends StatelessWidget {
                     padding: EdgeInsets.symmetric(horizontal: Design.px(41)),
                     textStyle: TextStyle(fontSize: Design.px(19))),
                 icon: Icon(Icons.open_in_new, size: Design.px(21)),
-                label: Text(a.loggedIn ? '进入账号中心' : '登录账号')))
+                label: Text(a.loggedIn ? l10n('进入账号中心') : l10n('登录账号'))))
       ])
     ]);
   }
@@ -211,7 +211,7 @@ class AccountAvatar extends StatelessWidget {
                       ],
                       stops: const [0, .48]))),
           Center(
-              child: Text(_initial(name ?? _text(account['name'], '')),
+              child: Text(l10n(_initial(name ?? _text(account['name'], ''))),
                   style: TextStyle(
                       fontSize: size * .4,
                       fontWeight: FontWeight.w300,
@@ -272,7 +272,7 @@ class AccountStatusChip extends StatelessWidget {
                         ]
                       : null)),
           SizedBox(width: Design.px(9)),
-          Text(label,
+          Text(l10n(label),
               style: TextStyle(
                   fontSize: Design.px(15),
                   color: active ? s.accent : s.muted))
@@ -299,11 +299,11 @@ class AccountInfoRow extends StatelessWidget {
         height: height,
         alignment: Alignment.center,
         child: Row(children: [
-          Text(label,
+          Text(l10n(label),
               style: TextStyle(fontSize: Design.px(16), color: s.muted)),
           const Spacer(),
           Flexible(
-              child: Text(value,
+              child: Text(l10n(value),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,

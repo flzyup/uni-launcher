@@ -72,15 +72,15 @@ class _MusicCardFull extends StatelessWidget {
   Widget _page(BuildContext context, Map<String, dynamic> state, Color? tint) {
     final media = mapOf(state['media']);
     final demo = mediaIsDemo(state);
-    final title = _mediaValue(state, 'title', '午夜立交', '暂无播放');
-    final artist = _mediaValue(state, 'artist', '昼夜电台', '等待媒体会话');
-    final album = _mediaValue(state, 'collection', '环线', '');
+    final title = _mediaValue(state, 'title', l10n('午夜立交'), l10n('暂无播放'));
+    final artist = _mediaValue(state, 'artist', l10n('昼夜电台'), l10n('等待媒体会话'));
+    final album = _mediaValue(state, 'collection', l10n('环线'), '');
     final subtitle =
         [artist, album].where((value) => value.isNotEmpty).join(' · ');
     if (!stageOnly) {
       return _expandedPage(context, media,
           demo: demo,
-          title: title,
+          title: l10n(title),
           artist: artist,
           album: album,
           tint: tint);
@@ -110,7 +110,7 @@ class _MusicCardFull extends StatelessWidget {
           SizedBox(
               width: Design.px(724),
               child: _side(context, media,
-                  demo: demo, title: title, subtitle: subtitle)),
+                  demo: demo, title: l10n(title), subtitle: l10n(subtitle))),
         ]);
     return Center(child: row);
   }
@@ -296,7 +296,7 @@ class _MusicCardFull extends StatelessWidget {
       _RoundButton(
           key: const ValueKey('music-player-previous'),
           icon: Icons.skip_previous_rounded,
-          label: '上一首',
+          label: l10n('上一首'),
           onTap: send('previous', 'canPrevious')),
       SizedBox(width: Design.px(48)),
       _PlayButton(playing: playing, onTap: send('toggle-play', 'canToggle')),
@@ -304,7 +304,7 @@ class _MusicCardFull extends StatelessWidget {
       _RoundButton(
           key: const ValueKey('music-player-next'),
           icon: Icons.skip_next_rounded,
-          label: '下一首',
+          label: l10n('下一首'),
           onTap: send('next', 'canNext')),
       if (hasPlayMode) ...[
         SizedBox(width: Design.px(130)),
@@ -331,7 +331,7 @@ class _MusicCardFull extends StatelessWidget {
           // 歌名独占整行：收藏 / 播放模式已挪到下面控制键那一行的两端
           // （用户 2026-12-03 给了参考图：心形在左、循环在右，与传输键同排）。
           // 这样长歌名也能多吃掉两颗键让出来的宽度。
-          Text(title,
+          Text(l10n(title),
               key: const ValueKey('music-player-title'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -342,7 +342,7 @@ class _MusicCardFull extends StatelessWidget {
                   fontWeight: FontWeight.w300,
                   color: s.text.withValues(alpha: .96))),
           SizedBox(height: Design.px(11)),
-          Text(subtitle,
+          Text(l10n(subtitle),
               key: const ValueKey('music-player-subtitle'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -455,7 +455,7 @@ class _CollapseButton extends StatelessWidget {
   Widget build(BuildContext context) => IconAction(
       key: const ValueKey('card-focus-close'),
       icon: Icons.close,
-      label: '关闭播放器',
+      label: l10n('关闭播放器'),
       size: height,
       iconSize: Design.px(24),
       soft: true,
@@ -495,7 +495,7 @@ class _ToolbarChrome extends StatelessWidget {
                         : s.edge)),
             child: ink);
     return Semantics(
-        label: label,
+        label: l10n(label),
         button: true,
         child: LiquidPress(borderRadius: radius, child: surface));
   }
@@ -952,7 +952,7 @@ class _RoundButton extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     return DesignCircleButton(
         icon: icon,
-        label: label,
+        label: l10n(label),
         onTap: onTap,
         size: Design.px(54),
         // 24 → 34：跟下面那排收藏/播放模式的裸图标（45）保持同一档视觉大小，
@@ -1131,7 +1131,7 @@ class _SourcePill extends StatelessWidget {
           return _ToolbarChrome(
               key: const ValueKey('media-app-picker'),
               height: height,
-              label: '选择音乐应用',
+              label: l10n('选择音乐应用'),
               onTap: () => showMusicPicker(context, controller),
               child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: Design.px(14)),
@@ -1153,7 +1153,7 @@ class _SourcePill extends StatelessWidget {
                                   ]
                                 : null)),
                     SizedBox(width: Design.px(9)),
-                    Text(mediaSourceLabel(state),
+                    Text(l10n(mediaSourceLabel(state)),
                         style: TextStyle(
                             fontSize: Design.px(14.5),
                             color: s.nocturne

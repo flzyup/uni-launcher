@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../platform/uni_log.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Production API and download endpoints; builds may override these explicitly.
 const otaBase =
@@ -74,7 +75,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         uri.host.isEmpty ||
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
-        uri.hasFragment) throw StateError('更新服务尚未配置');
+        uri.hasFragment) throw StateError(l10n('更新服务尚未配置'));
     return uri;
   }
 
@@ -121,7 +122,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         startupTimer = Timer(const Duration(seconds: 30), _startupCheck);
       }
     } catch (_) {
-      error = '无法读取应用版本';
+      error = l10n('无法读取应用版本');
       notifyListeners();
     }
   }
@@ -222,14 +223,14 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
           await client.getUrl(uri).timeout(const Duration(seconds: 12));
       request.followRedirects = false;
       final res = await request.close().timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) throw HttpException('服务暂不可用');
+      if (res.statusCode != 200) throw HttpException(l10n('服务暂不可用'));
       final bytes = <int>[];
       await for (final part in res.timeout(const Duration(seconds: 15))) {
         bytes.addAll(part);
-        if (bytes.length > 65536) throw const FormatException('响应过大');
+        if (bytes.length > 65536) throw FormatException(l10n('响应过大'));
       }
       final v = jsonDecode(utf8.decode(bytes));
-      if (v is! Map) throw const FormatException('响应格式错误');
+      if (v is! Map) throw FormatException(l10n('响应格式错误'));
       return Map<String, dynamic>.from(v);
     } finally {
       client.close(force: true);
@@ -260,7 +261,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         'platform': otaPlatform,
       }));
       if (data['schema_version'] != 1 || data['update_available'] is! bool)
-        throw const FormatException('响应格式错误');
+        throw FormatException(l10n('响应格式错误'));
       lastChecked = DateTime.now();
       if (data['update_available'] == true) {
         final r = Map<String, dynamic>.from(data['release'] as Map);
@@ -274,7 +275,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
             size <= 0 ||
             size > _maxUpdateBytes ||
             !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch('${a['sha256']}'))
-          throw const FormatException('更新信息无效');
+          throw FormatException(l10n('更新信息无效'));
         release = r;
         state = 'found';
         // 期望版本与当前版本都要记下来：装不上的时候，先确认装的是不是同一个包。
@@ -309,7 +310,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
           fields: {'error': '${e.runtimeType}', 'base': otaBase});
       if (manual) {
         state = 'error';
-        error = otaBase.isEmpty ? '更新服务尚未配置' : '检查失败，请检查网络或稍后重试';
+        error = otaBase.isEmpty ? l10n('更新服务尚未配置') : l10n('检查失败，请检查网络或稍后重试');
       }
     } finally {
       _checking = false;
@@ -405,7 +406,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
       if (size <= 0 ||
           size > _maxUpdateBytes ||
           !RegExp(r'^[a-f0-9]{64}$').hasMatch(expected)) {
-        throw const FormatException('更新信息无效');
+        throw FormatException(l10n('更新信息无效'));
       }
       final dir = Directory('${info['directory']}');
       await dir.create(recursive: true);
@@ -449,7 +450,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
               .where((s) => s.isNotEmpty)
               .toSet();
       if (!isTrustedDownload(uri, allowed, httpAllowed))
-        throw const FormatException('下载地址不受信任');
+        throw FormatException(l10n('下载地址不受信任'));
       if (!await identity.exists() ||
           await identity.readAsString() != '$expected:$size') {
         if (await partial.exists()) await partial.delete();
@@ -476,12 +477,12 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
           } else if (start > 0 && res.statusCode == 206) {
             final cr = res.headers.value(HttpHeaders.contentRangeHeader);
             if (cr != 'bytes $start-${size - 1}/$size')
-              throw const FormatException('续传范围无效');
+              throw FormatException(l10n('续传范围无效'));
           } else if (start == 0 && res.statusCode == 200) {
           } else if (res.statusCode == 401 || res.statusCode == 403) {
             throw const _ExpiredUpdateUrl();
           } else {
-            throw HttpException('下载不可用，请重新检查后重试');
+            throw HttpException(l10n('下载不可用，请重新检查后重试'));
           }
           final sink = partial.openWrite(
               mode: start > 0 ? FileMode.append : FileMode.write);
@@ -492,7 +493,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
                 in res.timeout(const Duration(seconds: 30))) {
               if (cancelled) throw StateError('cancelled');
               count += chunk.length;
-              if (count > size) throw const FormatException('文件过大');
+              if (count > size) throw FormatException(l10n('文件过大'));
               sink.add(chunk);
               progress = count / size;
               final now = DateTime.now();
@@ -506,7 +507,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
           } finally {
             await sink.close();
           }
-          if (count != size) throw const FormatException('下载未完成');
+          if (count != size) throw FormatException(l10n('下载未完成'));
         }
       } finally {
         client.close(force: true);
@@ -519,7 +520,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
           (await sha256.bind(partial.openRead()).first).toString() !=
               expected) {
         await partial.delete();
-        throw const FormatException('安装包校验失败');
+        throw FormatException(l10n('安装包校验失败'));
       }
       if (await target.exists()) await target.delete();
       await partial.rename(target.path);
@@ -544,14 +545,14 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       state = 'error';
-      error = '下载链接已过期，请重新检查后重试';
+      error = l10n('下载链接已过期，请重新检查后重试');
       notifyListeners();
     } catch (e) {
       if (cancelled) {
         state = 'found';
       } else {
         state = 'error';
-        error = '下载或校验失败，请重新检查后重试';
+        error = l10n('下载或校验失败，请重新检查后重试');
       }
       UniLog.fail(UniLogTags.ota, 'ota/download',
           fields: {'error': '$e', 'cancelled': cancelled});
@@ -572,7 +573,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
           }
         }
         state = 'invalid-package';
-        error = '安装包不兼容或签名不一致，缓存已清理；请重新检查更新。若再次出现，请联系发布方核对签名。';
+        error = l10n('安装包不兼容或签名不一致，缓存已清理；请重新检查更新。若再次出现，请联系发布方核对签名。');
         UniLog.fail(UniLogTags.ota, 'ota/install', fields: {'reason': 'package-identity'});
         notifyListeners();
         return false;
@@ -586,7 +587,7 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
       return true;
     } catch (e) {
       state = 'error';
-      error = '无法打开安装界面，请重试';
+      error = l10n('无法打开安装界面，请重试');
       UniLog.fail(UniLogTags.ota, 'ota/install', fields: {'error': '$e'});
       notifyListeners();
       return false;

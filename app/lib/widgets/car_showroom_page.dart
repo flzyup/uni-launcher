@@ -13,6 +13,7 @@ import 'glass_surface.dart';
 import 'native_slice_builder.dart';
 import 'vehicle_visuals.dart';
 import 'showroom_vehicle_info.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 车漆色板通过着色器程序化车漆参数实时切换，
 /// 无需多套贴图。
@@ -109,11 +110,11 @@ class _ShowroomDoors {
       );
 
   List<String> get openLabels => [
-        if (lf) '左前门',
-        if (rf) '右前门',
-        if (lb) '左后门',
-        if (rb) '右后门',
-        if (trunk) '尾门',
+        if (lf) l10n('左前门'),
+        if (rf) l10n('右前门'),
+        if (lb) l10n('左后门'),
+        if (rb) l10n('右后门'),
+        if (trunk) l10n('尾门'),
       ];
 
   @override
@@ -801,7 +802,7 @@ class _CarShowroomPageState extends State<CarShowroomPage>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '爱车配置',
+                        l10n('爱车配置'),
                         style: TextStyle(
                           fontSize: Design.px(18),
                           fontWeight: FontWeight.w600,
@@ -833,7 +834,7 @@ class _CarShowroomPageState extends State<CarShowroomPage>
                         _ConfigChip(
                           key: ValueKey(
                               'showroom-model-${_modelOptions[i].id}'),
-                          label: '领克 ${_modelOptions[i].label}',
+                          label: l10n('领克 ${_modelOptions[i].label}'),
                           selected: _selectedModel == _modelOptions[i].id,
                           onTap: () => _selectModel(_modelOptions[i].id),
                         ),
@@ -846,15 +847,15 @@ class _CarShowroomPageState extends State<CarShowroomPage>
                     builder: (context, mode, _) => Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        for (final entry in const [
-                          ('auto', '自动'),
-                          ('ice', '纯油'),
+                        for (final entry in [
+                          ('auto', l10n('自动')),
+                          ('ice', l10n('纯油')),
                           ('phev', 'PHEV'),
                         ]) ...[
                           if (entry.$1 != 'auto') SizedBox(width: Design.px(12)),
                           _ConfigChip(
                             key: ValueKey('showroom-powertrain-${entry.$1}'),
-                            label: entry.$2,
+                            label: l10n(entry.$2),
                             selected: mode == entry.$1,
                             onTap: () => widget.controller.showroomPowertrain
                                 .value = entry.$1,
@@ -916,8 +917,7 @@ class _ConfigChip extends StatelessWidget {
             color: selected ? s.controlSelectedBorder : s.controlBorder,
           ),
         ),
-        child: Text(
-          label,
+        child: Text(l10n(label),
           style: TextStyle(
             fontSize: Design.px(18),
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
@@ -947,9 +947,9 @@ class _PaintSwatch extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '车漆 ${option.name}',
+      label: l10n('车漆 ${l10n(option.name)}'),
       child: GestureDetector(
-        key: ValueKey('paint-${option.name}'),
+        key: ValueKey('paint-${l10n(option.name)}'),
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
@@ -1015,8 +1015,8 @@ class _ShowroomPlaceholder extends StatelessWidget {
           ),
           SizedBox(height: Design.px(16)),
           Text(
-            retryable ? '车模加载失败，点击重试'
-                : unavailable ? '领克 01 3D 展厅' : '正在加载领克 01 模型…',
+            retryable ? l10n('车模加载失败，点击重试')
+                : unavailable ? l10n('领克 01 3D 展厅') : l10n('正在加载领克 01 模型…'),
             style: TextStyle(fontSize: Design.px(18), color: s.muted),
           ),
         ],
@@ -1122,8 +1122,7 @@ class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      label,
+                    Text(l10n(label),
                       style: TextStyle(
                         fontSize: Design.px(15),
                         height: 1.05,
@@ -1181,7 +1180,7 @@ class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
               children: [
                 Semantics(
                   button: true,
-                  label: '车辆信息',
+                  label: l10n('车辆信息'),
                   child: GestureDetector(
                     key: const ValueKey('showroom-energy-button'),
                     behavior: HitTestBehavior.opaque,
@@ -1190,7 +1189,7 @@ class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
                 if (isPhev) ...[
                   energyGauge(
                     key: const ValueKey('showroom-energy-ev'),
-                    label: evLabel,
+                    label: l10n(evLabel),
                     percent: batteryPct,
                     icon: Icons.bolt_rounded,
                     barColor: activeGreen,
@@ -1199,7 +1198,7 @@ class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
                   SizedBox(width: Design.px(12)),
                   energyGauge(
                     key: const ValueKey('showroom-energy-fuel'),
-                    label: fuelLabel,
+                    label: l10n(fuelLabel),
                     percent: fuelPct,
                     icon: Icons.local_gas_station_rounded,
                     barColor: fuelBarColor,
@@ -1208,7 +1207,7 @@ class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
                 ] else
                   energyGauge(
                     key: const ValueKey('showroom-energy-fuel'),
-                    label: fuelLabel,
+                    label: l10n(fuelLabel),
                     percent: fuelPct,
                     icon: Icons.local_gas_station_rounded,
                     barColor: activeGreen,
@@ -1235,7 +1234,7 @@ class _ShowroomClusterBarState extends State<ShowroomClusterBar> {
                             ),
                           ),
                           child: Text(
-                            '模拟停稳',
+                            l10n('模拟停稳'),
                             style: TextStyle(
                               fontSize: Design.px(13),
                               fontWeight: FontWeight.w600,
@@ -1317,16 +1316,14 @@ class _TopLeftVehicleHud extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  zhDay,
+                Text(l10n(zhDay),
                   style: secondary.copyWith(
                     fontWeight: FontWeight.w600,
                     color: fg,
                   ),
                 ),
                 SizedBox(height: Design.px(4)),
-                Text(
-                  dateText,
+                Text(l10n(dateText),
                   style: secondary.copyWith(
                     fontWeight: FontWeight.w500,
                     color: fg.withValues(alpha: 0.78),
@@ -1353,7 +1350,7 @@ class _TopLeftVehicleHud extends StatelessWidget {
               border: Border.all(color: const Color(0xAAF97316)),
             ),
             child: Text(
-              '未关：${openDoorLabels.join(' · ')}',
+              l10n('未关：${openDoorLabels.join(' · ')}'),
               style: TextStyle(
                 fontSize: Design.px(14),
                 color: s.dark

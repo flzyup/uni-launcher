@@ -5,6 +5,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import '../widgets/scene_background.dart';
 import '../widgets/bottom_dock.dart';
+import '../l10n/uni_l10n.dart';
 
 /// This engine owns only the immutable physical bottom strip.
 class GlobalDockApp extends StatelessWidget {
@@ -12,7 +13,8 @@ class GlobalDockApp extends StatelessWidget {
   const GlobalDockApp({super.key, required this.controller});
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
+    return SystemLocaleScope(
+        child: AnimatedBuilder(
         animation: Listenable.merge([controller, AdaptiveQuality.shared]),
         builder: (context, _) {
           final dark = controller.native.value['dark'] == true;
@@ -52,6 +54,6 @@ class GlobalDockApp extends StatelessWidget {
                                                       child: BottomDock(
                                                           controller:
                                                               controller))))))))))));
-        });
+        }));
   }
 }

@@ -16,6 +16,7 @@ import 'launcher_dialog.dart';
 import 'seat_controls.dart';
 import 'card_content.dart' show mapOf;
 import 'native_slice_builder.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 设计稿 `#f7`（`theme-styles/eclipse/simulator.html`）：
 /// 1200 宽的底部浮层，标题 21 + 副标题 12.5；三张平面卡（flex 10/11/10）承载
@@ -25,8 +26,8 @@ Future<void> showClimatePanel(
     BuildContext context, LauncherController c) async {
   if (await c.presentGlobalPanel('climate') || !context.mounted) return;
   await showLauncherSheet<void>(context,
-      title: '空调与座椅',
-      closeLabel: '关闭空调',
+      title: l10n('空调与座椅'),
+      closeLabel: l10n('关闭空调'),
       width: Design.dz(1200),
       showHeader: false,
       padding: EdgeInsets.fromLTRB(
@@ -127,7 +128,7 @@ Future<void> showClimatePanel(
                               icon(fg),
                               SizedBox(width: Design.dz(8))
                             ],
-                            Text(label,
+                            Text(l10n(label),
                                 maxLines: 1,
                                 softWrap: false,
                                 style: TextStyle(
@@ -148,14 +149,14 @@ Future<void> showClimatePanel(
                     Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('空调与座椅',
+                          Text(l10n('空调与座椅'),
                               style: TextStyle(
                                   fontSize: Design.dz(21),
                                   fontWeight: FontWeight.w500,
                                   color: ink.withValues(alpha: .92))),
                           if (demo) ...[
                             SizedBox(height: Design.dz(4)),
-                            Text('操作预览 · 不控制车辆',
+                            Text(l10n('操作预览 · 不控制车辆'),
                                 style: TextStyle(
                                     fontSize: Design.dz(12.5), color: s.muted))
                           ]
@@ -163,14 +164,14 @@ Future<void> showClimatePanel(
                     const Spacer(),
                     IconAction(
                         icon: Icons.close,
-                        label: '关闭空调',
+                        label: l10n('关闭空调'),
                         size: Design.dz(36),
                         iconSize: Design.dz(17),
                         soft: true,
                         onTap: () => Navigator.pop(context))
                   ]),
                   SizedBox(height: Design.dz(16)),
-                  _caption(context, '温度与风量', top: 0),
+                  _caption(context, l10n('温度与风量'), top: 0),
                   Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     for (final zone in ['left', 'fan', 'right']) ...[
                       if (zone != 'left') SizedBox(width: Design.dz(14)),
@@ -183,9 +184,9 @@ Future<void> showClimatePanel(
                                   s, n, c))
                     ]
                   ]),
-                  _caption(context, '空调模式', top: 16),
+                  _caption(context, l10n('空调模式'), top: 16),
                   Row(children: [
-                    modePill('ac', 'A/C 制冷',
+                    modePill('ac', l10n('A/C 制冷'),
                         selected: (demo ||
                                 VehicleField.fromNative(n, 'ac').valid ||
                                 climate.containsKey('ac')) &&
@@ -204,10 +205,10 @@ Future<void> showClimatePanel(
                       return modePill(
                           'recirc',
                           recirc == null
-                              ? '循环状态未知'
+                              ? l10n('循环状态未知')
                               : recirc
-                                  ? '内循环'
-                                  : '外循环',
+                                  ? l10n('内循环')
+                                  : l10n('外循环'),
                           selected: recirc != null,
                           flex: 1.25,
                           icon: (fg) => CirculationIcon(
@@ -217,10 +218,10 @@ Future<void> showClimatePanel(
                               size: Design.dz(20)));
                     }),
                     SizedBox(width: Design.dz(14)),
-                    modePill('sync', 'SYNC 双区同步',
+                    modePill('sync', l10n('SYNC 双区同步'),
                         selected: climate['sync'] == true, flex: 1.1),
                     SizedBox(width: Design.dz(14)),
-                    modePill('power', '电源',
+                    modePill('power', l10n('电源'),
                         selected: climate['power'] == true,
                         flex: .9,
                         icon: (fg) =>
@@ -241,31 +242,31 @@ Future<void> showClimatePanel(
                             padding: EdgeInsets.only(
                                 top: Design.dz(16), bottom: Design.dz(10)),
                             child: Row(children: [
-                              Text('出风方向',
+                              Text(l10n('出风方向'),
                                   style: TextStyle(
                                       fontSize: Design.dz(12.5),
                                       letterSpacing: Design.dz(1),
                                       color: s.muted)),
                               SizedBox(width: Design.dz(12)),
                               Semantics(
-                                  label: airflowLabel(mode),
+                                  label: l10n(airflowLabel(mode)),
                                   child: AirflowIcon(
                                       mode: mode,
                                       color: mode == null ? s.muted : s.accent,
                                       size: Design.dz(32))),
                               SizedBox(width: Design.dz(4)),
-                              Text(airflowLabel(mode),
+                              Text(l10n(airflowLabel(mode)),
                                   style: TextStyle(
                                       fontSize: Design.dz(12.5),
                                       color: s.muted)),
                             ]),
                           ),
                           Row(children: [
-                            for (final item in const [
-                              (1, '前挡风'),
-                              (2, '面部'),
-                              (4, '脚部'),
-                              (0, '自动')
+                            for (final item in [
+                              (1, l10n('前挡风')),
+                              (2, l10n('面部')),
+                              (4, l10n('脚部')),
+                              (0, l10n('自动'))
                             ]) ...[
                               if (item.$1 != 1) SizedBox(width: Design.dz(14)),
                               Expanded(
@@ -287,18 +288,18 @@ Future<void> showClimatePanel(
                                           c.command('climate-blowing',
                                               value: next);
                                       },
-                                child: Text(item.$2),
+                                child: Text(l10n(item.$2)),
                               )),
                             ],
                           ]),
                         ]);
                   }),
-                  _caption(context, '座椅舒适', top: 16),
+                  _caption(context, l10n('座椅舒适'), top: 16),
                   SeatControls(controller: c, native: n),
                   if (!demo && vehicleCommandLabel(n).isNotEmpty)
                     Padding(
                         padding: EdgeInsets.only(top: Design.dz(16)),
-                        child: Text(vehicleCommandLabel(n),
+                        child: Text(l10n(vehicleCommandLabel(n)),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontSize: Design.dz(12), color: s.muted))),
@@ -309,7 +310,7 @@ Future<void> showClimatePanel(
 Widget _caption(BuildContext context, String text, {double top = 16}) =>
     Padding(
         padding: EdgeInsets.only(top: Design.dz(top), bottom: Design.dz(10)),
-        child: Text(text,
+        child: Text(l10n(text),
             style: TextStyle(
                 fontSize: Design.dz(12.5),
                 letterSpacing: Design.dz(1),
@@ -324,7 +325,7 @@ Widget _tempCard(
     SurfaceStyle s,
     Map<String, dynamic> n,
     LauncherController c) {
-  final title = zone == 'left' ? '主驾温度' : '副驾温度';
+  final title = zone == 'left' ? l10n('主驾温度') : l10n('副驾温度');
   final raw = value(zone);
   final temp = double.tryParse(raw.replaceAll('°', ''));
   // 16–32°C 映射到 0–1；读不到时停在 46%，与设计稿的旋钮位置一致。
@@ -336,7 +337,7 @@ Widget _tempCard(
               Design.dz(16), Design.dz(14), Design.dz(16), Design.dz(15)),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title,
+            Text(l10n(title),
                 style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
             SizedBox(height: Design.dz(8)),
             // 与风量卡那 44 高的虚线圆环同高，三张卡的中线才对得齐。
@@ -345,7 +346,7 @@ Widget _tempCard(
                 child: Row(children: [
                   SpecStepButton(
                       icon: Icons.remove,
-                      label: '降低$title',
+                      label: l10n('降低$title'),
                       onTap: climateWritable(n, zone)
                           ? () => c.command('temp-down', zone: zone)
                           : null),
@@ -366,7 +367,7 @@ Widget _tempCard(
                                           : ink.withValues(alpha: .3)))))),
                   SpecStepButton(
                       icon: Icons.add,
-                      label: '提高$title',
+                      label: l10n('提高$title'),
                       onTap: climateWritable(n, zone)
                           ? () => c.command('temp-up', zone: zone)
                           : null)
@@ -468,13 +469,13 @@ Widget _fanCard(
               Design.dz(16), Design.dz(14), Design.dz(16), Design.dz(15)),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('风量',
+            Text(l10n('风量'),
                 style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
             SizedBox(height: Design.dz(8)),
             Row(children: [
               SpecStepButton(
                   icon: Icons.remove,
-                  label: '降低风量',
+                  label: l10n('降低风量'),
                   onTap: writable ? () => c.command('fan-down') : null),
               Expanded(
                   child: Center(
@@ -492,7 +493,7 @@ Widget _fanCard(
                 SizedBox(width: Design.dz(10)),
                 FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(automatic ? 'AUTO' : value('fan'),
+                    child: Text(l10n(automatic ? 'AUTO' : value('fan')),
                         key: const ValueKey('climate-fan-value'),
                         maxLines: 1,
                         softWrap: false,
@@ -506,7 +507,7 @@ Widget _fanCard(
               ]))),
               SpecStepButton(
                   icon: Icons.add,
-                  label: '提高风量',
+                  label: l10n('提高风量'),
                   onTap: writable ? () => c.command('fan-up') : null)
             ]),
             SizedBox(height: Design.dz(10)),
@@ -522,7 +523,7 @@ Widget _fanCard(
                                 alpha: i < level ? steps[i] : .14)))),
               ],
               SizedBox(width: Design.dz(6)),
-              Text('1-7 档',
+              Text(l10n('1-7 档'),
                   maxLines: 1,
                   softWrap: false,
                   style: TextStyle(

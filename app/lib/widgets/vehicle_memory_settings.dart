@@ -12,6 +12,7 @@ import 'native_slice_builder.dart';
 import 'setting_block.dart';
 import 'choice_button.dart';
 import 'automation_settings.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 记忆配置：启动桌面时把驾驶模式与自动启停恢复到固定位置。
 ///
@@ -237,9 +238,9 @@ class VehicleMemorySettings extends StatelessWidget {
         supported is List && supported.isNotEmpty ? supported : null;
     return SettingBlock(
         dense: true,
-        title: '驾驶模式',
+        title: l10n('驾驶模式'),
         // sim f37：开关在标题行右端，说明在标题下方。
-        note: _note(outcome, current == null ? null : _label(current), '当前：'),
+        note: l10n(_note(outcome, current == null ? null : _label(current), l10n('当前：'))),
         trailing: DesignSwitch(
             key: const ValueKey('memory-drive-mode-enabled'),
             value: enabled,
@@ -248,7 +249,7 @@ class VehicleMemorySettings extends StatelessWidget {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (modes.isEmpty)
-            Text('原车尚未报告可用的驾驶模式',
+            Text(l10n('原车尚未报告可用的驾驶模式'),
                 style: TextStyle(color: s.muted, fontSize: Design.px(18)))
           else
             Wrap(spacing: Design.px(12), runSpacing: Design.px(12), children: [
@@ -261,13 +262,13 @@ class VehicleMemorySettings extends StatelessWidget {
                         selected: mode == target,
                         onPressed: () =>
                             c.command('memory-drive-mode-target', value: mode),
-                        child: Text(_label(mode),
+                        child: Text(l10n(_label(mode)),
                             style: TextStyle(fontSize: Design.dz(14)))))
             ]),
           if (supportedModes == null)
             Padding(
                 padding: EdgeInsets.only(top: Design.dz(9)),
-                child: Text('原车暂未报告可用的驾驶模式，先列出全部；写入前仍会按原车支持列表校验。',
+                child: Text(l10n('原车暂未报告可用的驾驶模式，先列出全部；写入前仍会按原车支持列表校验。'),
                     style: TextStyle(
                         color: s.muted,
                         fontSize: Design.dz(11.5),
@@ -279,7 +280,7 @@ class VehicleMemorySettings extends StatelessWidget {
             // 设计稿 `.tbtn`：accent 15 号纯文字。之前用 `TextButton`，被主题的
             // `minimumSize: 60` 撑成一枚 60 高的胶囊，字还是 `muted` 灰——
             // 既占了整页三分之一的多余高度，在暗夜上也几乎看不清。
-            DesignTextAction('立即应用驾驶模式',
+            DesignTextAction(l10n('立即应用驾驶模式'),
                 key: const ValueKey('memory-apply-drive-mode'),
                 onPressed: enabled && target.isNotEmpty
                     ? () => c.command('memory-apply-now', value: 'driveMode')
@@ -299,15 +300,15 @@ class VehicleMemorySettings extends StatelessWidget {
       required bool? current}) {
     return SettingBlock(
         dense: true,
-        title: '自动启停',
-        note: _note(
+        title: l10n('自动启停'),
+        note: l10n(_note(
             outcome,
             current == null
                 ? null
                 : current
-                    ? '开启'
-                    : '关闭',
-            '当前：'),
+                    ? l10n('开启')
+                    : l10n('关闭'),
+            l10n('当前：'))),
         trailing: DesignSwitch(
             key: const ValueKey('memory-start-stop-enabled'),
             value: enabled,
@@ -316,7 +317,7 @@ class VehicleMemorySettings extends StatelessWidget {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            for (final (index, option) in [(true, '开启'), (false, '关闭')].indexed)
+            for (final (index, option) in [(true, l10n('开启')), (false, l10n('关闭'))].indexed)
               Expanded(
                   child: Padding(
                       padding:
@@ -327,19 +328,19 @@ class VehicleMemorySettings extends StatelessWidget {
                           selected: option.$1 == stopTarget,
                           onPressed: () => c.command('memory-start-stop-target',
                               value: option.$1 ? 'on' : 'off'),
-                          child: Text(option.$2,
+                          child: Text(l10n(option.$2),
                               style: TextStyle(fontSize: Design.dz(14))))))
           ]),
           // 文字链接自带 4 的上下内边距；这里再留 8，不然会贴着上面按钮的下沿。
           SizedBox(height: Design.dz(8)),
           Align(
               alignment: Alignment.centerLeft,
-              child: DesignTextAction('立即应用启停设置',
+              child: DesignTextAction(l10n('立即应用启停设置'),
                   key: const ValueKey('memory-apply-start-stop'),
                   onPressed: enabled
                       ? () => c.command('memory-apply-now', value: 'startStop')
                       : null)),
-          Text('写入 0x20020100，读回 0x2170f200 校验；原车未报告可用值时只记不改。',
+          Text(l10n('写入 0x20020100，读回 0x2170f200 校验；原车未报告可用值时只记不改。'),
               style: TextStyle(
                   fontSize: Design.dz(11.5),
                   color: s.muted,
@@ -356,7 +357,7 @@ class VehicleMemorySettings extends StatelessWidget {
     final enabled = prefs['autoPlayMusic'] == true;
     return SettingBlock(
         dense: true,
-        title: '开机自动播放音乐',
+        title: l10n('开机自动播放音乐'),
         trailing: DesignSwitch(
             key: const ValueKey('auto-play-music'),
             value: enabled,
@@ -368,8 +369,8 @@ class VehicleMemorySettings extends StatelessWidget {
     final state = _stateLabel(field['state']);
     final reason = '${field['reason'] ?? ''}';
     final parts = <String>[
-      current == null ? '当前值尚未读到' : '$present$current',
-      if (state.isNotEmpty) '启动应用：$state',
+      current == null ? l10n('当前值尚未读到') : '$present$current',
+      if (state.isNotEmpty) l10n('启动应用：$state'),
       if (reason.isNotEmpty) reason,
     ];
     return parts.join(' · ');
@@ -402,8 +403,8 @@ class VehicleMemorySettings extends StatelessWidget {
       });
     return SettingBlock(
         dense: true,
-        title: '开机自启动',
-        note: enabled ? null : '当前未启用',
+        title: l10n('开机自启动'),
+        note: enabled ? null : l10n('当前未启用'),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           InkWell(
               key: const ValueKey('automation-sheet-entry'),
@@ -412,7 +413,7 @@ class VehicleMemorySettings extends StatelessWidget {
               child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: Design.dz(4)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('车窗 · 热点 · 自动任务',
+                    Text(l10n('车窗 · 热点 · 自动任务'),
                         style: TextStyle(
                             fontSize: Design.dz(12.5), color: s.accent)),
                     Icon(Icons.chevron_right,
@@ -461,7 +462,7 @@ class VehicleMemorySettings extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                    Text(timing(plan['delay']),
+                    Text(l10n(timing(plan['delay'])),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -469,7 +470,7 @@ class VehicleMemorySettings extends StatelessWidget {
                             letterSpacing: Design.dz(1.4),
                             color: s.muted)),
                     SizedBox(height: Design.dz(5)),
-                    Text(name,
+                    Text(l10n(name),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -481,7 +482,7 @@ class VehicleMemorySettings extends StatelessWidget {
                 _tileIcon(
                     key: ValueKey('boot-plan-run-${plan['key']}'),
                     icon: Icons.play_arrow_rounded,
-                    tooltip: '立刻启动一次',
+                    tooltip: l10n('立刻启动一次'),
                     color: demo ? s.disabled : s.accent,
                     onTap: demo
                         ? null
@@ -491,18 +492,18 @@ class VehicleMemorySettings extends StatelessWidget {
                 _tileIcon(
                     key: ValueKey('boot-plan-remove-${plan['key']}'),
                     icon: Icons.close_rounded,
-                    tooltip: '删除计划',
+                    tooltip: l10n('删除计划'),
                     color: s.muted,
                     onTap: () => c.command('boot-launch-remove',
                         value: '${plan['key']}'))
               ])
             ])));
     return Tooltip(
-        message: [
+        message: l10n([
           timing(plan['delay']),
           _bootState(state),
           if (reason.isNotEmpty) reason
-        ].where((part) => part.isNotEmpty).join(' · '),
+        ].where((part) => part.isNotEmpty).join(' · ')),
         child: s.liquidGlass
             ? LiquidMaterial(radius: radius, shadow: false, child: planBody)
             : DecoratedBox(
@@ -523,7 +524,7 @@ class VehicleMemorySettings extends StatelessWidget {
           required Color color,
           VoidCallback? onTap}) =>
       Tooltip(
-          message: tooltip,
+          message: l10n(tooltip),
           child: InkWell(
               key: key,
               borderRadius: BorderRadius.circular(Design.dz(8)),
@@ -557,7 +558,7 @@ class VehicleMemorySettings extends StatelessWidget {
                           style: TextStyle(
                               fontSize: Design.dz(16), color: s.muted)),
                       SizedBox(height: Design.dz(3)),
-                      Text('添加计划',
+                      Text(l10n('添加计划'),
                           style: TextStyle(
                               fontSize: Design.dz(12.5), color: s.muted))
                     ]))));
@@ -579,7 +580,7 @@ class VehicleMemorySettings extends StatelessWidget {
   Widget _bootTimeline(SurfaceStyle s, List<Map<String, dynamic>> plans,
       String Function(Map<String, dynamic>) label) {
     final nodes = <(String, String, bool)>[
-      ('0 s', '桌面启动', false),
+      ('0 s', l10n('桌面启动'), false),
       for (final plan in plans)
         (
           '+${plan['delay'] is int ? plan['delay'] : 0} s',
@@ -592,11 +593,11 @@ class VehicleMemorySettings extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
-            Text('启动执行顺序',
+            Text(l10n('启动执行顺序'),
                 style: TextStyle(
                     fontSize: Design.dz(19), fontWeight: FontWeight.w500)),
             const Spacer(),
-            Text('以开机时刻为基准 · 桌面进程晚起会按序补齐',
+            Text(l10n('以开机时刻为基准 · 桌面进程晚起会按序补齐'),
                 style: TextStyle(fontSize: Design.dz(11.5), color: s.muted))
           ]),
       SizedBox(height: Design.dz(22)),
@@ -619,13 +620,13 @@ class VehicleMemorySettings extends StatelessWidget {
             _bootDot(s, first: true, failed: false)
           ]),
           SizedBox(height: Design.dz(11)),
-          Text(nodes.first.$1,
+          Text(l10n(nodes.first.$1),
               style: TextStyle(
                   fontSize: Design.dz(10.5),
                   letterSpacing: Design.dz(.2),
                   color: s.muted)),
           SizedBox(height: Design.dz(4)),
-          Text(nodes.first.$2,
+          Text(l10n(nodes.first.$2),
               style: TextStyle(
                   fontSize: Design.dz(13),
                   color: s.text.withValues(alpha: .72)))
@@ -652,13 +653,13 @@ class VehicleMemorySettings extends StatelessWidget {
                     child: Column(children: [
                   _bootDot(s, first: index == 0, failed: node.$3),
                   SizedBox(height: Design.dz(11)),
-                  Text(node.$1,
+                  Text(l10n(node.$1),
                       style: TextStyle(
                           fontSize: Design.dz(10.5),
                           letterSpacing: Design.dz(.2),
                           color: s.muted)),
                   SizedBox(height: Design.dz(4)),
-                  Text(node.$2,
+                  Text(l10n(node.$2),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -695,16 +696,16 @@ class VehicleMemorySettings extends StatelessWidget {
   Future<void> _addPlan(BuildContext context, LauncherController c,
       Map<String, Map<String, dynamic>> appsById, int maxDelay) async {
     final picked = await showLauncherSheet<String>(context,
-        title: '选择要自动启动的应用',
-        subtitle: '按名称筛选，选中后设置开机后第几秒启动',
+        title: l10n('选择要自动启动的应用'),
+        subtitle: l10n('按名称筛选，选中后设置开机后第几秒启动'),
         width: Design.px(780),
         height: Design.px(700),
         glowType: 'apps',
         builder: (_) => _BootLaunchAppPicker(controller: c));
     if (picked == null || !context.mounted) return;
     final delay = await showLauncherSheet<int>(context,
-        title: '启动时机',
-        subtitle: '从开机那一刻开始计时，最大 $maxDelay 秒',
+        title: l10n('启动时机'),
+        subtitle: l10n('从开机那一刻开始计时，最大 $maxDelay 秒'),
         width: Design.px(660),
         height: Design.px(560),
         glowType: 'apps',
@@ -784,7 +785,7 @@ class _BootLaunchAppPickerState extends State<_BootLaunchAppPicker> {
                     style: TextStyle(fontSize: Design.px(20), color: s.text),
                     decoration: InputDecoration(
                         isDense: true,
-                        hintText: '搜索应用名或包名',
+                        hintText: l10n('搜索应用名或包名'),
                         hintStyle:
                             TextStyle(color: s.muted, fontSize: Design.px(19)),
                         prefixIcon: Icon(Icons.search_rounded,
@@ -793,7 +794,7 @@ class _BootLaunchAppPickerState extends State<_BootLaunchAppPicker> {
                 child: apps.isEmpty
                     ? Padding(
                         padding: EdgeInsets.all(Design.px(18)),
-                        child: Text('没有匹配的可启动应用',
+                        child: Text(l10n('没有匹配的可启动应用'),
                             style: TextStyle(
                                 color: s.muted, fontSize: Design.px(19))))
                     : ListView.builder(
@@ -820,7 +821,7 @@ class _BootLaunchAppPickerState extends State<_BootLaunchAppPicker> {
                                       : Icon(Icons.apps_rounded,
                                           size: Design.px(30),
                                           color: s.muted)),
-                              title: Text(c.appName(app),
+                              title: Text(l10n(c.appName(app)),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -862,7 +863,7 @@ class _BootLaunchDelayPickerState extends State<_BootLaunchDelayPicker> {
     final s = SurfaceStyle.of(context);
     final valid = _value >= 0 && _value <= widget.maxDelay;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('以开机时刻为基准，桌面进程晚起来也能补上。',
+      Text(l10n('以开机时刻为基准，桌面进程晚起来也能补上。'),
           style: TextStyle(
               color: s.muted,
               fontSize: Design.px(18),
@@ -883,7 +884,7 @@ class _BootLaunchDelayPickerState extends State<_BootLaunchDelayPicker> {
                   padding: EdgeInsets.symmetric(horizontal: Design.px(24)),
                   selected: _value == preset,
                   onPressed: () => setState(() => _seconds.text = '$preset'),
-                  child: Text(preset == 0 ? '立刻' : '$preset 秒',
+                  child: Text(preset == 0 ? l10n('立刻') : l10n('$preset 秒'),
                       style: TextStyle(fontSize: Design.px(19)))))
       ]),
       SizedBox(height: Design.px(18)),
@@ -897,16 +898,15 @@ class _BootLaunchDelayPickerState extends State<_BootLaunchDelayPicker> {
                 style: TextStyle(fontSize: Design.px(22), color: s.text),
                 decoration: InputDecoration(
                     isDense: true,
-                    hintText: '秒',
+                    hintText: l10n('秒'),
                     hintStyle:
                         TextStyle(color: s.muted, fontSize: Design.px(19)),
-                    suffixText: '秒后启动'))),
+                    suffixText: l10n('秒后启动')))),
       ]),
       SizedBox(height: Design.px(8)),
-      Text(
-          valid
+      Text(l10n(valid
               ? (VehicleMemorySettings.timing(_value))
-              : '请输入 0 到 ${widget.maxDelay} 之间的秒数',
+              : l10n('请输入 0 到 ${widget.maxDelay} 之间的秒数')),
           style: TextStyle(
               color: valid ? s.muted : s.accent, fontSize: Design.px(18))),
       const Spacer(),
@@ -915,7 +915,7 @@ class _BootLaunchDelayPickerState extends State<_BootLaunchDelayPicker> {
           child: FilledButton(
               key: const ValueKey('boot-delay-confirm'),
               onPressed: valid ? () => Navigator.pop(context, _value) : null,
-              child: const Text('加入计划'))),
+              child: Text(l10n('加入计划')))),
     ]);
   }
 }

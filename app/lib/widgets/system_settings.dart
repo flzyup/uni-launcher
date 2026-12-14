@@ -10,6 +10,7 @@ import 'native_slice_builder.dart';
 import 'setting_block.dart';
 import 'simulation_settings.dart';
 import 'wireless_adb_settings.dart';
+import '../l10n/uni_l10n.dart';
 
 /// sim f14 · 系统与调试：左边诊断日志，右边原车/安卓设置入口。
 ///
@@ -36,7 +37,7 @@ class SystemSettingsPanel extends StatelessWidget {
         final groups = <String, List<Map<String, dynamic>>>{};
         for (final entry in entries) {
           groups
-              .putIfAbsent('${entry['source'] ?? '系统设置'}', () => [])
+              .putIfAbsent(l10n('${entry['source'] ?? l10n('系统设置')}'), () => [])
               .add(entry);
         }
         final ordered = groups.entries.toList()
@@ -82,9 +83,9 @@ class SystemSettingsPanel extends StatelessWidget {
                   Expanded(
                       flex: 10,
                       child: SettingBlock(
-                          title: '原车系统 / 安卓设置',
+                          title: l10n('原车系统 / 安卓设置'),
                           expandChild: true,
-                          trailing: DesignTextAction('重新检索',
+                          trailing: DesignTextAction(l10n('重新检索'),
                               key: const ValueKey('refresh-system-settings'),
                               chevron: false,
                               onPressed: () => controller
@@ -109,7 +110,7 @@ class SystemSettingsPanel extends StatelessWidget {
                                             Icon(Icons.settings_outlined,
                                                 size: Design.dz(20), color: fg),
                                             SizedBox(width: Design.dz(11)),
-                                            Text('原车系统设置',
+                                            Text(l10n('原车系统设置'),
                                                 style: TextStyle(
                                                     fontSize: Design.dz(15.5),
                                                     color: fg)),
@@ -158,7 +159,7 @@ class SystemSettingsPanel extends StatelessWidget {
                                   return Padding(
                                       padding: EdgeInsets.symmetric(
                                           vertical: Design.dz(16)),
-                                      child: Text('未找到可直接打开的系统设置入口',
+                                      child: Text(l10n('未找到可直接打开的系统设置入口'),
                                           style: TextStyle(
                                               fontSize: Design.dz(12.5),
                                               color: s.muted)));
@@ -167,7 +168,7 @@ class SystemSettingsPanel extends StatelessWidget {
                                   return Padding(
                                       padding:
                                           EdgeInsets.only(top: Design.dz(8)),
-                                      child: Text('系统应用提供的入口不会随时都在，缺失时「重新检索」。',
+                                      child: Text(l10n('系统应用提供的入口不会随时都在，缺失时「重新检索」。'),
                                           style: TextStyle(
                                               fontSize: Design.dz(12.5),
                                               color: s.muted)));

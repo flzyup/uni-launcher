@@ -8,14 +8,15 @@ import 'choice_button.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 打开「车窗 · 热点 · 智能自动任务」独立大面板，保持记忆配置主屏一屏完整展示。
 Future<void> showAutomationCarControlSheet(
         BuildContext context, LauncherController controller) =>
     showLauncherSheet<void>(
       context,
-      title: '车窗 · 热点 · 智能自动任务',
-      closeLabel: '关闭',
+      title: l10n('车窗 · 热点 · 智能自动任务'),
+      closeLabel: l10n('关闭'),
       width: Design.px(1420),
       glowType: 'vehicle',
       builder: (context) => NativeSliceBuilder(
@@ -150,7 +151,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
     return SettingBlock(
       dense: true,
       title: '车窗快控',
-      note: note,
+      note: l10n(note),
       trailing: DesignTextAction(
         '刷新',
         chevron: false,
@@ -207,10 +208,10 @@ class AutomationAndCarControlSection extends StatelessWidget {
           ),
           child: Column(
             children: [
-              Text(label,
+              Text(l10n(label),
                   style: TextStyle(fontSize: Design.dz(11.5), color: s.muted)),
               SizedBox(height: Design.dz(2)),
-              Text(value,
+              Text(l10n(value),
                   style: TextStyle(
                       fontSize: Design.dz(14.5),
                       fontWeight: FontWeight.w500,
@@ -224,19 +225,19 @@ class AutomationAndCarControlSection extends StatelessWidget {
       BuildContext context, SurfaceStyle s, Map<String, dynamic> h) {
     final enabled = h['enabled'] == true;
     final autoEnabled = h['autoEnabled'] == true;
-    final label = '${h['stateLabel'] ?? '未知'}';
+    final label = l10n('${h['stateLabel'] ?? l10n('未知')}');
     final ssid = '${h['ssid'] ?? ''}';
     final lastResult = '${h['lastResult'] ?? ''}';
     final note = [
-      '当前：$label',
+      l10n('当前：$label'),
       if (ssid.isNotEmpty) 'SSID：$ssid',
       if (lastResult.isNotEmpty) lastResult,
     ].join(' · ');
 
     return SettingBlock(
       dense: true,
-      title: '自动热点',
-      note: note,
+      title: l10n('自动热点'),
+      note: l10n(note),
       trailing: DesignSwitch(
         key: const ValueKey('hotspot-auto-switch'),
         value: autoEnabled,
@@ -246,7 +247,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('开机或进入桌面时自动拉起车机热点（10 分钟冷却防重）',
+          Text(l10n('开机或进入桌面时自动拉起车机热点（10 分钟冷却防重）'),
               style: TextStyle(fontSize: Design.dz(12), color: s.muted)),
           SizedBox(height: Design.dz(10)),
           Row(children: [
@@ -256,7 +257,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
                 height: Design.controlHeight,
                 selected: enabled,
                 onPressed: () => controller.command('hotspot-toggle'),
-                child: Text(enabled ? '立即关闭热点' : '立即开启热点',
+                child: Text(enabled ? l10n('立即关闭热点') : l10n('立即开启热点'),
                     style: TextStyle(fontSize: Design.dz(14))),
               ),
             ),
@@ -276,18 +277,18 @@ class AutomationAndCarControlSection extends StatelessWidget {
     final fired = (auto['firedCount'] as num?)?.toInt() ?? 0;
     final last = '${auto['lastTriggered'] ?? ''}';
     final note = last.isNotEmpty
-        ? '已触发 $fired 次 · 最近：$last'
-        : '边沿触发 + 延迟执行 + 冷却防抖（${rules.length} 条规则）';
+        ? l10n('已触发 $fired 次 · 最近：$last')
+        : l10n('边沿触发 + 延迟执行 + 冷却防抖（${rules.length} 条规则）');
 
     return SettingBlock(
       dense: true,
-      title: '智能自动任务引擎',
-      note: note,
+      title: l10n('智能自动任务引擎'),
+      note: l10n(note),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           DesignSmallAction(
-            '新建规则',
+            l10n('新建规则'),
             key: const ValueKey('automation-add-btn'),
             icon: Icons.add,
             onPressed: () => _showAddRuleSheet(context),
@@ -302,7 +303,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
         ],
       ),
       child: rules.isEmpty
-          ? Text('暂无自动任务规则，点击右上角「新建规则」添加。',
+          ? Text(l10n('暂无自动任务规则，点击右上角「新建规则」添加。'),
               style: TextStyle(fontSize: Design.dz(13), color: s.muted))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -333,8 +334,10 @@ class AutomationAndCarControlSection extends StatelessWidget {
                               ),
                               SizedBox(height: Design.dz(2)),
                               Text(
-                                '当 ${formatCondition(r)} → ${actionLabels['${r['action']}'] ?? r['action']}'
-                                '${(r['delaySeconds'] as num? ?? 0) > 0 ? '（延迟 ${r['delaySeconds']}s）' : ''}',
+                                l10n('当 ${formatCondition(r)} → ${actionLabels['${r['action']}'] ?? r['action']}') +
+                                    ((r['delaySeconds'] as num? ?? 0) > 0
+                                        ? l10n('（延迟 ${r['delaySeconds']}s）')
+                                        : ''),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -345,7 +348,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
                         ),
                         SizedBox(width: Design.dz(8)),
                         DesignTextAction(
-                          '测试',
+                          l10n('测试'),
                           chevron: false,
                           onPressed: () => controller.command('automation-run',
                               value: '${r['id']}'),
@@ -385,9 +388,9 @@ class AutomationAndCarControlSection extends StatelessWidget {
 
     await showLauncherSheet<void>(
       context,
-      title: '新建自动任务规则',
-      subtitle: '选择触发条件与执行动作，保存后即刻生效',
-      closeLabel: '取消',
+      title: l10n('新建自动任务规则'),
+      subtitle: l10n('选择触发条件与执行动作，保存后即刻生效'),
+      closeLabel: l10n('取消'),
       width: Design.px(1160),
       glowType: 'vehicle',
       builder: (ctx) => StatefulBuilder(
@@ -407,7 +410,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('1. 触发条件',
+                Text(l10n('1. 触发条件'),
                     style: TextStyle(fontSize: Design.dz(14), color: s.muted)),
                 SizedBox(height: Design.dz(8)),
                 Wrap(
@@ -429,14 +432,14 @@ class AutomationAndCarControlSection extends StatelessWidget {
                           if (cond == 'pm25_gt') threshold = 75;
                           if (cond == 'speed_gt') threshold = 40;
                         }),
-                        child: Text(entry.value,
+                        child: Text(l10n(entry.value),
                             style: TextStyle(fontSize: Design.dz(13))),
                       ),
                   ],
                 ),
                 if (needTh && presets.isNotEmpty) ...[
                   SizedBox(height: Design.dz(12)),
-                  Text('触发阈值（$threshold${thresholdUnit(cond)}）',
+                  Text(l10n('触发阈值（$threshold${thresholdUnit(cond)}）'),
                       style:
                           TextStyle(fontSize: Design.dz(14), color: s.muted)),
                   SizedBox(height: Design.dz(8)),
@@ -457,7 +460,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
                   ),
                 ],
                 SizedBox(height: Design.dz(14)),
-                Text('2. 执行动作',
+                Text(l10n('2. 执行动作'),
                     style: TextStyle(fontSize: Design.dz(14), color: s.muted)),
                 SizedBox(height: Design.dz(8)),
                 Wrap(
@@ -472,13 +475,13 @@ class AutomationAndCarControlSection extends StatelessWidget {
                           shrink: true,
                           selected: action == entry.key,
                           onPressed: () => setState(() => action = entry.key),
-                          child: Text(entry.value,
+                          child: Text(l10n(entry.value),
                               style: TextStyle(fontSize: Design.dz(13))),
                         ),
                   ],
                 ),
                 SizedBox(height: Design.dz(14)),
-                Text('3. 延迟执行（$delaySec 秒）',
+                Text(l10n('3. 延迟执行（$delaySec 秒）'),
                     style: TextStyle(fontSize: Design.dz(14), color: s.muted)),
                 SizedBox(height: Design.dz(8)),
                 Wrap(
@@ -491,7 +494,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
                         shrink: true,
                         selected: delaySec == d,
                         onPressed: () => setState(() => delaySec = d),
-                        child: Text(d == 0 ? '立即' : '${d}s',
+                        child: Text(d == 0 ? l10n('立即') : '${d}s',
                             style: TextStyle(fontSize: Design.dz(13))),
                       ),
                   ],
@@ -526,7 +529,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
                     },
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: Design.dz(16)),
-                      child: Text('保存规则',
+                      child: Text(l10n('保存规则'),
                           style: TextStyle(fontSize: Design.dz(15))),
                     ),
                   ),

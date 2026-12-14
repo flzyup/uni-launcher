@@ -7,6 +7,7 @@ import 'choice_button.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
+import '../l10n/uni_l10n.dart';
 
 /// 无线 ADB 调试卡片：放在「系统调试」左栏，提供开机自启开关、即时拉起与
 /// 内置桥组件（UNI-AdbBridge）缺失提示与安装入口。
@@ -125,7 +126,7 @@ class WirelessAdbSettings extends StatelessWidget {
             padding: EdgeInsets.only(bottom: Design.dz(12)),
             child: SettingBlock(
               title: '无线 ADB 调试',
-              note: detail,
+              note: l10n(detail),
               trailing: DesignSwitch(
                 key: const ValueKey('wireless-adb-enabled'),
                 value: enabled,

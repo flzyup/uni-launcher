@@ -4,6 +4,7 @@ import '../platform/audio_spectrum.dart';
 import '../theme/launcher_theme.dart';
 import '../theme/design_tokens.dart';
 import 'border_beam.dart';
+import '../l10n/uni_l10n.dart';
 
 /// True when [media] carries a recognized non-empty track title.
 bool mediaHasRecognizedTrack(Map<String, dynamic> media) =>
@@ -231,7 +232,7 @@ class _AudioSpectrumState extends State<AudioSpectrum>
     return SizedBox(
         height: Design.px(widget.height),
         child: Semantics(
-            label: '音频频谱，设备播放输出混音',
+            label: l10n('音频频谱，设备播放输出混音'),
             child: RepaintBoundary(
                 child: Stack(fit: StackFit.expand, children: [
               CustomPaint(
@@ -260,7 +261,7 @@ class _AudioSpectrumState extends State<AudioSpectrum>
                                 horizontal: Design.px(10),
                                 vertical: Design.px(3))),
                         icon: Icon(Icons.graphic_eq, size: Design.px(20)),
-                        label: Text('启用频谱',
+                        label: Text(l10n('启用频谱'),
                             style: TextStyle(fontSize: Design.px(16))))),
             ]))));
   }

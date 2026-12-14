@@ -5,6 +5,7 @@ import 'platform/adaptive_quality.dart';
 import 'platform/ui_routes.dart';
 import 'theme/launcher_theme.dart';
 import 'screens/launcher_shell.dart';
+import 'l10n/uni_l10n.dart';
 
 /// 根组件只做两件事：换主题，和「一帧都还没有」时给一块画布。
 ///
@@ -30,7 +31,8 @@ class LauncherApp extends StatelessWidget {
       ).background;
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => SystemLocaleScope(
+      child: AnimatedBuilder(
       animation: Listenable.merge([controller, AdaptiveQuality.shared]),
       child: LauncherShell(controller: controller),
       builder: (context, shell) {
@@ -40,10 +42,10 @@ class LauncherApp extends StatelessWidget {
             adaptToWallpaper: true,
             lowPower: AdaptiveQuality.shared.degraded);
         return MaterialApp(
-            title: 'UNI 桌面',
+            title: l10n('UNI 桌面'),
             debugShowCheckedModeBanner: false,
             navigatorKey: launcherNavigatorKey,
             theme: launcherTheme(style),
             home: shell);
-      });
+      }));
 }

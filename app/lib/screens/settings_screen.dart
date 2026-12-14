@@ -35,6 +35,7 @@ import '../widgets/native_slice_builder.dart';
 import '../widgets/wallpaper_library_sheet.dart';
 import '../widgets/shortcut_grid_picker.dart';
 import '../platform/ambient_light.dart';
+import '../l10n/uni_l10n.dart';
 
 class SettingsScreen extends StatelessWidget {
   final LauncherController controller;
@@ -119,7 +120,7 @@ class _SettingsHeader extends StatelessWidget {
                 DesignCircleButton(
                     key: const ValueKey('settings-back'),
                     icon: Icons.arrow_back_ios_new,
-                    label: '返回桌面',
+                    label: l10n('返回桌面'),
                     onTap: c.home,
                     size: Design.dz(53.33),
                     iconSize: Design.dz(24),
@@ -128,7 +129,7 @@ class _SettingsHeader extends StatelessWidget {
                         s.nocturne ? s.text.withValues(alpha: .92) : s.text),
                 SizedBox(width: Design.dz(20)),
                 Flexible(
-                  child: Text('桌面设置',
+                  child: Text(l10n('桌面设置'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -150,16 +151,16 @@ class _SettingsNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = SettingsControllerScope.of(context), s = SurfaceStyle.of(context);
-    const tabs = [
-      ('appearance', Icons.palette_outlined, '外观壁纸'),
-      ('motion', Icons.animation_outlined, '动画频谱'),
-      ('ambient', Icons.light_outlined, '氛围灯'),
-      ('cluster', Icons.connected_tv_outlined, '仪表投屏'),
-      ('memory', Icons.tune_outlined, '记忆配置'),
-      ('cleaner', Icons.cleaning_services_outlined, '垃圾清理'),
-      ('dock', Icons.dashboard_outlined, '应用设置'),
-      ('system', Icons.settings_suggest_outlined, '系统调试'),
-      ('about', Icons.info_outline, '关于UNI桌面'),
+    final tabs = [
+      ('appearance', Icons.palette_outlined, l10n('外观壁纸')),
+      ('motion', Icons.animation_outlined, l10n('动画频谱')),
+      ('ambient', Icons.light_outlined, l10n('氛围灯')),
+      ('cluster', Icons.connected_tv_outlined, l10n('仪表投屏')),
+      ('memory', Icons.tune_outlined, l10n('记忆配置')),
+      ('cleaner', Icons.cleaning_services_outlined, l10n('垃圾清理')),
+      ('dock', Icons.dashboard_outlined, l10n('应用设置')),
+      ('system', Icons.settings_suggest_outlined, l10n('系统调试')),
+      ('about', Icons.info_outline, l10n('关于UNI桌面')),
     ];
     final list = SingleChildScrollView(
         child:
@@ -190,7 +191,7 @@ class _SettingsNav extends StatelessWidget {
                         DesignIcon(tab.$2, size: Design.dz(23)),
                         SizedBox(width: Design.dz(13)),
                         Expanded(
-                            child: Text(tab.$3,
+                            child: Text(l10n(tab.$3),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 // 颜色取自 ChoiceButton 的同一套规则，不再各写一份。
@@ -314,9 +315,9 @@ class _UiSoundBlock extends StatelessWidget {
           final raw = native['integrationPreferences'];
           final enabled = raw is Map ? raw['uiSoundEnabled'] != false : true;
           return SettingBlock(
-              title: '交互反馈',
+              title: l10n('交互反馈'),
               child: SettingRow(
-                  label: '按键点击音',
+                  label: l10n('按键点击音'),
                   height: 58,
                   divider: false,
                   trailing: DesignSwitch(
@@ -343,35 +344,35 @@ class _GlobalDockBlock extends StatelessWidget {
           final dock = mapOf(native['globalDock']);
           final navGranted = native['systemNavigationGranted'] == true;
           return SettingBlock(
-              title: '底栏',
+              title: l10n('底栏'),
               dense: true,
               padding: AppearanceSettings.blockPadding(),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SettingRow(
-                        label: '全局底栏',
-                        note: dock['allowed'] == true
-                            ? '在其他应用中使用相同的首页、空调和音乐控制'
-                            : '开启后需允许悬浮显示',
+                        label: l10n('全局底栏'),
+                        note: l10n(dock['allowed'] == true
+                            ? l10n('在其他应用中使用相同的首页、空调和音乐控制')
+                            : l10n('开启后需允许悬浮显示')),
                         height: Design.dz(52),
                         trailing: DesignSwitch(
                             key: const ValueKey('global-dock'),
-                            semanticLabel: '全局底栏',
+                            semanticLabel: l10n('全局底栏'),
                             value: dock['enabled'] == true,
                             onChanged: (value) => controller.command(
                                 'global-dock',
                                 enabled: value))),
                     SettingRow(
-                        label: '隐藏系统原有导航栏',
-                        note: navGranted
-                            ? '关闭后恢复原有显示；独立于全局底栏设置'
-                            : '需要系统授予导航栏管理权限',
+                        label: l10n('隐藏系统原有导航栏'),
+                        note: l10n(navGranted
+                            ? l10n('关闭后恢复原有显示；独立于全局底栏设置')
+                            : l10n('需要系统授予导航栏管理权限')),
                         divider: false,
                         height: Design.dz(52),
                         trailing: DesignSwitch(
                             key: const ValueKey('system-navigation-hidden'),
-                            semanticLabel: '隐藏系统原有导航栏',
+                            semanticLabel: l10n('隐藏系统原有导航栏'),
                             value: native['systemNavigationHidden'] == true,
                             onChanged: navGranted
                                 ? (value) => controller.command(
@@ -392,7 +393,7 @@ class _DockLayoutBlock extends StatelessWidget {
     final a = controller.appearance;
     final s = SurfaceStyle.of(context);
     return SettingBlock(
-        title: '底栏样式',
+        title: l10n('底栏样式'),
         dense: true,
         padding: AppearanceSettings.blockPadding(),
         child:
@@ -403,8 +404,8 @@ class _DockLayoutBlock extends StatelessWidget {
                   width: Design.dz(420),
                   child: Row(children: [
                     for (final (index, layout) in [
-                      ('floating', '悬浮'),
-                      ('full', '铺满')
+                      ('floating', l10n('悬浮')),
+                      ('full', l10n('铺满'))
                     ].indexed) ...[
                       if (index > 0) SizedBox(width: Design.dz(11.67)),
                       Expanded(
@@ -414,7 +415,7 @@ class _DockLayoutBlock extends StatelessWidget {
                               selected: a.dockLayout == layout.$1,
                               onPressed: () => controller.setAppearance(
                                   a.copyWith(dockLayout: layout.$1)),
-                              child: Text(layout.$2,
+                              child: Text(l10n(layout.$2),
                                   style: TextStyle(fontSize: Design.dz(16)))))
                     ]
                   ]))),
@@ -425,7 +426,7 @@ class _DockLayoutBlock extends StatelessWidget {
             height: Design.dz(42),
             child: Row(children: [
               Expanded(
-                  child: Text('底栏背景',
+                  child: Text(l10n('底栏背景'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -436,7 +437,7 @@ class _DockLayoutBlock extends StatelessWidget {
               DesignSwitch(
                   key: const ValueKey('dock-background-switch'),
                   value: a.dockBackground,
-                  semanticLabel: '底栏背景',
+                  semanticLabel: l10n('底栏背景'),
                   onChanged: (v) =>
                       controller.setAppearance(a.copyWith(dockBackground: v))),
             ]),
@@ -475,7 +476,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
         ));
     const options = Appearance.dockMusicProgressStyleOptions;
     return SettingBlock(
-        title: '底栏音乐控件',
+        title: l10n('底栏音乐控件'),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(
@@ -484,7 +485,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
               Expanded(
                 child: Row(children: [
                   Expanded(
-                    child: Text('底栏歌词',
+                    child: Text(l10n('底栏歌词'),
                         style: TextStyle(
                             fontSize: Design.dz(15),
                             fontWeight: FontWeight.w500,
@@ -501,7 +502,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
               Expanded(
                 child: Row(children: [
                   Expanded(
-                    child: Text('底栏频谱',
+                    child: Text(l10n('底栏频谱'),
                         style: TextStyle(
                             fontSize: Design.dz(15),
                             fontWeight: FontWeight.w500,
@@ -521,7 +522,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
             height: Design.dz(44),
             child: Row(children: [
               Expanded(
-                child: Text('进度动效',
+                child: Text(l10n('进度动效'),
                     style: TextStyle(
                         fontSize: Design.dz(15),
                         fontWeight: FontWeight.w500,
@@ -541,7 +542,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
               height: Design.dz(42),
               child: Row(children: [
                 Expanded(
-                  child: Text('动效样式',
+                  child: Text(l10n('动效样式'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -551,7 +552,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
                 ),
                 if (!autoStyle)
                   DesignTextAction(
-                    '跟随主题',
+                    l10n('跟随主题'),
                     key: const ValueKey('dock-music-progress-style-auto'),
                     onPressed: () => c.setAppearance(a.copyWith(
                       dockMusicProgressStyle: 'auto',
@@ -560,7 +561,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
                   )
                 else
                   Text(
-                    '主题默认',
+                    l10n('主题默认'),
                     style:
                         TextStyle(fontSize: Design.dz(12.5), color: s.muted),
                   ),
@@ -580,8 +581,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
                       dockMusicProgressStyle: options[idx].$1,
                       dockMusicFluid: options[idx].$1 == 'fluid',
                     )),
-                    child: Text(
-                      options[idx].$2,
+                    child: Text(l10n(options[idx].$2),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: Design.dz(13)),
@@ -621,9 +621,9 @@ class DockShortcutsBlock extends StatelessWidget {
           }
         }
         return SettingBlock(
-          title: '底栏快捷应用',
+          title: l10n('底栏快捷应用'),
           trailing: DesignTextAction(
-            '管理 (${selected.length}/${Appearance.maxDockShortcuts})',
+            l10n('管理 (${selected.length}/${Appearance.maxDockShortcuts})'),
             key: const ValueKey('dock-shortcuts-settings-manage'),
             onPressed: () => showDockShortcutPicker(context, c),
           ),
@@ -670,7 +670,7 @@ class DockShortcutsBlock extends StatelessWidget {
                 SizedBox(width: Design.dz(12)),
                 Expanded(
                   child: Text(
-                    '点击 + 添加底栏快捷应用',
+                    l10n('点击 + 添加底栏快捷应用'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: Design.dz(13), color: s.muted),
@@ -696,7 +696,7 @@ class DockShortcutsBlock extends StatelessWidget {
     final bytes = app?['iconBytes'];
     final label = app?['label']?.toString() ?? appId;
     return Tooltip(
-      message: label,
+      message: l10n(label),
       child: Material(
         color: s.soft,
         shape: RoundedRectangleBorder(
@@ -759,14 +759,14 @@ class BootAndHomeSettings extends StatelessWidget {
               : const <Map>[];
           final homeApps = <Map<String, dynamic>>[
             if (rawApps.isEmpty) ...[
-              const {
+              {
                 'package': 'xyz.i4o.uni.launcher',
-                'label': 'UNI 桌面',
+                'label': l10n('UNI 桌面'),
                 'isUni': true
               },
-              const {
+              {
                 'package': 'ecarx.launcher3',
-                'label': '原车系统桌面',
+                'label': l10n('原车系统桌面'),
                 'isUni': false
               },
             ] else
@@ -794,8 +794,8 @@ class BootAndHomeSettings extends StatelessWidget {
           // 直接返回块本身、不再套一层 Column：外面靠 Expanded 把它拉到和左栏同高，
           // 套一层 Column 会让高度在上层就被吃掉，块底还是短一截。
           return SettingBlock(
-              title: '开机 HOME 键',
-              trailing: DesignTextAction('双击最近任务',
+              title: l10n('开机 HOME 键'),
+              trailing: DesignTextAction(l10n('双击最近任务'),
                   key: const ValueKey('home-double-tap-entry'),
                   onPressed: () => showHomeDoubleTapSheet(context, c)),
               child: Column(
@@ -803,7 +803,7 @@ class BootAndHomeSettings extends StatelessWidget {
                   children: [
                     SettingRow(
                       key: const ValueKey('boot-autostart'),
-                      label: '开机自启动 UNI 桌面',
+                      label: l10n('开机自启动 UNI 桌面'),
                       trailing: DesignSwitch(
                           key: const ValueKey('boot-autostart-switch'),
                           value: bootAutostart,
@@ -821,7 +821,7 @@ class BootAndHomeSettings extends StatelessWidget {
                           return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                const DesignFieldLabel('开机进入'),
+                                DesignFieldLabel(l10n('开机进入')),
                                 SizedBox(height: Design.dz(9)),
                                 Wrap(
                                     spacing: Design.dz(9),
@@ -829,18 +829,18 @@ class BootAndHomeSettings extends StatelessWidget {
                                     children: [
                                       for (final (label, value, keyName) in [
                                         (
-                                          '上次停留',
+                                          l10n('上次停留'),
                                           Appearance.bootPageLast,
                                           'boot-page-last'
                                         ),
                                         if (c.hasMinusOne)
                                           (
-                                            '负一屏',
+                                            l10n('负一屏'),
                                             Appearance.bootPageMinusOne,
                                             'boot-page-minus-1'
                                           ),
                                         for (var i = 0; i < c.pageCount; i++)
-                                          ('第 ${i + 1} 页', i, 'boot-page-$i'),
+                                          (l10n('第 ${i + 1} 页'), i, 'boot-page-$i'),
                                       ])
                                         ChoiceButton(
                                             key: ValueKey(keyName),
@@ -851,7 +851,7 @@ class BootAndHomeSettings extends StatelessWidget {
                                             selected: bootPage == value,
                                             onPressed: () =>
                                                 c.setBootPage(value),
-                                            child: Text(label,
+                                            child: Text(l10n(label),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
@@ -861,7 +861,7 @@ class BootAndHomeSettings extends StatelessWidget {
                               ]);
                         }),
                     SizedBox(height: Design.dz(11)),
-                    const DesignFieldLabel('实体 HOME 键打开的桌面'),
+                    DesignFieldLabel(l10n('实体 HOME 键打开的桌面')),
                     SizedBox(height: Design.dz(9)),
                     Wrap(
                         spacing: Design.dz(9),
@@ -893,10 +893,10 @@ class SystemDefaultHomeBlock extends StatelessWidget {
   const SystemDefaultHomeBlock({super.key, required this.controller});
   @override
   Widget build(BuildContext context) => SettingBlock(
-        title: '系统默认桌面',
+        title: l10n('系统默认桌面'),
         child: Align(
             alignment: Alignment.centerLeft,
-            child: DesignSmallAction('打开系统设置',
+            child: DesignSmallAction(l10n('打开系统设置'),
                 key: const ValueKey('open-home-settings-button'),
                 icon: Icons.settings_outlined,
                 onPressed: controller.openHomeSettings)),
@@ -947,7 +947,7 @@ class SpectrumSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     return SettingBlock(
-        title: '音乐频谱',
+        title: l10n('音乐频谱'),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // 每行四张，多出来的样式换行，避免八张挤在一行里把小样压扁。
@@ -963,7 +963,7 @@ class SpectrumSettings extends StatelessWidget {
                       Expanded(
                         child: SpectrumChoiceCard(
                           style: entry.key,
-                          label: entry.value,
+                          label: l10n(entry.value),
                           selected: c.appearance.spectrumStyle == entry.key,
                           onTap: () => c.setAppearance(
                             c.appearance.copyWith(spectrumStyle: entry.key),
@@ -977,7 +977,7 @@ class SpectrumSettings extends StatelessWidget {
             ),
           SizedBox(height: Design.dz(10)),
           SettingRow(
-              label: '全屏音乐封面背景',
+              label: l10n('全屏音乐封面背景'),
               divider: false,
               trailing: DesignSwitch(
                   key: const ValueKey('artwork-backdrop-switch'),
@@ -1137,15 +1137,15 @@ class _ThemeStyleBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context), c = controller, a = c.appearance;
-    const styles = [
-      ('blueGlass', '液态玻璃'),
-      ('nocturne', '暗夜'),
-      ('classic', '经典'),
+    final styles = [
+      ('blueGlass', l10n('液态玻璃')),
+      ('nocturne', l10n('暗夜')),
+      ('classic', l10n('经典')),
     ];
     final hasSubSwitch =
         a.themeStyle == 'blueGlass' || a.themeStyle == 'nocturne';
     return SettingBlock(
-        title: '主题样式',
+        title: l10n('主题样式'),
         dense: true,
         padding: AppearanceSettings.blockPadding(),
         child: Column(
@@ -1169,7 +1169,7 @@ class _ThemeStyleBlock extends StatelessWidget {
                                     ? Nocturne.defaultRadius
                                     : a.radius));
                           },
-                          child: Text(style.$2,
+                          child: Text(l10n(style.$2),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: Design.dz(14)))))
@@ -1184,7 +1184,7 @@ class _ThemeStyleBlock extends StatelessWidget {
                   child: a.themeStyle == 'nocturne'
                       ? Row(children: [
                           Expanded(
-                              child: Text('流光边缘',
+                              child: Text(l10n('流光边缘'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -1202,7 +1202,7 @@ class _ThemeStyleBlock extends StatelessWidget {
                           Expanded(
                             child: Row(children: [
                               Expanded(
-                                  child: Text('动态高光',
+                                  child: Text(l10n('动态高光'),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -1222,7 +1222,7 @@ class _ThemeStyleBlock extends StatelessWidget {
                           Expanded(
                             child: Row(children: [
                               Expanded(
-                                  child: Text('实时玻璃效果',
+                                  child: Text(l10n('实时玻璃效果'),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -1252,14 +1252,14 @@ class _ThemeModeBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller, a = c.appearance;
     final modes = [
-      ('smart', Icons.auto_awesome_outlined, '智能调色'),
-      ('system', Icons.brightness_auto_outlined, '跟随系统'),
-      ('light', Icons.light_mode_outlined, '浅色'),
-      ('dark', Icons.dark_mode_outlined, '深色'),
+      ('smart', Icons.auto_awesome_outlined, l10n('智能调色')),
+      ('system', Icons.brightness_auto_outlined, l10n('跟随系统')),
+      ('light', Icons.light_mode_outlined, l10n('浅色')),
+      ('dark', Icons.dark_mode_outlined, l10n('深色')),
     ];
     final s = SurfaceStyle.of(context);
     return SettingBlock(
-        title: '主题风格',
+        title: l10n('主题风格'),
         dense: true,
         padding: AppearanceSettings.blockPadding(),
         trailing: InkWell(
@@ -1269,7 +1269,7 @@ class _ThemeModeBlock extends StatelessWidget {
             child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: Design.dz(4)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('日夜联动',
+                  Text(l10n('日夜联动'),
                       style: TextStyle(
                           fontSize: Design.dz(12.5), color: s.tintedText)),
                   Icon(Icons.chevron_right,
@@ -1291,7 +1291,7 @@ class _ThemeModeBlock extends StatelessWidget {
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       DesignIcon(mode.$2, size: Design.dz(19)),
                       SizedBox(width: Design.dz(9)),
-                      Text(mode.$3, style: TextStyle(fontSize: Design.dz(16)))
+                      Text(l10n(mode.$3), style: TextStyle(fontSize: Design.dz(16)))
                     ])))
           ]
         ]));
@@ -1310,10 +1310,10 @@ class _PaletteBlock extends StatelessWidget {
 
     final items = <(String, String, Color)>[
       for (final p in accentPresets) (p.id, p.name, swatchAccent(p.id)),
-      ('custom', '自定义', swatchAccent('custom')),
+      ('custom', l10n('自定义'), swatchAccent('custom')),
     ];
     return SettingBlock(
-        title: '主题配色',
+        title: l10n('主题配色'),
         dense: true,
         padding: AppearanceSettings.blockPadding(),
         child: Row(children: [
@@ -1340,7 +1340,7 @@ class _PaletteBlock extends StatelessWidget {
                         selected: a.palette == item.$1,
                       ),
                       SizedBox(height: Design.dz(8)),
-                      Text(item.$2,
+                      Text(l10n(item.$2),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1521,8 +1521,7 @@ class WallpaperSetting extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        summaryTitle,
+                      Text(l10n(summaryTitle),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1533,8 +1532,7 @@ class WallpaperSetting extends StatelessWidget {
                       ),
                       if (summaryMeta != null) ...[
                         SizedBox(height: Design.dz(4)),
-                        Text(
-                          summaryMeta,
+                        Text(l10n(summaryMeta),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1865,9 +1863,11 @@ class _CustomColorRowState extends State<CustomColorRow> {
               style:
                   TextStyle(fontSize: Design.px(20), fontFamily: 'monospace'),
               decoration: InputDecoration(
-                  counterText: '', errorText: error, isDense: true),
+                  counterText: '',
+                  errorText: error == null ? null : l10n(error!),
+                  isDense: true),
               onSubmitted: (_) => apply())),
-      TextButton(onPressed: apply, child: const Text('应用'))
+      TextButton(onPressed: apply, child: Text(l10n('应用')))
     ]);
   }
 }
@@ -1910,7 +1910,7 @@ class PageMotionSettings extends StatelessWidget {
                       Expanded(
                           child: SettingsChoiceCard(
                               key: ValueKey('transition-${option.id}'),
-                              title: option.name,
+                              title: l10n(option.name),
                               detail: option.detail,
                               selected:
                                   c.appearance.pageTransition == option.id,

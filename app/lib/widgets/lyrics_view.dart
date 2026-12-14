@@ -6,6 +6,7 @@ import '../model/lyrics.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'lyric_karaoke.dart';
+import '../l10n/uni_l10n.dart';
 
 /// Reused by the card and detail panel; scrolls only on a timestamp change.
 class LyricsView extends StatefulWidget {
@@ -291,7 +292,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     // 只保留一套文字节点。active 的小数部分同时驱动行位置、字号、字重和光晕，
     // 避免 AnimatedSwitcher 把两张文字纹理叠在一起后再缩放产生拖影。
     return Semantics(
-      label: '歌词',
+      label: l10n('歌词'),
       child: SizedBox(
         height: windowHeight,
         child: LayoutBuilder(
@@ -507,8 +508,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
                       );
                     } else {
                       final expanding = emphasis > .001;
-                      lineWidget = Text(
-                        lyrics.lines[i].text,
+                      lineWidget = Text(l10n(lyrics.lines[i].text),
                         key: lineKey,
                         maxLines: expanding ? 2 : 1,
                         softWrap: expanding,
@@ -554,7 +554,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
           ? liveLine
           : lyrics.lines.isNotEmpty
               ? lyrics.lines[lineIndex].text
-              : widget.media['lyricsReason']?.toString() ?? '当前音源未提供歌词';
+              : widget.media['lyricsReason']?.toString() ?? l10n('当前音源未提供歌词');
       final timelineLine = lineIndex >= 0 && lineIndex < _timeline.lines.length
           ? _timeline.lines[lineIndex]
           : null;
@@ -585,7 +585,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
                   maxLines: maxLines);
             });
       } else {
-        line = Text(current,
+        line = Text(l10n(current),
             key: const ValueKey('current-lyric-wrapped'),
             textAlign: TextAlign.center,
             softWrap: true,
@@ -594,7 +594,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
             style: style);
       }
       return Semantics(
-          label: '当前歌词',
+          label: l10n('当前歌词'),
           child: SizedBox(
               height: rowHeight * maxLines,
               width: double.infinity,
@@ -642,7 +642,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
                               alignment: widget.textAlign == TextAlign.start
                                   ? Alignment.centerLeft
                                   : Alignment.center,
-                              child: Text(lines[i],
+                              child: Text(l10n(lines[i]),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: widget.textAlign,
@@ -688,8 +688,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
       return SizedBox(
           height: emptyHeight,
           child: Center(
-              child: Text(
-                  widget.media['lyricsReason']?.toString() ?? '当前音源未提供歌词',
+              child: Text(l10n(widget.media['lyricsReason']?.toString() ?? l10n('当前音源未提供歌词')),
                   key: const ValueKey('lyrics-empty'),
                   maxLines: count == 1 ? 1 : null,
                   overflow: TextOverflow.ellipsis,
@@ -702,7 +701,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     }
     if (widget.mini) return _miniWindow(s);
     return Semantics(
-        label: '歌词',
+        label: l10n('歌词'),
         child: LayoutBuilder(builder: (context, constraints) {
           final fontSize =
               Design.px(widget.fontSize ?? (widget.compact ? 20 : 22));
@@ -771,7 +770,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
                       },
                     );
                   } else {
-                    child = Text(lyrics.lines[i].text,
+                    child = Text(l10n(lyrics.lines[i].text),
                         key: lineKey,
                         softWrap: true,
                         textAlign: widget.textAlign,
