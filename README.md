@@ -56,7 +56,7 @@ python3 tools/upload_release.py --dry-run  # 检查版本、文件和 SHA-256
 python3 tools/upload_release.py            # 上传 APK 并创建 Release 草稿
 ```
 
-脚本从 `pubspec.yaml` 读取版本，从更新日志提取相应内容，上传 APK 和 SHA-256 校验文件；不会自动推送代码或上传签名文件。可用 `--apk 路径` 指定其他 APK，`--prerelease` 标记预发布。草稿请在 GitHub 上检查后发布；脚本无法验证 APK 与源码提交的对应关系。
+脚本从 `pubspec.yaml` 读取版本，从更新日志提取相应内容，上传 APK 和 SHA-256 校验文件；不会自动推送代码或上传签名文件。可用 `--apk 路径` 指定其他 APK。更新日志里写明「开发版」时，Release 会自动带上 **Pre-Release** 标记，不作为稳定版 Latest；以后的开发版包都按这个标记发布。草稿请在 GitHub 上检查后发布；脚本无法验证 APK 与源码提交的对应关系。
 
 ## 使用
 

@@ -19,7 +19,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--input', required=True, type=Path)
 parser.add_argument('--out', type=Path, default=None,
                     help='where to write the signed APK; defaults to '
-                         'dist/UNI-Launcher-<version>-IP753.apk next to this '
+                         'dist/UNI-Launcher-<version>-IP753-<versionCode>.apk next to this '
                          'repository. The car packages live in dist/ so they '
                          'never mix with the raw build output, where several '
                          'stale APKs used to sit and get installed by mistake.')
@@ -191,10 +191,11 @@ def apk_badging(apk):
 version, version_code = apk_badging(source)
 if target is None:
     # The default keeps every car package in dist/, the same place cardesk
-    # puts its own. The version comes from the APK that was just built, so
-    # the file name cannot drift away from what is actually inside it.
+    # puts its own. Both versionName and versionCode come from the APK that was
+    # just built, so the file name cannot drift from what is inside it.
+    suffix = ('-' + version_code) if version_code else ''
     target = (REPO / 'dist' /
-              ('UNI-Launcher-' + (version or 'unknown') + '-IP753.apk')).resolve()
+              ('UNI-Launcher-' + (version or 'unknown') + '-IP753' + suffix + '.apk')).resolve()
 
 target.parent.mkdir(parents=True, exist_ok=True)
 signer = [str(java), '-cp', str(jar), 'com.android.apksigner.ApkSignerTool']

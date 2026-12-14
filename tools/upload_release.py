@@ -19,16 +19,24 @@ def run(*args, capture=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apk', type=Path, help='已签名 APK；默认使用对应版本的 IP753 包')
-    parser.add_argument('--prerelease', action='store_true', help='标记为预发布')
+    parser.add_argument('--prerelease', action='store_true',
+                        help='标记为 Pre-Release。更新日志含「开发版」时会自动加上，无需再传')
     parser.add_argument('--dry-run', action='store_true', help='只检查本地信息，不连接 GitHub')
     args = parser.parse_args()
 
-    version_match = re.search(r'^version:\s*([^+\s]+)', (ROOT / 'app/pubspec.yaml').read_text(), re.M)
+    version_match = re.search(r'^version:\s*([^+\s]+)(?:\+(\d+))?', (ROOT / 'app/pubspec.yaml').read_text(), re.M)
     if not version_match:
         parser.error('无法从 app/pubspec.yaml 读取版本')
     version = version_match.group(1)
+    version_code = version_match.group(2)
     tag = 'v' + version
-    apk = (args.apk or ROOT / f'app/build/app/outputs/flutter-apk/UNI-Launcher-{version}-IP753.apk').resolve()
+    default_candidates = [
+        *( [ROOT / f'dist/UNI-Launcher-{version}-IP753-{version_code}.apk'] if version_code else [] ),
+        ROOT / f'dist/UNI-Launcher-{version}-IP753.apk',
+        ROOT / f'app/build/app/outputs/flutter-apk/UNI-Launcher-{version}-IP753.apk',
+    ]
+    default_apk = next((p for p in default_candidates if p.is_file()), default_candidates[0])
+    apk = (args.apk or default_apk).resolve()
     if not apk.is_file() or apk.suffix.lower() != '.apk':
         parser.error(f'APK 不存在: {apk}')
     changelog = (ROOT / 'CHANGELOG.md').read_text()
@@ -63,12 +71,16 @@ def main():
         folder = Path(tmp)
         sums = folder / 'SHA256SUMS.txt'
         sums.write_text(checksum)
+        notes_body = match.group(1).strip()
+        # 开发版通道的 GitHub Release 固定为 Pre-Release，避免盖过稳定版的 Latest。
+        prerelease = args.prerelease or '开发版' in notes_body
         notes = folder / 'notes.md'
-        notes.write_text(match.group(1).strip() + '\n\nAPK SHA-256: `' + digest + '`\n')
+        notes.write_text(notes_body + '\n\nAPK SHA-256: `' + digest + '`\n')
         command = ['gh', 'release', 'create', tag, str(apk), str(sums), '--draft',
                    '--target', commit, '--title', f'UNI桌面 {tag}', '--notes-file', str(notes)]
-        if args.prerelease:
+        if prerelease:
             command.append('--prerelease')
+            print('开发版：Release 标记为 Pre-Release。', flush=True)
         run(*command)
     print('Release 草稿已创建；请在 GitHub 检查后发布。')
 

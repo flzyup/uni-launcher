@@ -6,7 +6,7 @@
 
 | 文件 | 包名 | versionCode | versionName | 签名 | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| `UNI-Launcher-1.0.0-IP753.apk` | `xyz.i4o.uni.launcher` | **2108** | `1.0.0` | AOSP 测试签名（testkey） | `4603c6481cd12cf909e2d03659f76600480cf68e7bcacd53ffd1c41aff8299fb` |
+| `UNI-Launcher-1.0.1-IP753-2113.apk` | `xyz.i4o.uni.launcher` | **2113** | `1.0.1` | AOSP 测试签名（testkey） | `3803b868b32bf2dc34838448371df9cdbdac3317fae1c28f970ee4295557cf8f` |
 
 > 这是**唯一需要安装**的包。装到车机后重启桌面。
 
@@ -52,3 +52,7 @@
 | `UNI-Launcher-1.0.0-IP753-2103.apk` | 旧包，**不要装** |
 | `UNI-Launcher-1.0.0-IP753-2104.apk` | 旧包，**不要装** |
 | `UNI-Launcher-1.0.0-IP753-2105.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.0-IP753-2109.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.0-IP753-2110.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.1-IP753-2111.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.1-IP753-2112.apk` | 旧包，**不要装** |
