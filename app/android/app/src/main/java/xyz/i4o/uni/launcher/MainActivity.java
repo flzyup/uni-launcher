@@ -278,17 +278,17 @@ public final class MainActivity extends FlutterActivity {
                 else if("otaEnabled".equals(call.method)){getPreferences(0).edit().putBoolean("otaEnabledV2",Boolean.TRUE.equals(call.arguments)).apply();result.success(null);}
                 else if("otaInterval".equals(call.method)){int minutes=call.arguments instanceof Number?((Number)call.arguments).intValue():30;if(minutes!=30&&minutes!=120&&minutes!=720&&minutes!=1440)throw new IllegalArgumentException("Invalid interval");getPreferences(0).edit().putInt("otaIntervalMinutes",minutes).apply();result.success(null);}
                 else if("otaChannel".equals(call.method)){String ch=call.arguments instanceof CharSequence?call.arguments.toString():"stable";if(!"stable".equals(ch)&&!"dev".equals(ch))throw new IllegalArgumentException("Invalid channel");getPreferences(0).edit().putString("otaChannel",ch).apply();result.success(null);}
-                else if("otaCanInstall".equals(call.method)){result.success(android.os.Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls());}
+                else if("otaCanInstall".equals(call.method)){result.success(xyz.i4o.uni.launcher.integration.PackageInstallHelper.canInstallPackages(this));}
                 else if("otaInstall".equals(call.method)){
                     File f=new File(new File(getFilesDir(),"ota"),"update.apk");
                     android.content.pm.PackageInfo installed=getPackageManager().getPackageInfo(getPackageName(),PackageManager.GET_SIGNATURES);
                     android.content.pm.PackageInfo candidate=getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(),PackageManager.GET_SIGNATURES);
                     if(candidate==null||!getPackageName().equals(candidate.packageName)||candidate.versionCode<=installed.versionCode||installed.signatures==null||candidate.signatures==null||!java.util.Arrays.equals(installed.signatures,candidate.signatures)){
                         result.success("invalid-package");
-                    }else if(android.os.Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
-                        Intent settings=new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName()));startActivity(settings);result.success("permission");
+                    }else if(!xyz.i4o.uni.launcher.integration.PackageInstallHelper.canInstallPackages(this,true)){
+                        startActivity(xyz.i4o.uni.launcher.integration.PackageInstallHelper.buildUnknownSourcesIntent(this));result.success("permission");
                     }else{
-                        Intent install=new Intent(Intent.ACTION_INSTALL_PACKAGE).setData(Uri.parse("content://xyz.i4o.uni.launcher.ota/update.apk"));install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(install);result.success("started");
+                        startActivity(xyz.i4o.uni.launcher.integration.PackageInstallHelper.buildInstallIntent(this,Uri.parse("content://xyz.i4o.uni.launcher.ota/update.apk")));result.success("started");
                     }
                 }
                 else if("saveDesign".equals(call.method))result.success(rt.saveDesign((String)call.arguments));

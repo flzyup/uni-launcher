@@ -57,17 +57,7 @@ public final class TransferFileProvider extends ContentProvider {
         } catch (Exception e) {
             return null;
         }
-        String[] columns = projection == null
-                ? new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}
-                : projection;
-        MatrixCursor cursor = new MatrixCursor(columns, 1);
-        Object[] row = new Object[columns.length];
-        for (int i = 0; i < columns.length; i++) {
-            if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) row[i] = f.getName();
-            else if (OpenableColumns.SIZE.equals(columns[i])) row[i] = f.length();
-        }
-        cursor.addRow(row);
-        return cursor;
+        return PackageInstallHelper.queryApkMetadata(f, projection);
     }
     @Override public Uri insert(Uri uri, ContentValues values) { return null; }
     @Override public int delete(Uri uri, String selection, String[] args) { return 0; }

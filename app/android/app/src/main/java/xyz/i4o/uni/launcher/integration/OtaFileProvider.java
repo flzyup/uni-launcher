@@ -91,7 +91,11 @@ public final class OtaFileProvider extends ContentProvider {
     }catch(Exception e){return -1L;}
   }
   @Override public String getType(Uri u){return "application/vnd.android.package-archive";}
-  @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){return null;}
+  @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){
+    if(!"update.apk".equals(u.getLastPathSegment())||getContext()==null)return null;
+    File f=new File(new File(getContext().getFilesDir(),"ota"),"update.apk");
+    return PackageInstallHelper.queryApkMetadata(f,p);
+  }
   @Override public Uri insert(Uri u,ContentValues v){return null;}
   @Override public int delete(Uri u,String s,String[] a){return 0;}
   @Override public int update(Uri u,ContentValues v,String s,String[] a){return 0;}

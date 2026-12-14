@@ -862,26 +862,13 @@ public final class LanTransfer {
         if (f == null) {UniLog.fail(LogTags.TRANSFER,"transfer/install","name",name,"reason","not-found");return false;}
         UniLog.enter(LogTags.TRANSFER,"transfer/install","name",name,"bytes",f.length());
         try {
-            if (!context.getPackageManager().canRequestPackageInstalls()) {
-                Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + context.getPackageName()));
-                settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(settings);
+            if (!PackageInstallHelper.canInstallPackages(context)) {
+                context.startActivity(PackageInstallHelper.buildUnknownSourcesIntent(context));
                 UniLog.done(LogTags.TRANSFER,"transfer/install","name",name,"outcome","permission-prompt");
                 return true;
             }
             Uri uri = Uri.parse("content://" + TransferFileProvider.AUTHORITY + "/" + Uri.encode(f.getName()));
-            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
-            intent.setDataAndType(uri, "application/vnd.android.package-archive");
-            intent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
-            intent.putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.getPackageName());
-            // Android 9's package installer reads the URI asynchronously. A
-            // grant on the Intent data alone is not reliably propagated on
-            // all vendor installer builds; ClipData carries the same grant
-            // through the resolver hand-off.
-            intent.setClipData(ClipData.newRawUri("APK", uri));
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
+            context.startActivity(PackageInstallHelper.buildInstallIntent(context, uri));
             UniLog.done(LogTags.TRANSFER,"transfer/install","name",name,"bytes",f.length(),"outcome","installer-started");
             return true;
         } catch (Exception e) {

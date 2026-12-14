@@ -213,15 +213,13 @@ public final class WirelessAdb {
                     });
                     return;
                 }
-                if (Build.VERSION.SDK_INT >= 26
-                        && !context.getPackageManager().canRequestPackageInstalls()) {
+                if (!xyz.i4o.uni.launcher.integration.PackageInstallHelper.canInstallPackages(context)) {
                     main.post(new Runnable() {
                         @Override public void run() {
                             try {
-                                Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                        Uri.parse("package:" + context.getPackageName()));
-                                perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                                context.startActivity(perm);
+                                context.startActivity(
+                                        xyz.i4o.uni.launcher.integration.PackageInstallHelper
+                                                .buildUnknownSourcesIntent(context));
                                 put("bridge", false);
                                 put("state", "missing");
                                 put("reason", "请先允许「安装未知来源应用」，授权后再点安装桥组件");
@@ -279,13 +277,7 @@ public final class WirelessAdb {
                     @Override public void run() {
                         try {
                             Uri uri = Uri.parse("content://" + TransferFileProvider.AUTHORITY + "/uni-adb-bridge.apk");
-                            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
-                            intent.setDataAndType(uri, "application/vnd.android.package-archive");
-                            intent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
-                            intent.putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.getPackageName());
-                            intent.setClipData(ClipData.newRawUri("APK", uri));
-                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                            context.startActivity(intent);
+                            context.startActivity(xyz.i4o.uni.launcher.integration.PackageInstallHelper.buildInstallIntent(context, uri));
                             put("bridge", false);
                             put("state", "missing");
                             put("reason", "已拉起系统安装器，请确认安装 UNI-AdbBridge 组件");
