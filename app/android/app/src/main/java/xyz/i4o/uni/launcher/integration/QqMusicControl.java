@@ -1,8 +1,11 @@
 package xyz.i4o.uni.launcher.integration;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
 import xyz.i4o.uni.launcher.core.MediaActions;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
@@ -58,8 +61,42 @@ public final class QqMusicControl {
     /** QQ 音乐车机版的三方控制 scheme。 */
     public static final String SCHEME = "qqmusiccar";
 
+    /** 第三方给 QQ 音乐下命令用的 action。 */
+    public static final String ACTION_TO_QQ = "com.tencent.qqmusiccar.action";
+    public static final String EXTRA_ACTION = "action";
+    public static final String EXTRA_PULL_FROM = "pull_from";
+    public static final long DEFAULT_PULL_FROM = 45124L;
+
+    /** QQ 音乐的第三方入口 Activity（exported）。 */
+    private static final String DISPATCHER_ACTIVITY =
+            "com.tencent.qqmusiccar.app.activity.DispacherActivityForThird";
+
     /** URI 里的 {@code action=20} → 走 {@code controlPlay(m0)}（真正的传输控制）。 */
     public static final int URI_ACTION_CONTROL = 20;
+
+    /** 播放 / 暂停 / 上一首 / 下一首 / 快进 / 快退。 */
+    public static final int CMD_PLAY = 0;
+    public static final int CMD_PAUSE = 1;
+    public static final int CMD_PREVIOUS = 2;
+    public static final int CMD_NEXT = 3;
+    public static final int CMD_SEEK_FORWARD = 7;
+    public static final int CMD_SEEK_BACK = 8;
+
+    /** 打开「允许对外发送」开关。 */
+    public static final int CMD_ALLOW_SEND_OUTSIDE = 100;
+
+    /** 广播/入口通道页面索引：4=我喜欢，5=音乐馆，8=搜索。 */
+    public static final int PAGE_MY_FAVORITE = 4;
+    public static final int PAGE_MUSIC_HALL = 5;
+    public static final int ACTION_SEARCH = 8;
+
+    /** 动作名：快进 / 快退 / 重播。 */
+    public static final String ACTION_FORWARD = "forward";
+    public static final String ACTION_REWIND = "rewind";
+    public static final String ACTION_REPLAY = "replay";
+
+    /** 默认快进/快退步长（秒）。 */
+    public static final int DEFAULT_SEEK_SECONDS = 15;
 
     /** 收藏当前歌曲（{@code m0=5}）。 */
     public static final int CMD_FAVORITE = 5;
@@ -153,5 +190,107 @@ public final class QqMusicControl {
      */
     public static boolean sendPlayMode(Context context, MediaActions.PlayMode mode) {
         return sendControl(context, playModeCode(mode));
+    }
+
+    /** 动作名 → QQ 传输控制命令码（无对应返回 -1）。 */
+    public static int commandFor(String action) {
+        if (action == null) return -1;
+        switch (action) {
+            case "play": return CMD_PLAY;
+            case "pause":
+            case "stop": return CMD_PAUSE;
+            case "previous": return CMD_PREVIOUS;
+            case "next": return CMD_NEXT;
+            case ACTION_FORWARD: return CMD_SEEK_FORWARD;
+            case ACTION_REWIND: return CMD_SEEK_BACK;
+            default: return -1;
+        }
+    }
+
+    /** 按动作名生成传输控制 URI（含重播/快进/快退参数）。 */
+    public static String controlUri(String action) {
+        if (ACTION_REPLAY.equals(action)) {
+            return SCHEME + "://?action=" + URI_ACTION_CONTROL + "&m0=" + CMD_SEEK_BACK + "&m1=36000";
+        }
+        int code = commandFor(action);
+        if (code < 0) return null;
+        if (code == CMD_SEEK_FORWARD || code == CMD_SEEK_BACK) {
+            return SCHEME + "://?action=" + URI_ACTION_CONTROL + "&m0=" + code + "&m1=" + DEFAULT_SEEK_SECONDS;
+        }
+        return controlUri(code);
+    }
+
+    /**
+     * 通过定向广播给正在运行的 QQ 音乐下发 {@code action=20} 控制命令（不拉起前台界面）。
+     */
+    public static boolean sendControlBroadcast(Context context, String action) {
+        if (context == null) return false;
+        String uri = controlUri(action);
+        if (uri == null) return false;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+                    .setPackage(MediaActions.QQ_PACKAGE);
+            context.getApplicationContext().sendBroadcast(intent);
+            return true;
+        } catch (RuntimeException error) {
+            UniLog.w(LogTags.MEDIA, "给 QQ 音乐发后台控制广播失败", error, "action", action, "uri", uri);
+            return false;
+        }
+    }
+
+    /** 打开 QQ 音乐的「允许对外发送」开关（幂等）。 */
+    public static boolean openSendDoor(Context context) {
+        if (context == null) return false;
+        try {
+            Intent intent = new Intent(ACTION_TO_QQ)
+                    .putExtra(EXTRA_ACTION, CMD_ALLOW_SEND_OUTSIDE)
+                    .putExtra(EXTRA_PULL_FROM, DEFAULT_PULL_FROM)
+                    .setPackage(MediaActions.QQ_PACKAGE);
+            context.getApplicationContext().sendBroadcast(intent);
+            return true;
+        } catch (RuntimeException error) {
+            UniLog.w(LogTags.MEDIA, "给 QQ 音乐发开门广播失败", error);
+            return false;
+        }
+    }
+
+    /** 语音按关键词搜索（{@code search_key} 必须 Base64 编码）。 */
+    public static boolean sendSearch(Context context, String keyword, boolean directPlay) {
+        if (context == null || keyword == null || keyword.trim().isEmpty()) return false;
+        String key = Base64.encodeToString(keyword.trim().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        try {
+            Intent intent = new Intent(ACTION_TO_QQ)
+                    .setComponent(new ComponentName(MediaActions.QQ_PACKAGE, DISPATCHER_ACTIVITY))
+                    .putExtra(EXTRA_ACTION, ACTION_SEARCH)
+                    .putExtra(EXTRA_PULL_FROM, DEFAULT_PULL_FROM)
+                    .putExtra("search_key", key)
+                    .putExtra("m1", directPlay)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.getApplicationContext().startActivity(intent);
+            UniLog.i(LogTags.MEDIA, "QQ 音乐语音搜索", "keyword", keyword, "directPlay", directPlay, "ok", true);
+            return true;
+        } catch (RuntimeException error) {
+            UniLog.w(LogTags.MEDIA, "QQ 音乐语音搜索失败", error, "keyword", keyword);
+            return false;
+        }
+    }
+
+    /** 打开 QQ 音乐固定页面（4=我喜欢，5=音乐馆；{@code m1} 控制是否直接起播）。 */
+    public static boolean sendPage(Context context, int page, boolean directPlay) {
+        if (context == null) return false;
+        try {
+            Intent intent = new Intent(ACTION_TO_QQ)
+                    .setComponent(new ComponentName(MediaActions.QQ_PACKAGE, DISPATCHER_ACTIVITY))
+                    .putExtra(EXTRA_ACTION, page)
+                    .putExtra(EXTRA_PULL_FROM, DEFAULT_PULL_FROM)
+                    .putExtra("m1", directPlay)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.getApplicationContext().startActivity(intent);
+            UniLog.i(LogTags.MEDIA, "QQ 音乐语音页面", "page", page, "directPlay", directPlay, "ok", true);
+            return true;
+        } catch (RuntimeException error) {
+            UniLog.w(LogTags.MEDIA, "QQ 音乐语音页面失败", error, "page", page);
+            return false;
+        }
     }
 }

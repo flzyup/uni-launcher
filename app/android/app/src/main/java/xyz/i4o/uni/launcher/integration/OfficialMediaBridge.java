@@ -9,7 +9,10 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.IBinder;
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.content.pm.PackageManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
@@ -39,7 +42,31 @@ import xyz.i4o.uni.launcher.log.UniLog;
  * OEM Binder calls run off the UI thread; synchronous getters use an immutable
  * cached sample and never wait for that same UI thread. */
 public final class OfficialMediaBridge {
-    public interface Commands { boolean send(String action,String source); }
+    public interface Commands {
+        boolean send(String action,String source);
+        default boolean setLoopMode(int loopMode,String source){return false;}
+        default boolean setFavorite(boolean favorited,String source){return false;}
+    }
+    /** 收藏 / 播放模式的不可变快照（供 Binder 线程同步只读，绝不阻塞）。 */
+    private static final class ActionState {
+        static final ActionState EMPTY=new ActionState(false,false,false,0);
+        final boolean supportCollect,collected,supportLoopMode;
+        /** OEM 协议码：0=列表循环 1=单曲循环 2=随机播放。 */
+        final int loopMode;
+        ActionState(boolean supportCollect,boolean collected,boolean supportLoopMode,int loopMode){
+            this.supportCollect=supportCollect;this.collected=collected;this.supportLoopMode=supportLoopMode;
+            this.loopMode=Math.max(0,Math.min(2,loopMode));
+        }
+        @Override public boolean equals(Object o){
+            if(this==o)return true;
+            if(!(o instanceof ActionState))return false;
+            ActionState that=(ActionState)o;
+            return supportCollect==that.supportCollect&&collected==that.collected
+                &&supportLoopMode==that.supportLoopMode&&loopMode==that.loopMode;
+        }
+    }
+    private static final String AIDL_CLIENT_INTERFACE="ecarx.xsf.mediacenter.IMusicClient";
+    private static final String AIDL_PLAYBACK_INTERFACE="ecarx.xsf.mediacenter.IMusicPlaybackInfo";
     static final int ONLINE=6;
     static final int BLUETOOTH=2;
     private final Context context;
@@ -48,6 +75,7 @@ public final class OfficialMediaBridge {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile Sample sample=Sample.EMPTY;
+    private volatile ActionState actionState=ActionState.EMPTY;
     private volatile boolean running,registered,playbackAccepted,playClaimed,apiReady;
     private volatile String reason="未连接原车媒体中心";
     /** 设置页「仪表同步」的开关，默认开。关掉即反注册解绑，仪表交回原车播放器。 */
@@ -60,6 +88,8 @@ public final class OfficialMediaBridge {
     private volatile String lastCallback="";
     private volatile int generation;
     private volatile String onlineSource="";
+    /** 无活跃会话时用于语音/方控冷启动接管的默认目标包名。 */
+    private volatile String controlTarget="";
     private Object api,client,playback,wireClient,wirePlayback,mediaInfo;
     private Class<?> mediaInfoType;
     private String lastTrack="";
@@ -203,6 +233,29 @@ public final class OfficialMediaBridge {
             scheduleKeepalive();
         });
     }
+    /** 设置默认语音/控制目标包名，使冷启动无活跃会话时也能提前注册并接管小咔播控。 */
+    public void setControlTarget(String pkg){
+        String next=pkg==null?"":pkg.trim();
+        if(next.equals(controlTarget))return;
+        controlTarget=next;
+        if(running&&enabled)worker.execute(()->{
+            if(!initialized)initialize();
+            if(apiReady&&!registered&&!controlTarget.isEmpty())register();
+        });
+    }
+    /** 更新收藏 / 播放模式缓存，供小咔状态查询（主线程/任意线程均可调用）。 */
+    public void updateActionState(boolean supportCollect,boolean collected,boolean supportLoopMode,int loopMode){
+        ActionState next=new ActionState(supportCollect,collected,supportLoopMode,loopMode);
+        if(next.equals(actionState))return;
+        actionState=next;
+        if(!running||!registered||api==null||token==null||wirePlayback==null)return;
+        final int session=generation;
+        worker.execute(()->{
+            if(!running||session!=generation||!registered||api==null||token==null)return;
+            try{playbackAccepted=Boolean.TRUE.equals(invoke("updateMusicPlaybackState",token,wirePlayback));}
+            catch(Exception|LinkageError ignored){}
+        });
+    }
     /** Claim the current sample's source without fabricating playback state. */
     public void claimCurrent(){
         if(!running||!enabled)return;
@@ -303,7 +356,7 @@ public final class OfficialMediaBridge {
         return -1;
     }
     private int[] sourceTypes(Sample current){
-        if(!current.available)return new int[0];
+        if(!current.available)return !controlTarget.isEmpty()?new int[]{ONLINE}:new int[0];
         return !onlineSource.isEmpty()?new int[]{BLUETOOTH,ONLINE}:new int[]{current.type};
     }
     private String sourceTypesKey(Sample current){return java.util.Arrays.toString(sourceTypes(current));}
@@ -519,11 +572,28 @@ public final class OfficialMediaBridge {
             for(Method m:clientType.getMethods())cli.append(cli.length()==0?"":",").append(m.getName());
             UniLog.i(LogTags.MEDIA,"原车媒体接口清单","info",info.toString(),"client",cli.toString());
             UniLog.d(LogTags.MEDIA,"原车媒体接口方法","playback",playbackType.getMethods().length,"client",clientType.getMethods().length);
-            // IP753 declares the SDK's legacy IMusicClient wrapper constructor
-            // package-private, although the wrapper itself is public.
-            java.lang.reflect.Constructor<?> wrapClient=Class.forName("com.ecarx.sdk.mediacenter.MusicClientWrapper",true,loader).getDeclaredConstructor(clientType);
-            wrapClient.setAccessible(true);wireClient=wrapClient.newInstance(client);
-            wirePlayback=Class.forName("com.ecarx.sdk.mediacenter.PlaybackInfoWrapper",true,loader).getConstructor(playbackType).newInstance(playback);
+            // 优先直接以 AIDL Binder 实现 IMusicClient / IMusicPlaybackInfo：
+            // legacy MusicClientWrapper / PlaybackInfoWrapper 会把 onReplay / onExit / onCollect /
+            // isSupportCollect / isCollected 全部拦成 "old interface not support" 返回 false。
+            // 直走 AIDL Stub.asInterface(binder) 可完整响应全部 26+29 个原车事务。
+            boolean aidlReady=false;
+            try{
+                Binder aidlPlaybackBinder=createAidlPlaybackBinder(session);
+                Binder aidlClientBinder=createAidlClientBinder(session,aidlPlaybackBinder);
+                wirePlayback=Class.forName(AIDL_PLAYBACK_INTERFACE+"$Stub",true,loader)
+                    .getMethod("asInterface",IBinder.class).invoke(null,aidlPlaybackBinder);
+                wireClient=Class.forName(AIDL_CLIENT_INTERFACE+"$Stub",true,loader)
+                    .getMethod("asInterface",IBinder.class).invoke(null,aidlClientBinder);
+                aidlReady=wireClient!=null&&wirePlayback!=null;
+            }catch(Exception|LinkageError ignored){aidlReady=false;}
+            if(!aidlReady){
+                // IP753 declares the SDK's legacy IMusicClient wrapper constructor
+                // package-private, although the wrapper itself is public.
+                java.lang.reflect.Constructor<?> wrapClient=Class.forName("com.ecarx.sdk.mediacenter.MusicClientWrapper",true,loader).getDeclaredConstructor(clientType);
+                wrapClient.setAccessible(true);wireClient=wrapClient.newInstance(client);
+                wirePlayback=Class.forName("com.ecarx.sdk.mediacenter.PlaybackInfoWrapper",true,loader).getConstructor(playbackType).newInstance(playback);
+            }
+            UniLog.i(LogTags.MEDIA,"原车媒体桥初始化模式","aidlDirect",aidlReady);
             final ClassLoader serviceLoader=loader;
             connection=new ServiceConnection(){
                 @Override public void onServiceConnected(ComponentName name,IBinder binder){
@@ -552,16 +622,33 @@ apiReady=false;registered=false;registeredType=-1;registeredTypes="";playbackAcc
         }catch(Exception|LinkageError e){reason="原车媒体接入失败："+root(e).getClass().getSimpleName();UniLog.w(LogTags.MEDIA,reason,e,"tag","UniOemMedia","stage","initialize");UniLog.fail(LogTags.MEDIA,"media/oem-session","reason","initialize-failed","error",root(e).getClass().getSimpleName());notifyChanged();}
     }
     private void register(){
-        if(!running||!enabled||!sample.available||registered||api==null){
+        if(!running||!enabled||(!sample.available&&controlTarget.isEmpty())||registered||api==null){
             UniLog.d(LogTags.MEDIA,"原车媒体跳过注册","running",running,"enabled",enabled,
-                "available",sample.available,"registered",registered,"api",api!=null,"apiReady",apiReady);
+                "available",sample.available,"controlTarget",controlTarget,"registered",registered,"api",api!=null,"apiReady",apiReady);
             return;
         }
         try{
             token=invoke("registerMusic",wireClient);
             registered=token!=null;
             reason=registered?"":"原车媒体注册未返回令牌";
-if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateMediaSourceTypeList",token,sourceTypes(sample));registeredTypes=sourceTypesKey(sample);}
+            if(registered){
+                needsInitialClaim=true;
+                registeredType=sample.available?sample.type:ONLINE;
+                invoke("updateMediaSourceTypeList",token,sourceTypes(sample));
+                registeredTypes=sourceTypesKey(sample);
+                // 冷启动注册后立即声明音乐客户端焦点（不抢正在占焦点的原车收音机/爱趣听），
+                // 否则 mediacenter 内部 clientType=-1，小咔 playCtrlPlay 等会返回 0。
+                if(!isOemMediaClient(focusOwner())){
+                    playClaimed=Boolean.TRUE.equals(invoke("requestPlay",token));
+                    if(playClaimed){
+                        needsInitialClaim=false;
+                        invoke("updateCurrentSourceType",token,registeredType);
+                        if(wirePlayback!=null){
+                            playbackAccepted=Boolean.TRUE.equals(invoke("updateMusicPlaybackState",token,wirePlayback));
+                        }
+                    }
+                }
+            }
             UniLog.i(LogTags.MEDIA,"原车媒体注册结果","tag","UniOemMedia","registered",registered,"token",token!=null,"sourceType",registeredType);
             if(registered)UniLog.done(LogTags.MEDIA,"media/oem-session","action","register","sourceType",registeredType);
             else UniLog.fail(LogTags.MEDIA,"media/oem-session","action","register","reason","no-token");
@@ -574,7 +661,17 @@ if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateM
         if(!running||!enabled)return;
         if(next!=sample)return;
         if(shouldRejectSample(onlineLocked,next.type))return;
-        if(!next.available){if(registered)release();return;}
+        if(!next.available){
+            if(controlTarget.isEmpty()){if(registered)release();return;}
+            if(!initialized)initialize();
+            if(!registered&&apiReady)register();
+            if(registered&&wirePlayback!=null&&(lastPlaying||!lastSource.isEmpty())){
+                lastPlaying=false;lastSource="";lastTrack="";
+                try{playbackAccepted=Boolean.TRUE.equals(invoke("updateMusicPlaybackState",token,wirePlayback));}
+                catch(Exception|LinkageError ignored){}
+            }
+            return;
+        }
         if(!initialized)initialize();
         if(!registered&&apiReady)register();
         if(!registered)return;
@@ -636,45 +733,163 @@ if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateM
             case "onPrevious":return dispatch("previous");
             case "onPlay":return dispatch("play");
             case "onPause":return dispatch("pause");
+            case "onForward":return dispatch("forward");
+            case "onRewind":return dispatch("rewind");
+            case "onLoopModeChange":return dispatchLoopMode(args!=null&&args.length>0&&args[0] instanceof Number?((Number)args[0]).intValue():0);
+            case "onReplay":return dispatch("replay");
+            case "onExit":return dispatch("stop");
+            case "onCollect":return dispatchFavorite(args==null||args.length<2||!(args[1] instanceof Boolean)||(Boolean)args[1]);
             case "onSourceSelected":
                 if(args==null||args.length==0||!(args[0] instanceof Number))return false;
-                int selected=((Number)args[0]).intValue();
-                if(selected==ONLINE){
-                    String source=onlineSource;int session=generation;
-                    main.post(()->{if(running&&session==generation)commands.send("select-online",source);});
-                    return true;
-                }
-                if(selected==BLUETOOTH){
-                    int session=generation;
-                    main.post(()->{if(running&&session==generation)commands.send("select-native",String.valueOf(selected));});
-                    return true;
-                }
-                if(MediaSourcePolicy.isNativeCarOnlySource(selected)||(onlineLocked&&selected==0)){
-                    int session=generation;
-                    boolean consume=onlineLocked;
-                    main.post(()->{if(running&&session==generation)commands.send("select-native",String.valueOf(selected));});
-                    // 在线音乐锁定时吃掉 USB/收音机回选（含 wecarflow 的 sourceType 0），
-                    // 避免媒体中心再转给 wecarflow 把音源抢回去。
-                    // 未锁定时仍返回 false，让原车客户端接到用户自己选的 USB。
-                    return consume;
-                }
-                if(!current.available)return false;
-                if(selected==current.type)return dispatch("play");
-                return false;
+                return handleSourceSelected(((Number)args[0]).intValue());
             default:return defaultValue(method.getReturnType());
         }
     }
+    private boolean handleSourceSelected(int selected){
+        Sample current=sample;
+        if(selected==ONLINE){
+            String source=!onlineSource.isEmpty()?onlineSource:controlTarget;
+            if(source==null||source.isEmpty())return false;
+            int session=generation;
+            main.post(()->{if(running&&session==generation)commands.send("select-online",source);});
+            return true;
+        }
+        if(selected==BLUETOOTH){
+            int session=generation;
+            main.post(()->{if(running&&session==generation)commands.send("select-native",String.valueOf(selected));});
+            return true;
+        }
+        if(MediaSourcePolicy.isNativeCarOnlySource(selected)||(onlineLocked&&selected==0)){
+            int session=generation;
+            boolean consume=onlineLocked;
+            main.post(()->{if(running&&session==generation)commands.send("select-native",String.valueOf(selected));});
+            // 在线音乐锁定时吃掉 USB/收音机回选（含 wecarflow 的 sourceType 0），
+            // 避免媒体中心再转给 wecarflow 把音源抢回去。
+            // 未锁定时仍返回 false，让原车客户端接到用户自己选的 USB。
+            return consume;
+        }
+        if(!current.available)return false;
+        if(selected==current.type)return dispatch("play");
+        return false;
+    }
     private boolean dispatch(String action){
-        if(!running||!sample.available)return false;
+        if(!running)return false;
+        Sample current=sample;
+        String source=current.available?current.source:controlTarget;
+        if(source==null||source.isEmpty())return false;
         callbackCount++;lastCallback=action;
-        UniLog.event(LogTags.MEDIA,"原车媒体透传播放控制","action",action,"tag","UniOemMedia","source",sample.source);
-        UniLog.enter(LogTags.MEDIA,"media/oem-transport","action",action,"source",sample.source);
-        String source=sample.source;int session=generation;
-        main.post(()->{if(running&&session==generation&&sample.available&&source.equals(sample.source)){
+        UniLog.event(LogTags.MEDIA,"原车媒体透传播放控制","action",action,"tag","UniOemMedia","source",source,"hasSample",current.available);
+        UniLog.enter(LogTags.MEDIA,"media/oem-transport","action",action,"source",source);
+        final int session=generation;
+        final boolean hadSample=current.available;
+        main.post(()->{if(running&&session==generation&&(!hadSample||(sample.available&&source.equals(sample.source)))){
             boolean accepted=commands.send(action,source);
             if(accepted)UniLog.done(LogTags.MEDIA,"media/oem-transport","action",action,"source",source);
             else UniLog.fail(LogTags.MEDIA,"media/oem-transport","action",action,"source",source,"reason","not-accepted");
             changed.run();}});return true;
+    }
+    private boolean dispatchLoopMode(int loopMode){
+        if(!running)return false;
+        Sample current=sample;
+        String source=current.available?current.source:controlTarget;
+        if(source==null||source.isEmpty())return false;
+        callbackCount++;lastCallback="loopMode:"+loopMode;
+        UniLog.i(LogTags.MEDIA,"原车媒体播放模式回调","loopMode",loopMode,"source",source);
+        final int session=generation;
+        main.post(()->{if(running&&session==generation){commands.setLoopMode(loopMode,source);changed.run();}});
+        return true;
+    }
+    private boolean dispatchFavorite(boolean favorited){
+        if(!running)return false;
+        Sample current=sample;
+        String source=current.available?current.source:controlTarget;
+        callbackCount++;lastCallback="collect:"+favorited;
+        UniLog.i(LogTags.MEDIA,"原车媒体收藏回调","favorited",favorited,"source",source);
+        final int session=generation;
+        main.post(()->{if(running&&session==generation){commands.setFavorite(favorited,source==null?"":source);changed.run();}});
+        return true;
+    }
+    private String lyricText(){
+        java.util.function.Supplier<String> supplier=lyricSupplier;
+        try{String text=supplier==null?null:supplier.get();return text==null?"":text;}
+        catch(RuntimeException ignored){return "";}
+    }
+    private static void writeParcelable(Parcel reply,Parcelable value){
+        if(reply==null)return;
+        if(value!=null){reply.writeInt(1);value.writeToParcel(reply,Parcelable.PARCELABLE_WRITE_RETURN_VALUE);}
+        else reply.writeInt(0);
+    }
+    /** 直通 AIDL {@code ecarx.xsf.mediacenter.IMusicPlaybackInfo} Binder（完整 29 项事务）。 */
+    private Binder createAidlPlaybackBinder(final int session){
+        return new Binder(){
+            @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags)throws android.os.RemoteException{
+                if(code==INTERFACE_TRANSACTION){if(reply!=null)reply.writeString(AIDL_PLAYBACK_INTERFACE);return true;}
+                if(code<1||code>29)return super.onTransact(code,data,reply,flags);
+                data.enforceInterface(AIDL_PLAYBACK_INTERFACE);
+                boolean active=session==generation;
+                Sample s=active?sample:Sample.EMPTY;
+                ActionState a=active?actionState:ActionState.EMPTY;
+                if(reply==null)return true;
+                reply.writeNoException();
+                switch(code){
+                    case 1:writeParcelable(reply,s.launch);break;
+                    case 2:reply.writeString(s.title);break;
+                    case 3:reply.writeString(s.artist);break;
+                    case 4:reply.writeString(s.album);break;
+                    case 5:case 6:case 12:case 24:case 25:case 26:reply.writeString("");break;
+                    case 14:reply.writeString(active?lyricText():"");break;
+                    case 7:reply.writeLong(s.duration);break;
+                    case 8:reply.writeInt(0);break;
+                    case 9:reply.writeInt(s.available?s.type:ONLINE);break;
+                    case 10:case 15:case 17:reply.writeInt(0);break;
+                    case 13:writeParcelable(reply,active?lyricUri():null);break;
+                    case 11:reply.writeInt(s.playing?1:0);break;
+                    case 16:writeParcelable(reply,active?artworkUri():null);break;
+                    case 18:reply.writeInt(a.loopMode);break;
+                    case 19:reply.writeInt(0);break;
+                    case 20:reply.writeInt(a.supportCollect?1:0);break;
+                    case 21:reply.writeInt(a.collected?1:0);break;
+                    case 22:case 23:reply.writeInt(0);break;
+                    case 27:reply.writeString(s.available?s.source:controlTarget);break;
+                    case 28:reply.writeInt(a.supportLoopMode?1:0);break;
+                    case 29:reply.writeInt(1);break;
+                    default:reply.writeInt(0);break;
+                }
+                return true;
+            }
+        };
+    }
+    /** 直通 AIDL {@code ecarx.xsf.mediacenter.IMusicClient} Binder（完整 26 项事务）。 */
+    private Binder createAidlClientBinder(final int session,final IBinder playbackBinder){
+        return new Binder(){
+            @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags)throws android.os.RemoteException{
+                if(code==INTERFACE_TRANSACTION){if(reply!=null)reply.writeString(AIDL_CLIENT_INTERFACE);return true;}
+                if(code<1||code>26)return super.onTransact(code,data,reply,flags);
+                data.enforceInterface(AIDL_CLIENT_INTERFACE);
+                boolean active=session==generation;
+                switch(code){
+                    case 1:{boolean ok=active&&dispatch("play");if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 2:{boolean ok=active&&dispatch("pause");if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 3:{boolean ok=active&&dispatch("next");if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 4:{boolean ok=active&&dispatch("previous");if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 5:{boolean ok=active&&dispatch("forward");if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 6:{boolean ok=active&&dispatch("rewind");if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 7:{int mode=data.readInt();boolean ok=active&&dispatchLoopMode(mode);if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 8:{int src=data.readInt();boolean ok=active&&handleSourceSelected(src);if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 10:{if(reply!=null){reply.writeNoException();reply.writeStrongBinder(active?playbackBinder:null);}break;}
+                    case 11:{if(reply!=null){reply.writeNoException();reply.writeIntArray(active?sourceTypes(sample):new int[0]);}break;}
+                    case 12:{int src=active?(sample.available?sample.type:(registered?ONLINE:-1)):-1;if(reply!=null){reply.writeNoException();reply.writeInt(src);}break;}
+                    case 13:{long pos=active?sample.position:0L;if(reply!=null){reply.writeNoException();reply.writeLong(pos);}break;}
+                    case 14:{if(reply!=null){reply.writeNoException();reply.writeTypedList(Collections.<Parcelable>emptyList());}break;}
+                    case 15:{data.readInt();boolean fav=data.readInt()!=0;boolean ok=active&&dispatchFavorite(fav);if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 18:{boolean ok=active&&dispatch("replay");if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    case 25:{String owner=data.readString();if(active&&owner!=null)focusOwner=owner;if(reply!=null)reply.writeNoException();break;}
+                    case 26:{boolean ok=active&&dispatch("stop");if(reply!=null){reply.writeNoException();reply.writeInt(ok?1:0);}break;}
+                    default:{if(reply!=null){reply.writeNoException();reply.writeInt(0);}break;}
+                }
+                return true;
+            }
+        };
     }
     /** 当前封面从哪来（MediaAdapter 注入）；原车要的是 URI，这里负责落盘 + 授权。 */
     private static volatile java.util.function.Supplier<Bitmap> artworkSupplier;
@@ -802,6 +1017,11 @@ if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateM
             case "getPlayingItemPositionInQueue":return 0;
             case "getSourceType":return s.type;
             case "getPlaybackStatus":return s.playing?1:0;
+            case "getLoopMode":return actionState.loopMode;
+            case "isSupportCollect":return actionState.supportCollect;
+            case "isCollected":return actionState.collected;
+            case "isSupportLoopModeSwitch":return actionState.supportLoopMode;
+            case "isSupportVrCtrlPlayStatus":return true;
             case "getLaunchIntent":return s.launch;
             case "getCurrentLyricSentence":case "getRadioFrequency":case "getRadioStationName":return "";
             case "getLyricContent":{java.util.function.Supplier<String> supplier=lyricSupplier;
@@ -1097,7 +1317,7 @@ if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateM
             // 结果洛雪（cn.toside.music.*）这类第三方播放器根本不会去原车媒体中心注册，
             // 仪表就没有媒体卡片、方控换歌也还在原车那边空转。现在除蓝牙按 BLUETOOTH
             // 处理，别的都按 sourceType=6（自定义源）注册，和 HY 的做法一致。
-            if("".equals(pkg))return EMPTY;
+            if("".equals(pkg)||"ecarx.xsf.mediacenter".equals(pkg))return EMPTY;
             try{
                 MediaMetadata m=c.getMetadata();PlaybackState p=c.getPlaybackState();
                 Intent intent=context.getPackageManager().getLaunchIntentForPackage(pkg);
