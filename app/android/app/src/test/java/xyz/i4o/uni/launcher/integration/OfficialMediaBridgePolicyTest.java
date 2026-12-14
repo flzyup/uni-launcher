@@ -47,6 +47,7 @@ public final class OfficialMediaBridgePolicyTest {
         assertFalse(MediaSourcePolicy.isOnlineSource("com.android.bluetooth", "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.isOnlineSource("ecarx.xsf.mediacenter", "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.isOnlineSource("com.tencent.wecarflow", "xyz.i4o.uni.launcher"));
+        assertFalse(MediaSourcePolicy.isOnlineSource("com.ecarx.multimedia", "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.isOnlineSource("xyz.i4o.uni.launcher", "xyz.i4o.uni.launcher"));
         assertTrue(MediaSourcePolicy.isExplicitOnline("com.kugou.android.auto", "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.isExplicitOnline("auto", "xyz.i4o.uni.launcher"));
@@ -217,8 +218,22 @@ public final class OfficialMediaBridgePolicyTest {
                 false, true, true, true, 1, "com.tencent.wecarflow"));
 
         assertTrue(MediaSourcePolicy.isCompetingOemPackage("com.tencent.wecarflow"));
+        assertTrue(MediaSourcePolicy.isCompetingOemPackage("com.ecarx.multimedia"));
         assertTrue(MediaSourcePolicy.isCompetingOemPackage("com.android.bluetooth"));
         assertFalse(MediaSourcePolicy.isCompetingOemPackage("com.netease.cloudmusic.iot"));
+
+        assertTrue(MediaSourcePolicy.isOemUsbPlayback(0, "com.ecarx.multimedia"));
+        assertTrue(OfficialMediaBridge.isOemMediaClient("com.ecarx.multimedia"));
+        assertTrue(MediaSourcePolicy.canFallbackToBluetoothSession("bluetooth", true, false));
+        assertTrue(MediaSourcePolicy.canFallbackToBluetoothSession("bluetooth", false, true));
+        assertFalse(MediaSourcePolicy.canFallbackToBluetoothSession("bluetooth", false, false));
+        assertFalse(MediaSourcePolicy.canFallbackToBluetoothSession("usb", true, true));
+        assertEquals(MediaSourcePolicy.ECARX_MULTIMEDIA_PACKAGE,
+                MediaSourcePolicy.nativeSourcePackages("bluetooth")[1]);
+        assertEquals(MediaSourcePolicy.ECARX_MULTIMEDIA_PACKAGE,
+                MediaSourcePolicy.nativeSourcePackages("usb")[1]);
+        assertTrue(java.util.Arrays.asList(MediaSourcePolicy.nativeSourcePackages("radio"))
+                .contains(MediaSourcePolicy.ECARX_MULTIMEDIA_PACKAGE));
 
         // AudioFocus preemption only fires when Online is locked, not playing, and OEM/BT audio is active.
         assertTrue(MediaSourcePolicy.shouldPreemptOemAudioFocus(true, false, false, true));
@@ -247,5 +262,35 @@ public final class OfficialMediaBridgePolicyTest {
         assertFalse(OfficialMediaBridge.shouldSendInternalPause(
                 true, OfficialMediaBridge.BLUETOOTH, "", false, -1, "",
                 "xyz.i4o.uni.launcher", false));
+    }
+
+    @Test
+    public void coldBootOnlineResumeSupportsNeteaseAndRejectsCompetingOrNonOnline() {
+        // NetEase IoT 6.2.81 publishes actions=0 while paused/stopped/idle; adapterSupported allows resume.
+        assertTrue(MediaSourcePolicy.canResumeOnlinePlayerState(2, 0L, true));
+        assertTrue(MediaSourcePolicy.canResumeOnlinePlayerState(1, 0L, true));
+        assertTrue(MediaSourcePolicy.canResumeOnlinePlayerState(0, 0L, true));
+        // Standard players declare ACTION_PLAY or ACTION_PLAY_PAUSE.
+        assertTrue(MediaSourcePolicy.canResumeOnlinePlayerState(2, 1L << 2, false));
+        assertTrue(MediaSourcePolicy.canResumeOnlinePlayerState(2, 1L << 9, false));
+        assertFalse(MediaSourcePolicy.canResumeOnlinePlayerState(2, 0L, false));
+        assertFalse(MediaSourcePolicy.canResumeOnlinePlayerState(3, 1L << 2, true));
+
+        // Cold launch on boot only fires when Online was saved, autoPlay enabled, not yet launched, and idle.
+        assertTrue(MediaSourcePolicy.shouldColdLaunchBootOnline(
+                DimMediaBridge.SOURCE_ONLINE, DimMediaBridge.SOURCE_ONLINE,
+                "com.netease.cloudmusic.iot", "xyz.i4o.uni.launcher", true, false, false));
+        assertFalse(MediaSourcePolicy.shouldColdLaunchBootOnline(
+                DimMediaBridge.SOURCE_BLUETOOTH, DimMediaBridge.SOURCE_ONLINE,
+                "com.netease.cloudmusic.iot", "xyz.i4o.uni.launcher", true, false, false));
+        assertFalse(MediaSourcePolicy.shouldColdLaunchBootOnline(
+                DimMediaBridge.SOURCE_ONLINE, DimMediaBridge.SOURCE_ONLINE,
+                "com.netease.cloudmusic.iot", "xyz.i4o.uni.launcher", false, false, false));
+        assertFalse(MediaSourcePolicy.shouldColdLaunchBootOnline(
+                DimMediaBridge.SOURCE_ONLINE, DimMediaBridge.SOURCE_ONLINE,
+                "com.netease.cloudmusic.iot", "xyz.i4o.uni.launcher", true, true, false));
+        assertFalse(MediaSourcePolicy.shouldColdLaunchBootOnline(
+                DimMediaBridge.SOURCE_ONLINE, DimMediaBridge.SOURCE_ONLINE,
+                "com.netease.cloudmusic.iot", "xyz.i4o.uni.launcher", true, false, true));
     }
 }

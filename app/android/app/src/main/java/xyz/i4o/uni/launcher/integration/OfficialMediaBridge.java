@@ -131,7 +131,9 @@ public final class OfficialMediaBridge {
     public boolean isOnlineLocked(){return onlineLocked;}
     static boolean isOemMediaClient(String owner){
         if(owner==null||owner.isEmpty())return false;
-        return owner.contains(MediaSourcePolicy.WECARFLOW_PACKAGE)||owner.contains("com.geely.radio");
+        return owner.contains(MediaSourcePolicy.WECARFLOW_PACKAGE)
+                ||owner.contains(MediaSourcePolicy.ECARX_MULTIMEDIA_PACKAGE)
+                ||owner.contains("com.geely.radio");
     }
     /**
      * Decide whether INTERNAL_TX_PAUSE can actually reach an OEM client on IP753.

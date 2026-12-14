@@ -5,14 +5,20 @@ public final class MediaSourcePolicy {
     public static final String BLUETOOTH_PACKAGE = "com.android.bluetooth";
     public static final String OEM_MEDIACENTER_PACKAGE = "ecarx.xsf.mediacenter";
     public static final String WECARFLOW_PACKAGE = "com.tencent.wecarflow";
+    public static final String ECARX_MULTIMEDIA_PACKAGE = "com.ecarx.multimedia";
 
     public static boolean isBluetoothSource(String pkg) {
         return BLUETOOTH_PACKAGE.equals(pkg);
     }
 
+    /** True for built-in car OEM multimedia container apps (wecarflow or legacy ecarx.multimedia). */
+    public static boolean isOemMultimediaPackage(String pkg) {
+        return WECARFLOW_PACKAGE.equals(pkg) || ECARX_MULTIMEDIA_PACKAGE.equals(pkg);
+    }
+
     /** True for non-online OEM/car-owned media packages that compete with Online Music. */
     public static boolean isCompetingOemPackage(String pkg) {
-        return isBluetoothSource(pkg) || WECARFLOW_PACKAGE.equals(pkg);
+        return isBluetoothSource(pkg) || isOemMultimediaPackage(pkg);
     }
 
     /** IP753 media-center IDs for USB, FM, AM and the second USB slot. */
@@ -28,7 +34,30 @@ public final class MediaSourcePolicy {
     /** Accepts OEM MediaCenter playback samples belonging to USB rather than BT/FM/AM/Online. */
     public static boolean isOemUsbPlayback(int sourceType, String packageName) {
         if (isUsbSource(sourceType)) return true;
-        return sourceType == 0 && WECARFLOW_PACKAGE.equals(packageName);
+        return sourceType == 0 && isOemMultimediaPackage(packageName);
+    }
+
+    /** Ordered OEM package candidates for launching native media sources when TransitionActivity is absent. */
+    public static String[] nativeSourcePackages(String source) {
+        if ("radio".equals(source)) {
+            return new String[]{
+                WECARFLOW_PACKAGE,
+                "com.geely.radio",
+                "com.geely.localradio",
+                "com.ecarx.radio",
+                ECARX_MULTIMEDIA_PACKAGE,
+            };
+        }
+        if ("bluetooth".equals(source) || "usb".equals(source)) {
+            return new String[]{WECARFLOW_PACKAGE, ECARX_MULTIMEDIA_PACKAGE};
+        }
+        return new String[0];
+    }
+
+    /** True when tapping Bluetooth without TransitionActivity can switch directly to the BT MediaSession. */
+    public static boolean canFallbackToBluetoothSession(
+            String source, boolean hasBluetoothSession, boolean oemBluetoothActive) {
+        return "bluetooth".equals(source) && (hasBluetoothSession || oemBluetoothActive);
     }
 
     /** Never inject global hardware media keys when an online source or online lock is active. */
@@ -41,7 +70,33 @@ public final class MediaSourcePolicy {
             boolean wasPlaying, boolean readyToPlay, boolean competingPlayback) {
         return wasPlaying && readyToPlay && !competingPlayback
                 && isOnlineSource(saved, ownPackage) && saved.equals(candidate)
-                && !WECARFLOW_PACKAGE.equals(saved);
+                && !isOemMultimediaPackage(saved);
+    }
+
+    /** True when a cold-booted online session (including NetEase IoT actions=0) can accept play. */
+    public static boolean canResumeOnlinePlayerState(int playbackState, long actions, boolean adapterSupported) {
+        if (playbackState != 2 /* STATE_PAUSED */
+                && playbackState != 1 /* STATE_STOPPED */
+                && playbackState != 0 /* STATE_NONE */) {
+            return false;
+        }
+        return adapterSupported || (actions & ((1L << 2) /* ACTION_PLAY */ | (1L << 9) /* ACTION_PLAY_PAUSE */)) != 0;
+    }
+
+    /** True when cold boot should restore/auto-play the last saved online music player. */
+    public static boolean shouldColdLaunchBootOnline(
+            int savedSourceType,
+            int onlineSourceType,
+            String savedOnlinePackage,
+            String ownPackage,
+            boolean bootResumeAllowed,
+            boolean alreadyLaunched,
+            boolean competingPlayback) {
+        return bootResumeAllowed
+                && !alreadyLaunched
+                && !competingPlayback
+                && savedSourceType == onlineSourceType
+                && isOnlineSource(savedOnlinePackage, ownPackage);
     }
 
     /** Any real online media player other than Bluetooth, OEM car proxy/container, or the launcher itself. */
@@ -49,7 +104,7 @@ public final class MediaSourcePolicy {
         if (pkg == null || pkg.isEmpty()) return false;
         if (BLUETOOTH_PACKAGE.equals(pkg)
                 || OEM_MEDIACENTER_PACKAGE.equals(pkg)
-                || WECARFLOW_PACKAGE.equals(pkg)) return false;
+                || isOemMultimediaPackage(pkg)) return false;
         return ownPackage == null || !ownPackage.equals(pkg);
     }
 
