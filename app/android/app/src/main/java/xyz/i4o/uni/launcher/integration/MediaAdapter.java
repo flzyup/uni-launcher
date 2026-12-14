@@ -16,8 +16,10 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.KeyEvent;
 import org.json.JSONObject;
 import org.json.JSONArray;
+import xyz.i4o.uni.launcher.core.MediaActions;
 import xyz.i4o.uni.launcher.core.MediaSourcePolicy;
 import xyz.i4o.uni.launcher.core.MediaTextRetention;
 import xyz.i4o.uni.launcher.log.LogTags;
@@ -65,6 +67,10 @@ public final class MediaAdapter {
     private long lastInjectAt=Long.MIN_VALUE/2;
     private String lastInjectKind="";
     private final OfficialMediaBridge officialBridge;
+    /** 小咔语音 → 原车 MediaCenter 音乐意图观察者桥。 */
+    private final VoiceMediaBridge voiceBridge=new VoiceMediaBridge();
+    private static final long VOICE_SEEK_STEP_MS=15_000L;
+    private int coldPlayGen;
     private final ComponentName listener;
     private final Runnable changed;
     private final NeteaseMediaAdapter netease;
@@ -289,6 +295,7 @@ public final class MediaAdapter {
         }else{
             officialBridge.setOnlineLocked(isOnlineLocked());
         }
+        officialBridge.setControlTarget(voiceDefaultTarget());
         if(started){
             choose();
             syncOemPoll();
@@ -396,7 +403,8 @@ public final class MediaAdapter {
         public void onActiveSessionsChanged(List<MediaController> list){select(list);changed.run();}
     };
     public MediaAdapter(Context context,Runnable changed){
-        this.context=context;this.changed=changed;netease=new NeteaseMediaAdapter(changed);actions=new MediaActionBridge(context,changed);
+        this.context=context;this.changed=changed;netease=new NeteaseMediaAdapter(changed);
+        actions=new MediaActionBridge(context,()->{syncOfficialActionState();changed.run();});
         manager=(MediaSessionManager)context.getSystemService(Context.MEDIA_SESSION_SERVICE);
         audioManager=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
         lastTrackPrefs=context.getSharedPreferences("uni_last_track",Context.MODE_PRIVATE);
@@ -417,33 +425,57 @@ public final class MediaAdapter {
         timeline=new LyricTimelineProvider(new File(context.getFilesDir(),"lyric-timeline"),
                 ()->handler.post(changed));
         listener=new ComponentName(context,MediaAccessService.class);
-        officialBridge=new OfficialMediaBridge(context,(action,source)->{
-            if("select-online".equals(action))return selectOnline(source);
-            if("select-native".equals(action)){
-                int type=Integer.parseInt(source);
-                if(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(
-                        type,isOnlineLocked(),isWithinOnlineEchoGuard())){
-                    UniLog.i(LogTags.MEDIA,"在线音乐锁定中，忽略原车音源抢占并重新压制","type",type);
-                    defendOnlineAgainstOemPlayback();
-                    return true;
+        officialBridge=new OfficialMediaBridge(context,new OfficialMediaBridge.Commands(){
+            @Override public boolean send(String action,String source){
+                if("select-online".equals(action))return selectOnline(source);
+                if("select-native".equals(action)){
+                    int type=Integer.parseInt(source);
+                    if(MediaSourcePolicy.shouldIgnoreNativeSourceOnOnlineSwitch(
+                            type,isOnlineLocked(),isWithinOnlineEchoGuard())){
+                        UniLog.i(LogTags.MEDIA,"在线音乐锁定中，忽略原车音源抢占并重新压制","type",type);
+                        defendOnlineAgainstOemPlayback();
+                        return true;
+                    }
+                    if(type==DimMediaBridge.SOURCE_BLUETOOTH&&!nativeBluetoothOwned){
+                        return selectBluetooth();
+                    }
+                    followNativeSource(type,type==DimMediaBridge.SOURCE_BLUETOOTH);
+                    return false;
                 }
-                if(type==DimMediaBridge.SOURCE_BLUETOOTH&&!nativeBluetoothOwned){
-                    return selectBluetooth();
+                if(controller!=null&&source.equals(controller.getPackageName())){
+                    // 原车媒体中心的传输回调也算一条外部通道：和方控输入回调折叠，
+                    // 同一次按键不会既被输入通道切一次、又被媒体中心切回去。
+                    if("play".equals(action)||"pause".equals(action)||"next".equals(action)||"previous".equals(action)){
+                        onSteeringAction("oem",action);return true;
+                    }
+                    if("stop".equals(action))return setPlaying(false)||true;
+                    if(QqMusicControl.ACTION_REPLAY.equals(action))return replaySession(controller);
+                    if(QqMusicControl.ACTION_FORWARD.equals(action))return seekSessionRelative(controller,VOICE_SEEK_STEP_MS);
+                    if(QqMusicControl.ACTION_REWIND.equals(action))return seekSessionRelative(controller,-VOICE_SEEK_STEP_MS);
+                    return command(action);
                 }
-                followNativeSource(type,type==DimMediaBridge.SOURCE_BLUETOOTH);
+                String target=isVoiceTargetPackage(source)?source:voiceDefaultTarget();
+                if(isQqPackage(target)){
+                    if("play".equals(action)&&!isQqRunning()){
+                        return coldStartAndPlay(target,"OEM回调");
+                    }
+                    boolean ok=QqMusicControl.sendControlBroadcast(context,action);
+                    UniLog.i(LogTags.MEDIA,"OEM 回调 → QQ 后台广播控制","action",action,"target",target,"ok",ok);
+                    if(ok)return true;
+                }
+                if("play".equals(action)||"toggle-play".equals(action)){
+                    return coldStartAndPlay(target,"OEM回调");
+                }
                 return false;
             }
-            if(controller==null){
-                if("play".equals(action)||"toggle-play".equals(action))return onSteeringAction("oem",action);
-                return false;
+            @Override public boolean setLoopMode(int loopMode,String source){
+                String target=isVoiceTargetPackage(source)?source:voiceDefaultTarget();
+                return actions.setPlayModeFromVoice(loopMode,target);
             }
-            if(!source.equals(controller.getPackageName()))return false;
-            // 原车媒体中心的传输回调也算一条外部通道：和方控输入回调折叠，
-            // 同一次按键不会既被输入通道切一次、又被媒体中心切回去。
-            if("play".equals(action)||"pause".equals(action)||"next".equals(action)||"previous".equals(action)){
-                onSteeringAction("oem",action);return true;
+            @Override public boolean setFavorite(boolean favorited,String source){
+                String target=isVoiceTargetPackage(source)?source:voiceDefaultTarget();
+                return actions.setFavoriteFromVoice(favorited,target);
             }
-            return command(action);
         },changed);
         String savedOnline=lastTrackPrefs.getString("lastOnlineSource", "");
         if(!isOnlinePlayer(savedOnline)&&isOnlinePlayer(lastSource))savedOnline=lastSource;
@@ -497,8 +529,10 @@ public final class MediaAdapter {
             UniLog.done(LogTags.MEDIA,"media/session","authorized",true,"sessions",observed.size());}
         catch(SecurityException e){authorized=false;select(null);
             UniLog.fail(LogTags.MEDIA,"media/session","reason","media-access-not-authorized","error",e.getClass().getSimpleName());}
+        officialBridge.setControlTarget(voiceDefaultTarget());
         officialBridge.startReader();
         officialBridge.start();
+        if(instrumentEnabled)voiceBridge.start(context,voiceSink);
         registerAudioPlaybackWatch();
         syncOemPoll();
         steeringDedupe.reset();
@@ -521,6 +555,8 @@ public final class MediaAdapter {
     public void setInstrumentEnabled(boolean enabled){
         instrumentEnabled=enabled;
         officialBridge.setEnabled(enabled);
+        if(enabled&&started)voiceBridge.start(context,voiceSink);
+        else voiceBridge.stop();
     }
     /**
      * 设置页「仪表媒体通道」：默认关。
@@ -820,6 +856,8 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
             if(controllerChanged)syncArtworkMetadata(next==null?null:next.getMetadata(),true);
             netease.setController(controller);
             actions.setController(controller);
+            officialBridge.setControlTarget(voiceDefaultTarget());
+            syncOfficialActionState();
             syncSteeringSession();
             syncOemPoll();
             if(controller!=null&&!pendingOnlineLaunchPackage.isEmpty()
@@ -1505,6 +1543,7 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
                 .put("steeringInject",injector.snapshot().put("kugou",kugou.snapshot()))
                 .put("instrumentMetadataReady",official.optBoolean("playbackAccepted"))
                 .put("officialMedia",official)
+                .put("voiceMedia",voiceBridge.snapshot())
                 .put("reason",!authorized?"请授权媒体访问":controller==null?"所选播放器尚未建立媒体会话":"");
             if(controller!=null){
                 MediaMetadata m=controller.getMetadata();PlaybackState p=controller.getPlaybackState();
@@ -2115,14 +2154,258 @@ if(next!=null&&isOnlinePlayer(next.getPackageName())){
      * 所以通道常驻、动作由 {@link #onSteeringAction} 的 {@code started} 判断把关。
      */
     public void stop(){
-        started=false;clearPlayFallback();effects.clear();
+        started=false;coldPlayGen++;clearPlayFallback();effects.clear();
         handler.removeCallbacks(oemPoll);
         unregisterAudioPlaybackWatch();
         abandonOemPreemptFocus();
         clearOnlineSwitch(true);
         try{manager.removeOnActiveSessionsChangedListener(sessions);}catch(Exception ignored){}
+        voiceBridge.stop();
         dim.stop();officialBridge.stop();officialBridge.stopReader();select(null);steeringSession.setActive(false);
         UniLog.done(LogTags.MEDIA,"media/session","action","unbind","authorized",authorized,"steeringKeys",steeringKeys.installed());
+    }
+
+    // ---------------------------------------------------------------- 小咔语音控制
+
+    private final VoiceMediaBridge.Sink voiceSink=new VoiceMediaBridge.Sink(){
+        @Override public void onSearch(VoiceMediaBridge.Query query){
+            String kw=query.keyword();
+            String target=voiceDefaultTarget();
+            UniLog.i(LogTags.MEDIA,"语音搜索意图","kw",kw,"target",target,"src",query.sourceType);
+            if(isQqPackage(target)&&!kw.isEmpty()){
+                QqMusicControl.sendSearch(context,kw,false);
+            }else{
+                launchSource(target);
+            }
+        }
+        @Override public void onPlay(VoiceMediaBridge.Query query){
+            String kw=query.keyword();
+            String target=voiceDefaultTarget();
+            UniLog.i(LogTags.MEDIA,"语音播放意图","kw",kw,"w",query.targetPlayType,"target",target);
+            if(isQqPackage(target)){
+                if(query.targetPlayType==1){
+                    QqMusicControl.sendPage(context,QqMusicControl.PAGE_MY_FAVORITE,true);
+                }else if(query.targetPlayType==2){
+                    QqMusicControl.sendPage(context,QqMusicControl.PAGE_MUSIC_HALL,true);
+                }else if(!kw.isEmpty()){
+                    QqMusicControl.sendSearch(context,kw,true);
+                }else{
+                    voiceTransport("play",target);
+                }
+            }else{
+                coldStartAndPlay(target,"语音播放意图");
+            }
+        }
+        @Override public void onCtrl(int cmd){
+            String action;
+            switch(cmd){
+                case 0:action="play";break;
+                case 1:action="previous";break;
+                case 2:action="next";break;
+                case 3:action="stop";break;
+                default:return;
+            }
+            String activePkg=controller==null?"":controller.getPackageName();
+            String target=isVoiceTargetPackage(activePkg)?activePkg:voiceDefaultTarget();
+            UniLog.i(LogTags.MEDIA,"语音媒体控制","cmd",cmd,"action",action,"target",target);
+            voiceTransport(action,target);
+        }
+        @Override public void onCollect(boolean favorited){
+            String activePkg=controller==null?"":controller.getPackageName();
+            String target=isVoiceTargetPackage(activePkg)?activePkg:voiceDefaultTarget();
+            boolean ok=actions.setFavoriteFromVoice(favorited,target);
+            UniLog.i(LogTags.MEDIA,"语音收藏","favorited",favorited,"target",target,"ok",ok);
+        }
+    };
+
+    private void syncOfficialActionState(){
+        MediaActions.Caps caps=actions.caps();
+        officialBridge.updateActionState(caps.favorite,actions.favoriteState().isFavorited(),
+                caps.playMode,actions.oemLoopMode());
+    }
+
+    private static boolean isQqPackage(String pkg){
+        return MediaActions.QQ_PACKAGE.equals(pkg)||"com.tencent.qqmusic".equals(pkg);
+    }
+
+    /** 过滤原车占位会话（mediacenter/系统/蓝牙/桌面自身/占位键 auto），只保留第三方音乐 App。 */
+    private boolean isVoiceTargetPackage(String pkg){
+        if(pkg==null||pkg.isEmpty()||"auto".equals(pkg)||pkg.indexOf('.')<0)return false;
+        if("com.android.bluetooth".equals(pkg))return false;
+        if("ecarx.xsf.mediacenter".equals(pkg))return false;
+        if(pkg.startsWith("ecarx.")||pkg.startsWith("com.ecarx."))return false;
+        if(pkg.equals(context.getPackageName()))return false;
+        return true;
+    }
+
+    private boolean isPackageInstalled(String pkg){
+        if(pkg==null||pkg.isEmpty())return false;
+        try{
+            context.getPackageManager().getPackageInfo(pkg,0);
+            return true;
+        }catch(Exception ignored){
+            return false;
+        }
+    }
+
+    /** 语音默认目标播放器：固定首选 > 当前非蓝牙活跃三方会话 > 上次在线源 > 已装三方音乐（QQ/网易云/汽水）。 */
+    private String voiceDefaultTarget(){
+        if(preferred!=null&&!preferred.isEmpty()&&!"auto".equals(preferred)
+                &&isVoiceTargetPackage(preferred)&&isPackageInstalled(preferred)){
+            return preferred;
+        }
+        if(controller!=null){
+            String activePkg=controller.getPackageName();
+            if(isVoiceTargetPackage(activePkg)){
+                return activePkg;
+            }
+        }
+        String savedOnline=lastTrackPrefs.getString("lastOnlineSource","");
+        if(isVoiceTargetPackage(savedOnline)&&isPackageInstalled(savedOnline))return savedOnline;
+        if(isVoiceTargetPackage(lastSource)&&isPackageInstalled(lastSource)){
+            return lastSource;
+        }
+        String[] fallbacks={MediaActions.QQ_PACKAGE,MediaActions.NETEASE_PACKAGE,MediaActions.SODA_PACKAGE};
+        for(String pkg:fallbacks){
+            if(isPackageInstalled(pkg))return pkg;
+        }
+        return MediaActions.QQ_PACKAGE;
+    }
+
+    private boolean isQqRunning(){
+        if(controller!=null&&isQqPackage(controller.getPackageName()))return true;
+        for(MediaController c:observed){
+            if(isQqPackage(c.getPackageName()))return true;
+        }
+        return false;
+    }
+
+    private boolean voiceTransport(String action,String target){
+        if(controller!=null&&target.equals(controller.getPackageName())){
+            if("play".equals(action))return setPlaying(true);
+            if("pause".equals(action)||"stop".equals(action))return setPlaying(false);
+            if("next".equals(action)||"previous".equals(action))return command(action);
+            if(QqMusicControl.ACTION_REPLAY.equals(action))return replaySession(controller);
+            if(QqMusicControl.ACTION_FORWARD.equals(action))return seekSessionRelative(controller,VOICE_SEEK_STEP_MS);
+            if(QqMusicControl.ACTION_REWIND.equals(action))return seekSessionRelative(controller,-VOICE_SEEK_STEP_MS);
+            return false;
+        }
+        if(isQqPackage(target)){
+            if("play".equals(action)&&!isQqRunning()){
+                return coldStartAndPlay(target,"语音播放冷启动");
+            }
+            boolean ok=QqMusicControl.sendControlBroadcast(context,action);
+            UniLog.i(LogTags.MEDIA,"语音媒体控制 → QQ 广播","action",action,"ok",ok);
+            return ok;
+        }
+        if("play".equals(action)){
+            return coldStartAndPlay(target,"语音控制冷启动");
+        }
+        return relayKey(action);
+    }
+
+    /** 冷启动目标音乐 App 并自动起播（QQ 走音乐馆直播+开门+兜底轮询，其余走拉起+会话就绪轮询）。 */
+    private boolean coldStartAndPlay(String target,String reason){
+        if(controller!=null&&target.equals(controller.getPackageName())){
+            return setPlaying(true);
+        }
+        if(isQqPackage(target)){
+            boolean ok=QqMusicControl.sendPage(context,QqMusicControl.PAGE_MUSIC_HALL,true);
+            QqMusicControl.openSendDoor(context);
+            UniLog.i(LogTags.MEDIA,"冷启动起播 → QQ 音乐馆直播","reason",reason,"ok",ok);
+            if(ok)scheduleColdAutoPlay(target);
+            return ok;
+        }
+        boolean launched=launchSource(target);
+        UniLog.i(LogTags.MEDIA,"冷启动起播 → 拉起第三方 App","reason",reason,"target",target,"launched",launched);
+        if(launched)scheduleColdAutoPlay(target);
+        return launched;
+    }
+
+    private void scheduleColdAutoPlay(final String target){
+        final int gen=++coldPlayGen;
+        final long[] delays={1_200L,2_600L,4_500L,6_500L};
+        for(int i=0;i<delays.length;i++){
+            final int idx=i;
+            handler.postDelayed(()->{
+                if(gen!=coldPlayGen)return;
+                if(controller!=null&&target.equals(controller.getPackageName())){
+                    PlaybackState st=controller.getPlaybackState();
+                    if(st!=null&&st.getState()==PlaybackState.STATE_PLAYING){
+                        coldPlayGen++;
+                        UniLog.i(LogTags.MEDIA,"冷启动自动起播：已在播放，结束轮询","target",target);
+                        return;
+                    }
+                    boolean ok=setPlaying(true);
+                    if(!ok&&isQqPackage(target)){
+                        boolean bOk=QqMusicControl.sendControlBroadcast(context,"play");
+                        UniLog.i(LogTags.MEDIA,"冷启动自动起播：QQ 会话未接，改走后台广播 PLAY","ok",bOk);
+                        if(bOk)coldPlayGen++;
+                        return;
+                    }
+                    UniLog.i(LogTags.MEDIA,"冷启动自动起播：会话就绪，已下发 PLAY","target",target,"ok",ok);
+                    if(ok)coldPlayGen++;
+                    return;
+                }
+                if(isQqPackage(target)){
+                    QqMusicControl.openSendDoor(context);
+                    if(idx>=1)QqMusicControl.sendControlBroadcast(context,"play");
+                }else if(idx==delays.length-1){
+                    sendOrderedMediaButton(target,KeyEvent.KEYCODE_MEDIA_PLAY);
+                    UniLog.i(LogTags.MEDIA,"冷启动自动起播：末次兜底定向播放键","target",target);
+                }
+            },delays[i]);
+        }
+    }
+
+    private void sendOrderedMediaButton(String targetPackage,int keyCode){
+        try{
+            long now=SystemClock.uptimeMillis();
+            Intent down=new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(targetPackage)
+                    .putExtra(Intent.EXTRA_KEY_EVENT,new KeyEvent(now,now,KeyEvent.ACTION_DOWN,keyCode,0));
+            Intent up=new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(targetPackage)
+                    .putExtra(Intent.EXTRA_KEY_EVENT,new KeyEvent(now,now,KeyEvent.ACTION_UP,keyCode,0));
+            context.sendOrderedBroadcast(down,null);
+            context.sendOrderedBroadcast(up,null);
+        }catch(Exception ignored){}
+    }
+
+    private boolean replaySession(MediaController c){
+        try{
+            MediaController.TransportControls t=c.getTransportControls();
+            t.seekTo(0L);
+            t.play();
+            UniLog.i(LogTags.MEDIA,"语音媒体控制：会话重播","pkg",c.getPackageName(),"ok",true);
+            return true;
+        }catch(RuntimeException e){
+            UniLog.w(LogTags.MEDIA,"语音媒体控制：会话重播失败",e,"pkg",c.getPackageName());
+            return false;
+        }
+    }
+
+    private boolean seekSessionRelative(MediaController c,long deltaMs){
+        try{
+            PlaybackState st=c.getPlaybackState();
+            long pos=st==null?-1L:position(st);
+            MediaController.TransportControls t=c.getTransportControls();
+            if(pos>=0L){
+                MediaMetadata m=c.getMetadata();
+                long dur=m==null?0L:m.getLong(MediaMetadata.METADATA_KEY_DURATION);
+                long target=pos+deltaMs;
+                if(target<0L)target=0L;
+                else if(dur>0L&&target>dur)target=Math.max(0L,dur-1_000L);
+                t.seekTo(target);
+            }else if(deltaMs>=0L){
+                t.fastForward();
+            }else{
+                t.rewind();
+            }
+            UniLog.i(LogTags.MEDIA,"语音媒体控制：会话快进/快退","pkg",c.getPackageName(),"deltaMs",deltaMs,"ok",true);
+            return true;
+        }catch(RuntimeException e){
+            UniLog.w(LogTags.MEDIA,"语音媒体控制：会话快进/快退失败",e,"pkg",c.getPackageName());
+            return false;
+        }
     }
 }
 

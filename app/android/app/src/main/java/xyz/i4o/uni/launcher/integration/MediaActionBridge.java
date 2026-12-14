@@ -103,6 +103,13 @@ public final class MediaActionBridge {
     /** 当前播放模式。 */
     public MediaActions.PlayModeState playModeState() { return playModeState; }
 
+    /** 当前播放模式的 OEM 协议码（0=列表循环 1=单曲循环 2=随机播放）。 */
+    public int oemLoopMode() {
+        if (playModeState.mode == MediaActions.PlayMode.REPEAT_ONE) return 1;
+        if (playModeState.mode == MediaActions.PlayMode.SHUFFLE) return 2;
+        return 0;
+    }
+
     /** 当前播放器的包名（null = 没有会话）。 */
     public String sourcePackage() {
         return controller == null ? null : controller.getPackageName();
@@ -298,6 +305,72 @@ public final class MediaActionBridge {
         // 播放模式是立即乐观：QQ 音乐根本不回报模式，等回报就永远停在旧图标。
         setPlayModeState(new MediaActions.PlayModeState(next));
         return true;
+    }
+
+    /**
+     * 语音「收藏 / 取消收藏」入口：按目标态下发，避免对 QQ toggle 通道误取消。
+     *
+     * @param desired true = 收藏，false = 取消收藏
+     * @param fallbackPkg 当前无活跃会话时的兜底目标包名
+     */
+    public boolean setFavoriteFromVoice(boolean desired, String fallbackPkg) {
+        if (context == null) return false;
+        if (controller != null && caps().favorite) {
+            if (favoriteState.known() && favoriteState.isFavorited() == desired) {
+                UniLog.i(LogTags.MEDIA, "语音收藏：已是目标态，不下发",
+                        "desired", desired, "package", String.valueOf(sourcePackage()));
+                return true;
+            }
+            lastFavoriteTarget = desired;
+            favoriteStateBeforeSend = favoriteState;
+            boolean ok = sendFavorite(desired);
+            if (!ok) {
+                favoriteStateBeforeSend = null;
+                return false;
+            }
+            scheduleOptimisticFavorite(desired);
+            return true;
+        }
+        if (MediaActions.QQ_PACKAGE.equals(fallbackPkg)) {
+            boolean ok = QqMusicControl.sendFavorite(context, desired);
+            UniLog.done(LogTags.MEDIA, "media/favorite", "package", fallbackPkg,
+                    "favorited", desired, "route", "qq-voice-fallback", "accepted", ok);
+            return ok;
+        }
+        UniLog.i(LogTags.MEDIA, "语音收藏：当前播放器不支持", "package", String.valueOf(sourcePackage()));
+        return false;
+    }
+
+    /**
+     * 语音「切换播放模式」入口（OEM 码：0=列表循环 1=单曲循环 2=随机播放）。
+     *
+     * @param oemLoopMode 原车 mediacenter 的 loopMode（0/1/2）
+     * @param fallbackPkg 当前无活跃会话时的兜底目标包名
+     */
+    public boolean setPlayModeFromVoice(int oemLoopMode, String fallbackPkg) {
+        if (context == null) return false;
+        MediaActions.PlayMode mode;
+        if (oemLoopMode == 1) mode = MediaActions.PlayMode.REPEAT_ONE;
+        else if (oemLoopMode == 2) mode = MediaActions.PlayMode.SHUFFLE;
+        else mode = MediaActions.PlayMode.REPEAT_ALL;
+        if (controller != null && caps().playMode) {
+            boolean ok = sendPlayMode(mode);
+            if (ok) {
+                setPlayModeState(new MediaActions.PlayModeState(mode));
+                requestPlayMode();
+            }
+            return ok;
+        }
+        if (MediaActions.QQ_PACKAGE.equals(fallbackPkg)) {
+            boolean ok = QqMusicControl.sendPlayMode(context, mode);
+            UniLog.done(LogTags.MEDIA, "media/play-mode", "package", fallbackPkg,
+                    "mode", mode.name(), "route", "qq-voice-fallback", "accepted", ok);
+            if (ok) setPlayModeState(new MediaActions.PlayModeState(mode));
+            return ok;
+        }
+        UniLog.i(LogTags.MEDIA, "语音播放模式：当前播放器不支持",
+                "package", String.valueOf(sourcePackage()), "oemMode", oemLoopMode);
+        return false;
     }
 
     /** 下发收藏指令（按包名分流）。 */
