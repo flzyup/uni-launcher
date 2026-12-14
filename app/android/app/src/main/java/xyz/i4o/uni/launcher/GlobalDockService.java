@@ -100,7 +100,7 @@ public final class GlobalDockService extends Service {
             s.externalHomeSuspended=true;
             s.visible=false;
             if(s.dockWindow!=null){
-                s.dockWindow.show(false);
+                s.dockWindow.updateVisibility(false,false);
             }
         }
     }
@@ -389,6 +389,7 @@ public final class GlobalDockService extends Service {
         String sentSignature;
         boolean attached;
         boolean requestedVisible;
+        boolean parkedOffscreen;
         OverlayWindow(boolean isPanel){
             this.isPanel=isPanel;
             String surface=isPanel?"panel":"dock";
@@ -439,7 +440,7 @@ public final class GlobalDockService extends Service {
             view.setOnApplyWindowInsetsListener((v,insets)->insets.consumeSystemWindowInsets().consumeStableInsets());
             // 平台通道要拿到 view 才能播点击音，所以挪到 view 建好之后再挂。
             installPlatformChannel(engine,isPanel,view);
-            bounds.type=nativeInsets?2024:Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
+            bounds.type=ImmersiveEdgeGesture.preferredOverlayWindowType(GlobalDockService.this,nativeInsets);
             bounds.format=PixelFormat.TRANSLUCENT;bounds.gravity=Gravity.TOP|Gravity.LEFT;
             bounds.setTitle(isPanel?"UNI Global Panel":"UNI Global Dock");
             bounds.flags=WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -447,30 +448,56 @@ public final class GlobalDockService extends Service {
                 |WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
             if(!isPanel)bounds.flags|=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
             bounds.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
-            setBounds();windows.addView(view,bounds);
+            setBounds();ImmersiveEdgeGesture.attachOverlayWindow(windows,view,bounds);
             view.attachToFlutterEngine(engine);attached=true;
             UniLog.done(LogTags.DOCK,"dock/engine","surface",surface,"title",bounds.getTitle());
         }
         private boolean setBounds(){
             DisplayMetrics real=new DisplayMetrics();windows.getDefaultDisplay().getRealMetrics(real);
             int bar=WorkspacePolicy.dockHeight(GlobalDockService.this,runtime.prefs());
-            int y=isPanel?0:physicalDockTop();
+            boolean parked=!isPanel&&parkedOffscreen&&!requestedVisible;
+            int y=isPanel?0:(parked?real.heightPixels:physicalDockTop());
             int h=isPanel?physicalDockTop():bar;
-            boolean changed=bounds.width!=real.widthPixels||bounds.height!=h||bounds.x!=0||bounds.y!=y;
-            bounds.width=real.widthPixels;bounds.height=h;bounds.x=0;bounds.y=y;return changed;
+            float alpha=parked?0f:1f;
+            int nextFlags=bounds.flags;
+            if(!isPanel){
+                if(parked)nextFlags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                else nextFlags&=~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            }
+            boolean changed=bounds.width!=real.widthPixels||bounds.height!=h||bounds.x!=0||bounds.y!=y
+                ||Float.compare(bounds.alpha,alpha)!=0||bounds.flags!=nextFlags;
+            bounds.width=real.widthPixels;bounds.height=h;bounds.x=0;bounds.y=y;bounds.alpha=alpha;bounds.flags=nextFlags;
+            return changed;
         }
         void updateBounds(){if(setBounds()&&view.getParent()!=null){windows.updateViewLayout(view,bounds);relayouts++;}}
-        void show(boolean show){
-            if(show&&!attached){windows.addView(view,bounds);view.attachToFlutterEngine(engine);attached=true;}
+        void updateVisibility(boolean show,boolean parkOffscreen){
+            boolean nextParked=!isPanel&&!show&&parkOffscreen;
+            if(show&&!attached){ImmersiveEdgeGesture.attachOverlayWindow(windows,view,bounds);view.attachToFlutterEngine(engine);attached=true;}
             if(!attached)return;
-            if(requestedVisible==show)return;
-            requestedVisible=show;
+            boolean stateChanged=requestedVisible!=show||parkedOffscreen!=nextParked;
+            requestedVisible=show;parkedOffscreen=nextParked;
+            updateBounds();
+            if(!stateChanged)return;
             view.animate().cancel();
             if(show){
                 view.setAlpha(1f);
-                view.setVisibility(View.VISIBLE);
+                if(view.getVisibility()!=View.VISIBLE)view.setVisibility(View.VISIBLE);
                 engine.getLifecycleChannel().appIsResumed();
                 if(isPanel)view.requestFocus();
+            }else if(nextParked){
+                // Keep the Surface HAS_DRAWN offscreen so immersive swipe-up reveals in 1 frame
+                // before SystemGestures slides up the OEM navigation bar underneath.
+                boolean wasHidden=view.getVisibility()!=View.VISIBLE;
+                view.setAlpha(1f);
+                if(wasHidden){
+                    view.setVisibility(View.VISIBLE);
+                    engine.getLifecycleChannel().appIsResumed();
+                    main.postDelayed(()->{
+                        if(attached&&!requestedVisible&&parkedOffscreen)engine.getLifecycleChannel().appIsPaused();
+                    },250);
+                }else{
+                    engine.getLifecycleChannel().appIsPaused();
+                }
             }else if(isPanel&&visible){
                 view.animate().alpha(0f).setDuration(140).withEndAction(()->{
                     if(!requestedVisible&&attached){view.setVisibility(View.INVISIBLE);view.setAlpha(1f);engine.getLifecycleChannel().appIsPaused();}
@@ -501,7 +528,7 @@ public final class GlobalDockService extends Service {
         }
         void suspend(){
             if(!attached)return;
-            show(false);view.detachFromFlutterEngine();windows.removeViewImmediate(view);attached=false;
+            updateVisibility(false,false);view.detachFromFlutterEngine();windows.removeViewImmediate(view);attached=false;
         }
         void close(){
             spectrumBridge.close();
@@ -738,10 +765,11 @@ public final class GlobalDockService extends Service {
             externalHomeSuspended=true;
         }
         visible=!cameraSuspended&&!externalHomeSuspended&&(!immersive||transientDockVisible());
-        if(immersiveEdge!=null)try{immersiveEdge.show(immersive&&!cameraSuspended&&!externalHomeSuspended&&!visible);}
-        catch(RuntimeException e){visible=!cameraSuspended&&!externalHomeSuspended;UniLog.w(LogTags.DOCK,"底部边缘手势窗口不可用，保留底栏",e);}
-        dockWindow.updateBounds();dockWindow.show(visible);
-        if(panelWindow!=null){panelWindow.updateBounds();panelWindow.show(visible&&!panel.isEmpty());}
+        boolean parkForImmersive=immersive&&!visible&&!cameraSuspended&&!externalHomeSuspended;
+        if(immersiveEdge!=null)try{immersiveEdge.show(parkForImmersive);}
+        catch(RuntimeException e){visible=!cameraSuspended&&!externalHomeSuspended;parkForImmersive=false;UniLog.w(LogTags.DOCK,"底部边缘手势窗口不可用，保留底栏",e);}
+        dockWindow.updateVisibility(visible,parkForImmersive);
+        if(panelWindow!=null){panelWindow.updateVisibility(visible&&!panel.isEmpty(),false);}
         publish();
     }
     private void publish(){if(panelWindow!=null&&!panel.isEmpty())panelWindow.publish();if(dockWindow!=null)dockWindow.publish();}
