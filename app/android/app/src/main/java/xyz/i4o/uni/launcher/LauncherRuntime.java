@@ -93,8 +93,10 @@ public final class LauncherRuntime {
         public int apps=-1, design=-1, media=-1, settings=-1;
         /** 已经拿到的 apps 组是否带图标；只拿过 package/label 投影时为 false。 */
         public boolean icons;
+        /** 底栏精简快照上次下发的 media 是否包含歌词时间轴（设置打开底栏歌词时用于补发完整 media）。 */
+        public boolean dockLyrics;
         public String projectedSource="";
-        void reset(){apps=design=media=settings=-1;icons=false;projectedSource="";}
+        void reset(){apps=design=media=settings=-1;icons=false;dockLyrics=false;projectedSource="";}
     }
     private int appsRevision=0, designRevision=0, mediaRevision=0, settingsRevision=0;
     private String designFingerprint="", mediaFingerprint="";
@@ -104,11 +106,11 @@ public final class LauncherRuntime {
     private static final class TurnSnapshot {
         JSONObject climate, telemetry, systemStatus, weather, calendar, navigation,
             integrationPreferences, debugBridge, vehicleMemory, bootLaunch,
-            wirelessAdb, trafficLights, fullMedia, strippedMedia, appNames,
-            transfer, quark, cleaner, dayNight, windows, hotspot, keyEnhancement,
-            automation, homeDoubleTap;
+            wirelessAdb, trafficLights, fullMedia, strippedMedia, dockMediaNoLyrics,
+            appNames, transfer, quark, cleaner, dayNight, windows, hotspot,
+            keyEnhancement, automation, homeDoubleTap;
         String design, projectedKey;
-        JSONArray projectedApps;
+        JSONArray projectedApps, dockProjectedApps;
         boolean demo, mediaDemo, hideNavigation, globalNavigation, globalNavigationGranted, dark;
     }
     private final Runnable appsRefreshTask=()->refreshAppsInBackground();
@@ -381,22 +383,27 @@ public final class LauncherRuntime {
         return array;
     }
 
-    /** 普通快照：按游标只补发变化的分组，不携带设置目录（Dock/面板用）。 */
-    public JSONObject snapshot(StaticCursor cursor){return onMain(()->buildSnapshot(cursor,false,false));}
+    /** 普通快照：按游标只补发变化的分组，不携带设置目录（面板用）。 */
+    public JSONObject snapshot(StaticCursor cursor){return onMain(()->buildSnapshot(cursor,false,false,false));}
 
     /**
-     * Dock/面板快照。
+     * 面板快照。
      *
-     * <p>{@code includeApps} 为 false 时可以连图标分组都不发：底栏本身只画媒体
-     * 和空调，把几百个图标的 base64 解码进常驻内存是纯支出。只有真的会列应用的
-     * 页面（全部应用、导航选择、播放器选择）才要它，那时游标会让下一包整组补上。
+     * <p>{@code includeApps} 为 false 时可以连图标分组都不发：只带 package/label 投影，
+     * 只有真的会列应用的页面（全部应用、导航选择、播放器选择）才要整份 apps，
+     * 那时游标会让下一包整组补上。
      */
     public JSONObject snapshot(StaticCursor cursor,boolean includeApps){
-        return onMain(()->buildSnapshot(cursor,false,includeApps));
+        return onMain(()->buildSnapshot(cursor,false,includeApps,false));
+    }
+
+    /** 精简底栏快照：只保留 global-dock 绘制底栏与空调/媒体所需的分组与字段。 */
+    public JSONObject dockSnapshot(StaticCursor cursor,boolean includeApps){
+        return onMain(()->buildSnapshot(cursor,false,includeApps,true));
     }
 
     /** 主窗口快照：除分组增量外，设置目录预热完成后也按游标补发一次。 */
-    public JSONObject snapshotWithSettings(StaticCursor cursor){return onMain(()->buildSnapshot(cursor,true,true));}
+    public JSONObject snapshotWithSettings(StaticCursor cursor){return onMain(()->buildSnapshot(cursor,true,true,false));}
 
     /**
      * 首帧快速通道：只读偏好里的外观和布局，不构造任何适配器快照。
@@ -594,94 +601,125 @@ public final class LauncherRuntime {
         return dark?0xFF0E1920:0xFFE1ECE7;
     }
     private static JSONObject stripMediaPayload(JSONObject full){
+        return stripMediaPayload(full,true,true);
+    }
+    private static JSONObject stripMediaPayload(JSONObject full,boolean stripArtwork,boolean stripLyrics){
         JSONObject copy=new JSONObject();
         if(full==null)return copy;
         java.util.Iterator<String> keys=full.keys();
         while(keys.hasNext()){
             String k=keys.next();
-            if("artwork".equals(k)||"lyrics".equals(k)||"lyricTimeline".equals(k)
-                ||"lyricTimelineLabel".equals(k)||"lyricTimelineWords".equals(k))continue;
+            if(stripArtwork&&"artwork".equals(k))continue;
+            if(stripLyrics&&("lyrics".equals(k)||"lyricTimeline".equals(k)
+                ||"lyricTimelineLabel".equals(k)||"lyricTimelineWords".equals(k)))continue;
             try{copy.put(k,full.opt(k));}catch(Exception ignored){}
         }
         return copy;
     }
 
-    private JSONObject buildSnapshot(StaticCursor cursor, boolean includeSettings, boolean includeApps){
+    private JSONObject buildSnapshot(StaticCursor cursor, boolean includeSettings, boolean includeApps, boolean compactDock){
         JSONObject state=new JSONObject();try{
             TurnSnapshot t=obtainTurnSnapshot();
-            state.put("systemStatus",t.systemStatus).put("weather",t.weather).put("calendar",t.calendar).put("navigation",t.navigation).put("integrationPreferences",t.integrationPreferences);
-            state.put("debugBridge",t.debugBridge);
             state.put("demo",t.demo).put("mediaDemo",t.mediaDemo).put("simulationMode",simulationMode().key)
-                .put("simulation",simulationLocation.snapshot()).put("hideNavigation",t.hideNavigation)
+                .put("hideNavigation",t.hideNavigation)
                 .put("globalNavigation",t.globalNavigation)
                 .put("globalNavigationGranted",t.globalNavigationGranted)
                 .put("dark",t.dark)
-                .put("climate",t.climate).put("vehicle",t.telemetry).put("version",xyz.i4o.uni.launcher.BuildConfig.VERSION_NAME+"-flutter");
-            state.put("vehicleMemory",t.vehicleMemory);
-            state.put("bootLaunch",t.bootLaunch);
-            state.put("wirelessAdb",t.wirelessAdb);
-            state.put("desktopSelected",homeVisible&&desktopContent);
-            state.put("trafficLights",t.trafficLights);
+                .put("climate",t.climate).put("vehicle",t.telemetry).put("version",xyz.i4o.uni.launcher.BuildConfig.VERSION_NAME+"-flutter")
+                .put("desktopSelected",homeVisible&&desktopContent);
+            if(!compactDock){
+                state.put("systemStatus",t.systemStatus).put("weather",t.weather).put("calendar",t.calendar)
+                    .put("navigation",t.navigation).put("integrationPreferences",t.integrationPreferences)
+                    .put("debugBridge",t.debugBridge)
+                    .put("simulation",simulationLocation.snapshot())
+                    .put("vehicleMemory",t.vehicleMemory)
+                    .put("bootLaunch",t.bootLaunch)
+                    .put("wirelessAdb",t.wirelessAdb)
+                    .put("trafficLights",t.trafficLights);
+            }
 
             // 分组版本：图标、布局、媒体资源各自独立，只补发发生变化的部分。
-            // 只想画底栏的窗口用「package/label 投影」代替整份 apps：查显示名
-            // 不需要图标，几百个图标的 base64 没必要过一遍 JSON。真会列出应用的
-            // 页面（全部应用/导航选择/播放器选择）传 includeApps=true，游标会
-            // 靠 icons 位把整组补上。
+            // global-dock（compactDock=true）只保留当前/偏好播放器与底栏快捷应用（含图标），
+            // 不传输并解码其余几十个应用图标；非列表面板只传 package/label 投影；
+            // 真会列出应用的页面传 includeApps=true 才下发整份 installed。
             String projectedKey=t.projectedKey;
-            boolean wantApps=(includeApps&&(cursor.apps!=appsRevision||!cursor.icons))||(cursor.icons&&cursor.apps!=appsRevision);
-            boolean wantLabels=!includeApps&&!cursor.icons&&(cursor.apps!=appsRevision||!projectedKey.equals(cursor.projectedSource));
+            boolean needLyrics=!compactDock||dockMusicLyricsEnabled();
+            boolean wantApps=!compactDock&&((includeApps&&(cursor.apps!=appsRevision||!cursor.icons))||(cursor.icons&&cursor.apps!=appsRevision));
+            boolean wantLabels=!compactDock&&!includeApps&&!cursor.icons&&(cursor.apps!=appsRevision||!projectedKey.equals(cursor.projectedSource));
+            boolean wantDockApps=compactDock&&(cursor.apps!=appsRevision||!projectedKey.equals(cursor.projectedSource)||(includeApps&&!cursor.icons));
             boolean wantDesign=cursor.design!=designRevision;
-            boolean wantMedia=cursor.media!=mediaRevision;
-            boolean wantSettings=includeSettings&&systemSettings.isWarmed()&&cursor.settings!=settingsRevision;
+            boolean wantMedia=cursor.media!=mediaRevision||(compactDock&&needLyrics&&!cursor.dockLyrics);
+            boolean wantSettings=!compactDock&&includeSettings&&systemSettings.isWarmed()&&cursor.settings!=settingsRevision;
 
             if(wantApps)state.put("apps",installed);
-            else             if(wantLabels){
+            else if(wantLabels){
                 if(t.projectedApps==null)t.projectedApps=appProjection(installed,
                     t.fullMedia.optString("source"),prefs.getString("mediaPackage","auto"),dockShortcutIds());
                 state.put("apps",t.projectedApps);
+            }else if(wantDockApps){
+                if(t.dockProjectedApps==null)t.dockProjectedApps=dockAppProjection(installed,
+                    t.fullMedia.optString("source"),prefs.getString("mediaPackage","auto"),includeApps?dockShortcutIds():null);
+                state.put("apps",t.dockProjectedApps);
             }
             if(wantDesign){state.put("savedDesign",t.design).put("appNames",t.appNames).put("lastDesktopPage",lastDesktopPage());}
             if(wantSettings){
                 JSONArray entries=systemSettings.snapshot();
                 if(entries!=null)state.put("systemSettings",new JSONObject().put("entries",entries).put("navigationAudio",navigationAudio.snapshot()));
             }
-            state.put("runtimeOwnerCount",listeners.size()).put("media",wantMedia?t.fullMedia:t.strippedMedia)
-                .put("transfer",t.transfer)
-                .put("quark",t.quark)
-                .put("cleaner",t.cleaner)
-                .put("dayNight",t.dayNight)
-                .put("windows",t.windows)
-                .put("hotspot",t.hotspot)
-                .put("keyEnhancement",t.keyEnhancement)
-                .put("automation",t.automation)
-                .put("homeDoubleTap",t.homeDoubleTap)
-                .put("partial",!(wantApps&&wantDesign&&wantMedia));
+            JSONObject mediaPayload;
+            if(!wantMedia)mediaPayload=t.strippedMedia;
+            else if(needLyrics)mediaPayload=t.fullMedia;
+            else{
+                if(t.dockMediaNoLyrics==null)t.dockMediaNoLyrics=stripMediaPayload(t.fullMedia,false,true);
+                mediaPayload=t.dockMediaNoLyrics;
+            }
+            state.put("runtimeOwnerCount",listeners.size()).put("media",mediaPayload);
+            if(!compactDock){
+                state.put("transfer",t.transfer)
+                    .put("quark",t.quark)
+                    .put("cleaner",t.cleaner)
+                    .put("dayNight",t.dayNight)
+                    .put("windows",t.windows)
+                    .put("hotspot",t.hotspot)
+                    .put("keyEnhancement",t.keyEnhancement)
+                    .put("automation",t.automation)
+                    .put("homeDoubleTap",t.homeDoubleTap);
+            }
+            state.put("partial",!((wantApps||wantDockApps)&&wantDesign&&wantMedia));
 
             if(wantApps){cursor.apps=appsRevision;cursor.icons=true;cursor.projectedSource=projectedKey;}
             else if(wantLabels){cursor.apps=appsRevision;cursor.icons=false;cursor.projectedSource=projectedKey;}
+            else if(wantDockApps){cursor.apps=appsRevision;cursor.icons=includeApps;cursor.projectedSource=projectedKey;}
             if(wantDesign)cursor.design=designRevision;
-            if(wantMedia)cursor.media=mediaRevision;
+            if(wantMedia){cursor.media=mediaRevision;cursor.dockLyrics=needLyrics;}
             if(wantSettings)cursor.settings=settingsRevision;
         }catch(Exception e){UniLog.e(LogTags.APP,"快照构建失败",e);}return state;
     }
 
-    /** 底栏快捷应用的组件 id。投影包也要带上这几张图标，否则底栏和快捷列表只能画占位块。 */
-    /** savedDesign 可能几十 KB，每包解析三次（ids/key/has）是纯支出；
-     *  SharedPreferences 在值未变时返回同一个 String 实例，按它做键缓存解析结果。 */
-    private String shortcutsDesign;private JSONArray shortcutsCache;
+    /** 底栏快捷应用的组件 id 与底栏歌词开关，按 savedDesign 引用缓存避免每帧重解析 JSON。 */
+    private String shortcutsDesign;private JSONArray shortcutsCache;private boolean dockLyricsCache;
     private JSONArray dockShortcutList(){
         String raw=prefs.getString("savedDesign","");
         if(raw==null)raw="";
         if(raw==shortcutsDesign&&shortcutsCache!=null)return shortcutsCache;
         JSONArray list=null;
+        boolean lyrics=false;
         try{
             JSONObject preferences=new JSONObject(raw).optJSONObject("preferences");
-            list=preferences==null?null:preferences.optJSONArray("dockShortcutApps");
+            if(preferences!=null){
+                list=preferences.optJSONArray("dockShortcutApps");
+                lyrics=preferences.optBoolean("dockMusicLyrics",false);
+            }
         }catch(Exception ignored){}
         shortcutsDesign=raw;
         shortcutsCache=list==null?new JSONArray():list;
+        dockLyricsCache=lyrics;
         return shortcutsCache;
+    }
+
+    private boolean dockMusicLyricsEnabled(){
+        dockShortcutList();
+        return dockLyricsCache;
     }
 
     private java.util.Set<String> dockShortcutIds(){
@@ -723,6 +761,23 @@ public final class LauncherRuntime {
         return out;
     }
 
+    /** 精简底栏应用投影：只下发当前/偏好播放器与底栏快捷应用本身，跳过其余几十个未展示的应用。 */
+    private static JSONArray dockAppProjection(JSONArray apps,String source,String preferred,java.util.Set<String> shortcutIds){
+        JSONArray out=new JSONArray();
+        if(apps==null)return out;
+        for(int i=0;i<apps.length();i++){
+            JSONObject app=apps.optJSONObject(i);
+            if(app==null)continue;
+            String pkg=app.optString("package");
+            String id=app.optString("id");
+            if((pkg!=null&&!pkg.isEmpty()&&(pkg.equals(source)||pkg.equals(preferred)))
+                ||(shortcutIds!=null&&shortcutIds.contains(id))){
+                out.put(app);
+            }
+        }
+        return out;
+    }
+
     /** 布局指纹按内容计算：即使键数或字符串长度不变，内容变化也会推进 designRevision。 */
     private void trackDesign(String design,JSONObject names){
         String fingerprint=design.hashCode()+":"+names.toString().hashCode();
@@ -748,97 +803,30 @@ public final class LauncherRuntime {
                 .put("lyricsSource","demo").put("durationMs",269000).put("positionMs",demoPosition()).put("positionKnown",true)
                 .put("sampledAtMs",System.currentTimeMillis()).put("speed",1);
     }catch(Exception e){UniLog.e(LogTags.MEDIA,"演示媒体状态失败",e);return new JSONObject();}}
-    /** 壁纸编号：内置预设（含 live_* 动态壁纸）、主题渐变、自定义图片。
-     *  以前只放行 12 个静态编号，选中动态壁纸后整份设计存不下去，重开就回到旧设置。 */
-    private static boolean acceptableWallpaperId(String id){
-        if(id==null||id.isEmpty()||id.length()>64)return false;
-        for(int i=0;i<id.length();i++){
-            char c=id.charAt(i);
-            if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'))return false;
-        }
-        return true;
-    }
+    private static final int MAX_DESIGN_BYTES = 512 * 1024;
+
     private boolean saveDesignOnMain(String raw){
-            if(raw==null||raw.length()>65536)return false;
-            try{
-                JSONObject data=new JSONObject(raw);JSONObject p=data.getJSONObject("preferences");
-                int version=data.optInt("version");
-                if((version<4||version>6)||!p.optString("custom").matches("#[0-9a-fA-F]{6}"))return false;
-                String mode=p.optString("mode"),palette=p.optString("palette");
-                String themeStyle=p.optString("themeStyle","classic");
-                if(!"classic".equals(themeStyle)&&!"blueGlass".equals(themeStyle)&&!"nocturne".equals(themeStyle))return false;
-                String effect=p.optString("pageTransition","none");
-                if(!"none".equals(effect)&&!"fade".equals(effect)&&!"slide".equals(effect)&&!"zoom".equals(effect)&&!"depth".equals(effect))return false;
-                if(!"smart".equals(mode)&&!"system".equals(mode)&&!"dark".equals(mode)&&!"light".equals(mode))return false;
-                String wallpaper=p.optString("wallpaper","gradient");
-                if(!acceptableWallpaperId(wallpaper)){
-                    UniLog.w(LogTags.APP,"壁纸编号无法保存","wallpaper",wallpaper);
-                    return false;
-                }
-                if(p.has("nightWallpaper")&&!acceptableWallpaperId(p.optString("nightWallpaper","gradient"))){
-                    UniLog.w(LogTags.APP,"夜间壁纸编号无法保存","wallpaper",p.optString("nightWallpaper"));
-                    return false;
-                }
-                if(p.optString("wallpaperPath","").length()>1024)return false;
-                if(p.has("wallpaperLuminance")){
-                    double luminance=p.optDouble("wallpaperLuminance",Double.NaN);
-                    if(Double.isNaN(luminance)||luminance<0||luminance>1)return false;
-                }
-                if(p.has("nightWallpaperPath")&&p.optString("nightWallpaperPath","").length()>1024)return false;
-                if(p.has("nightWallpaperLuminance")){
-                    double lum=p.optDouble("nightWallpaperLuminance",Double.NaN);
-                    if(Double.isNaN(lum)||lum<0||lum>1)return false;
-                }
-                if(p.has("wallpaperCarouselMinutes")){
-                    int mins=p.optInt("wallpaperCarouselMinutes",30);
-                    if(mins<1||mins>1440)return false;
-                }
-                if(p.has("wallpaperCarouselSeconds")){
-                    int secs=p.optInt("wallpaperCarouselSeconds",30);
-                    if(secs<15||secs>86400)return false;
-                }
-                if(p.has("carouselWallpapers")){
-                    JSONArray cw=p.optJSONArray("carouselWallpapers");
-                    if(cw==null||cw.length()>24)return false;
-                }
-                if(p.has("dockMusicProgressBackground")&&!(p.get("dockMusicProgressBackground") instanceof Boolean))return false;
-                if(p.has("dockMusicLyrics")&&!(p.get("dockMusicLyrics") instanceof Boolean))return false;
-                if(p.has("dockShortcutApps")){
-                    JSONArray ds=p.optJSONArray("dockShortcutApps");
-                    if(ds==null||ds.length()>6)return false;
-                }
-                if(p.has("wallpaperOverlay")&&!(p.get("wallpaperOverlay") instanceof Boolean))return false;
-                if(!"small".equals(p.optString("dockSize","large"))&&!"medium".equals(p.optString("dockSize"))&&!"large".equals(p.optString("dockSize"))&&!"extraLarge".equals(p.optString("dockSize")))return false;
-                if(!"mint".equals(palette)&&!"blue".equals(palette)&&!"violet".equals(palette)&&!"amber".equals(palette)&&!"rose".equals(palette)&&!"custom".equals(palette))return false;
-                int radius=p.getInt("radius"),pages=data.getInt("pageCount");
-                if(radius<0||radius>40||pages<1||pages>20)return false;
-                JSONArray cards=data.getJSONArray("cards");if(cards.length()>200)return false;
-                for(int i=0;i<cards.length();i++){
-                    JSONObject c=cards.getJSONObject(i);int x=c.getInt("x"),y=c.getInt("y"),w=c.getInt("w"),h=c.getInt("h"),page=c.getInt("page");
-                    if(x<0||y<0||w<1||h<1||x+w>12||y+h>6||page<0||page>=pages)return false;
-                }
-                if(version>=5&&data.has("appNames")){
-                    JSONObject names=data.getJSONObject("appNames");
-                    if(names.length()>300)return false;
-                    java.util.Iterator<String> keys=names.keys();
-                    while(keys.hasNext()){
-                        String key=keys.next(),name=names.optString(key,"");
-                        if(key.length()==0||key.length()>255||name.length()>96||name.indexOf('\n')>=0||name.indexOf('\r')>=0)return false;
-                    }
-                }
-                SharedPreferences.Editor editor=prefs.edit().putString("savedDesign",raw)
+        if(raw==null||raw.isEmpty()||raw.length()>MAX_DESIGN_BYTES)return false;
+        try{
+            JSONObject data=new JSONObject(raw);
+            JSONObject p=data.optJSONObject("preferences");
+            if(p==null)return false;
+            SharedPreferences.Editor editor=prefs.edit().putString("savedDesign",raw)
                 // 启动底色跟随外观：下次冷启动时窗口就能直接用这个色，
                 // 不必等 Flutter 把界面画出来才知道背景该是什么。
                 .putInt("bootCanvasArgb",designCanvasArgb(p,dayNight.isNight()));
-                // apply 在进程马上被杀掉时会丢（重装、车机回收桌面都是这样），
-                // 设置必须同步落盘。
-                if(!editor.commit())return false;
-            }catch(Exception e){return false;}
-            if(xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.enabled(context)){
-                xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.refresh(context);
-            }
-            publish();return true;
+            // apply 在进程马上被杀掉时会丢（重装、车机回收桌面都是这样），
+            // 设置必须同步落盘。
+            if(!editor.commit())return false;
+        }catch(Exception e){
+            UniLog.w(LogTags.APP,"保存布局失败","error",String.valueOf(e.getMessage()));
+            return false;
         }
+        if(xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.enabled(context)){
+            xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.refresh(context);
+        }
+        publish();return true;
+    }
     private boolean handleOnMain(JSONObject request)throws Exception{
         String action=request.optString("action"),value=request.optString("value"),zone=request.optString("zone");
         // 车机上没有调试器，出问题时先看这一行有没有出现，就能分清「没点到」还是「动作失败」。

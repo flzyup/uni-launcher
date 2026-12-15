@@ -22,7 +22,12 @@ class WallpaperBrightness {
   /// percentile instead of the maximum keeps a single bright star from
   /// dimming a whole card, while an area large enough to sit under text
   /// still counts.
-  double level(Rect tiles) {
+  ///
+  /// [percentile] is 0..1 on the sorted samples. Glass uses the bright end
+  /// (0.9). Ink uses the middle (0.5): the snow-mountain dock's left shore
+  /// is dark rock (median ≈ 0.18) with a few bright highlights, and the
+  /// bright end of that patch (≈ 0.38) must still count as a dark backdrop.
+  double level(Rect tiles, {double percentile = .9}) {
     final left = tiles.left.floor().clamp(0, columns - 1);
     final top = tiles.top.floor().clamp(0, rows - 1);
     final right = tiles.right.ceil().clamp(left + 1, columns);
@@ -31,7 +36,8 @@ class WallpaperBrightness {
       for (var y = top; y < bottom; y++)
         for (var x = left; x < right; x++) levels[y * columns + x]
     ]..sort();
-    return sample[(sample.length * .9).ceil().clamp(1, sample.length) - 1];
+    final q = percentile.clamp(0.0, 1.0);
+    return sample[(sample.length * q).ceil().clamp(1, sample.length) - 1];
   }
 }
 
@@ -137,10 +143,15 @@ class WallpaperBrightnessScope extends InheritedWidget {
       canvas != oldWidget.canvas ||
       darkOverlay != oldWidget.darkOverlay;
 
+  /// Median luma at or below this needs light ink. The snow-mountain nav
+  /// cluster sits on dark shore (median ≈ 0.18). The lake and the right
+  /// shore sit higher (≈ 0.43–0.57) and keep dark ink.
+  static const darkBackdropLuma = .40;
+
   /// Brightness (sRGB luma, 0..1) shown through the glass at [surface]. The
   /// wallpaper is drawn with `BoxFit.cover` into the scene, so the surface's
   /// rect is mapped through the same transform before reading the tiles.
-  double levelBehind(RenderBox surface, {required bool lightInk}) {
+  double levelBehind(RenderBox surface, {required bool lightInk, double percentile = .9}) {
     final grid = brightness;
     final scene = sceneKey.currentContext?.findRenderObject();
     if (grid == null ||
@@ -159,8 +170,9 @@ class WallpaperBrightnessScope extends InheritedWidget {
     final scale = math.max(width / grid.columns, height / grid.rows);
     final left = (width - grid.columns * scale) / 2;
     final top = (height - grid.rows * scale) / 2;
-    return grid.level(Rect.fromLTRB((shown.left - left) / scale,
-        (shown.top - top) / scale, (shown.right - left) / scale,
-        (shown.bottom - top) / scale));
+    return grid.level(
+        Rect.fromLTRB((shown.left - left) / scale, (shown.top - top) / scale,
+            (shown.right - left) / scale, (shown.bottom - top) / scale),
+        percentile: percentile);
   }
 }

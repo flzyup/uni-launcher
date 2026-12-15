@@ -21,7 +21,6 @@ import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'marquee_text.dart';
 import 'media_artwork.dart';
-import 'media_progress.dart';
 import 'music_app_picker.dart';
 import 'native_slice_builder.dart';
 import 'shortcut_grid_picker.dart';
@@ -72,16 +71,13 @@ class CompactWidgetCard extends StatelessWidget {
           mMap?['title'],
           mMap?['artist'],
           mMap?['artwork'],
-          mMap?['positionMs'],
-          mMap?['durationMs'],
-          mMap?['positionKnown'],
-          mMap?['positionUpdatedAtMs'],
-          mMap?['sampledAtMs'],
-          mMap?['playbackRate'],
           mMap?['canToggle'],
           mMap?['canPrevious'],
           mMap?['canNext'],
           mMap?['available'],
+          mMap?['actionCaps'],
+          mMap?['favorited'],
+          mMap?['playMode'],
         ];
       case 'mediaSources':
         final m = native['media'];
@@ -121,6 +117,7 @@ class CompactWidgetCard extends StatelessWidget {
           native['demo'],
           vMap?['connected'],
           vFields?['range'],
+          vFields?['electricRange'],
           vFields?['batteryPercent'],
           vFields?['fuelPercent'],
           vFields?['odometer'],
@@ -366,6 +363,16 @@ class _CompactMusic extends StatelessWidget {
     final demo = mediaIsDemo(native);
     final media = mapOf(native['media']);
     final playing = media['playing'] == true;
+    final caps = mapOf(media['actionCaps']);
+    final supportsFavorite = caps['favorite'] == true;
+    final supportsPlayMode = caps['playMode'] == true;
+    final rawFavorited = media['favorited'];
+    final bool? favorited = rawFavorited is bool ? rawFavorited : null;
+    final favFilled = favorited == true;
+    final favKnown = favorited != null;
+    final rawPlayMode = media['playMode'];
+    final String? playMode =
+        rawPlayMode is String && rawPlayMode.isNotEmpty ? rawPlayMode : null;
     final rawTitle = media['title']?.toString().trim() ?? '';
     final rawArtist = media['artist']?.toString().trim() ?? '';
     final title =
@@ -387,16 +394,16 @@ class _CompactMusic extends StatelessWidget {
         onTap: () => showMusicPlayer(context, controller),
         child: Padding(
           padding: EdgeInsets.symmetric(
-              horizontal: Design.px(20), vertical: Design.px(16)),
+              horizontal: Design.px(18), vertical: Design.px(14)),
           child: Row(children: [
             SizedBox.square(
-              dimension: Design.px(98),
+              dimension: Design.px(96),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(Design.px(18)),
+                borderRadius: BorderRadius.circular(Design.px(16)),
                 child: MediaArtwork(media: media, demo: demo),
               ),
             ),
-            SizedBox(width: Design.px(18)),
+            SizedBox(width: Design.px(16)),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -408,56 +415,131 @@ class _CompactMusic extends StatelessWidget {
                     style: TextStyle(
                       fontSize: Design.px(19),
                       height: 1.18,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                       color: s.text,
                     ),
                   ),
                   SizedBox(height: Design.px(3)),
                   MarqueeText(
+                    key: const ValueKey('compact-music-artist'),
                     data: artist,
                     style: TextStyle(
-                      fontSize: Design.px(13.5),
+                      fontSize: Design.px(14),
                       height: 1.18,
                       color: s.muted,
                     ),
                   ),
-                  SizedBox(height: Design.px(5)),
-                  MediaProgress(
-                    media: media,
-                    dense: true,
-                    trackHeight: Design.px(3),
-                    thumbRadius: 0,
-                    showLabels: false,
-                  ),
-                  SizedBox(height: Design.px(4)),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    children: [
-                      _CompactMediaBtn(
-                        key: const ValueKey('compact-music-prev'),
-                        icon: Icons.skip_previous_rounded,
-                        label: '上一首',
-                        onTap: () => controller.command('media-prev'),
-                      ),
-                      SizedBox(width: Design.px(14)),
-                      _CompactMediaBtn(
-                        key: const ValueKey('compact-music-toggle'),
-                        icon: playing
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        label: l10n(playing ? '暂停' : '播放'),
-                        playing: playing,
-                        primary: true,
-                        onTap: () => controller.command('media-toggle'),
-                      ),
-                      SizedBox(width: Design.px(14)),
-                      _CompactMediaBtn(
-                        key: const ValueKey('compact-music-next'),
-                        icon: Icons.skip_next_rounded,
-                        label: '下一首',
-                        onTap: () => controller.command('media-next'),
-                      ),
-                    ],
+                  SizedBox(height: Design.px(12)),
+                  LayoutBuilder(
+                    builder: (context, ctrlBox) {
+                      final fit = ctrlBox.maxWidth > 0 &&
+                              ctrlBox.maxWidth < Design.px(274)
+                          ? (ctrlBox.maxWidth / Design.px(274)).clamp(0.65, 1.0)
+                          : 1.0;
+                      final wingGap = Design.px(16 * fit);
+                      final sideBtnSize = Design.px(42 * fit);
+                      final sideIconSize = Design.px(28 * fit);
+                      final transport = Row(
+                        key: const ValueKey('compact-music-transport'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _CompactMediaBtn(
+                            key: const ValueKey('compact-music-prev'),
+                            icon: Icons.skip_previous_rounded,
+                            label: '上一首',
+                            scale: fit,
+                            onTap: () => controller.command('previous'),
+                          ),
+                          SizedBox(width: Design.px(12 * fit)),
+                          _CompactMediaBtn(
+                            key: const ValueKey('compact-music-toggle'),
+                            icon: playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            label: l10n(playing ? '暂停' : '播放'),
+                            playing: playing,
+                            primary: true,
+                            scale: fit,
+                            onTap: () => controller.command('toggle-play'),
+                          ),
+                          SizedBox(width: Design.px(12 * fit)),
+                          _CompactMediaBtn(
+                            key: const ValueKey('compact-music-next'),
+                            icon: Icons.skip_next_rounded,
+                            label: '下一首',
+                            scale: fit,
+                            onTap: () => controller.command('next'),
+                          ),
+                        ],
+                      );
+                      return Row(
+                        key: const ValueKey('compact-music-controls'),
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: supportsFavorite
+                                  ? Padding(
+                                      padding: EdgeInsets.only(right: wingGap),
+                                      child: IconAction(
+                                        key: const ValueKey(
+                                            'compact-music-favorite'),
+                                        icon: favFilled
+                                            ? Icons.favorite
+                                            : Icons.favorite_border,
+                                        label: l10n(favFilled ? '取消收藏' : '收藏'),
+                                        size: sideBtnSize,
+                                        iconSize: sideIconSize,
+                                        framed: false,
+                                        foregroundColor: favFilled
+                                            ? s.accent
+                                            : favKnown
+                                                ? s.muted
+                                                : s.disabled,
+                                        onTap: () => controller
+                                            .command('favorite-toggle'),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ),
+                          transport,
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: supportsPlayMode
+                                  ? Padding(
+                                      padding: EdgeInsets.only(left: wingGap),
+                                      child: IconAction(
+                                        key: const ValueKey(
+                                            'compact-music-play-mode'),
+                                        icon: switch (playMode) {
+                                          'REPEAT_ONE' => Icons.repeat_one,
+                                          'SHUFFLE' => Icons.shuffle,
+                                          _ => Icons.repeat,
+                                        },
+                                        label: l10n(switch (playMode) {
+                                          'REPEAT_ONE' => '播放模式：单曲',
+                                          'SHUFFLE' => '播放模式：随机',
+                                          _ => '播放模式：顺序',
+                                        }),
+                                        size: sideBtnSize,
+                                        iconSize: sideIconSize,
+                                        framed: false,
+                                        foregroundColor: playMode == null
+                                            ? s.disabled
+                                            : s.muted,
+                                        onTap: () => controller
+                                            .command('play-mode-toggle'),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -474,6 +556,7 @@ class _CompactMediaBtn extends StatelessWidget {
   final String label;
   final bool primary;
   final bool playing;
+  final double scale;
   final VoidCallback onTap;
   const _CompactMediaBtn({
     super.key,
@@ -481,19 +564,20 @@ class _CompactMediaBtn extends StatelessWidget {
     required this.label,
     this.primary = false,
     this.playing = false,
+    this.scale = 1.0,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final size = Design.px(primary ? 40 : 34);
+    final size = Design.px((primary ? 50 : 42) * scale);
     if (primary) {
       return DesignPlayButton(
         playing: playing,
         onTap: onTap,
         size: size,
-        iconSize: Design.px(22),
+        iconSize: Design.px(28 * scale),
       );
     }
     return DesignCircleButton(
@@ -501,7 +585,7 @@ class _CompactMediaBtn extends StatelessWidget {
       label: l10n(label),
       onTap: onTap,
       size: size,
-      iconSize: Design.px(20),
+      iconSize: Design.px(24 * scale),
       iconColor: s.nocturne ? s.text.withValues(alpha: .82) : s.text,
       tooltip: true,
     );
@@ -1178,7 +1262,7 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
         onTap: () => showWeatherDetails(context, widget.controller),
         child: Padding(
           padding: EdgeInsets.symmetric(
-              horizontal: Design.px(20), vertical: Design.px(12)),
+              horizontal: Design.px(22), vertical: Design.px(12)),
           child: Row(children: [
             Expanded(
               child: Column(
@@ -1200,7 +1284,7 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: Design.px(18),
+                      fontSize: Design.px(17),
                       height: 1.15,
                       fontWeight: FontWeight.w500,
                       color: s.text.withValues(alpha: .78),
@@ -1209,9 +1293,14 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
                 ],
               ),
             ),
-            SizedBox(width: Design.px(12)),
-            Flexible(
-              fit: FlexFit.loose,
+            SizedBox(width: Design.px(14)),
+            Container(
+              width: Design.px(1),
+              height: Design.px(56),
+              color: s.text.withValues(alpha: .12),
+            ),
+            SizedBox(width: Design.px(14)),
+            Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -1220,7 +1309,7 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
                     WeatherIcon(
                         condition: weather.condition,
                         night: weather.night,
-                        size: Design.px(44),
+                        size: Design.px(42),
                         color: s.accent),
                     SizedBox(width: Design.px(8)),
                     Text(l10n(weather.available ? '${weather.temperature}°' : '—°'),
@@ -1242,7 +1331,7 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
                     style: TextStyle(
-                      fontSize: Design.px(17.5),
+                      fontSize: Design.px(17),
                       height: 1.15,
                       fontWeight: FontWeight.w500,
                       color: s.text.withValues(alpha: .78),
@@ -1265,74 +1354,226 @@ class _CompactVehicle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
+    final demo = native['demo'] == true;
     final range = VehicleCardReading.fromNative(native, 'range');
+    final electricRange =
+        VehicleCardReading.fromNative(native, 'electricRange');
     final battery = VehicleCardReading.fromNative(native, 'batteryPercent');
     final fuel = VehicleCardReading.fromNative(native, 'fuelPercent');
     final odo = VehicleCardReading.fromNative(native, 'odometer');
-    final energy = battery.available ? battery : fuel;
-    final energyLabel = battery.available ? '电量' : '油量';
+
+    final hasBattery = battery.available || electricRange.available;
+    final hasFuel = fuel.available;
+    final isPhev = hasBattery && (hasFuel || demo);
+
+    final double? totalRangeKm =
+        range.available ? range.value : (demo ? 418.0 : null);
+    final double? evRangeKm = electricRange.available
+        ? electricRange.value
+        : (demo && hasBattery
+            ? 68.0
+            : (hasBattery && !hasFuel ? totalRangeKm : null));
+    final double? fuelRangeKm = (isPhev &&
+            totalRangeKm != null &&
+            evRangeKm != null &&
+            totalRangeKm >= evRangeKm)
+        ? (totalRangeKm - evRangeKm)
+        : (hasFuel || !hasBattery ? totalRangeKm : null);
+
+    final double? batteryPct =
+        battery.available ? battery.value : (demo ? 76.0 : null);
+    final double? fuelPct =
+        fuel.available ? fuel.value : (demo ? 56.0 : null);
+
+    final String evValueText = evRangeKm != null
+        ? '${evRangeKm.round()} km'
+        : (batteryPct != null ? '${batteryPct.round()}%' : '—');
+    final String fuelValueText = fuelRangeKm != null
+        ? '${fuelRangeKm.round()} km'
+        : (fuelPct != null ? '${fuelPct.round()}%' : '—');
+
+    const activeGreen = Color(0xFF22C55E);
+    const lowWarnAmber = Color(0xFFF97316);
+    final fuelBarColor =
+        s.dark ? const Color(0xFFCBD5E1) : const Color(0xFF0EA5E9);
+
+    Widget energyBar({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required String valueText,
+      required double? percent,
+      required Color barColor,
+    }) {
+      final low = percent != null && percent <= 15.0;
+      final fillColor = low ? lowWarnAmber : barColor;
+      final fraction = ((percent ?? 0.0) / 100.0).clamp(0.0, 1.0);
+      return Container(
+        key: key,
+        padding: EdgeInsets.symmetric(
+            horizontal: Design.px(11), vertical: Design.px(8)),
+        decoration: BoxDecoration(
+          color: s.text.withValues(alpha: s.dark ? .055 : .045),
+          borderRadius: BorderRadius.circular(Design.px(11)),
+          border: Border.all(
+            color: s.text.withValues(alpha: s.dark ? .10 : .09),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: Design.px(14), color: fillColor),
+                SizedBox(width: Design.px(5)),
+                Flexible(
+                  child: Text(
+                    l10n(label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: Design.px(12),
+                      color: s.muted,
+                    ),
+                  ),
+                ),
+                SizedBox(width: Design.px(6)),
+                Text(
+                  l10n(valueText),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: Design.px(15.5),
+                    height: 1.05,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: s.text,
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: Design.px(6)),
+            SizedBox(
+              height: Design.px(4),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(Design.px(2.5)),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(color: s.text.withValues(alpha: .14)),
+                    FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: fraction,
+                      child: ColoredBox(color: fillColor),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final totalDisplay = totalRangeKm != null
+        ? totalRangeKm.round().toString()
+        : l10n(range.display);
 
     return Padding(
+      key: const ValueKey('compact-vehicle-card'),
       padding: EdgeInsets.symmetric(
-          horizontal: Design.px(24), vertical: Design.px(18)),
+          horizontal: Design.px(20), vertical: Design.px(14)),
       child: Row(children: [
         Expanded(
+          flex: 10,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('综合续航',
-                  style: TextStyle(fontSize: Design.px(13), color: s.muted)),
+              Text(l10n('综合续航'),
+                  style: TextStyle(fontSize: Design.px(12.5), color: s.muted)),
               SizedBox(height: Design.px(4)),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(l10n(range.display),
-                    style: TextStyle(
-                      fontSize: Design.px(36),
-                      fontWeight: FontWeight.w300,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: s.text,
+                  Flexible(
+                    child: Text(
+                      totalDisplay,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: Design.px(34),
+                        height: 1.05,
+                        fontWeight: FontWeight.w300,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: s.text,
+                      ),
                     ),
                   ),
-                  SizedBox(width: Design.px(5)),
+                  SizedBox(width: Design.px(4)),
                   Text('km',
-                      style: TextStyle(fontSize: Design.px(14), color: s.muted)),
+                      style:
+                          TextStyle(fontSize: Design.px(13), color: s.muted)),
                 ],
               ),
-              SizedBox(height: Design.px(4)),
+              SizedBox(height: Design.px(5)),
               Text(
-                '总里程 ${odo.available ? '${odo.display} km' : '—'}',
+                l10n('总里程 ${odo.available ? '${odo.display} km' : '—'}'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: Design.px(12.5), color: s.muted),
+                style: TextStyle(fontSize: Design.px(12), color: s.muted),
               ),
             ],
           ),
         ),
-        SizedBox(width: Design.px(16)),
+        SizedBox(width: Design.px(12)),
         Container(
-          padding: EdgeInsets.symmetric(
-              horizontal: Design.px(18), vertical: Design.px(12)),
-          decoration: BoxDecoration(
-            color: s.accent.withValues(alpha: .14),
-            borderRadius: BorderRadius.circular(Design.px(14)),
-            border: Border.all(color: s.accent.withValues(alpha: .3)),
-          ),
+          width: Design.px(1),
+          height: Design.px(88),
+          color: s.text.withValues(alpha: .12),
+        ),
+        SizedBox(width: Design.px(14)),
+        Expanded(
+          flex: 12,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(l10n(energyLabel),
-                  style: TextStyle(fontSize: Design.px(12), color: s.muted)),
-              SizedBox(height: Design.px(2)),
-              Text(l10n(energy.available ? '${energy.display}%' : '—'),
-                style: TextStyle(
-                  fontSize: Design.px(22),
-                  fontWeight: FontWeight.w600,
-                  color: s.accent,
+              if (isPhev) ...[
+                energyBar(
+                  key: const ValueKey('compact-vehicle-ev'),
+                  icon: Icons.bolt_rounded,
+                  label: '纯电',
+                  valueText: evValueText,
+                  percent: batteryPct,
+                  barColor: activeGreen,
                 ),
-              ),
+                SizedBox(height: Design.px(8)),
+                energyBar(
+                  key: const ValueKey('compact-vehicle-fuel'),
+                  icon: Icons.local_gas_station_rounded,
+                  label: '燃油',
+                  valueText: fuelValueText,
+                  percent: fuelPct,
+                  barColor: fuelBarColor,
+                ),
+              ] else if (hasBattery)
+                energyBar(
+                  key: const ValueKey('compact-vehicle-ev'),
+                  icon: Icons.bolt_rounded,
+                  label: '纯电',
+                  valueText: evValueText,
+                  percent: batteryPct,
+                  barColor: activeGreen,
+                )
+              else
+                energyBar(
+                  key: const ValueKey('compact-vehicle-fuel'),
+                  icon: Icons.local_gas_station_rounded,
+                  label: '燃油',
+                  valueText: fuelValueText,
+                  percent: fuelPct,
+                  barColor: activeGreen,
+                ),
             ],
           ),
         ),

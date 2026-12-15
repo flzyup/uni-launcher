@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../platform/native_gateway.dart';
@@ -9,8 +10,12 @@ import '../widgets/scene_background.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/bottom_dock.dart';
 import '../widgets/card_content.dart'
-    show GlobalMusicPlayer, dismissAppsPanel, showMusicPlayer;
+    show GlobalMusicPlayer, dismissAppsPanel, showAppsPanel, showMusicPlayer;
+import '../widgets/file_transfer_popup.dart';
+import '../widgets/navigation_app_picker.dart';
+import '../widgets/music_app_picker.dart';
 import '../widgets/recent_tasks_panel.dart';
+import '../widgets/shortcut_grid_picker.dart';
 import '../widgets/liquid_material.dart';
 import '../widgets/minus_one_guide.dart';
 import '../widgets/showroom_vehicle_info.dart';
@@ -34,6 +39,8 @@ class _LauncherShellState extends State<LauncherShell>
   final _guideAnchors = MinusOneGuideAnchors();
   late final UpdateController update = UpdateController();
   bool _foreground = true;
+  String? _activeNativePanel;
+  int _nativePanelEpoch = 0;
   @override
   void initState() {
     super.initState();
@@ -41,6 +48,13 @@ class _LauncherShellState extends State<LauncherShell>
     WidgetsBinding.instance.addObserver(this);
     widget.controller.onOpenRecentsRequested = _openFallbackRecents;
     widget.controller.onMusicDialogRequested = _openDockMusicDialog;
+    widget.controller.onOpenPanelRequested = _handleNativeOpenPanel;
+    widget.controller.beforeExternalLaunch = () async {
+      if (!mounted || _activeNativePanel == null) return;
+      dismissFallbackRecents(Navigator.of(context));
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      _activeNativePanel = null;
+    };
     if (widget.controller.gateway is AndroidGateway) {
       update.onAvailable = () {
         if (mounted) showUpdateDialog(context, update);
@@ -65,6 +79,77 @@ class _LauncherShellState extends State<LauncherShell>
     );
   }
 
+  void _handleNativeOpenPanel(String kind) {
+    if (!mounted || kind.isEmpty) return;
+    unawaited(_presentNativePanel(kind));
+  }
+
+  Future<void> _presentNativePanel(String kind) async {
+    if (!mounted) return;
+    if (kind == 'recents') {
+      if (_activeNativePanel != null && _activeNativePanel != 'recents') {
+        Navigator.of(context).popUntil((r) => r.isFirst);
+        _activeNativePanel = null;
+      }
+      final epoch = ++_nativePanelEpoch;
+      _activeNativePanel = 'recents';
+      try {
+        await widget.controller.runWithLocalPanels(() => toggleFallbackRecents(
+              context,
+              widget.controller,
+              onBeforeOpen: dismissAppsPanel,
+            ));
+      } finally {
+        if (_nativePanelEpoch == epoch && _activeNativePanel == 'recents') {
+          _activeNativePanel = null;
+        }
+        unawaited(widget.controller.command('dismiss-host-recents'));
+      }
+      return;
+    }
+    if (kind == _activeNativePanel) {
+      dismissFallbackRecents(Navigator.of(context));
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      _activeNativePanel = null;
+      return;
+    }
+    dismissFallbackRecents(Navigator.of(context));
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    final epoch = ++_nativePanelEpoch;
+    _activeNativePanel = kind;
+    try {
+      await widget.controller.runWithLocalPanels(() async {
+        if (!mounted) return;
+        switch (kind) {
+          case 'climate':
+            await showClimatePanel(context, widget.controller);
+          case 'vehicle':
+            await showVehiclePanel(context, widget.controller);
+          case 'navigation':
+            await showNavigationPicker(context, widget.controller);
+          case 'music-picker':
+            await showMusicPicker(context, widget.controller);
+          case 'uni-menu':
+            await showUniDockMenu(context, widget.controller);
+          case 'dock-shortcuts':
+            await showDockShortcutsMenu(context, widget.controller);
+          case 'dock-shortcuts-picker':
+            await showDockShortcutPicker(context, widget.controller);
+          case 'cleaner':
+            await widget.controller.openSettings(tab: 'cleaner');
+          case 'transfer':
+            await showFileTransferPopup(context, widget.controller);
+          case 'apps':
+            await showAppsPanel(context, widget.controller);
+        }
+      });
+    } finally {
+      if (_nativePanelEpoch == epoch && _activeNativePanel == kind) {
+        _activeNativePanel = null;
+      }
+    }
+  }
+
   void _openDockMusicDialog() {
     if (!mounted) return;
     showMusicPlayer(context, widget.controller, toggle: true);
@@ -85,6 +170,10 @@ class _LauncherShellState extends State<LauncherShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (widget.controller.onOpenPanelRequested == _handleNativeOpenPanel) {
+      widget.controller.onOpenPanelRequested = null;
+    }
+    widget.controller.beforeExternalLaunch = null;
     update.dispose();
     pagePosition.dispose();
     super.dispose();

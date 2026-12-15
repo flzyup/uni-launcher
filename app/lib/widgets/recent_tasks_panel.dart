@@ -307,7 +307,12 @@ class _TaskCard extends StatelessWidget {
         child: InkWell(
             onTap: id == null
                 ? null
-                : () => controller.command('open-recent-task', value: '$id'),
+                : () {
+                    if (!controller.isGlobalDock) {
+                      Navigator.of(context).maybePop();
+                    }
+                    controller.command('open-recent-task', value: '$id');
+                  },
             child: Column(children: [
               Expanded(
                   child: ClipRRect(

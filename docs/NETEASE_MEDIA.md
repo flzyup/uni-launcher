@@ -10,7 +10,7 @@
 
 ## 歌词
 
-接收实际存在的三种数据：metadata 的 `android.media.metadata.LYRIC`；`wt_music_lyric` session event 成功状态中的 LRC；`get_lyric_action` event 的三句数组（索引 1 为当前句）。当前句单独显示，不伪造整首歌词或时间轴。切歌、加载、错误时清理旧歌词，并拒绝不匹配的歌曲 ID。
+接收实际存在的三种数据：metadata 的 `android.media.metadata.LYRIC`；`wt_music_lyric` session event 成功状态中的 LRC；`get_lyric_action` event 的三句数组（索引 1 为当前句）。当前句单独显示，不伪造整首歌词或时间轴。真正切歌、停止或会话销毁时完整清理旧歌词，并拒绝不匹配的歌曲 ID；当前曲目已拿到有效歌词后，迟到的加载、错误、消息或空 metadata 只清理临时句子状态，仍保留已解析的完整歌词。
 
 当前安装版本 `assets/ability.json` 没有开启 PlayerConfig.enableLyric，默认关闭。APP 内歌词显示走自己的 UI 链路，对外 MediaSession 上送另有开关。已确认 `show_lyric_action` 只是 UI 指令，不能证明能开启对外上送，桌面不会自动发送它。此版本未上送时明确显示“网易云当前版本未向桌面共享歌词”。未发现可供桌面读取全文的导出 Provider/AIDL；不读取私有缓存、不用网上同名歌曲替代。
 
@@ -18,7 +18,7 @@
 
 以上来自现车 APK 的 session 构造、callback、MediaButtonEventReceiver、歌词配置和事件发布代码；嘟嘟的网易云插件使用相同 MediaSession 路径，官方 Launcher3 主要托管媒体中心 Widget。`.inter.apk` 是资源覆盖包，实际接口位于主 APK。原始 APK、字节码与个人媒体日志保存在 Git 忽略的 `car-reports/`。
 
-运行 `python3 app/native-tests/tools/test-netease-adapter.py` 验证零 actions 按键、seek 单位/边界、QQ 零接触、歌词清理和旧回调隔离。JVM 替身测试不代替实车回调验证；实车结果另见验收记录。
+运行 `python3 app/native-tests/tools/test-netease-adapter.py` 验证零 actions 按键、seek 单位/边界、QQ 零接触、切歌清理、同曲目迟到歌词状态保留和旧回调隔离。JVM 替身测试不代替实车回调验证；实车结果另见验收记录。
 
 ## IP753 原车媒体中心与仪表盘（0.6.4）
 

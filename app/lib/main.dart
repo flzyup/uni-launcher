@@ -51,7 +51,11 @@ Future<void> main() async {
 Future<void> globalDockMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   AdaptiveQuality.shared.start();
-  final controller = LauncherController(AndroidGateway());
+  final controller = LauncherController(
+    AndroidGateway(),
+    overlaySurface: true,
+    dockOnly: true,
+  );
   await controller.initialize();
   runApp(GlobalDockApp(controller: controller));
 }
@@ -60,7 +64,10 @@ Future<void> globalDockMain() async {
 Future<void> globalPanelMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   AdaptiveQuality.shared.start();
-  final controller = LauncherController(AndroidGateway());
+  final controller = LauncherController(
+    AndroidGateway(),
+    overlaySurface: true,
+  );
   await controller.initialize();
   runApp(GlobalPanelApp(controller: controller));
 }

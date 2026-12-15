@@ -578,6 +578,8 @@ class _SpectrumPermissionGate extends StatefulWidget {
 
 class _SpectrumPermissionGateState extends State<_SpectrumPermissionGate> {
   AudioSpectrumService get _service => AudioSpectrumService.shared;
+  bool _tickerEnabled = false;
+  bool _active = true;
 
   @override
   void initState() {
@@ -587,21 +589,39 @@ class _SpectrumPermissionGateState extends State<_SpectrumPermissionGate> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+  }
+
+  @override
+  void deactivate() {
+    _active = false;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _active = true;
+  }
+
+  @override
   void dispose() {
+    _active = false;
     _service.removeListener(_ask);
     _service.rearmAutoPermissionPrompt();
     super.dispose();
   }
 
   void _ask() {
-    if (!mounted) return;
-    if (!TickerMode.valuesOf(context).enabled) return;
+    if (!mounted || !_active || !_tickerEnabled) return;
     unawaited(_service.requestPermissionIfNeeded());
   }
 
   @override
   Widget build(BuildContext context) {
-    TickerMode.valuesOf(context);
     return const SizedBox.shrink();
   }
 }

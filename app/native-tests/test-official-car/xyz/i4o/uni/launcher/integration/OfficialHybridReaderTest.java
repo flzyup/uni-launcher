@@ -46,11 +46,19 @@ public final class OfficialHybridReaderTest {
         check(OfficialHybridReader.energyFlow(12).equals("ENGINE_ON_REGEN_BRAKE_CHARGE"));
         for (Integer n : new Integer[]{null, -1, 13, Integer.MAX_VALUE}) check(OfficialHybridReader.energyFlow(n) == null);
         m.hal.value = new byte[]{8, 1, 32, 26}; check(!r.read(OfficialHybridReader.ENERGY_FLOW).valid);
-        m.hal.value = new byte[]{8, 1, 16, 0, 32, 100}; // known format, unconfirmed range domain
+        m.hal.value = new byte[]{8, 1, 16, 0, 32, 100}; // ACTIVE, format=km, raw=50
         OfficialHybridReader.Sample range = r.read(OfficialHybridReader.ELECTRIC_RANGE);
-        check(!range.valid && range.value == null && range.raw == 50 && "km".equals(range.unit));
+        check(range.valid && Integer.valueOf(50).equals(range.value) && range.raw == 50 && "km".equals(range.unit));
+        m.hal.value = new byte[]{8, 1, 16, 1, 32, 60}; // ACTIVE, format=mi, raw=30
+        OfficialHybridReader.Sample rangeMi = r.read(OfficialHybridReader.ELECTRIC_RANGE);
+        check(rangeMi.valid && Integer.valueOf(30).equals(rangeMi.value) && "mi".equals(rangeMi.unit));
+        m.hal.value = new byte[]{8, 1, 16, 0, 32, 1}; // negative ZigZag(-1) -> out of range
+        check(!r.read(OfficialHybridReader.ELECTRIC_RANGE).valid);
+        m.hal.value = new byte[]{8, 1, 16, 0, 32, -2, 63}; // ZigZag(4095) = 8190 -> sentinel rejected
+        check(!r.read(OfficialHybridReader.ELECTRIC_RANGE).valid);
         m.hal.value = new byte[]{8, 1, 16, 99, 32, 0};
-        check("unconfirmed".equals(r.read(OfficialHybridReader.ELECTRIC_RANGE).unit));
+        OfficialHybridReader.Sample badUnit = r.read(OfficialHybridReader.ELECTRIC_RANGE);
+        check(!badUnit.valid && "unconfirmed".equals(badUnit.unit));
         System.out.println("OfficialHybridReaderTest passed (" + checks + " HAL/type/enum/PA/range checks; no device)");
     }
 }

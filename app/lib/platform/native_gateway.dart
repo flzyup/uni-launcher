@@ -35,6 +35,7 @@ class AndroidGateway implements NativeGateway {
   static const methods = MethodChannel('xyz.i4o.uni.launcher/platform');
   static const eventChannel = EventChannel('xyz.i4o.uni.launcher/events');
   void Function()? _home, _homeFirst, _rebound, _openRecents;
+  void Function(String panel)? _openPanel;
   /// 原生请求打开设置页；带 [tab] 时直接落到那一栏（例如 UNI 菜单的「垃圾清理」）。
   void Function(String? tab)? _settings;
   void onOpenSettings(void Function(String? tab) callback) {
@@ -44,6 +45,11 @@ class AndroidGateway implements NativeGateway {
   /// 双击 HOME 键或按键增强在未启用全局底栏时，请主窗口呼出最近任务。
   void onOpenRecents(void Function() callback) {
     _openRecents = callback;
+  }
+
+  /// 桌面前台时由主窗口直接承载底栏面板，避免额外启动第 3 个全局面板引擎。
+  void onOpenPanel(void Function(String panel) callback) {
+    _openPanel = callback;
   }
 
   /// 底栏引擎点音乐块：那个 isolate 里没有桌面，原生转一条
@@ -133,6 +139,9 @@ class AndroidGateway implements NativeGateway {
       if (call.method == 'rehost') _rebound?.call();
       if (call.method == 'focus-music-card') _focusMusicCard?.call();
       if (call.method == 'open-recents') _openRecents?.call();
+      if (call.method == 'open-panel' && call.arguments is String) {
+        _openPanel?.call(call.arguments as String);
+      }
     });
   }
 

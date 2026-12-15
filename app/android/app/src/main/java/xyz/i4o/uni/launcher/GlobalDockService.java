@@ -49,7 +49,7 @@ public final class GlobalDockService extends Service {
     private OverlayWindow dockWindow, panelWindow;
     private RecentTasksRepository recentTasks;
     private JSONArray recentTaskItems=new JSONArray();
-    private boolean recentTasksReady;
+    private boolean recentTasksReady, hostRecents;
     private int recentTasksRevision;
     private boolean visible, cameraSuspended, externalHomeSuspended, nativeInsets;
     private ImmersiveWindowMonitor immersiveMonitor;
@@ -116,6 +116,12 @@ public final class GlobalDockService extends Service {
             s.update();
         }
     }
+    public static void onHostVisibilityChanged(){
+        GlobalDockService s=active;
+        if(s!=null&&s.dockWindow!=null){
+            s.main.post(s::publish);
+        }
+    }
     private final BroadcastReceiver closeDialogsReceiver=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(intent==null||!Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(intent.getAction()))return;
@@ -133,13 +139,14 @@ public final class GlobalDockService extends Service {
             }
         }
     };
-    private static final long PANEL_IDLE_MS=30000;
+    private static final long PANEL_DESTROY_DELAY_MS=220;
     private static final JSONArray NO_RECENTS=new JSONArray();
     private static final java.util.regex.Pattern SIGNATURE_TIMESTAMPS=
         java.util.regex.Pattern.compile("\"([A-Za-z]*AtMs|[A-Za-z]*AtElapsedMs|sourceTimestampNanos|ageMs)\":-?\\d+");
-    private final Runnable releaseIdlePanel=()->{
+    private final Runnable destroyIdlePanel=()->{
         if(!panel.isEmpty()||panelWindow==null)return;
-        panelWindow.suspend();
+        OverlayWindow old=panelWindow;panelWindow=null;panelReady=false;
+        old.close();
     };
     private final Handler main=new Handler(Looper.getMainLooper());
 
@@ -195,6 +202,7 @@ public final class GlobalDockService extends Service {
              .put("panelEngineIdentity",s==null||s.panelWindow==null?0:System.identityHashCode(s.panelWindow.engine))
              .put("recentSnapshotCount",s==null?0:s.recentTaskItems.length())
              .put("recentsReady",s!=null&&s.recentTasksReady)
+             .put("hostRecents",s!=null&&s.hostRecents)
              .put("recentsDisplayId",-1)
              .put("recentsClearSupported",s!=null&&s.recentTasks!=null&&s.recentTasks.canRemove())
              .put("backdropAvailable",s!=null&&s.panelBackdrop!=null)
@@ -203,8 +211,18 @@ public final class GlobalDockService extends Service {
             if(s!=null&&s.dockWindow!=null){
                 WindowManager.LayoutParams b=s.dockWindow.bounds;
                 int[] location=new int[2];s.dockWindow.view.getLocationOnScreen(location);
+                DisplayMetrics real=new DisplayMetrics();
+                WindowManager wm=(WindowManager)c.getSystemService(Context.WINDOW_SERVICE);
+                if(wm!=null)wm.getDefaultDisplay().getRealMetrics(real);
+                int dockBottom=b.y+b.height;
+                int hostH=MainActivity.hostContentHeightPx();
+                boolean hostVisible=LauncherVisibility.visible();
+                boolean hostCoversDock=hostVisible&&(hostH<=0||hostH>=dockBottom);
                 j.put("width",b.width).put("height",b.height).put("x",b.x).put("y",b.y)
                  .put("screenY",location[1]).put("viewHeight",s.dockWindow.view.getHeight())
+                 .put("displayWidth",real.widthPixels).put("displayHeight",real.heightPixels)
+                 .put("hostVisible",hostVisible).put("hostContentHeightPx",hostH)
+                 .put("hostCoversDock",hostCoversDock)
                  .put("dockRelayouts",s.dockWindow.relayouts);
                 if(s.panelWindow!=null)j.put("panelHeight",s.panelWindow.bounds.height)
                     .put("panelRendering",s.panelWindow.engine.getRenderer().isDisplayingFlutterUi());
@@ -271,10 +289,14 @@ public final class GlobalDockService extends Service {
             xyz.i4o.uni.launcher.overlay.SystemRecents.toggle(c);return true;
         }
         if("clear-system-recents".equals(a)){
-            if(active!=null&&"recents".equals(active.panel))active.clearRecentTasks();return true;
+            if(active!=null&&("recents".equals(active.panel)||LauncherVisibility.visible()))active.clearRecentTasks(!"recents".equals(active.panel));return true;
         }
         if("open-recent-task".equals(a)||"remove-recent-task".equals(a)||"toggle-recent-lock".equals(a)){
-            if(active!=null&&"recents".equals(active.panel))active.handleRecentTask(a,r.optString("value"));return true;
+            if(active!=null&&("recents".equals(active.panel)||LauncherVisibility.visible()))active.handleRecentTask(a,r.optString("value"),!"recents".equals(active.panel));return true;
+        }
+        if("dismiss-host-recents".equals(a)){
+            if(active!=null&&active.panel.isEmpty())active.resetRecentItems();
+            return true;
         }
         if("show-home".equals(a)||"show-desktop-settings".equals(a)){
             if(active!=null){active.dismissPanel();active.cameraSuspended=false;active.externalHomeSuspended=false;}
@@ -361,15 +383,6 @@ public final class GlobalDockService extends Service {
         immersiveMonitor=new ImmersiveWindowMonitor(this,this::applyImmersiveState);
         runtime.addListener(this,this::onRuntimeChanged);update();
         main.post(externalHomeCheck);
-        main.postDelayed(this::prewarmPanel,1800);
-    }
-    private void prewarmPanel(){
-        if(dockWindow==null||panelWindow!=null||!panel.isEmpty())return;
-        try{
-            panelWindow=new OverlayWindow(true);
-            main.removeCallbacks(releaseIdlePanel);
-            main.postDelayed(releaseIdlePanel,1500);
-        }catch(RuntimeException ignored){}
     }
     /** Each view retains its size for its entire lifetime. In particular a
      * dialog never reallocates the dock's Flutter texture or changes its focus. */
@@ -543,7 +556,9 @@ public final class GlobalDockService extends Service {
             ||"dock-shortcuts".equals(panel)||"dock-shortcuts-picker".equals(panel);
     }
     private JSONObject state(LauncherRuntime.StaticCursor cursor,boolean isPanel,boolean includeRecent){
-        JSONObject j=runtime.snapshot(cursor,isPanel?panelNeedsApps():runtime.hasDockShortcutApps());try{
+        JSONObject j=isPanel?runtime.snapshot(cursor,panelNeedsApps())
+            :runtime.dockSnapshot(cursor,runtime.hasDockShortcutApps());
+        try{
             j.put("hostMode",isPanel?"global-panel":"global-dock").put("globalDock",snapshot(this))
              .put("systemNavigationHidden",runtime.prefs().getBoolean("systemNavigationHidden",false))
              .put("systemNavigationGranted",SystemNavigationPolicy.granted(this));
@@ -552,9 +567,14 @@ public final class GlobalDockService extends Service {
     }
     private void showPanel(String kind){
         if(!java.util.Arrays.asList("apps","climate","vehicle","navigation","music-picker","uni-menu","dock-shortcuts","dock-shortcuts-picker","transfer","cleaner").contains(kind))return;
+        // 桌面前台时直接在主窗口内弹出面板，避免拉起第 3 个 Flutter 引擎。
+        if(LauncherVisibility.visible()&&MainActivity.requestPanel(kind)){
+            dismissPanel();
+            return;
+        }
         // Tapping the same button again closes it; different buttons replace it.
         if(kind.equals(panel)){dismissPanel();return;}
-        main.removeCallbacks(releaseIdlePanel);
+        main.removeCallbacks(destroyIdlePanel);
         if("recents".equals(panel))resetRecentItems();
         if(panel.isEmpty()||"recents".equals(panel))panelBackdrop=captureBackdrop();
         panel=kind;panelReady=false;panelRevision++;
@@ -592,9 +612,9 @@ public final class GlobalDockService extends Service {
         if(closing!=null)main.postDelayed(()->{
             if(panel.isEmpty()&&panelWindow==closing)closing.publish();
         },190);
-        main.removeCallbacks(releaseIdlePanel);main.postDelayed(releaseIdlePanel,PANEL_IDLE_MS);
+        main.removeCallbacks(destroyIdlePanel);main.postDelayed(destroyIdlePanel,PANEL_DESTROY_DELAY_MS);
     }
-    private void resetRecentItems(){recentTaskItems=new JSONArray();recentTasksReady=false;recentTasksRevision++;}
+    private void resetRecentItems(){recentTaskItems=new JSONArray();recentTasksReady=false;hostRecents=false;recentTasksRevision++;}
     /**
      * HOME 回首屏：直接收起面板窗口（全部应用 / 最近任务 / 媒体 / 空调都是它）。
      *
@@ -621,35 +641,44 @@ public final class GlobalDockService extends Service {
         });
         return true;
     }
+    static JSONArray currentRecentTasks(){
+        GlobalDockService s=active;
+        return s==null?NO_RECENTS:s.recentTaskItems;
+    }
     private void toggleRecents(){
         if("recents".equals(panel)){dismissPanel();return;}
         dismissPanel();
-        main.removeCallbacks(releaseIdlePanel);
+        if(LauncherVisibility.visible()&&MainActivity.requestPanel("recents")){
+            resetRecentItems();hostRecents=true;refreshRecentTasks(true);return;
+        }
+        main.removeCallbacks(destroyIdlePanel);
         try{
             panel="recents";panelRevision++;recentTaskItems=new JSONArray();recentTasksReady=false;
             if(panelWindow==null)panelWindow=new OverlayWindow(true);
-            startForegroundCheck();update();refreshRecentTasks();
+            startForegroundCheck();update();refreshRecentTasks(false);
         }catch(Exception e){UniLog.w(LogTags.DOCK,"Recent task panel unavailable",e,"tag","UniDock");toast(this,"系统任务列表暂不可用");}
     }
-    private void refreshRecentTasks(){
+    private void refreshRecentTasks(boolean forHost){
         final int revision=++recentTasksRevision;
         new Thread(()->{
             JSONArray items=recentTasks.snapshot();
             main.post(()->{
-                if(revision!=recentTasksRevision||!"recents".equals(panel))return;
-                recentTaskItems=items;recentTasksReady=true;publish();
+                if(revision!=recentTasksRevision||(!forHost&&!"recents".equals(panel)))return;
+                recentTaskItems=items;recentTasksReady=true;
+                if(forHost)MainActivity.requestPublish();else publish();
             });
         },"uni-recent-tasks").start();
     }
-    private void handleRecentTask(String action,String raw){
+    private void handleRecentTask(String action,String raw,boolean forHost){
         int id;try{id=Integer.parseInt(raw);}catch(NumberFormatException e){return;}
         if("open-recent-task".equals(action)){
-            if(!recentTasks.open(id)){toast(this,"该任务已经结束");refreshRecentTasks();return;}
-            dismissPanel();return;
+            if(!recentTasks.open(id)){toast(this,"该任务已经结束");refreshRecentTasks(forHost);return;}
+            if(!forHost)dismissPanel();else resetRecentItems();
+            return;
         }
         if("toggle-recent-lock".equals(action)){
             Boolean next=recentTasks.toggleLock(id);
-            if(next==null){toast(this,"该任务已经结束");refreshRecentTasks();return;}
+            if(next==null){toast(this,"该任务已经结束");refreshRecentTasks(forHost);return;}
             for(int i=0;i<recentTaskItems.length();i++)try{
                 org.json.JSONObject item=recentTaskItems.getJSONObject(i);
                 if(item.optInt("taskId")==id)item.put("locked",next);
@@ -659,13 +688,14 @@ public final class GlobalDockService extends Service {
             JSONArray updated=new JSONArray();
             for(int i=0;i<recentTaskItems.length();i++)updated.put(recentTaskItems.opt(i));
             recentTaskItems=updated;
-            publish();return;
+            if(forHost)MainActivity.requestPublish();else publish();
+            return;
         }
         if(!recentTasks.remove(id))toast(this,"无法关闭该任务");
-        refreshRecentTasks();
+        refreshRecentTasks(forHost);
     }
-    private void clearRecentTasks(){
-        recentTasks.clear();refreshRecentTasks();
+    private void clearRecentTasks(boolean forHost){
+        recentTasks.clear();refreshRecentTasks(forHost);
     }
     /** Panel must follow the front task: record the top task at expansion and
      * collapse when a different external task replaces it (REAL_GET_TASKS is a
@@ -779,7 +809,7 @@ public final class GlobalDockService extends Service {
         if(panelWindow!=null){panelWindow.engine.getSystemChannel().sendMemoryPressureWarning();panelWindow.engine.getRenderer().onTrimMemory(level);}
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND||level==android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW||level==android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL){
             if(panel.isEmpty()){
-                main.removeCallbacks(releaseIdlePanel);resetRecentItems();
+                main.removeCallbacks(destroyIdlePanel);resetRecentItems();
                 // Ordinary idle reuses the engine; genuine system pressure
                 // must still be able to reclaim that cached engine entirely.
                 if(panelWindow!=null){OverlayWindow old=panelWindow;panelWindow=null;panelReady=false;old.close();}

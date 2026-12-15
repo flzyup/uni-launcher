@@ -37,6 +37,8 @@ import xyz.i4o.uni.launcher.platform.LiveNavigationHost;
 /** Home window and Flutter bridge; shared integrations live in LauncherRuntime. */
 public final class MainActivity extends FlutterActivity {
     private static java.lang.ref.WeakReference<MainActivity> active=new java.lang.ref.WeakReference<>(null);
+    private static volatile int hostContentHeightPx=0;
+    public static int hostContentHeightPx(){return hostContentHeightPx;}
     private static final HomeKeyPolicy.Detector homeDoubleDetector=new HomeKeyPolicy.Detector();
     private static volatile String lastHomeEvent="暂无 Home 按键记录";
     private static volatile long lastHomeEventAtMs=0L;
@@ -641,6 +643,7 @@ public final class MainActivity extends FlutterActivity {
             boolean navHidden=rt.prefs().getBoolean("hideNavigation",false)||systemNavHidden;
             if(content!=null&&content.getHeight()>0){
                 int usable=content.getHeight();
+                hostContentHeightPx=usable;
                 android.util.DisplayMetrics real=realMetrics();
                 if(!navHidden&&real.heightPixels>reservedBottomPx)
                     usable=Math.min(usable,real.heightPixels-reservedBottomPx);
@@ -655,6 +658,7 @@ public final class MainActivity extends FlutterActivity {
             state.put("initialSettings",initialSettings)
                 .put("systemNavigationHidden",systemNavHidden)
                 .put("systemNavigationGranted",navGranted())
+                .put("recentTasks",GlobalDockService.currentRecentTasks())
                 .put("globalDock",dockSnapshot);
             long d3=android.os.SystemClock.elapsedRealtimeNanos();
             splitInsetsMs=(d1-d0)/1000000L;splitGeometryMs=(d2-d1)/1000000L;splitDockMs=(d3-d2)/1000000L;
@@ -862,7 +866,10 @@ public final class MainActivity extends FlutterActivity {
 
     @Override protected void onPause(){
         captureResumeSnapshot();
-        if(mapHost==null||!mapHost.hasActiveVisibleMap())LauncherVisibility.set(false);
+        if(mapHost==null||!mapHost.hasActiveVisibleMap()){
+            LauncherVisibility.set(false);
+            GlobalDockService.onHostVisibilityChanged();
+        }
         if(mapHost!=null&&mapHost.interceptColdStartHijack()){
             ui.postDelayed(this::bringSelfToFront,320);
         }
@@ -872,6 +879,7 @@ public final class MainActivity extends FlutterActivity {
     @Override protected void onResume(){
         LauncherVisibility.set(true);
         GlobalDockService.resumeDockForExternalHome();
+        GlobalDockService.onHostVisibilityChanged();
         // 从别的应用回桌面时窗口/权限/坞状态可能已经变了，投影缓存先作废。
         invalidateWindowCaches();
         super.onResume();if(chrome!=null)chrome.apply();
@@ -884,6 +892,7 @@ public final class MainActivity extends FlutterActivity {
 
     @Override protected void onStop(){
         LauncherVisibility.set(false);
+        GlobalDockService.onHostVisibilityChanged();
         if(rt!=null){
             // A superseded HOME activity must not hide its replacement's dock.
             if(active.get()==this)rt.setHomeVisible(false);
@@ -994,6 +1003,17 @@ public final class MainActivity extends FlutterActivity {
             try{if(host.channel!=null)host.channel.invokeMethod("focus-music-card",null);}
             catch(RuntimeException e){UniLog.w(LogTags.APP,"请桌面铺满音乐卡失败",e);}
         });
+    }
+
+    /** 桌面前台时，底栏/卡片面板直接由主窗口自身弹出，不再额外创建第 3 个 Flutter 引擎。 */
+    public static boolean requestPanel(String kind){
+        MainActivity host=active.get();
+        if(host==null||host.channel==null||!LauncherVisibility.visible())return false;
+        host.runOnUiThread(()->{
+            try{if(host.channel!=null)host.channel.invokeMethod("open-panel",kind);}
+            catch(RuntimeException e){UniLog.w(LogTags.APP,"主窗口打开面板失败",e,"panel",kind);}
+        });
+        return true;
     }
 
     public static void launchHomeTarget(Context context, String targetPackage){

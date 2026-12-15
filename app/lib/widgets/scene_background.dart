@@ -17,6 +17,7 @@ class SceneBackground extends StatefulWidget {
   final bool animateWallpaper;
   final bool? animateDynamicWallpaper;
   final bool measureBrightness;
+  final bool paintBackground;
   final ValueListenable<double>? pagePosition;
   const SceneBackground(
       {super.key,
@@ -27,6 +28,7 @@ class SceneBackground extends StatefulWidget {
       this.animateWallpaper = true,
       this.animateDynamicWallpaper,
       this.measureBrightness = true,
+      this.paintBackground = true,
       this.pagePosition});
   @override
   State<SceneBackground> createState() => _SceneBackgroundState();
@@ -208,31 +210,33 @@ class _SceneBackgroundState extends State<SceneBackground>
         wallpaper.wallpaperOverlay ||
         (widget.forceOverlay && !s.liquidGlass);
     return Stack(key: _sceneKey, fit: StackFit.expand, children: [
-      if (s.technicalFrame || s.liquidGlass || s.nocturne)
-        ColoredBox(color: s.background)
-      else
-        const SizedBox.expand(),
-      if (wallpaper != null)
-        WallpaperImage(
-            appearance: wallpaper,
-            cacheWidth: widget.wallpaperCacheWidth,
-            animateTransition: widget.animateWallpaper,
-            animateDynamic:
-                widget.animateDynamicWallpaper ?? widget.animateWallpaper)
-      else
-        const SizedBox.expand(),
-      if (s.nocturne)
-        _nocturneBackdrop(s, hasWallpaper, showOverlay)
-      else if ((s.technicalFrame || s.liquidGlass) && !hasWallpaper)
-        _technicalGradient(s)
-      else if ((s.technicalFrame || s.liquidGlass) && showOverlay)
-        _technicalWallpaperOverlay(s)
-      else if (s.technicalFrame || s.liquidGlass)
-        const SizedBox.expand()
-      else if (showOverlay)
-        _classicBackdrop(s, hasWallpaper)
-      else
-        const SizedBox.expand(),
+      if (widget.paintBackground) ...[
+        if (s.technicalFrame || s.liquidGlass || s.nocturne)
+          ColoredBox(color: s.background)
+        else
+          const SizedBox.expand(),
+        if (wallpaper != null)
+          WallpaperImage(
+              appearance: wallpaper,
+              cacheWidth: widget.wallpaperCacheWidth,
+              animateTransition: widget.animateWallpaper,
+              animateDynamic:
+                  widget.animateDynamicWallpaper ?? widget.animateWallpaper)
+        else
+          const SizedBox.expand(),
+        if (s.nocturne)
+          _nocturneBackdrop(s, hasWallpaper, showOverlay)
+        else if ((s.technicalFrame || s.liquidGlass) && !hasWallpaper)
+          _technicalGradient(s)
+        else if ((s.technicalFrame || s.liquidGlass) && showOverlay)
+          _technicalWallpaperOverlay(s)
+        else if (s.technicalFrame || s.liquidGlass)
+          const SizedBox.expand()
+        else if (showOverlay)
+          _classicBackdrop(s, hasWallpaper)
+        else
+          const SizedBox.expand(),
+      ],
       // 顶栏不再铺对比色带。经典浅色曾经在照片上盖一条 96% 的白带，
       // 状态栏变成一整块白；深色那条黑带更早去掉了。时钟、状态和
       // 「桌面设置」改由 WallpaperInk 按壁纸明暗换字色。
@@ -633,25 +637,69 @@ class _WallpaperRevealClipper extends CustomClipper<Rect> {
 ///
 /// 三套皮肤都走这条：浅色模式配深色壁纸时，顶栏和设置标题如果仍用深色字，
 /// 会消失在照片里；反过来用一条不透明色带兜可读性，又会把壁纸盖成白块或黑块。
-class WallpaperInk extends StatelessWidget {
+///
+/// 墨色按**这块控件自己底下**的壁纸亮度选，不用整张照片的一个标记。雪山晴岚
+/// 整图是亮的（天空、雪），底栏左侧却压在暗色岸石上；按整图标记走深色字，
+/// 返回和主页图标会消失在石头里。
+class WallpaperInk extends StatefulWidget {
   final Appearance appearance;
   final Widget child;
   const WallpaperInk(
       {super.key, required this.appearance, required this.child});
+
+  @override
+  State<WallpaperInk> createState() => _WallpaperInkState();
+}
+
+class _WallpaperInkState extends State<WallpaperInk> {
+  /// Median luma of the wallpaper under this widget. Null until the grid
+  /// has been decoded and this box has a size.
+  double? _level;
+  Size? _sampledSize;
+  WallpaperBrightness? _sampledGrid;
+
+  void _sample() {
+    if (!mounted) return;
+    final scope = WallpaperBrightnessScope.of(context);
+    final grid = scope?.brightness;
+    final box = context.findRenderObject();
+    if (scope == null ||
+        grid == null ||
+        box is! RenderBox ||
+        !box.hasSize ||
+        !box.attached) {
+      return;
+    }
+    if (identical(grid, _sampledGrid) && box.size == _sampledSize && _level != null) {
+      return;
+    }
+    final next = scope.levelBehind(box, lightInk: false, percentile: .5);
+    _sampledGrid = grid;
+    _sampledSize = box.size;
+    if (_level != null && (next - _level!).abs() < .02) return;
+    setState(() => _level = next);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final appearance = widget.appearance;
     final s = SurfaceStyle.of(context);
+    final scope = WallpaperBrightnessScope.of(context);
     final activeId = appearance.effectiveWallpaper(s.dark);
-    final darkOverlay =
-        WallpaperBrightnessScope.of(context)?.darkOverlay ?? false;
+    final darkOverlay = scope?.darkOverlay ?? false;
+    if (activeId != 'gradient' && scope?.brightness != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _sample());
+    }
     if (activeId == 'gradient') {
-      return child;
+      return widget.child;
     }
     final activePath = appearance.effectiveWallpaperPath(s.dark);
     final customUnavailable = activeId == 'custom' && activePath.isEmpty;
     final dark = darkOverlay
         ? true
-        : (customUnavailable ? s.dark : appearance.backgroundIsDark(s.dark));
+        : _level != null
+            ? _level! <= WallpaperBrightnessScope.darkBackdropLuma
+            : (customUnavailable ? s.dark : appearance.backgroundIsDark(s.dark));
     final ink = SurfaceStyle.from(
         appearance.copyWith(mode: dark ? 'dark' : 'light'), dark,
         lowPower: s.lowPower);
@@ -672,6 +720,6 @@ class WallpaperInk extends StatelessWidget {
                   : const [],
             ),
             child: IconTheme.merge(
-                data: IconThemeData(color: ink.text), child: child)));
+                data: IconThemeData(color: ink.text), child: widget.child)));
   }
 }

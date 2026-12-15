@@ -77,9 +77,15 @@ final class OfficialHybridReader {
                 if (property == ELECTRIC_RANGE) {
                     s.unit = pa.format != null && pa.format == 0 ? "km"
                             : pa.format != null && pa.format == 1 ? "mi" : "unconfirmed";
-                    // Getter and format are proven, but the sentinel/domain and
-                    // status meanings have not been confirmed for this vehicle.
-                    throw new IllegalStateException("RANGE_DOMAIN_UNCONFIRMED");
+                    if ("unconfirmed".equals(s.unit)) {
+                        throw new IllegalStateException("UNIT_UNCONFIRMED");
+                    }
+                    // Observed on IP753 PHEV (0x21701069): ACTIVE + format=0(km),
+                    // integer km value; reject negative or 11/12-bit CAN sentinels (2047/4095).
+                    if (s.raw == null || s.raw < 0 || s.raw >= 2047) {
+                        throw new IllegalStateException("RANGE_OUT_OF_RANGE");
+                    }
+                    s.value = s.raw;
                 }
             }
             if (s.value == null) throw new IllegalStateException("UNKNOWN_ENUM");

@@ -9,13 +9,13 @@ public final class SimulatorTelemetry {
         JSONObject result=new JSONObject(),fields=new JSONObject();
         try{
             long now=System.currentTimeMillis();
-            String[] keys={"speed","odometer","range","maintenanceMileage","batteryPercent","fuelPercent","fuelLiters","aqi","pm25",
+            String[] keys={"speed","odometer","range","electricRange","maintenanceMileage","batteryPercent","fuelPercent","fuelLiters","aqi","pm25",
                 "pressureFrontLeft","pressureFrontRight","pressureRearLeft","pressureRearRight",
                 "doorFrontLeft","doorFrontRight","doorRearLeft","doorRearRight","tailgateOpen","hoodOpen",
                 "driveMode","energyFlow","hybridSelected"};
-            Object[] values={0,48620,418,7530,76,56,28,25,12,2.42,2.43,2.45,2.44,
+            Object[] values={0,48620,418,68,7530,76,56,28,25,12,2.42,2.43,2.45,2.44,
                 false,false,false,false,false,false,"HYBRID","STANDSTILL_ENGINE_OFF",true};
-            String[] units={"km/h","km","km","km","%","%","L","","µg/m³","bar","bar","bar","bar","","","","","","","","",""};
+            String[] units={"km/h","km","km","km","km","%","%","L","","µg/m³","bar","bar","bar","bar","","","","","","","","",""};
             for(int i=0;i<keys.length;i++)field(fields,keys[i],values[i],units[i],now);
             java.util.Iterator<String> names=climate.keys();
             while(names.hasNext()){String key=names.next();field(fields,key,climate.get(key),"",now);}

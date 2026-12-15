@@ -65,7 +65,7 @@ public final class NeteaseMediaAdapter {
                         if (extras.getInt("wt_music_lyric_state", -1) == 1) {
                             setLyrics(extras.getString("wt_music_lyric_obj"), "netease-session-event");
                         } else {
-                            clearLyrics();
+                            clearLyricsIfUnresolved();
                         }
                     } else if ("get_lyric_action".equals(event)) {
                         String[] lines = extras.getStringArray("lyric");
@@ -79,7 +79,7 @@ public final class NeteaseMediaAdapter {
                         lyricNext = nextNext;
                     } else if ("lyric_loading_action".equals(event)
                             || "lyric_message_action".equals(event)) {
-                        clearLyrics();
+                        clearLyricsIfUnresolved();
                     } else return;
                 } catch (RuntimeException malformedPayload) { return; }
                 notifyChanged();
@@ -214,17 +214,17 @@ public final class NeteaseMediaAdapter {
         }
         String value = text(metadata.getString(LYRIC_KEY));
         if (isLoadingOrEmpty(value)) {
-            clearLyrics();
+            clearLyricsIfUnresolved();
             return;
         }
         if (!value.isEmpty()) setLyrics(value, "netease-media-metadata");
-        else if ("netease-media-metadata".equals(lyricsSource)) clearLyrics();
+        else if ("netease-media-metadata".equals(lyricsSource)) clearLyricsIfUnresolved();
     }
 
     private void setLyrics(String value, String source) {
         value = text(value);
         if (isLoadingOrEmpty(value)) {
-            clearLyrics();
+            clearLyricsIfUnresolved();
             return;
         }
         // The player republishes the same lyrics; log the change only.
@@ -247,6 +247,20 @@ public final class NeteaseMediaAdapter {
                 || "暂无歌词".equals(trimmed)
                 || "纯音乐，请欣赏".equals(trimmed)
                 || "纯音乐，无歌词".equals(trimmed);
+    }
+
+    private void clearTransientLyricState() {
+        lyricLine = "";
+        lyricPrevious = "";
+        lyricNext = "";
+    }
+
+    private void clearLyricsIfUnresolved() {
+        if (lyrics.isEmpty()) {
+            clearLyrics();
+        } else {
+            clearTransientLyricState();
+        }
     }
 
     private void clearLyrics() {
