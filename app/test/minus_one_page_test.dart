@@ -786,31 +786,31 @@ void main() {
     expect(tpmsCar.width / tpmsCar.height, inInclusiveRange(2.0, 2.5));
     expect(doorsCar.width / doorsCar.height, inInclusiveRange(2.0, 2.5));
 
-    // Front facing LEFT: top row = 右前 (left) & 右后 (right), bottom row = 左前 (left) & 左后 (right)
-    final fr = t.getCenter(find.text('右前'));
-    final rr = t.getCenter(find.text('右后'));
-    final fl = t.getCenter(find.text('左前'));
-    final rl = t.getCenter(find.text('左后'));
-    expect(fr.dx, lessThan(rr.dx));
-    expect(fl.dx, lessThan(rl.dx));
-    expect(fr.dy, lessThan(fl.dy));
-    expect(rr.dy, lessThan(rl.dy));
-    expect(fr.dy, lessThan(tpmsCar.center.dy));
-    expect(fl.dy, greaterThan(tpmsCar.center.dy));
+    // 四角只保留气压读数，不再显示轮位文字标签。
+    expect(find.text('右前'), findsNothing);
+    expect(find.text('右后'), findsNothing);
+    expect(find.text('左前'), findsNothing);
+    expect(find.text('左后'), findsNothing);
+    expect(find.text('2.15'), findsOneWidget);
+    expect(find.text('2.05'), findsOneWidget);
+    expect(find.text('2.08'), findsNWidgets(2));
 
-    // Compact TPMS uses theme accent color (never hardcoded orange) for valid winter pressures (e.g. 2.08 bar)
-    final accent = SurfaceStyle.of(t.element(find.byKey(const ValueKey('compact-tpms-car')))).accent;
-    final frLabel = t.widget<Text>(find.text('右前'));
-    expect(frLabel.style?.color?.toARGB32(),
-        accent.withValues(alpha: .88).toARGB32());
+    // Compact TPMS 数值沿用主题颜色（正常胎压不硬编码告警色）。
+    final s = SurfaceStyle.of(t.element(find.byKey(const ValueKey('compact-tpms-car'))));
+    final flValue = t.widget<Text>(find.text('2.15'));
+    expect(flValue.style?.color?.toARGB32(), s.text.toARGB32());
+    // 四角读数无底座、无标签，只保留读数行。
+    for (final label in ['右前', '右后', '左前', '左后']) {
+      expect(find.byKey(ValueKey('compact-tpms-cell-$label')), findsOneWidget);
+    }
 
     // Compact TPMS readouts keep comfortable inset from outer card edges instead of hugging corners.
     final tpmsCardRect = t.getRect(find.byKey(const ValueKey('minus1-item-m1-tpms')));
-    final frRect = t.getRect(find.text('右前'));
-    final rrRect = t.getRect(find.text('右后'));
-    expect(frRect.left - tpmsCardRect.left, greaterThanOrEqualTo(36));
-    expect(tpmsCardRect.right - rrRect.right, greaterThanOrEqualTo(36));
-    expect(frRect.top - tpmsCardRect.top, greaterThanOrEqualTo(12));
+    final flRect = t.getRect(find.text('2.15'));
+    final rrRect = t.getRect(find.text('2.05'));
+    expect(flRect.left - tpmsCardRect.left, greaterThanOrEqualTo(32));
+    expect(tpmsCardRect.right - rrRect.right, greaterThanOrEqualTo(32));
+    expect(flRect.top - tpmsCardRect.top, greaterThanOrEqualTo(10));
     expect(t.takeException(), isNull);
   });
 

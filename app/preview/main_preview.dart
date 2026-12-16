@@ -97,6 +97,13 @@ Map<String, dynamic> _demoVehicle() {
       // 车内空气。pm25 的 µ 是 U+00B5，用 'μ'（希腊字母）会被判成单位待确认。
       'pm25': f(12, 'µg/m³'),
       'aqi': f(18, ''),
+      // 车门信息卡：四门 + 尾门 + 机舱盖（默认全关）。
+      'doorFrontLeft': f(false, ''),
+      'doorFrontRight': f(false, ''),
+      'doorRearLeft': f(false, ''),
+      'doorRearRight': f(false, ''),
+      'tailgateOpen': f(false, ''),
+      'hoodOpen': f(false, ''),
       // 行车信息：这四项是 driving 类，单位必须 unitVerified 才认。
       'speed': f(48, 'km/h'),
       'odometer': f(12864, 'km'),
@@ -1034,6 +1041,7 @@ class _PreviewCluster extends ClusterLyrics {
     double widthRatio = 0.94,
     int rows = 3,
     int accent = 0xFF7FE3D4,
+    bool followTheme = true,
     String style = 'pill',
     String motion = 'none',
   }) async {
@@ -1048,6 +1056,7 @@ class _PreviewCluster extends ClusterLyrics {
       widthRatio: widthRatio,
       rows: rows,
       accent: accent,
+      followTheme: followTheme,
       style: style,
       motion: motion,
     );
