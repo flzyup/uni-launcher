@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../controller/launcher_controller.dart';
 import '../model/minus_one_layout.dart';
@@ -941,31 +940,35 @@ class _CompactTpms extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
     final warnColor = Theme.of(context).colorScheme.error;
+    // 浅色模式深色字才够对比：次要文字统一用实色，不靠透明度。
+    final secondary = s.dark ? s.muted : s.text;
     final fl = VehicleField.fromNative(native, 'pressureFrontLeft');
     final fr = VehicleField.fromNative(native, 'pressureFrontRight');
     final rl = VehicleField.fromNative(native, 'pressureRearLeft');
     final rr = VehicleField.fromNative(native, 'pressureRearRight');
-    final anyValid = fl.valid || fr.valid || rl.valid || rr.valid;
 
     bool warn(VehicleField f) =>
         f.valid &&
         f.value is num &&
         ((f.value as num) < _warnLow || (f.value as num) > _warnHigh);
 
-    Widget cell(String tag, VehicleField field, {required bool alignEnd}) {
+    // 四角只保留气压读数（数值 + bar），不做底座，也不显示轮位文字。
+    Widget cell(VehicleField field, String label) {
       final isWarn = warn(field);
       final valueColor = isWarn
           ? warnColor
           : (field.valid ? s.text : s.muted);
-      final valueGroup = Row(
+      return Row(
+        key: ValueKey('compact-tpms-cell-$label'),
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          Text(l10n(field.display(decimals: 2)),
+          Text(
+            field.display(decimals: 2),
             style: TextStyle(
-              fontSize: Design.px(21),
-              height: 1.05,
+              fontSize: Design.px(24),
+              height: 1.0,
               fontWeight: FontWeight.w600,
               fontFeatures: const [FontFeature.tabularFigures()],
               color: valueColor,
@@ -975,102 +978,54 @@ class _CompactTpms extends StatelessWidget {
             SizedBox(width: Design.px(3)),
             Text(
               'bar',
-              style: TextStyle(fontSize: Design.px(11.5), color: s.muted),
+              style: TextStyle(
+                fontSize: Design.px(14),
+                fontWeight: FontWeight.w500,
+                color: secondary,
+              ),
             ),
           ],
         ],
-      );
-      final tagWidget = Text(l10n(tag),
-        style: TextStyle(
-          fontSize: Design.px(12.5),
-          fontWeight: FontWeight.w500,
-          color: isWarn
-              ? warnColor
-              : (field.valid ? s.accent.withValues(alpha: .88) : s.muted),
-        ),
-      );
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: alignEnd
-            ? [
-                valueGroup,
-                SizedBox(width: Design.px(7)),
-                tagWidget,
-              ]
-            : [
-                tagWidget,
-                SizedBox(width: Design.px(7)),
-                valueGroup,
-              ],
       );
     }
 
     // 车辆横向排布、车头朝左（俯视逆时针旋转 90°）：
     // 上排为车身右侧（左=右前，右=右后），下排为车身左侧（左=左前，右=左后）。
-    // 将四角胎压读数收敛在车体两侧合理宽度内，避免紧贴卡片四角边缘。
     return Padding(
       key: const ValueKey('compact-tpms-horizontal'),
       padding: EdgeInsets.symmetric(
-          horizontal: Design.px(24), vertical: Design.px(16)),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: Design.px(320)),
-          child: Column(
+          horizontal: Design.px(40), vertical: Design.px(16)),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(
+            child: SizedBox(
+              key: const ValueKey('compact-tpms-car'),
+              width: Design.px(236),
+              height: Design.px(116),
+              child: Image.asset(
+                'assets/art/lynk-01-top.webp',
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
+                gaplessPlayback: true,
+                excludeFromSemantics: true,
+              ),
+            ),
+          ),
+          Column(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: cell('右前', fr, alignEnd: false),
-                    ),
-                  ),
-                  SizedBox(width: Design.px(12)),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: cell('右后', rr, alignEnd: true),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(
-                key: const ValueKey('compact-tpms-car'),
-                width: Design.px(136),
-                height: Design.px(60),
-                child: CustomPaint(
-                  painter: _MiniCarTopPainter(
-                    bodyColor: s.text.withValues(alpha: .14),
-                    strokeColor: s.text.withValues(alpha: .36),
-                    wheelColor: s.accent.withValues(alpha: anyValid ? .90 : .35),
-                    warnColor: warnColor,
-                    warnWheels: [warn(fl), warn(fr), warn(rl), warn(rr)],
-                  ),
-                ),
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [cell(fr, '右前'), cell(rr, '右后')],
               ),
               Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: cell('左前', fl, alignEnd: false),
-                    ),
-                  ),
-                  SizedBox(width: Design.px(12)),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: cell('左后', rl, alignEnd: true),
-                    ),
-                  ),
-                ],
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [cell(fl, '左前'), cell(rl, '左后')],
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -1085,31 +1040,47 @@ class _CompactDoors extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     final warnColor = Theme.of(context).colorScheme.error;
     final doors = VehicleDoorSnapshot.fromNative(native);
+    final hasData = doors.hasData;
+    // 浅色模式深色字才够对比：次要文字统一用实色，不靠透明度。
+    final secondary = s.dark ? s.muted : s.text;
     final accent = doors.anyOpen
         ? warnColor
-        : (doors.hasData ? s.accent : s.muted);
+        : (hasData ? s.accent : s.muted);
     return Padding(
       key: const ValueKey('compact-doors-horizontal'),
       padding: EdgeInsets.symmetric(
-          horizontal: Design.px(22), vertical: Design.px(16)),
+          horizontal: Design.px(22), vertical: Design.px(13)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
             key: const ValueKey('compact-doors-car'),
-            width: Design.px(130),
-            height: Design.px(58),
-            child: CustomPaint(
-              painter: _MiniCarTopPainter(
-                bodyColor: s.text.withValues(alpha: .14),
-                strokeColor: s.text.withValues(alpha: .36),
-                wheelColor: s.accent.withValues(alpha: doors.hasData ? .45 : .24),
-                warnColor: warnColor,
-                doors: doors,
-              ),
+            width: Design.px(204),
+            height: Design.px(100),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Opacity(
+                  opacity: hasData ? 1 : .5,
+                  child: Image.asset(
+                    'assets/art/lynk-01-top.webp',
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                    gaplessPlayback: true,
+                    excludeFromSemantics: true,
+                  ),
+                ),
+                if (doors.anyOpen)
+                  CustomPaint(
+                    painter: _DoorOpenOverlayPainter(
+                      doors: doors,
+                      color: warnColor,
+                    ),
+                  ),
+              ],
             ),
           ),
-          SizedBox(width: Design.px(20)),
+          SizedBox(width: Design.px(18)),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1118,8 +1089,8 @@ class _CompactDoors extends StatelessWidget {
                 Row(
                   children: [
                     Container(
-                      width: Design.px(9),
-                      height: Design.px(9),
+                      width: Design.px(10),
+                      height: Design.px(10),
                       decoration: BoxDecoration(
                         color: accent,
                         shape: BoxShape.circle,
@@ -1131,30 +1102,39 @@ class _CompactDoors extends StatelessWidget {
                         ],
                       ),
                     ),
-                    SizedBox(width: Design.px(9)),
+                    SizedBox(width: Design.px(10)),
                     Expanded(
                       child: Text(l10n(doors.statusLabel),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: Design.px(19),
-                          height: 1.2,
-                          fontWeight: FontWeight.w500,
+                          fontSize: Design.px(22),
+                          height: 1.15,
+                          fontWeight: FontWeight.w600,
                           color: doors.anyOpen ? accent : s.text,
                         ),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: Design.px(7)),
-                Text(l10n(doors.hasData
-                      ? (doors.tailgate == true
-                          ? '尾门已开启'
-                          : (doors.hood == true ? '机舱盖已开启' : '尾门与机舱盖正常'))
-                      : '连接车辆后自动同步'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: Design.px(13), color: s.muted),
+                SizedBox(height: Design.px(8)),
+                // 副标题与主标题文字（状态点右侧）左对齐，形成统一一条文字基线。
+                Padding(
+                  padding: EdgeInsets.only(left: Design.px(20)),
+                  child: Text(l10n(doors.hasData
+                        ? (doors.tailgate == true
+                            ? '尾门已开启'
+                            : (doors.hood == true ? '机舱盖已开启' : '尾门与机舱盖正常'))
+                        : '连接车辆后自动同步'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: Design.px(14),
+                      height: 1.3,
+                      fontWeight: FontWeight.w500,
+                      color: secondary,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1163,6 +1143,58 @@ class _CompactDoors extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 在写实俯视车模上标出开启中的车门 / 机舱盖 / 尾门位置。
+class _DoorOpenOverlayPainter extends CustomPainter {
+  final VehicleDoorSnapshot doors;
+  final Color color;
+
+  const _DoorOpenOverlayPainter({required this.doors, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    void mark(double left, double top, double width, double height) {
+      final rect = Rect.fromLTWH(
+          w * left, h * top, w * width, h * height);
+      final r = RRect.fromRectAndRadius(
+        rect,
+        Radius.circular(math.min(rect.width, rect.height) * .32),
+      );
+      canvas.drawRRect(
+        r,
+        Paint()..color = color.withValues(alpha: .26),
+      );
+      canvas.drawRRect(
+        r,
+        Paint()
+          ..color = color.withValues(alpha: .95)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+    }
+
+    // 车头朝左：上排为车身右侧（右前/右后），下排为车身左侧（左前/左后）。
+    if (doors.frontLeft == true) mark(.325, .815, .125, .17);
+    if (doors.rearLeft == true) mark(.46, .815, .15, .17);
+    if (doors.frontRight == true) mark(.325, .015, .125, .17);
+    if (doors.rearRight == true) mark(.46, .015, .15, .17);
+    if (doors.hood == true) mark(.02, .30, .105, .40);
+    if (doors.tailgate == true) mark(.865, .28, .12, .44);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DoorOpenOverlayPainter old) =>
+      old.color != color ||
+      old.doors.frontLeft != doors.frontLeft ||
+      old.doors.frontRight != doors.frontRight ||
+      old.doors.rearLeft != doors.rearLeft ||
+      old.doors.rearRight != doors.rearRight ||
+      old.doors.hood != doors.hood ||
+      old.doors.tailgate != doors.tailgate;
 }
 
 class _CompactClockWeather extends StatefulWidget {
@@ -1584,201 +1616,6 @@ class _CompactVehicle extends StatelessWidget {
 
 /// Clean horizontal top-view car silhouette (front facing LEFT) used by compact
 /// TPMS and Door cards to maximize horizontal card real estate.
-class _MiniCarTopPainter extends CustomPainter {
-  final Color bodyColor;
-  final Color strokeColor;
-  final Color wheelColor;
-  final Color warnColor;
-  final List<bool> warnWheels;
-  final VehicleDoorSnapshot? doors;
-
-  const _MiniCarTopPainter({
-    required this.bodyColor,
-    required this.strokeColor,
-    required this.wheelColor,
-    required this.warnColor,
-    this.warnWheels = const [false, false, false, false],
-    this.doors,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
-    // Realistic top-down coupe-SUV body (~2.25:1) facing LEFT (front nose on left,
-    // sculpted hood, side mirrors, wider athletic rear haunches on right).
-    final bodyPath = Path()
-      ..moveTo(w * .05, h * .50)
-      ..cubicTo(w * .05, h * .24, w * .12, h * .15, w * .26, h * .14)
-      ..lineTo(w * .74, h * .14)
-      ..cubicTo(w * .88, h * .14, w * .95, h * .22, w * .95, h * .50)
-      ..cubicTo(w * .95, h * .78, w * .88, h * .86, w * .74, h * .86)
-      ..lineTo(w * .26, h * .86)
-      ..cubicTo(w * .12, h * .85, w * .05, h * .76, w * .05, h * .50)
-      ..close();
-    canvas.drawPath(bodyPath, Paint()..color = bodyColor);
-    canvas.drawPath(
-      bodyPath,
-      Paint()
-        ..color = strokeColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
-
-    // Side mirrors (top = right mirror, bottom = left mirror) for instant left-front readability
-    final mirrorPaint = Paint()..color = strokeColor.withValues(alpha: .62);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * .30, h * .05, w * .055, h * .085),
-        Radius.circular(h * .04),
-      ),
-      mirrorPaint,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * .30, h * .865, w * .055, h * .085),
-        Radius.circular(h * .04),
-      ),
-      mirrorPaint,
-    );
-
-    // Left-facing LED DRL front headlights + subtle right rear light bar
-    final headlightPaint = Paint()
-      ..color = strokeColor.withValues(alpha: .82)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(
-      Offset(w * .085, h * .27),
-      Offset(w * .135, h * .21),
-      headlightPaint,
-    );
-    canvas.drawLine(
-      Offset(w * .085, h * .73),
-      Offset(w * .135, h * .79),
-      headlightPaint,
-    );
-    canvas.drawLine(
-      Offset(w * .925, h * .26),
-      Offset(w * .925, h * .74),
-      Paint()
-        ..color = strokeColor.withValues(alpha: .42)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round,
-    );
-
-    // Swept front windshield (left), panoramic roof (center), and rear glass (right)
-    final windshield = Path()
-      ..moveTo(w * .26, h * .24)
-      ..lineTo(w * .43, h * .21)
-      ..lineTo(w * .43, h * .79)
-      ..lineTo(w * .26, h * .76)
-      ..close();
-    canvas.drawPath(
-      windshield,
-      Paint()..color = strokeColor.withValues(alpha: .32),
-    );
-    final roof = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * .45, h * .23, w * .22, h * .54),
-      Radius.circular(h * .08),
-    );
-    canvas.drawRRect(
-      roof,
-      Paint()..color = strokeColor.withValues(alpha: .16),
-    );
-    final rearGlass = Path()
-      ..moveTo(w * .69, h * .22)
-      ..lineTo(w * .83, h * .26)
-      ..lineTo(w * .83, h * .74)
-      ..lineTo(w * .69, h * .78)
-      ..close();
-    canvas.drawPath(
-      rearGlass,
-      Paint()..color = strokeColor.withValues(alpha: .26),
-    );
-
-    // 4 horizontal wheels (index order: 0=FL bottom-left, 1=FR top-left, 2=RL bottom-right, 3=RR top-right)
-    final wheelW = w * .19;
-    final wheelH = h * .125;
-    final positions = [
-      Rect.fromLTWH(w * .16, h * .86, wheelW, wheelH), // FL (左前 = 左下)
-      Rect.fromLTWH(w * .16, h * .015, wheelW, wheelH), // FR (右前 = 左上)
-      Rect.fromLTWH(w * .64, h * .86, wheelW, wheelH), // RL (左后 = 右下)
-      Rect.fromLTWH(w * .64, h * .015, wheelW, wheelH), // RR (右后 = 右上)
-    ];
-    for (var i = 0; i < 4; i++) {
-      final warn = i < warnWheels.length && warnWheels[i];
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(positions[i], Radius.circular(wheelH * .45)),
-        Paint()..color = warn ? warnColor : wheelColor,
-      );
-    }
-
-    // Highlight open doors / hood (left) / tailgate (right)
-    final d = doors;
-    if (d != null) {
-      final openPaint = Paint()
-        ..color = warnColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0
-        ..strokeCap = StrokeCap.round;
-      if (d.frontLeft == true) {
-        canvas.drawLine(
-          Offset(w * .34, h * .84),
-          Offset(w * .46, h * .98),
-          openPaint,
-        );
-      }
-      if (d.frontRight == true) {
-        canvas.drawLine(
-          Offset(w * .34, h * .16),
-          Offset(w * .46, h * .02),
-          openPaint,
-        );
-      }
-      if (d.rearLeft == true) {
-        canvas.drawLine(
-          Offset(w * .55, h * .84),
-          Offset(w * .66, h * .98),
-          openPaint,
-        );
-      }
-      if (d.rearRight == true) {
-        canvas.drawLine(
-          Offset(w * .55, h * .16),
-          Offset(w * .66, h * .02),
-          openPaint,
-        );
-      }
-      if (d.hood == true) {
-        canvas.drawLine(
-          Offset(w * .05, h * .28),
-          Offset(w * .05, h * .72),
-          openPaint,
-        );
-      }
-      if (d.tailgate == true) {
-        canvas.drawLine(
-          Offset(w * .95, h * .28),
-          Offset(w * .95, h * .72),
-          openPaint,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MiniCarTopPainter old) =>
-      old.bodyColor != bodyColor ||
-      old.strokeColor != strokeColor ||
-      old.wheelColor != wheelColor ||
-      old.warnColor != warnColor ||
-      old.doors != doors ||
-      !listEquals(old.warnWheels, warnWheels);
-}
-
 /// Modal library for adding compact cards to the Negative-One bottom strip.
 Future<void> showCompactWidgetLibrary(
         BuildContext context, LauncherController c, {int? targetSlot}) =>
