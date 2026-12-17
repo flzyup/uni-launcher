@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNI 桌面 · 壁纸选择器重设计</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{background:#080c10;color:#e8f1f5;font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ico{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+
+/* ---------- 评审控制条（导出时隐藏） ---------- */
+.review-bar{position:fixed;left:0;right:0;top:0;z-index:99;height:64px;display:flex;align-items:center;gap:22px;padding:0 28px;background:rgba(10,15,20,.9);border-bottom:1px solid rgba(255,255,255,.08);backdrop-filter:blur(16px);font-size:15px}
+.review-bar strong{font-size:16px;font-weight:600;letter-spacing:.5px;white-space:nowrap}
+.review-bar .seg{display:flex;gap:4px;padding:4px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
+.review-bar .seg button{height:34px;padding:0 16px;border-radius:8px;color:#9fb0bf;font-size:15px;white-space:nowrap;transition:.16s}
+.review-bar .seg button.on{background:#3be2c0;color:#04251f;font-weight:600}
+.review-bar .hint{margin-left:auto;color:#718391;font-size:14px;white-space:nowrap}
+.stage{display:flex;justify-content:center;padding:88px 24px 40px}
+.fit{transform-origin:top center;flex:none}
+body.export .review-bar{display:none}
+body.export .stage{padding:0;display:block}
+body.export .fit{transform:none!important}
+
+/* ---------- 1920 × 1080 画板 ---------- */
+.app{position:relative;width:1920px;height:1080px;overflow:hidden;isolation:isolate;
+  --text:#F1F7F8;--muted:#9DB5B8;--dim:#728E93;
+  --accent:#3BE2C0;--accent-ink:#042A23;--accent-soft:rgba(59,226,192,.16);--accent-line:rgba(59,226,192,.46);
+  --surface:rgba(14,34,45,.74);--surface-2:rgba(255,255,255,.07);--surface-strong:rgba(13,30,40,.93);
+  --line:rgba(220,255,250,.17);--line-strong:rgba(220,255,250,.3);
+  --shadow:rgba(0,10,16,.45);--glow:rgba(59,226,192,.20);
+  --backdrop:url("../../app/assets/wallpapers/coastal-mist.jpg");
+  --scrim:linear-gradient(180deg,rgba(5,18,25,.52) 0%,rgba(5,18,25,.66) 110%);
+  color:var(--text)}
+.app[data-theme="night"]{
+  --text:#F4F7FA;--muted:#ABB6C2;--dim:#7D8996;
+  --accent:#FFB85C;--accent-ink:#2B1700;--accent-soft:rgba(255,184,92,.16);--accent-line:rgba(255,184,92,.46);
+  --surface:rgba(20,22,25,.78);--surface-2:rgba(255,255,255,.05);--surface-strong:rgba(15,17,20,.95);
+  --line:rgba(255,255,255,.11);--line-strong:rgba(255,255,255,.22);
+  --shadow:rgba(0,0,0,.52);--glow:rgba(255,184,92,.16);
+  --backdrop:url("../../app/assets/wallpapers/graphite-night.jpg");
+  --scrim:linear-gradient(180deg,rgba(6,8,10,.74),rgba(6,8,10,.88))}
+.app[data-theme="classic"]{
+  --text:#EAF2FA;--muted:#9FB5CB;--dim:#748CA4;
+  --accent:#63B8FF;--accent-ink:#04213E;--accent-soft:rgba(99,184,255,.16);--accent-line:rgba(99,184,255,.46);
+  --surface:rgba(25,43,64,.76);--surface-2:rgba(255,255,255,.06);--surface-strong:rgba(17,32,50,.95);
+  --line:rgba(180,220,255,.17);--line-strong:rgba(180,220,255,.3);
+  --shadow:rgba(0,8,20,.5);--glow:rgba(99,184,255,.17);
+  --backdrop:url("../../app/assets/wallpapers/alpine-sunlight.jpg");
+  --scrim:linear-gradient(180deg,rgba(7,20,34,.66),rgba(7,20,34,.85))}
+
+.backdrop{position:absolute;inset:-60px;background:var(--backdrop) center/cover no-repeat;filter:blur(30px) saturate(1.18) brightness(.86);transform:scale(1.06);z-index:-2}
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:-1}
+
+.shell{position:absolute;inset:0;padding:26px 36px 18px;display:flex;flex-direction:column}
+
+/* ---------- 顶栏 ---------- */
+.topbar{flex:none;height:68px;display:flex;align-items:center;gap:18px}
+.back-btn{width:54px;height:54px;border-radius:18px;display:grid;place-items:center;background:var(--surface);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:.16s}
+.back-btn:hover{background:var(--surface-strong);border-color:var(--line-strong)}
+.back-btn .ico{width:26px;height:26px}
+.title-block{display:flex;align-items:baseline;gap:16px;min-width:0}
+.title-block h1{margin:0;font-size:34px;font-weight:500;letter-spacing:.4px}
+.title-block span{font-size:20px;color:var(--muted)}
+.limit-chip{margin-left:auto;display:flex;align-items:center;gap:10px;height:44px;padding:0 18px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);font-size:18px;color:var(--muted)}
+.limit-chip .ico{width:20px;height:20px;color:var(--accent)}
+.limit-chip b{color:var(--text);font-weight:500}
+
+/* ---------- 工作区 ---------- */
+.workspace{flex:1;min-height:0;margin-top:18px;display:grid;grid-template-columns:292px minmax(0,1fr) 500px;gap:20px;padding-bottom:18px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:26px;backdrop-filter:blur(28px) saturate(1.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 18px 44px var(--shadow)}
+
+/* 侧栏 */
+.sidebar{padding:16px 14px 14px;display:flex;flex-direction:column;min-height:0}
+.side-label{margin:6px 12px 8px;font-size:15px;letter-spacing:2px;color:var(--dim);font-weight:500}
+.nav-item{height:60px;border-radius:16px;display:flex;align-items:center;gap:12px;padding:0 12px;border:1px solid transparent;transition:.16s;text-align:left;flex:none}
+.nav-item+.nav-item{margin-top:4px}
+.nav-item:hover{background:var(--surface-2)}
+.nav-item.active{background:var(--accent-soft);border-color:var(--accent-line);box-shadow:0 0 0 1px rgba(255,255,255,.03) inset}
+.nav-ico{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:var(--surface-2);color:var(--muted);flex:none}
+.nav-ico .ico{width:21px;height:21px}
+.nav-item.active .nav-ico{background:var(--accent);color:var(--accent-ink)}
+.nav-item.active .nav-label{font-weight:600}
+.nav-label{font-size:21px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-count{font-size:17px;color:var(--dim);font-variant-numeric:tabular-nums}
+.nav-item.active .nav-count{color:var(--accent)}
+.side-divider{height:1px;background:var(--line);margin:12px 8px}
+.sidebar-tip{margin-top:auto;border-radius:16px;background:var(--surface-2);border:1px solid var(--line);padding:12px 14px;display:flex;gap:10px;align-items:flex-start}
+.sidebar-tip .ico{width:20px;height:20px;color:var(--accent);margin-top:3px}
+.sidebar-tip b{display:block;font-size:17px;font-weight:500;margin-bottom:3px}
+.sidebar-tip p{margin:0;font-size:15px;line-height:1.5;color:var(--muted)}
+
+/* 文件列表 */
+.gallery{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.gallery-head{padding:20px 22px 0;flex:none}
+.crumb-row{height:30px;display:flex;align-items:center;gap:6px;font-size:20px}
+.crumb-row .root{color:var(--muted)}
+.crumb-row .ico{width:17px;height:17px;color:var(--dim)}
+.crumb-row .leaf{font-weight:500}
+.crumb-row .count{margin-left:auto;color:var(--muted);font-size:18px;font-variant-numeric:tabular-nums}
+.filter-row{display:flex;align-items:center;gap:10px;margin-top:12px}
+.pill{height:44px;padding:0 20px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:19px;display:flex;align-items:center;gap:8px;transition:.16s;white-space:nowrap}
+.pill:hover{background:var(--surface-2)}
+.pill em{font-style:normal;font-size:16px;opacity:.72;font-variant-numeric:tabular-nums}
+.pill.on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent);font-weight:600}
+.pill.on em{opacity:.9}
+.sort-note{margin-left:auto;font-size:17px;color:var(--dim);display:flex;align-items:center;gap:6px}
+.grid{padding:14px 22px 18px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 12px;align-content:start;min-height:0}
+.file-card{position:relative;height:214px;padding:9px;border-radius:18px;border:1px solid var(--line);background:var(--surface-2);display:flex;flex-direction:column;gap:8px;text-align:left;transition:transform .16s,border-color .16s,box-shadow .16s}
+.file-card:hover{transform:translateY(-2px);border-color:var(--line-strong)}
+.file-card.is-selected{border-color:var(--accent-line);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent-line) inset,0 10px 26px var(--glow)}
+.thumb{position:relative;height:152px;border-radius:12px;overflow:hidden;background:#0a1218;flex:none}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.type-badge{position:absolute;left:8px;top:8px;height:28px;padding:0 9px 0 7px;border-radius:9px;background:rgba(4,12,16,.68);backdrop-filter:blur(8px);display:flex;align-items:center;gap:4px;font-size:14px;color:#f2fbfa}
+.type-badge .ico{width:13px;height:13px;stroke-width:2.4}
+.dur-badge,.res-badge{position:absolute;right:8px;bottom:8px;height:26px;padding:0 8px;border-radius:8px;background:rgba(4,12,16,.68);backdrop-filter:blur(8px);display:flex;align-items:center;font-size:14px;color:#eef8f7;font-variant-numeric:tabular-nums}
+.res-badge{display:none}
+.check-badge{position:absolute;right:8px;top:8px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:none;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.check-badge .ico{width:17px;height:17px;stroke-width:2.6}
+.file-card.is-selected .check-badge{display:grid}
+.file-meta{flex:1;display:flex;align-items:center;gap:8px;padding:0 3px;min-width:0}
+.file-name{font-size:18px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.file-size{font-size:15px;color:var(--dim);font-variant-numeric:tabular-nums;flex:none}
+.empty-state{display:none;flex:1;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 40px 30px}
+.empty-state.show{display:flex}
+.empty-ico{width:96px;height:96px;border-radius:30px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);margin-bottom:22px}
+.empty-ico .ico{width:44px;height:44px}
+.empty-state h3{margin:0;font-size:26px;font-weight:500}
+.empty-state p{margin:10px 0 24px;font-size:19px;color:var(--muted);line-height:1.6}
+.empty-actions{display:flex;gap:12px}
+.empty-actions .btn{height:52px}
+
+/* 右侧详情 */
+.inspector{padding:18px;display:flex;flex-direction:column;min-height:0}
+.hero{position:relative;height:261px;border-radius:20px;overflow:hidden;background:#0a1218 center/cover no-repeat;flex:none;border:1px solid var(--line)}
+.hero-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.26),rgba(0,0,0,0) 34%,rgba(0,0,0,.64))}
+.hero-top{position:absolute;left:12px;right:12px;top:12px;display:flex;justify-content:space-between;align-items:center}
+.tag{height:28px;padding:0 10px;border-radius:9px;background:rgba(4,12,16,.6);backdrop-filter:blur(10px);display:flex;align-items:center;gap:6px;font-size:14px;color:#f2fbfa;letter-spacing:.4px}
+.hero-play{position:absolute;left:50%;top:50%;width:66px;height:66px;margin:-33px 0 0 -33px;border-radius:50%;background:rgba(8,18,24,.5);border:1.5px solid rgba(255,255,255,.5);backdrop-filter:blur(12px);display:grid;place-items:center;color:#fff;transition:.16s}
+.hero-play:hover{transform:scale(1.06);background:var(--accent);border-color:transparent;color:var(--accent-ink)}
+.hero-play .ico{width:28px;height:28px;margin-left:3px}
+.hero-play.hidden{display:none}
+.hero-bottom{position:absolute;left:14px;right:14px;bottom:12px}
+.hero-progress{height:4px;border-radius:2px;background:rgba(255,255,255,.26);overflow:hidden}
+.hero-progress i{display:block;height:100%;width:41%;background:var(--accent);border-radius:2px}
+.hero-time{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;color:rgba(255,255,255,.86);font-variant-numeric:tabular-nums}
+.hero-bottom.hidden{display:none}
+
+.info{margin-top:15px;flex:none}
+.info-title{font-size:27px;font-weight:500;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info-sub{margin-top:6px;font-size:18px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.divider{height:1px;background:var(--line);margin:14px 0}
+.section-label{font-size:15px;letter-spacing:2px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;flex:none}
+.section-label .ok{display:flex;align-items:center;gap:5px;color:var(--accent);letter-spacing:0;font-size:16px;font-weight:500}
+.section-label .ok .ico{width:17px;height:17px;stroke-width:2.4}
+.spec-grid{margin-top:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.spec{background:var(--surface-2);border:1px solid var(--line);border-radius:13px;padding:9px 12px;min-width:0}
+.spec span{display:block;font-size:14px;color:var(--dim);margin-bottom:2px}
+.spec b{display:block;font-size:18px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.detail-rows{margin-top:11px;flex:none}
+.detail-row{display:flex;align-items:center;gap:10px;height:32px;font-size:17px}
+.detail-row span{color:var(--dim);width:68px;flex:none}
+.detail-row b{font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note-card{margin-top:11px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);padding:10px 13px;display:flex;align-items:center;gap:10px;flex:none}
+.note-card .ico{width:20px;height:20px;color:var(--accent)}
+.note-card p{margin:0;font-size:16px;line-height:1.45;color:var(--muted)}
+.note-card b{color:var(--text);font-weight:500}
+.spacer{flex:1;min-height:10px}
+.actions{display:flex;gap:10px;flex:none}
+.inspector-idle{display:none;flex:1;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 28px 24px}
+.inspector.is-idle>*:not(.inspector-idle){display:none}
+.inspector.is-idle .inspector-idle{display:flex}
+.inspector-idle .idle-ico{width:86px;height:86px;border-radius:26px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--line);color:var(--dim);margin-bottom:18px}
+.inspector-idle .idle-ico .ico{width:38px;height:38px}
+.inspector-idle h3{margin:0;font-size:23px;font-weight:500}
+.inspector-idle p{margin:9px 0 0;font-size:17px;line-height:1.55;color:var(--muted)}
+.btn{height:58px;border-radius:17px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:21px;font-weight:500;transition:.16s;white-space:nowrap}
+.btn .ico{width:22px;height:22px;stroke-width:2.2}
+.btn.ghost{flex:none;padding:0 22px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text)}
+.btn.ghost:hover{background:rgba(255,255,255,.1)}
+.btn.primary{flex:1;background:var(--accent);color:var(--accent-ink);font-weight:600;box-shadow:0 10px 26px var(--glow);min-width:0}
+.btn.primary:hover{filter:brightness(1.06)}
+
+/* ---------- 底栏（沿用桌面液态玻璃底栏） ---------- */
+.dock{flex:none;height:90px;border-radius:26px;background:var(--surface);border:1px solid var(--line);backdrop-filter:blur(28px) saturate(1.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 18px 44px var(--shadow);display:grid;grid-template-columns:auto auto auto 1fr auto;align-items:center;gap:22px;padding:0 20px}
+.dock-nav{display:flex;align-items:center;gap:6px}
+.dock-btn{width:56px;height:56px;border-radius:17px;display:grid;place-items:center;color:var(--muted)}
+.dock-btn .ico{width:25px;height:25px}
+.dock-btn.active{color:var(--text);background:var(--surface-2)}
+.dock-div{width:1px;height:38px;background:var(--line)}
+.dock-climate{display:flex;align-items:center;gap:16px;padding:0 6px}
+.dock-climate b{font-size:26px;font-weight:400;font-variant-numeric:tabular-nums}
+.dock-climate .ac{font-size:19px;color:var(--accent);font-weight:500}
+.dock-climate .ico{width:24px;height:24px;color:var(--muted)}
+.dock-spacer{flex:1}
+.dock-media{display:flex;align-items:center;gap:12px;background:var(--surface-2);border:1px solid var(--line);border-radius:18px;padding:8px 10px;min-width:0}
+.dock-cover{width:54px;height:54px;border-radius:13px;background:linear-gradient(135deg,#5b2c6f,#3f1d52 60%,#1a0d24);flex:none;position:relative;overflow:hidden}
+.dock-cover:after{content:"";position:absolute;left:-14px;bottom:-16px;width:62px;height:62px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffb08a,#c2497a 55%,transparent 72%)}
+.dock-track{min-width:0}
+.dock-track b{display:block;font-size:19px;font-weight:500;line-height:1.2}
+.dock-track span{display:block;margin-top:4px;font-size:14px;color:var(--muted)}
+.dock-transport{display:flex;align-items:center;gap:4px}
+.dock-play{width:50px;height:50px;border-radius:16px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;margin:0 4px}
+.dock-play .ico{width:22px;height:22px}
+
+/* ---------- 浮层：全屏预览 ---------- */
+.overlay{position:absolute;inset:0;z-index:30;display:none;place-items:center;background:rgba(3,10,15,.6);backdrop-filter:blur(12px) saturate(1.1)}
+.overlay.show{display:grid}
+.modal-preview{width:1360px;border-radius:30px;padding:20px;background:var(--surface-strong);border:1px solid var(--line-strong);box-shadow:0 34px 90px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.1);backdrop-filter:blur(32px) saturate(1.15)}
+.modal-head{height:50px;display:flex;align-items:center;gap:14px;padding:0 4px 0 8px}
+.modal-head h2{margin:0;font-size:25px;font-weight:500}
+.modal-head span{font-size:19px;color:var(--muted)}
+.modal-close{margin-left:auto;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--line);color:var(--text)}
+.modal-close:hover{background:rgba(255,255,255,.12)}
+.modal-close .ico{width:21px;height:21px}
+.preview-stage{position:relative;margin-top:12px;height:742px;border-radius:20px;overflow:hidden;background:#060b0f center/cover no-repeat}
+.preview-stage:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.22),transparent 26%,transparent 70%,rgba(0,0,0,.7))}
+.preview-center{position:absolute;left:50%;top:50%;width:88px;height:88px;margin:-44px 0 0 -44px;border-radius:50%;display:grid;place-items:center;background:rgba(6,14,20,.52);border:1.5px solid rgba(255,255,255,.55);backdrop-filter:blur(14px);color:#fff;transition:.16s}
+.preview-center:hover{background:var(--accent);color:var(--accent-ink);border-color:transparent;transform:scale(1.05)}
+.preview-center .ico{width:36px;height:36px}
+.preview-center.is-playing .ico{margin-left:0}
+.preview-center:not(.is-playing) .ico{margin-left:5px}
+.preview-controls{position:absolute;left:22px;right:22px;bottom:18px}
+.p-track{height:5px;border-radius:3px;background:rgba(255,255,255,.25);overflow:hidden}
+.p-fill{height:100%;width:41%;background:var(--accent);border-radius:3px}
+.p-row{display:flex;align-items:center;gap:16px;margin-top:11px;color:#f4fbfa}
+.p-btn{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:rgba(255,255,255,.12);backdrop-filter:blur(8px)}
+.p-btn .ico{width:21px;height:21px}
+.p-time{font-size:18px;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+.p-meta{font-size:17px;color:rgba(244,251,250,.68);margin-left:4px}
+.p-right{margin-left:auto;display:flex;gap:8px}
+.preview-caption{position:absolute;left:24px;bottom:20px;right:24px;display:none;align-items:center;gap:12px;color:#f2fbfa}
+.preview-caption b{font-size:22px;font-weight:500}
+.preview-caption span{font-size:17px;color:rgba(242,251,250,.7)}
+.preview-caption .tag{margin-left:auto;height:32px;font-size:16px}
+
+/* ---------- 浮层：扫码传文件 ---------- */
+.modal-qr{width:1060px;border-radius:30px;padding:30px;display:grid;grid-template-columns:420px minmax(0,1fr);gap:34px;background:var(--surface-strong);border:1px solid var(--line-strong);box-shadow:0 34px 90px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.1);backdrop-filter:blur(32px) saturate(1.15)}
+.qr-frame{background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;align-items:center;box-shadow:0 18px 40px rgba(0,0,0,.3)}
+.qr-frame svg{width:368px;height:368px;display:block}
+.qr-frame p{margin:6px 0 2px;font-size:18px;color:#12212b;font-weight:500;letter-spacing:.6px}
+.qr-frame small{font-size:14px;color:#6b7c88}
+.qr-copy{padding:8px 4px 2px;display:flex;flex-direction:column;justify-content:center;min-width:0}
+.eyebrow{font-size:15px;letter-spacing:2.4px;color:var(--accent);font-weight:500}
+.qr-copy h2{margin:10px 0 0;font-size:36px;font-weight:500}
+.qr-copy>p{margin:12px 0 0;font-size:20px;line-height:1.6;color:var(--muted)}
+.url-box{margin-top:20px;height:58px;border-radius:16px;background:var(--surface-2);border:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 16px;font-family:"DejaVu Sans Mono","Noto Sans Mono CJK SC",monospace;font-size:19px;color:var(--text)}
+.url-box .ico{width:21px;height:21px;color:var(--muted)}
+.format-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.format-chips span{height:36px;padding:0 13px;border-radius:11px;display:flex;align-items:center;gap:6px;background:var(--surface-2);border:1px solid var(--line);font-size:16px;color:var(--muted)}
+.format-chips .ico{width:16px;height:16px}
+.qr-status{margin-top:22px;height:54px;border-radius:15px;background:var(--accent-soft);border:1px solid var(--accent-line);display:flex;align-items:center;gap:10px;padding:0 16px;font-size:18px;color:var(--text)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);animation:pulse 1.8s infinite}
+@keyframes pulse{50%{opacity:.45}}
+.qr-actions{display:flex;gap:12px;margin-top:22px}
+.qr-actions .btn{height:54px;font-size:20px}
+.qr-actions .btn.ghost{flex:1}
+
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true"><defs>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+<symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></symbol>
+<symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18.5h3"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4Z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6m2.5-8.5a8 8 0 0 1 0 11"/></symbol>
+<symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v.5"/></symbol>
+<symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zm4 4h3v3h-3zm0-4h3m-3 7v-3"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9h-6v-6H9v6H3Z"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.6"/><rect x="14" y="4" width="6" height="6" rx="1.6"/><rect x="4" y="14" width="6" height="6" rx="1.6"/><rect x="14" y="14" width="6" height="6" rx="1.6"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24"><path d="M7 5v14M19 6l-9 6 9 6Z"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M17 5v14M5 6l9 6-9 6Z"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M7 6a8 8 0 1 0 10 0"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 7h10M4 12h7M4 17h4m10-11v12m-4-4 4 4 4-4"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+</defs></svg>
+
+<div class="review-bar">
+  <strong>壁纸选择器 · 设计稿</strong>
+  <div class="seg" data-group="theme">
+    <button data-theme="glass" class="on">液态玻璃</button>
+    <button data-theme="night">暗夜</button>
+    <button data-theme="classic">经典</button>
+  </div>
+  <div class="seg" data-group="state">
+    <button data-state="select" class="on">文件选择</button>
+    <button data-state="preview">视频预览</button>
+    <button data-state="qr">扫码传文件</button>
+  </div>
+  <span class="hint">1920 × 1080 · 横屏车机 · 点击卡片可切换详情，双击打开预览</span>
+</div>
+
+<div class="stage"><div class="fit">
+<div class="app" id="app" data-theme="glass">
+  <div class="backdrop"></div><div class="scrim"></div>
+  <div class="shell">
+    <header class="topbar">
+      <button class="back-btn" id="backBtn" aria-label="返回壁纸库"><svg class="ico"><use href="#i-back"/></svg></button>
+      <div class="title-block"><h1>选择壁纸</h1><span>从本机挑选一张图片或一段视频</span></div>
+      <div class="limit-chip"><svg class="ico"><use href="#i-video"/></svg>视频上限 <b>1920 × 1080 · 30 fps</b></div>
+    </header>
+
+    <div class="workspace">
+      <aside class="panel sidebar">
+        <div class="side-label">来源</div>
+        <button class="nav-item active" data-folder="all"><span class="nav-ico"><svg class="ico"><use href="#i-folder"/></svg></span><span class="nav-label">本机存储</span><span class="nav-count" data-count="all">9</span></button>
+        <button class="nav-item" data-folder="image"><span class="nav-ico"><svg class="ico"><use href="#i-image"/></svg></span><span class="nav-label">图片</span><span class="nav-count" data-count="image">6</span></button>
+        <button class="nav-item" data-folder="video"><span class="nav-ico"><svg class="ico"><use href="#i-video"/></svg></span><span class="nav-label">视频</span><span class="nav-count" data-count="video">3</span></button>
+        <div class="side-divider"></div>
+        <button class="nav-item" data-folder="transferred"><span class="nav-ico"><svg class="ico"><use href="#i-phone"/></svg></span><span class="nav-label">已传文件</span><span class="nav-count" data-count="transferred">0</span></button>
+        <button class="nav-item" id="openQr"><span class="nav-ico"><svg class="ico"><use href="#i-qr"/></svg></span><span class="nav-label">扫码传文件</span><span class="nav-count">›</span></button>
+        <div class="sidebar-tip">
+          <svg class="ico"><use href="#i-info"/></svg>
+          <div><b>车机本地读取</b><p>图片与视频只保存在本机，无需联网即可设置为壁纸。</p></div>
+        </div>
+      </aside>
+
+      <section class="panel gallery">
+        <div class="gallery-head">
+          <div class="crumb-row">
+            <span class="root" id="crumbRoot">本机存储</span>
+            <svg class="ico" id="crumbSep"><use href="#i-chevron"/></svg>
+            <span class="leaf" id="crumbLeaf">Download</span>
+            <span class="count" id="itemCount">9 项</span>
+          </div>
+          <div class="filter-row">
+            <button class="pill on" data-filter="all">全部<em data-fcount="all">9</em></button>
+            <button class="pill" data-filter="image">图片<em data-fcount="image">6</em></button>
+            <button class="pill" data-filter="video">视频<em data-fcount="video">3</em></button>
+            <span class="sort-note"><svg class="ico" style="width:18px;height:18px"><use href="#i-sort"/></svg>最近修改</span>
+          </div>
+        </div>
+        <div class="grid" id="grid"></div>
+        <div class="empty-state" id="emptyState">
+          <div class="empty-ico"><svg class="ico"><use href="#i-phone"/></svg></div>
+          <h3>这里还没有文件</h3>
+          <p>用手机扫描二维码，把图片或视频直接传到车机，<br>传完后会自动出现在这里。</p>
+          <div class="empty-actions">
+            <button class="btn ghost" id="emptyAll">查看全部文件</button>
+            <button class="btn primary" style="padding:0 26px;flex:none" id="emptyQr"><svg class="ico"><use href="#i-qr"/></svg>扫码传文件</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel inspector">
+        <div class="inspector-idle">
+          <div class="idle-ico"><svg class="ico"><use href="#i-image"/></svg></div>
+          <h3>还没有选择文件</h3>
+          <p>点选左侧网格里的图片或视频，<br>这里会显示预览和播放规格。</p>
+        </div>
+        <div class="hero" id="hero">
+          <div class="hero-scrim"></div>
+          <div class="hero-top"><span class="tag" id="heroTag">预览</span><span class="tag">16 : 9</span></div>
+          <button class="hero-play" id="heroPlay" aria-label="播放预览"><svg class="ico"><use href="#i-play"/></svg></button>
+          <div class="hero-bottom" id="heroBottom">
+            <div class="hero-progress"><i id="heroFill"></i></div>
+            <div class="hero-time"><span id="heroNow">00:07</span><span id="heroDur">00:17</span></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="info-title" id="infoName">aurora-road.mp4</div>
+          <div class="info-sub" id="infoSub">1920 × 1080 · 25 fps · H.264 · 18.6 MB</div>
+        </div>
+        <div class="divider"></div>
+        <div class="section-label"><span>规格检查</span><span class="ok"><svg class="ico"><use href="#i-check"/></svg><span id="specOk">符合播放要求</span></span></div>
+        <div class="spec-grid" id="specGrid">
+          <div class="spec"><span>分辨率</span><b id="specRes">1920×1080</b></div>
+          <div class="spec"><span>帧率</span><b id="specFps">25 fps</b></div>
+          <div class="spec"><span>编码</span><b id="specCodec">H.264</b></div>
+        </div>
+        <div class="detail-rows">
+          <div class="detail-row"><span>位置</span><b id="detailLoc">本机存储 / Download</b></div>
+          <div class="detail-row"><span>修改时间</span><b id="detailTime">今天 09:42</b></div>
+        </div>
+        <div class="note-card">
+          <svg class="ico"><use href="#i-volume"/></svg>
+          <p><b>静音循环播放。</b>进入设置或打开其他应用时自动暂停，返回桌面继续播放。</p>
+        </div>
+        <div class="spacer"></div>
+        <div class="actions">
+          <button class="btn ghost" id="fullPreview">全屏预览</button>
+          <button class="btn primary" id="applyBtn"><svg class="ico"><use href="#i-check"/></svg><span id="applyLabel">设为当前壁纸</span></button>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="dock">
+      <div class="dock-nav">
+        <button class="dock-btn" aria-label="返回"><svg class="ico"><use href="#i-back"/></svg></button>
+        <button class="dock-btn" aria-label="主页"><svg class="ico"><use href="#i-home"/></svg></button>
+        <button class="dock-btn" aria-label="应用"><svg class="ico"><use href="#i-grid"/></svg></button>
+        <button class="dock-btn" aria-label="最近任务"><svg class="ico"><use href="#i-folder"/></svg></button>
+      </div>
+      <div class="dock-div"></div>
+      <div class="dock-climate">
+        <span class="ac">A/C</span><b>22.5°</b><span class="dock-div" style="height:26px"></span><b>22.5°</b>
+        <svg class="ico"><use href="#i-power"/></svg>
+      </div>
+      <div class="dock-spacer"></div>
+      <div class="dock-media">
+        <div class="dock-cover"></div>
+        <div class="dock-track"><b>好久</b><span>张学友</span></div>
+        <div class="dock-transport">
+          <button class="dock-btn" style="width:50px;height:50px" aria-label="上一首"><svg class="ico"><use href="#i-prev"/></svg></button>
+          <button class="dock-play" aria-label="播放"><svg class="ico"><use href="#i-play"/></svg></button>
+          <button class="dock-btn" style="width:50px;height:50px" aria-label="下一首"><svg class="ico"><use href="#i-next"/></svg></button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 视频全屏预览 -->
+  <div class="overlay" id="previewOverlay">
+    <div class="modal-preview">
+      <div class="modal-head">
+        <h2>预览</h2><span id="previewName">aurora-road.mp4</span>
+        <button class="modal-close" id="previewClose" aria-label="关闭预览"><svg class="ico"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="preview-stage" id="previewStage">
+        <button class="preview-center" id="previewPlay" aria-label="播放或暂停"><svg class="ico"><use href="#i-play"/></svg></button>
+        <div class="preview-controls" id="previewControls">
+          <div class="p-track"><div class="p-fill" id="pFill"></div></div>
+          <div class="p-row">
+            <button class="p-btn" id="pPlay"><svg class="ico"><use href="#i-play"/></svg></button>
+            <span class="p-time" id="pTime">00:00 / 00:17</span>
+            <span class="p-meta">1920 × 1080 · 25 fps · H.264</span>
+            <div class="p-right">
+              <button class="p-btn" aria-label="静音"><svg class="ico"><use href="#i-volume"/></svg></button>
+              <button class="p-btn" aria-label="全屏"><svg class="ico"><use href="#i-expand"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <div class="preview-caption" id="previewCaption"><b id="capName">aurora-borealis.jpg</b><span id="capMeta">1920 × 1080 · 3.8 MB</span><span class="tag">图片</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 扫码传文件 -->
+  <div class="overlay" id="qrOverlay">
+    <div class="modal-qr">
+      <div class="qr-frame">
+        <div id="qrSvg"></div>
+        <p>手机扫码，快速传壁纸</p>
+        <small>二维码为设计示意</small>
+      </div>
+      <div class="qr-copy">
+        <div class="eyebrow">快速传输</div>
+        <h2>用手机传图片或视频</h2>
+        <p>手机与车机连接同一 Wi-Fi 后扫码，直接在手机上批量选择图片或视频，上传完成后自动出现在「已传文件」。</p>
+        <div class="url-box"><svg class="ico"><use href="#i-copy"/></svg>http://192.168.43.21:8080/transfer</div>
+        <div class="format-chips">
+          <span><svg class="ico"><use href="#i-image"/></svg>JPG · PNG · WebP</span>
+          <span><svg class="ico"><use href="#i-video"/></svg>MP4 · 最高 1080p30</span>
+        </div>
+        <div class="qr-status"><span class="dot"></span>等待手机连接并上传…</div>
+        <div class="qr-actions">
+          <button class="btn ghost" id="qrClose">关闭</button>
+          <button class="btn ghost" id="qrDone">已完成，查看文件</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div></div>
+
+<script>
+const W = '../../app/assets/wallpapers/';
+const FILES = [
+  {id:'aurora-road', name:'aurora-road.mp4', type:'video', size:'18.6 MB', res:'1920 × 1080', fps:'25 fps', codec:'H.264', duration:17, img:'aurora-arctic.jpg', time:'今天 09:42'},
+  {id:'alpine-lake', name:'alpine-lake.jpg', type:'image', size:'3.4 MB', res:'1920 × 1080', format:'JPG', img:'alpine-sunlight.jpg', time:'今天 09:40'},
+  {id:'coastal-mist', name:'coastal-mist.jpg', type:'image', size:'2.7 MB', res:'1920 × 1080', format:'JPG', img:'coastal-mist.jpg', time:'今天 09:38'},
+  {id:'neon-city', name:'neon-city.mp4', type:'video', size:'12.4 MB', res:'1920 × 1080', fps:'30 fps', codec:'H.264', duration:12, img:'neon-horizon.jpg', time:'昨天 21:16'},
+  {id:'graphite-night', name:'graphite-night.jpg', type:'image', size:'4.1 MB', res:'1920 × 1080', format:'JPG', img:'graphite-night.jpg', time:'昨天 21:10'},
+  {id:'warm-dawn', name:'warm-dawn.jpg', type:'image', size:'3.2 MB', res:'1920 × 1080', format:'JPG', img:'warm-dawn.jpg', time:'昨天 20:58'},
+  {id:'precision-grid', name:'precision-grid.jpg', type:'image', size:'1.9 MB', res:'1920 × 1080', format:'JPG', img:'precision-grid.jpg', time:'12 月 14 日'},
+  {id:'night-drive', name:'night-drive.mp4', type:'video', size:'24.2 MB', res:'1920 × 1080', fps:'30 fps', codec:'H.264', duration:24, img:'digital-terrain.jpg', time:'12 月 14 日'},
+  {id:'cyber-skyline', name:'cyber-skyline.jpg', type:'image', size:'3.6 MB', res:'1920 × 1080', format:'JPG', img:'cyber-skyline.jpg', time:'12 月 13 日'}
+];
+const FOLDERS = {
+  all:{root:'本机存储', leaf:'Download', filter:'all'},
+  image:{root:'本机存储', leaf:'Pictures', filter:'image'},
+  video:{root:'本机存储', leaf:'Movies', filter:'video'},
+  transferred:{root:'本机存储', leaf:'已传文件', filter:'all'}
+};
+const q = new URLSearchParams(location.search);
+const EXPORT = q.get('export') === '1';
+const S = {
+  theme: q.get('theme') || 'glass',
+  overlay: q.get('state') || 'select',
+  folder: q.get('folder') || 'all',
+  filter: 'all',
+  selected: 'aurora-road',
+  playing: false,
+  t: 7
+};
+if (FOLDERS[S.folder]) S.filter = FOLDERS[S.folder].filter;
+if (['preview','qr'].includes(S.overlay)) S.playing = false;
+if (EXPORT && S.overlay === 'preview') { S.t = 7; S.playing = false; }
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const app = $('#app'), grid = $('#grid'), emptyState = $('#emptyState');
+const ico = (id, cls='') => `<svg class="ico ${cls}"><use href="#${id}"/></svg>`;
+const fmt = s => `${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+function folderItems(){
+  if (S.folder === 'transferred') return [];
+  return FILES;
+}
+function visibleItems(){
+  const base = folderItems();
+  if (S.filter === 'all') return base;
+  return base.filter(f => f.type === S.filter);
+}
+function currentFile(){
+  return FILES.find(f => f.id === S.selected) || FILES[0];
+}
+function buildQr(){
+  const N = 29, seed = 20261216;
+  let s = seed, rects = '';
+  const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+  const inFinder = (x,y) => (x<7&&y<7)||(x>=N-7&&y<7)||(x<7&&y>=N-7);
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){
+    if (inFinder(x,y)) continue;
+    if (x>=11&&x<=17&&y>=11&&y<=17) continue;
+    if (rnd() > 0.53) rects += `<rect x="${x+4}" y="${y+4}" width="1.02" height="1.02"/>`;
+  }
+  const finder = (fx,fy) => `<path fill-rule="evenodd" d="M${fx+4} ${fy+4}h7v7h-7Zm1 1v5h5v-5Zm2 2v1h1v-1Z"/>`;
+  const logo = `<rect x="12.6" y="12.6" width="12.8" height="12.8" rx="3.2" fill="#3BE2C0"/><text x="19" y="21.3" text-anchor="middle" font-family="Noto Sans CJK SC,sans-serif" font-weight="700" font-size="5.2" fill="#042A23">UNI</text>`;
+  return `<svg viewBox="0 0 37 37" xmlns="http://www.w3.org/2000/svg"><rect width="37" height="37" fill="#fff"/><g fill="#10212B">${rects}${finder(0,0)}${finder(N-7,0)}${finder(0,N-7)}</g>${logo}</svg>`;
+}
+
+function render(){
+  app.dataset.theme = S.theme;
+  const allCount = folderItems().length;
+  const images = folderItems().filter(f=>f.type==='image').length;
+  const videos = folderItems().filter(f=>f.type==='video').length;
+  $('[data-count="all"]').textContent = FILES.length;
+  $('[data-count="image"]').textContent = FILES.filter(f=>f.type==='image').length;
+  $('[data-count="video"]').textContent = FILES.filter(f=>f.type==='video').length;
+  $('[data-count="transferred"]').textContent = '0';
+  $$('.nav-item[data-folder]').forEach(el => el.classList.toggle('active', el.dataset.folder === S.folder));
+  $$('.pill').forEach(el => el.classList.toggle('on', el.dataset.filter === S.filter));
+  $('[data-fcount="all"]').textContent = allCount;
+  $('[data-fcount="image"]').textContent = images;
+  $('[data-fcount="video"]').textContent = videos;
+
+  const folder = FOLDERS[S.folder] || FOLDERS.all;
+  $('#crumbRoot').textContent = folder.root;
+  $('#crumbLeaf').textContent = folder.leaf;
+  $('#crumbSep').style.display = folder.leaf === '已传文件' ? 'none' : '';
+
+  const items = visibleItems();
+  $('#itemCount').textContent = `${items.length} 项`;
+  emptyState.classList.toggle('show', items.length === 0);
+  grid.style.display = items.length === 0 ? 'none' : 'grid';
+  document.querySelector('.inspector').classList.toggle('is-idle', items.length === 0);
+  grid.innerHTML = items.map(f => `
+    <button class="file-card ${f.id === S.selected ? 'is-selected' : ''}" data-id="${f.id}">
+      <div class="thumb">
+        <img src="${W}${f.img}" alt="" draggable="false">
+        ${f.type === 'video' ? `<span class="type-badge">${ico('i-play')}视频</span>` : ''}
+        ${f.type === 'video' ? `<span class="dur-badge">${fmt(f.duration)}</span>` : ''}
+        <span class="check-badge">${ico('i-check')}</span>
+      </div>
+      <div class="file-meta"><span class="file-name">${f.name}</span><span class="file-size">${f.size}</span></div>
+    </button>`).join('');
+  $$('.file-card').forEach(card => {
+    card.addEventListener('click', () => { S.selected = card.dataset.id; render(); });
+    card.addEventListener('dblclick', () => { S.overlay = 'preview'; S.playing = false; render(); });
+  });
+
+  const f = currentFile();
+  const locationText = S.folder === 'transferred' ? '已传文件' : `本机存储 / ${S.folder === 'image' ? 'Pictures' : (S.folder === 'video' ? 'Movies' : 'Download')}`;
+  const hero = $('#hero');
+  hero.style.backgroundImage = `url("${W}${f.img}")`;
+  const isVideo = f.type === 'video';
+  $('#heroPlay').classList.toggle('hidden', !isVideo);
+  $('#heroBottom').classList.toggle('hidden', !isVideo);
+  $('#heroTag').textContent = isVideo ? '视频预览 · 静音' : '图片预览';
+  $('#infoName').textContent = f.name;
+  $('#infoSub').textContent = isVideo ? `${f.res} · ${f.fps} · ${f.codec} · ${f.size}` : `${f.res} · ${f.format} · ${f.size}`;
+  $('#specRes').textContent = f.res.replace(/ /g,'');
+  $('#specFps').textContent = isVideo ? f.fps : f.format;
+  $('#specCodec').textContent = isVideo ? f.codec : '16 : 9';
+  $('#specGrid').children[1].querySelector('span').textContent = isVideo ? '帧率' : '格式';
+  $('#specGrid').children[2].querySelector('span').textContent = isVideo ? '编码' : '比例';
+  $('#specOk').textContent = isVideo ? '符合播放要求' : '符合导入要求';
+  $('#detailLoc').textContent = locationText;
+  $('#detailTime').textContent = f.time;
+  const dur = isVideo ? f.duration : 1;
+  const t = isVideo ? Math.min(S.t, dur) : 0;
+  $('#heroFill').style.width = (isVideo ? (t/dur*100) : 0) + '%';
+  $('#heroNow').textContent = fmt(t);
+  $('#heroDur').textContent = isVideo ? fmt(dur) : '';
+  $('.note-card p').innerHTML = isVideo
+    ? '<b>静音循环播放。</b>进入设置或打开其他应用时自动暂停，返回桌面继续播放。'
+    : '<b>作为桌面壁纸。</b>系统会按 16 : 9 自动铺满裁切，切换壁纸后随时可换回。';
+
+  // 预览浮层
+  $('#previewOverlay').classList.toggle('show', S.overlay === 'preview');
+  $('#qrOverlay').classList.toggle('show', S.overlay === 'qr');
+  $('#previewName').textContent = f.name;
+  $('#previewStage').style.backgroundImage = `url("${W}${f.img}")`;
+  $('#previewPlay').style.display = isVideo ? '' : 'none';
+  $('#previewControls').style.display = isVideo ? '' : 'none';
+  $('#previewCaption').style.display = isVideo ? 'none' : 'flex';
+  $('#capName').textContent = f.name;
+  $('#capMeta').textContent = `${f.res} · ${f.size}`;
+  const pt = isVideo ? (S.overlay === 'preview' ? Math.min(S.t, dur) : 0) : 0;
+  $('#pFill').style.width = (isVideo ? (pt/dur*100) : 0) + '%';
+  $('#pTime').textContent = `${fmt(pt)} / ${fmt(dur)}`;
+  $('#previewPlay').classList.toggle('is-playing', S.playing);
+  $('#pPlay').innerHTML = ico(S.playing ? 'i-pause' : 'i-play');
+  $('#previewPlay').innerHTML = ico(S.playing ? 'i-pause' : 'i-play');
+  $('#previewStage').style.cursor = isVideo ? 'pointer' : 'default';
+
+  $$('.review-bar [data-theme]').forEach(b => b.classList.toggle('on', b.dataset.theme === S.theme));
+  $$('.review-bar [data-state]').forEach(b => b.classList.toggle('on', b.dataset.state === S.overlay));
+}
+
+$('#qrSvg').innerHTML = buildQr();
+
+$$('.review-bar [data-theme]').forEach(b => b.addEventListener('click', () => { S.theme = b.dataset.theme; render(); }));
+$$('.review-bar [data-state]').forEach(b => b.addEventListener('click', () => {
+  S.overlay = b.dataset.state;
+  if (S.overlay === 'preview') { S.t = EXPORT ? 7 : 0; S.playing = !EXPORT; }
+  render();
+}));
+$$('.nav-item[data-folder]').forEach(el => el.addEventListener('click', () => {
+  S.folder = el.dataset.folder;
+  S.filter = (FOLDERS[S.folder] || FOLDERS.all).filter;
+  if (S.folder === 'transferred') { S.overlay = 'select'; }
+  render();
+}));
+$$('.pill').forEach(el => el.addEventListener('click', () => {
+  S.filter = el.dataset.filter;
+  if (['image','video','transferred'].includes(S.folder)) S.folder = 'all';
+  render();
+}));
+$('#openQr').addEventListener('click', () => { S.overlay = 'qr'; render(); });
+$('#emptyQr').addEventListener('click', () => { S.overlay = 'qr'; render(); });
+$('#emptyAll').addEventListener('click', () => { S.folder = 'all'; S.filter = 'all'; render(); });
+$('#heroPlay').addEventListener('click', () => { S.overlay = 'preview'; S.playing = true; S.t = 0; render(); startTick(); });
+$('#fullPreview').addEventListener('click', () => { S.overlay = 'preview'; S.playing = false; S.t = 0; render(); });
+$('#previewPlay').addEventListener('click', e => { e.stopPropagation(); S.playing = !S.playing; render(); startTick(); });
+$('#pPlay').addEventListener('click', e => { e.stopPropagation(); S.playing = !S.playing; render(); startTick(); });
+$('#previewStage').addEventListener('click', () => { if (currentFile().type !== 'video') return; S.playing = !S.playing; render(); startTick(); });
+$('#previewClose').addEventListener('click', () => { S.overlay = 'select'; S.playing = false; render(); });
+$('#qrClose').addEventListener('click', () => { S.overlay = 'select'; render(); });
+$('#qrDone').addEventListener('click', () => { S.overlay = 'select'; S.folder = 'transferred'; S.filter = 'all'; render(); });
+$('#backBtn').addEventListener('click', () => { S.overlay = 'select'; render(); });
+$('#applyBtn').addEventListener('click', () => { S.overlay = 'select'; render(); });
+
+let tick = null;
+function startTick(){
+  clearInterval(tick);
+  if (!S.playing || S.overlay !== 'preview') return;
+  tick = setInterval(() => {
+    const f = currentFile();
+    if (!f || f.type !== 'video') { clearInterval(tick); return; }
+    S.t += 0.25;
+    if (S.t >= f.duration) S.t = 0;
+    render();
+  }, 250);
+}
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.overlay !== 'select') { S.overlay = 'select'; S.playing = false; render(); }
+});
+
+if (EXPORT) document.body.classList.add('export');
+render();
+document.documentElement.dataset.ready = '1';
+function fit(){
+  if (EXPORT) return;
+  const avail = window.innerWidth - 48;
+  const scale = Math.min(1, avail / 1920);
+  const fitEl = document.querySelector('.fit');
+  fitEl.style.transform = `scale(${scale})`;
+  fitEl.style.height = (1080 * scale) + 'px';
+  fitEl.style.width = (1920 * scale) + 'px';
+  const inner = fitEl.firstElementChild;
+  inner.style.transformOrigin = 'top left';
+  inner.style.transform = `scale(${scale})`;
+}
+fit();
+window.addEventListener('resize', fit);
+</script>
+</body>
+</html>

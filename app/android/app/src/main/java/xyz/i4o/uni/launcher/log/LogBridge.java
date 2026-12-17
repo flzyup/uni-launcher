@@ -28,7 +28,7 @@ import io.flutter.plugin.common.MethodChannel;
  *   <li>{@code preview} —— 取末尾若干行；</li>
  *   <li>{@code status} —— 取日志系统状态（占用、文件数、是否降级、锚点数）；</li>
  *   <li>{@code ensurePermission} —— 申请导出诊断包需要的存储权限（Android 9 及以下）；</li>
- *   <li>{@code level} —— 读或设置落盘级别。</li>
+ *   <li>{@code level} —— 读或设置落盘级别（旧通道兼容，界面固定 DEBUG）。</li>
  * </ul>
  */
 public final class LogBridge {
@@ -82,7 +82,9 @@ public final class LogBridge {
                             context, granted -> result.success(granted));
                     break;
                 case "level":
-                    level(call, result);
+                    // 设置页已固定 DEBUG；旧包还会调这个方法，一律回 DEBUG。
+                    UniLog.setLevel(LogLevel.DEBUG);
+                    result.success(LogLevel.DEBUG.name());
                     break;
                 default:
                     result.notImplemented();
@@ -155,19 +157,6 @@ public final class LogBridge {
         payload.put("bytes", result.bytes);
         payload.put("reason", result.reason == null ? "" : result.reason);
         return payload;
-    }
-
-    private static void level(MethodCall call, MethodChannel.Result result) {
-        Object argument = call.arguments;
-        if (argument instanceof String) {
-            LogLevel level = LogLevel.byNameOrNull(String.valueOf(argument).toUpperCase(java.util.Locale.CHINA));
-            if (level == null) {
-                result.error("invalid", "未知的日志级别", null);
-                return;
-            }
-            UniLog.setLevel(level);
-        }
-        result.success(UniLog.level().name());
     }
 
     /** 日志系统状态（设置页展示用）。 */

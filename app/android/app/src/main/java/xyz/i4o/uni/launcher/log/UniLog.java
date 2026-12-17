@@ -22,11 +22,9 @@ import java.io.File;
  * </pre>
  *
  * <h3>级别</h3>
- * <ul>
- *   <li>{@code DEBUG}：调试细节，**默认不落盘**（只进 Logcat），避免车机长期跑爆存储；</li>
- *   <li>{@code INFO}：关键状态与用户操作，**默认落盘**；</li>
- *   <li>{@code WARN} / {@code ERROR}：异常与降级，**总是落盘**。</li>
- * </ul>
+ * 落盘级别**固定为 DEBUG**：诊断包要么能说明问题，要么就是白跑一趟。
+ * 占用由 {@link FileLogSink} 的 4 MB 总字节上限和磁盘余量保护兜底，
+ * 所以不需要让用户自己去猜「该开哪一档」。
  *
  * <h3>锚点</h3>
  * 关键功能节点用 {@link #anchor} 打标记，形如
@@ -70,13 +68,11 @@ public final class UniLog {
                 try {
                     sink = new FileLogSink(context.getApplicationContext());
                     prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-                    // 回读上次设置的落盘级别 —— 车机重启 / App 重启后不能丢，
-                    // 否则用户调到「调试」后又重启一次，日志突然没了还以为没开。
-                    LogLevel persisted = persistedLevel();
-                    if (persisted != null) {
-                        sink.level(persisted);
-                        Log.i(LogTags.LOG, "落盘级别（上次设置） -> " + persisted.label);
-                    }
+                    // 不管旧版本存过什么（INFO/WARN/ERROR），启动后一律回到 DEBUG，
+                    // 并把新值写回去，免得下次启动又读到旧档位。
+                    sink.level(LogLevel.DEBUG);
+                    prefs.edit().putString(KEY_LEVEL, LogLevel.DEBUG.name()).apply();
+                    Log.i(LogTags.LOG, "落盘级别 -> " + LogLevel.DEBUG.label + "（固定）");
                 } catch (Throwable t) {
                     Log.w(LogTags.LOG, "init failed: " + t.getMessage());
                 }
@@ -84,35 +80,28 @@ public final class UniLog {
         }
     }
 
-    /** 设置落盘级别（同时持久化）。 */
-    public static void setLevel(LogLevel level) {
-        if (level == null) return;
+    /**
+     * 旧接口：落盘级别固定为 DEBUG。
+     *
+     * <p>旧包和原生内部还可能带着 INFO/WARN 调进来；这里不采纳参数，
+     * 一律把 sink 与持久化值钉回 DEBUG，免得某一条旧调用把诊断证据降级。
+     */
+    public static void setLevel(LogLevel ignored) {
         FileLogSink current = sink;
-        if (current != null) current.level(level);
+        if (current != null) current.level(LogLevel.DEBUG);
         try {
             SharedPreferences store = prefs;
-            if (store != null) store.edit().putString(KEY_LEVEL, level.name()).apply();
+            if (store != null) store.edit().putString(KEY_LEVEL, LogLevel.DEBUG.name()).apply();
         } catch (Throwable t) {
             Log.w(LogTags.LOG, "写入日志级别失败: " + t.getMessage());
         }
-        i(LogTags.LOG, "文件日志级别 -> " + level.label);
+        i(LogTags.LOG, "文件日志级别 -> " + LogLevel.DEBUG.label + "（固定）");
     }
 
     /** 当前落盘级别。 */
     public static LogLevel level() {
         FileLogSink current = sink;
-        return current == null ? LogLevel.INFO : current.level();
-    }
-
-    /** 持久化里记的上次级别（没有或认不出来就是 null）。 */
-    private static LogLevel persistedLevel() {
-        try {
-            SharedPreferences store = prefs;
-            if (store == null) return null;
-            return LogLevel.byNameOrNull(store.getString(KEY_LEVEL, null));
-        } catch (Throwable t) {
-            return null;
-        }
+        return current == null ? LogLevel.DEBUG : current.level();
     }
 
     // ------------------------------------------------------------------ 写日志
@@ -121,7 +110,7 @@ public final class UniLog {
         write(LogLevel.DEBUG, tag, message, null, fields);
     }
 
-    /** 调试级（带异常）。DEBUG 不落盘，只在 logcat 里看。 */
+    /** 调试级（带异常）。 */
     public static void d(String tag, String message, Throwable error, Object... fields) {
         write(LogLevel.DEBUG, tag, message, error, fields);
     }
@@ -179,14 +168,39 @@ public final class UniLog {
     /**
      * 关键功能节点锚点（指定级别）。
      *
-     * <p>心跳类节点（每秒一次的轮询）必须用 {@link LogLevel#DEBUG}：
-     * 落盘级别默认是 INFO，1Hz 的心跳每分钟就是 120 行，
-     * 几小时就能把日志写满，把真正的事件挤出去。
+     * <p>心跳类节点用 {@link LogLevel#DEBUG} 标记，便于单独筛掉；
+     * 当前固定落盘 DEBUG，占用仍由总字节上限和磁盘余量保护兜底。
+     * 每秒都跑一次的周期节点请用 {@link #heartbeat}，别让固定节奏把日志写满。
      */
     public static void anchorAt(LogLevel level, String tag, String node, String stage, Object... fields) {
         String rendered = LogFormat.anchor(node, stage, fields);
         AnchorLedger.record(tag, node, stage, rendered);
         write(level, tag, rendered, null, null);
+    }
+
+    /**
+     * 周期心跳锚点：只进 Logcat，不落盘。
+     *
+     * <p>车辆轮询、传感器采样这类节点每秒都会走一遍。它们的价值是</p>
+     * <ul>
+     *   <li>现场连 adb 时能看到「这一刻还在转」；</li>
+     *   <li>锚点账本里留下调用次数，诊断包能看出节拍有没有停。</li>
+     * </ul>
+     * 而把每一拍都写进 4 MB 的滚动文件，只会在一小时内把真正的事件（命令、失败、恢复）冲掉。
+     * 所以这里照常记 Logcat 与账本，跳过文件落盘。
+     *
+     * <p>状态一有变化仍应调用 {@link #done}/{@link #warn}/{@link #fail} 等普通接口，
+     * 让变化本身留在诊断包里。
+     */
+    public static void heartbeat(String tag, String node, Object... fields) {
+        heartbeatAt(LogLevel.DEBUG, tag, node, LogFormat.STAGE_DONE, fields);
+    }
+
+    /** 周期心跳锚点（指定阶段）：只进 Logcat，不落盘。 */
+    public static void heartbeatAt(LogLevel level, String tag, String node, String stage, Object... fields) {
+        String rendered = LogFormat.anchor(node, stage, fields);
+        AnchorLedger.record(tag, node, stage, rendered, false);
+        logcat(level, tag, rendered, null);
     }
 
     /** 锚点的便捷封装：进入节点。 */
@@ -209,39 +223,44 @@ public final class UniLog {
         anchor(tag, node, LogFormat.STAGE_SKIP, fields);
     }
 
-    /** 心跳锚点：只进 Logcat，默认不落盘。 */
+    /** 心跳锚点（DEBUG 级）。 */
     public static void enterDebug(String tag, String node, Object... fields) {
         anchorAt(LogLevel.DEBUG, tag, node, LogFormat.STAGE_ENTER, fields);
     }
 
-    /** 心跳锚点：只进 Logcat，默认不落盘。 */
+    /** 心跳锚点（DEBUG 级）。 */
     public static void doneDebug(String tag, String node, Object... fields) {
         anchorAt(LogLevel.DEBUG, tag, node, LogFormat.STAGE_DONE, fields);
     }
 
-    /** 心跳锚点：只进 Logcat，默认不落盘。 */
+    /** 心跳锚点（DEBUG 级）。 */
     public static void skipDebug(String tag, String node, Object... fields) {
         anchorAt(LogLevel.DEBUG, tag, node, LogFormat.STAGE_SKIP, fields);
     }
 
     private static void write(LogLevel level, String tag, String message, Throwable error, Object[] fields) {
         String full = LogFormat.message(message, fields);
-        try {
-            switch (level) {
-                case DEBUG: Log.d(tag, full, error); break;
-                case INFO: Log.i(tag, full, error); break;
-                case WARN: Log.w(tag, full, error); break;
-                case ERROR: Log.e(tag, full, error); break;
-                default: break;
-            }
-        } catch (Throwable t) {
-            // Logcat 本身失败不能影响业务
-        }
+        logcat(level, tag, full, error);
         try {
             FileLogSink current = sink;
             if (current != null) current.write(level, tag, full, error);
         } catch (Throwable t) {
             // 落盘失败也不能影响业务
+        }
+    }
+
+    /** 只写 Logcat（心跳与已落盘内容的镜像用）。 */
+    private static void logcat(LogLevel level, String tag, String message, Throwable error) {
+        try {
+            switch (level) {
+                case DEBUG: Log.d(tag, message, error); break;
+                case INFO: Log.i(tag, message, error); break;
+                case WARN: Log.w(tag, message, error); break;
+                case ERROR: Log.e(tag, message, error); break;
+                default: break;
+            }
+        } catch (Throwable t) {
+            // Logcat 本身失败不能影响业务
         }
     }
 

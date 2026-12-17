@@ -317,7 +317,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(entry);
     await t.pumpAndSettle();
-    final custom = find.byKey(const ValueKey('library-wallpaper-custom'));
+    final custom = find.byKey(const ValueKey('wallpaper-import'));
     await t.ensureVisible(custom);
     await t.pumpAndSettle();
     await t.tap(custom);

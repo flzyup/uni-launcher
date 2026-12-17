@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.app.Activity;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -20,11 +19,11 @@ import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.EventChannel;
 import io.flutter.plugin.common.MethodChannel;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Collections;
 import org.json.JSONObject;
 import xyz.i4o.uni.launcher.core.HomeKeyPolicy;
 import xyz.i4o.uni.launcher.integration.NavigationChrome;
@@ -137,6 +136,7 @@ public final class MainActivity extends FlutterActivity {
     private MethodChannel channel;
     private MethodChannel otaEvents;
     private MethodChannel.Result wallpaperResult;
+    private WallpaperVideoPlayer wallpaperVideo;
     private static final int PICK_WALLPAPER=4206;
 
     /**
@@ -245,6 +245,8 @@ public final class MainActivity extends FlutterActivity {
         if(rt==null)rt=LauncherRuntime.get(this);
         mapHost=new LiveNavigationHost(this,engine.getDartExecutor().getBinaryMessenger(),engine.getRenderer());
         showroomHost=new xyz.i4o.uni.launcher.showroom.ShowroomHost(this,engine.getDartExecutor().getBinaryMessenger(),engine.getRenderer());
+        wallpaperVideo = new WallpaperVideoPlayer(this, engine.getRenderer(),
+                new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "xyz.i4o.uni.launcher/wallpaper-video"));
         channel=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/platform");
         otaEvents=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/ota-events");
         channel.setMethodCallHandler((call,result)->{
@@ -295,9 +297,25 @@ public final class MainActivity extends FlutterActivity {
                 }
                 else if("saveDesign".equals(call.method))result.success(rt.saveDesign((String)call.arguments));
                 else if("resumeOnlineSource".equals(call.method))result.success(rt.resumeOnlineMedia());
+                else if ("playWallpaperVideo".equals(call.method)) {
+                    wallpaperVideo.play(call.argument("cover"), call.<Integer>argument("owner"), result);
+                }
+                else if ("setWallpaperVideoPlaying".equals(call.method)) {
+                    wallpaperVideo.setPlaying(call.<Integer>argument("owner"),
+                            Boolean.TRUE.equals(call.argument("playing")));
+                    result.success(null);
+                }
+                else if ("stopWallpaperVideo".equals(call.method)) { wallpaperVideo.stop((Integer) call.arguments); result.success(null); }
+                else if ("listWallpapers".equals(call.method)) {
+                    new Thread(() -> {
+                        Object entries = new WallpaperMediaStore(this).entries();
+                        runOnUiThread(() -> result.success(entries));
+                    }, "uni-wallpaper-catalog").start();
+                }
                 else if("pickWallpaper".equals(call.method)){
-                    if(wallpaperResult!=null){result.error("busy","图片选择器已打开",null);return;}
+                    if(wallpaperResult!=null){result.error("busy","壁纸选择器已打开",null);return;}
                     Intent pick=new Intent(this,WallpaperPickerActivity.class);
+                    pick.putExtra(WallpaperPickerActivity.EXTRA_THEME, themeStyleFromDesign());
                     wallpaperResult=result;
                     try{startActivityForResult(pick,PICK_WALLPAPER);}catch(RuntimeException e){wallpaperResult=null;throw e;}
                 }
@@ -865,6 +883,7 @@ public final class MainActivity extends FlutterActivity {
     }
 
     @Override protected void onPause(){
+        if (wallpaperVideo != null) wallpaperVideo.setVisible(false);
         captureResumeSnapshot();
         if(mapHost==null||!mapHost.hasActiveVisibleMap()){
             LauncherVisibility.set(false);
@@ -882,6 +901,7 @@ public final class MainActivity extends FlutterActivity {
         GlobalDockService.onHostVisibilityChanged();
         // 从别的应用回桌面时窗口/权限/坞状态可能已经变了，投影缓存先作废。
         invalidateWindowCaches();
+        if (wallpaperVideo != null) wallpaperVideo.setVisible(true);
         super.onResume();if(chrome!=null)chrome.apply();
         // decorView 可能刚被重建，按键音开关每次回到前台都重新落一次。
         if(rt!=null)applyUiSound(rt.prefs().getBoolean("uiSoundEnabled",true));
@@ -1212,83 +1232,56 @@ public final class MainActivity extends FlutterActivity {
         }
     }
 
+    /** The picker's own skin must match the desktop, including classic. */
+    private String themeStyleFromDesign(){
+        try{
+            android.content.SharedPreferences prefs=getSharedPreferences("launcher",MODE_PRIVATE);
+            JSONObject design=new JSONObject(prefs.getString("savedDesign","{}"));
+            JSONObject preferences=design.optJSONObject("preferences");
+            return preferences==null?"blueGlass":preferences.optString("themeStyle","blueGlass");
+        }catch(Exception ignored){
+            return "blueGlass";
+        }
+    }
+
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode!=PICK_WALLPAPER)return;
         MethodChannel.Result pending=wallpaperResult;wallpaperResult=null;
         if(pending==null)return;
+        if(data!=null&&data.getBooleanExtra(WallpaperPickerActivity.EXTRA_TRANSFER,false)){
+            pending.success(Collections.singletonMap("openTransfer",true));
+            return;
+        }
         if(resultCode!=Activity.RESULT_OK||data==null){pending.success(null);return;}
         String path=data.getStringExtra("wallpaperPath");
         final Uri uri=path==null?data.getData():Uri.fromFile(new File(path));
         if(uri==null){pending.success(null);return;}
+        // The picker hands back a catalog entry that is already imported or a
+        // plain path that still needs to enter the private wallpaper store.
+        if(path!=null&&data.hasExtra("wallpaperLuminance")){
+            Map<String,Object> stored=new HashMap<>();
+            stored.put("path",path);
+            stored.put("name",data.getStringExtra("wallpaperName"));
+            stored.put("luminance",data.getDoubleExtra("wallpaperLuminance",0.5));
+            stored.put("durationMs",data.getLongExtra("wallpaperDurationMs",0));
+            pending.success(stored);
+            return;
+        }
         // 解码/缩放/压缩/亮度全部移出主线程，避免大图导入阻塞第一帧或界面。
         new Thread(()->{
             try{
-                Map<String,Object> result=importWallpaper(uri);
+                String name = path == null ? uri.getLastPathSegment() : new File(path).getName();
+                Map<String,Object> result;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    result = new WallpaperMediaStore(this).importMedia(in, name == null ? "wallpaper.jpg" : name);
+                }
                 runOnUiThread(()->{try{pending.success(result);}catch(Exception ignored){}});
             }catch(Exception|OutOfMemoryError e){
                 UniLog.w(LogTags.WALLPAPER,"壁纸导入失败",e);
-                runOnUiThread(()->{try{pending.error("invalid-image","无法读取这张图片",null);}catch(Exception ignored){}});
+                runOnUiThread(()->{try{pending.error("invalid-wallpaper",e instanceof java.io.IOException ? e.getMessage() : "无法导入壁纸",null);}catch(Exception ignored){}});
             }
         },"uni-wallpaper").start();
-    }
-
-    private Map<String,Object> importWallpaper(Uri uri)throws Exception{
-        final int targetW=1920,targetH=1080;
-        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
-        try(InputStream in=getContentResolver().openInputStream(uri)){BitmapFactory.decodeStream(in,null,bounds);}
-        if(bounds.outWidth<=0||bounds.outHeight<=0)throw new IllegalArgumentException("Invalid image");
-        final int W=bounds.outWidth,H=bounds.outHeight;
-        // 中心裁剪区域（源图坐标）：只解码需要的部分，长图不再放大成超大中间位图。
-        float cropScale=Math.max(targetW/(float)W,targetH/(float)H);
-        int regionW=Math.max(1,Math.min(W,Math.round(targetW/cropScale)));
-        int regionH=Math.max(1,Math.min(H,Math.round(targetH/cropScale)));
-        int regionX=(W-regionW)/2,regionY=(H-regionH)/2;
-        Bitmap source=null;android.graphics.Rect srcRect=null;
-        try(InputStream in=getContentResolver().openInputStream(uri)){
-            try{
-                int sample=1;while(regionW/sample>targetW*2||regionH/sample>targetH*2)sample*=2;
-                BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=sample;opts.inPreferredConfig=Bitmap.Config.ARGB_8888;
-                android.graphics.BitmapRegionDecoder decoder=android.graphics.BitmapRegionDecoder.newInstance(in,false);
-                try{source=decoder.decodeRegion(new android.graphics.Rect(regionX,regionY,regionX+regionW,regionY+regionH),opts);}
-                finally{decoder.recycle();}
-                if(source!=null)srcRect=new android.graphics.Rect(0,0,source.getWidth(),source.getHeight());
-            }catch(Exception regionUnsupported){source=null;}
-        }
-        if(source==null){
-            // 兜底：限制整图解码面积后，再中心裁剪绘制。
-            int sample=1;while(W/sample>4096||H/sample>4096)sample*=2;
-            BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=sample;opts.inPreferredConfig=Bitmap.Config.ARGB_8888;
-            try(InputStream in=getContentResolver().openInputStream(uri)){source=BitmapFactory.decodeStream(in,null,opts);}
-            if(source==null)throw new IllegalArgumentException("Unsupported image");
-            float scale=Math.max(targetW/(float)source.getWidth(),targetH/(float)source.getHeight());
-            int srcW=Math.max(1,Math.round(targetW/scale)),srcH=Math.max(1,Math.round(targetH/scale));
-            int srcX=(source.getWidth()-srcW)/2,srcY=(source.getHeight()-srcH)/2;
-            srcRect=new android.graphics.Rect(srcX,srcY,srcX+srcW,srcY+srcH);
-        }
-        // 直接把源图所需区域绘制到固定 1920×1080 目标位图，不产生中间放大位图。
-        Bitmap cropped=Bitmap.createBitmap(targetW,targetH,Bitmap.Config.ARGB_8888);
-        new android.graphics.Canvas(cropped).drawBitmap(source,srcRect,new android.graphics.Rect(0,0,targetW,targetH),null);
-        source.recycle();
-        File dir=new File(getFilesDir(),"wallpapers");if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("Cannot create wallpaper directory");
-        File out=new File(dir,"custom-"+System.currentTimeMillis()+".jpg");
-        try(FileOutputStream stream=new FileOutputStream(out)){if(!cropped.compress(Bitmap.CompressFormat.JPEG,90,stream))throw new IllegalStateException("Cannot encode image");}
-        Bitmap sampleBitmap=Bitmap.createScaledBitmap(cropped,32,18,true);
-        double luminance=0;
-        for(int y=0;y<sampleBitmap.getHeight();y++)for(int x=0;x<sampleBitmap.getWidth();x++){
-            int color=sampleBitmap.getPixel(x,y);
-            luminance+=(0.2126*android.graphics.Color.red(color)+0.7152*android.graphics.Color.green(color)+0.0722*android.graphics.Color.blue(color))/255.0;
-        }
-        luminance/=sampleBitmap.getWidth()*sampleBitmap.getHeight();
-        sampleBitmap.recycle();
-        // 保留最近 20 张导入的本地壁纸，避免切换日/夜双槽或轮播时误删另一槽位图片。
-        File[] old=dir.listFiles((d,name)->name.startsWith("custom-"));
-        if(old!=null&&old.length>20){
-            java.util.Arrays.sort(old,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
-            for(int i=20;i<old.length;i++)if(!old[i].equals(out))old[i].delete();
-        }
-        cropped.recycle();
-        Map<String,Object> result=new HashMap<>();result.put("path",out.getAbsolutePath());result.put("luminance",luminance);return result;
     }
 
     private static final String[] SPECTRUM_PERMISSIONS=new String[]{
@@ -1375,6 +1368,7 @@ public final class MainActivity extends FlutterActivity {
         snapshotBitmap=null;
         resumeSnapshot=null;
         if(wallpaperResult!=null){wallpaperResult.success(null);wallpaperResult=null;}
+        if (wallpaperVideo != null) wallpaperVideo.setVisible(false);
         if(rt!=null)rt.removeListener(this);
         if(mapHost!=null)mapHost.close();
         if(showroomHost!=null){showroomHost.close();showroomHost=null;}

@@ -42,8 +42,7 @@ import xyz.i4o.uni.launcher.overlay.OemRecentsSuppressor;
 public final class LauncherRuntime {
     private static volatile LauncherRuntime instance;
     private static final Handler main=new Handler(Looper.getMainLooper());
-    /** Upper bound of telemetry packets per second; 80ms is faster than a frame
-     * budget but slow enough that a burst of source callbacks costs one rebuild. */
+    /** Merge bursts of telemetry callbacks while keeping state updates responsive. */
     private static final long PUBLISH_INTERVAL_MS=80;
     /** 快照节流诊断用：当前发布间隔（毫秒）。合并上游后 MainActivity 里还在读它。 */
     long publishInterval(){return PUBLISH_INTERVAL_MS;}
@@ -186,7 +185,8 @@ public final class LauncherRuntime {
         MainActivity.syncOemRecentsSuppression(context);
         OemKeyRuntime.ensureDynamicRegistered(context);
         long afterRepos=android.os.SystemClock.uptimeMillis();
-        vehicle=new VehicleTelemetry(context,this::publishImmediate);navigation=new NavigationApps(context,prefs);
+        vehicle=new VehicleTelemetry(context,this::publish);
+        navigation=new NavigationApps(context,prefs);
         long afterTelemetry=android.os.SystemClock.uptimeMillis();
         trafficLights=new AmapTrafficLightAdapter(context,navigation::selected,this::publish);
         navigation.onChanged=()->main.post(()->{trafficLights.navigationChanged();publish();});
@@ -1271,7 +1271,7 @@ public final class LauncherRuntime {
         });
     }
 
-    /** 车辆/空调状态变化走直推通道，跳过 80ms 合并节流，让 Dock 栏即时刷新。 */
+    /** Publish without waiting for the normal coalescing interval. */
     public void publishImmediate(){
         onMain(()->{
             activeTurn=null;

@@ -8,6 +8,7 @@ import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -21,6 +22,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -32,6 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import xyz.i4o.uni.launcher.WallpaperMediaStore;
+import xyz.i4o.uni.launcher.log.Diagnostics;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
 
@@ -51,6 +55,7 @@ public final class LanTransfer {
     private static final int MAX_TEXT_BODY = 64 * 1024;
 
     private final Context context;
+    private final java.util.concurrent.atomic.AtomicLong wallpaperRevision = new java.util.concurrent.atomic.AtomicLong();
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final File dir;
@@ -238,7 +243,11 @@ public final class LanTransfer {
             }
             if ("GET".equalsIgnoreCase(method)) {
                 if ("/".equals(path) || "/index.html".equals(path) || "/upload".equals(path)) {
-                    byte[] body = page().getBytes("UTF-8");
+                    // 调试页的二维码只带 ?download=diagnostics，手机扫开后先看到说明，
+                    // 再点按钮取 ZIP；这样不会一扫码就被浏览器吞进下载列表。
+                    boolean diagnostics = "diagnostics".equals(queryParam(query, "download"));
+                    byte[] body = (diagnostics ? diagnosticsPage() : page("1".equals(queryParam(query, "wallpaper"))))
+                            .getBytes("UTF-8");
                     writeHead(out, "200 OK", "text/html; charset=utf-8", body.length);
                     out.write(body);
                 } else if ("/texts".equals(path)) {
@@ -277,6 +286,10 @@ public final class LanTransfer {
                 }
                 String name = queryParam(query, "name");
                 name = sanitize(name);
+                if ("1".equals(queryParam(query, "wallpaper"))) {
+                    receiveWallpaper(in, out, name, contentLength);
+                    return;
+                }
                 File target = unique(new File(dir, name));
                 int total = 0;
                 byte[] buf = new byte[64 * 1024];
@@ -347,7 +360,7 @@ public final class LanTransfer {
             try { socket.close(); } catch (Exception ignored) {}
         }
     }
-    private void writeHead(OutputStream out, String status, String contentType, int length) throws Exception {
+    private static void writeHead(OutputStream out, String status, String contentType, int length) throws IOException {
         out.write(("HTTP/1.1 " + status + "\r\nContent-Type: " + contentType
                 + "\r\nContent-Length: " + length + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
     }
@@ -432,7 +445,8 @@ public final class LanTransfer {
         try {
             j.put("running", running.get()).put("ip", ip).put("port", port)
              .put("url", url).put("mode", mode).put("files", filesJson)
-             .put("links", linksJson()).put("texts", notesJson());
+             .put("links", linksJson()).put("texts", notesJson())
+             .put("wallpaperRevision", wallpaperRevision.get());
         } catch (Exception ignored) {}
         return j;
     }
@@ -1056,18 +1070,13 @@ public final class LanTransfer {
     }
 
     private void streamFileDownload(OutputStream out, File target) throws Exception {
-        String name = target.getName();
-        String encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20");
-        String asciiFallback = name.replaceAll("[^\\x20-\\x7E]", "_").replace("\"", "_");
-        long len = target.length();
-        String head = "HTTP/1.1 200 OK\r\n"
-                + "Content-Type: application/octet-stream\r\n"
-                + "Content-Length: " + len + "\r\n"
-                + "Content-Disposition: attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + encoded + "\r\n"
-                + "Connection: close\r\n\r\n";
-        out.write(head.getBytes("UTF-8"));
-        byte[] buf = new byte[65536];
+        streamFileDownload(out, target, "application/octet-stream");
+    }
+
+    private void streamFileDownload(OutputStream out, File target, String contentType) throws Exception {
         try (FileInputStream fis = new FileInputStream(target)) {
+            writeDownloadHead(out, target.getName(), fis.getChannel().size(), contentType);
+            byte[] buf = new byte[65536];
             int n;
             while ((n = fis.read(buf)) > 0) {
                 out.write(buf, 0, n);
@@ -1075,45 +1084,172 @@ public final class LanTransfer {
         }
     }
 
-    private void streamLatestDiagnostics(OutputStream out) throws Exception {
-        xyz.i4o.uni.launcher.log.Diagnostics.Result result = xyz.i4o.uni.launcher.log.Diagnostics.export(context);
-        if (result == null || !result.ok()) {
-            byte[] err = ("导出失败：" + (result == null ? "未知错误" : result.reason)).getBytes("UTF-8");
-            writeHead(out, "500 Internal Server Error", "text/plain; charset=utf-8", err.length);
-            out.write(err);
+    private static void writeDownloadHead(OutputStream out, String name, long length, String contentType)
+            throws IOException {
+        String encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+        String asciiFallback = name.replaceAll("[^\\x20-\\x7E]", "_").replace("\"", "_");
+        String head = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: " + contentType + "\r\n"
+                + "Content-Length: " + length + "\r\n"
+                + "Content-Disposition: attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + encoded + "\r\n"
+                + "Cache-Control: no-store\r\n"
+                + "Connection: close\r\n\r\n";
+        out.write(head.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void streamLatestDiagnostics(OutputStream out) throws IOException {
+        Diagnostics.Result result = Diagnostics.export(context);
+        if (!result.ok()) {
+            writeDiagnosticsError(out, "导出失败：" + result.reason);
             return;
         }
-        if (result.uri != null) {
-            String name = result.displayPath.contains("/")
-                    ? result.displayPath.substring(result.displayPath.lastIndexOf('/') + 1)
-                    : "uni-logs.zip";
-            String encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20");
-            String head = "HTTP/1.1 200 OK\r\n"
-                    + "Content-Type: application/zip\r\n"
-                    + "Content-Length: " + result.bytes + "\r\n"
-                    + "Content-Disposition: attachment; filename=\"" + name + "\"; filename*=UTF-8''" + encoded + "\r\n"
-                    + "Connection: close\r\n\r\n";
-            out.write(head.getBytes("UTF-8"));
-            byte[] buf = new byte[65536];
-            try (InputStream is = context.getContentResolver().openInputStream(result.uri)) {
-                if (is != null) {
-                    int n;
-                    while ((n = is.read(buf)) > 0) out.write(buf, 0, n);
+        InputStream input;
+        String name = new File(result.displayPath).getName();
+        try {
+            if (result.uri != null) {
+                input = context.getContentResolver().openInputStream(result.uri);
+            } else {
+                File file = new File(result.displayPath);
+                if (!file.isAbsolute()) {
+                    file = new File(android.os.Environment.getExternalStorageDirectory(), result.displayPath);
                 }
+                if (file.length() != result.bytes) throw new IOException("诊断包大小与导出结果不符");
+                input = new FileInputStream(file);
             }
+        } catch (IOException | SecurityException e) {
+            UniLog.w(LogTags.TRANSFER, "无法打开诊断包", e);
+            writeDiagnosticsError(out, "已导出诊断包，但无法打开文件，请重试");
             return;
         }
-        File file = new File(android.os.Environment.getExternalStorageDirectory(), result.displayPath);
-        if (file.isFile() && file.canRead()) {
-            streamFileDownload(out, file);
-        } else {
-            byte[] err = ("已导出到 " + result.displayPath + "，但无法直接读取").getBytes("UTF-8");
-            writeHead(out, "404 Not Found", "text/plain; charset=utf-8", err.length);
-            out.write(err);
+        streamDiagnosticsDownload(out, input, name, result.bytes);
+    }
+
+    static void streamDiagnosticsDownload(OutputStream out, InputStream input, String name, long length)
+            throws IOException {
+        try (InputStream body = input) {
+            if (body == null || length <= 0) {
+                writeDiagnosticsError(out, "诊断包为空或无法读取，请重试");
+                return;
+            }
+            byte[] buffer = new byte[65536];
+            int read;
+            try {
+                read = body.read(buffer, 0, (int) Math.min(buffer.length, length));
+            } catch (IOException | SecurityException e) {
+                writeDiagnosticsError(out, "无法读取诊断包，请重试");
+                return;
+            }
+            if (read <= 0) {
+                writeDiagnosticsError(out, "诊断包为空，请重试");
+                return;
+            }
+            writeDownloadHead(out, name, length, "application/zip");
+            long remaining = length;
+            while (true) {
+                out.write(buffer, 0, read);
+                remaining -= read;
+                if (remaining == 0) break;
+                read = body.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                if (read <= 0) throw new EOFException("诊断包传输未完成");
+            }
         }
     }
 
-    private static String page() {
+    private static void writeDiagnosticsError(OutputStream out, String message) throws IOException {
+        byte[] error = message.getBytes(StandardCharsets.UTF_8);
+        writeHead(out, "500 Internal Server Error", "text/plain; charset=utf-8", error.length);
+        out.write(error);
+    }
+
+    private void receiveWallpaper(InputStream in, OutputStream out, String name, int length) throws java.io.IOException {
+        InputStream body = new java.io.FilterInputStream(in) {
+            private int remaining = length;
+
+            @Override public int read() throws java.io.IOException {
+                byte[] one = new byte[1];
+                return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
+            }
+
+            @Override public int read(byte[] bytes, int offset, int count) throws java.io.IOException {
+                if (count == 0) return 0;
+                if (remaining == 0) return -1;
+                int read = in.read(bytes, offset, Math.min(count, remaining));
+                if (read < 0) throw new java.io.EOFException("传输未完成，请重试");
+                remaining -= read;
+                return read;
+            }
+        };
+        String status = "200 OK";
+        String message;
+        try {
+            new WallpaperMediaStore(context).importMedia(body, name);
+            wallpaperRevision.incrementAndGet();
+            notifyChanged();
+            message = "已保存到车机壁纸库 → 本地";
+        } catch (Exception | OutOfMemoryError e) {
+            UniLog.w(LogTags.TRANSFER, "壁纸传输失败", e);
+            status = "422 Unprocessable Entity";
+            message = e instanceof java.io.IOException && e.getMessage() != null
+                    ? e.getMessage() : "无法导入壁纸，请检查文件和存储空间";
+        }
+        byte[] response = message.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        writeHead(out, status, "text/plain; charset=utf-8", response.length);
+        out.write(response);
+        out.flush();
+    }
+
+    /**
+     * 扫码拉日志的落地页。手机浏览器打开后只做两件事：说明包里有什么、
+     * 提供一个下载按钮。真正的 ZIP 仍由 /car-diagnostics-latest 即时生成，
+     * 不在页面加载时就打包，避免扫码动作本身触发一次耗时导出。
+     */
+    private static String diagnosticsPage() {
+        return "<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\">"
+            + "<meta name=\"theme-color\" content=\"#0d1117\">"
+            + "<title>车机诊断日志</title><style>"
+            + "*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:22px 18px;display:flex;"
+            + "align-items:center;justify-content:center;background:#0d1117;color:#e6edf3;"
+            + "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}"
+            + ".card{width:100%;max-width:440px;padding:28px 22px 22px;border:1px solid #30363d;"
+            + "border-radius:20px;background:linear-gradient(180deg,#191f28 0%,#141920 100%);"
+            + "box-shadow:0 18px 50px rgba(0,0,0,.35)}"
+            + ".mark{width:54px;height:54px;border-radius:16px;display:flex;align-items:center;"
+            + "justify-content:center;margin-bottom:20px;background:rgba(20,203,168,.12);"
+            + "border:1px solid rgba(20,203,168,.32);color:#5eead4;font-size:26px}"
+            + "h1{font-size:23px;line-height:1.25;margin:0 0 8px;letter-spacing:.2px}"
+            + ".lead{margin:0 0 20px;color:#9aa7b4;font-size:14px;line-height:1.65}"
+            + ".meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 22px}"
+            + ".tag{padding:6px 9px;border-radius:7px;background:#21262d;color:#a9b7c6;font-size:11px;"
+            + "border:1px solid #30363d}"
+            + ".primary{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;"
+            + "padding:13px 16px;border-radius:13px;background:#14cba8;color:#071411;text-decoration:none;"
+            + "font-size:16px;font-weight:650;letter-spacing:.2px}"
+            + ".primary:active{opacity:.84}.primary.busy{background:#0f766e;color:#e6fffb}"
+            + ".hint{min-height:20px;margin:12px 0 0;text-align:center;color:#8b949e;font-size:12px}"
+            + ".back{display:block;margin:18px 0 0;text-align:center;color:#79c0ff;font-size:12.5px;"
+            + "text-decoration:none}.back:active{opacity:.7}"
+            + ".note{margin:18px 0 0;padding-top:16px;border-top:1px solid #26303a;color:#77828e;"
+            + "font-size:11.5px;line-height:1.65}"
+            + "</style></head><body><main class=\"card\">"
+            + "<div class=\"mark\">◎</div>"
+            + "<h1>下载车机诊断日志</h1>"
+            + "<p class=\"lead\">日志会在车机上即时打包，只发送到这台手机。请保持手机与车机连接同一 WiFi。</p>"
+            + "<div class=\"meta\"><span class=\"tag\">summary.txt</span>"
+            + "<span class=\"tag\">logs/</span><span class=\"tag\">ZIP</span></div>"
+            + "<a class=\"primary\" id=\"dl\" href=\"/car-diagnostics-latest\">下载诊断日志 ZIP</a>"
+            + "<div class=\"hint\" id=\"hint\">文件通常只有几百 KB</div>"
+            + "<a class=\"back\" href=\"/\">返回文件互传</a>"
+            + "<p class=\"note\">包内含运行环境、权限、车机通道与全部设置快照。"
+            + "日志文件受 4 MB 上限保护，超出部分会在 summary.txt 注明。</p>"
+            + "</main><script>var d=document.getElementById('dl'),h=document.getElementById('hint');"
+            + "d.addEventListener('click',function(){d.classList.add('busy');"
+            + "d.textContent='正在车机上打包…';h.textContent='下载开始后请稍候，不要关闭本页';"
+            + "setTimeout(function(){d.classList.remove('busy');d.textContent='重新下载诊断日志 ZIP';"
+            + "h.textContent='若浏览器没有反应，请再点一次';},12000);});</script></body></html>";
+    }
+
+    private static String page(boolean wallpaperFirst) {
         return "<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\">"
             + "<title>车机文件互传</title><style>"
@@ -1146,10 +1282,10 @@ public final class LanTransfer {
             + ".fbtn{width:auto;padding:5px 10px;font-size:12px;border-radius:6px;background:#1f6feb;color:#fff;text-decoration:none;white-space:nowrap}"
             + ".dirlink{color:#79c0ff;cursor:pointer;text-decoration:none}"
             + "</style></head><body><div class=\"card\">"
-            + "<h1>向车机传文件</h1><p>选择 APK，点击上传，车机端可选择安装</p>"
-            + "<label for=\"f\" id=\"pick\">点击选择 APK 文件（QQ 下载的 .apk.1 也可以）</label>"
-            + "<input type=\"file\" id=\"f\" accept=\".apk,.apk.1,application/vnd.android.package-archive,application/octet-stream\">"
-            + "<button id=\"go\" disabled>上传</button><div id=\"s\"></div>"
+            + "<h1>向车机传文件</h1><div class=\"tabs\">"
+            + "<button class=\"tab\" id=\"wp\">壁纸图片 / 视频</button><button class=\"tab\" id=\"apk\">APK</button></div>"
+            + "<p id=\"hint\"></p><label for=\"f\" id=\"pick\"></label><input type=\"file\" id=\"f\">"
+            + "<button id=\"go\" disabled>上传</button><button id=\"abort\" hidden>取消上传</button><div id=\"s\" role=\"status\"></div>"
             + "<div class=\"sep\"></div>"
             + "<h2>从车机拉取文件 / 日志</h2><p>浏览车机存储并直接下载到手机或电脑</p>"
             + "<button id=\"logbtn\" onclick=\"location.href='/car-diagnostics-latest'\">一键导出并下载最新诊断日志</button>"
@@ -1171,14 +1307,22 @@ public final class LanTransfer {
             + "placeholder=\"https://example.com/app.apk\">"
             + "<button id=\"dl\">发送到车机</button><div id=\"s2\"></div></div><script>"
             + "var f=document.getElementById('f'),go=document.getElementById('go'),s=document.getElementById('s'),p=document.getElementById('pick');"
-            + "f.onchange=function(){if(f.files.length){p.textContent=f.files[0].name;go.disabled=false;}};"
-            + "go.onclick=function(){var file=f.files[0];if(!file)return;go.disabled=true;s.textContent='上传中…';"
-            + "var x=new XMLHttpRequest();x.open('POST','/upload?name='+encodeURIComponent(file.name));"
-            + "x.upload.onprogress=function(e){if(e.lengthComputable)s.textContent='上传 '+Math.round(e.loaded/e.total*100)+'%';};"
-            + "x.onload=function(){if(x.status===200){"
-            + "s.textContent=/\\.apk\\.\\d{1,2}$/i.test(file.name)?'完成 ✓ 已按 .apk 保存，可在车机安装':'完成 ✓ 可在车机选择安装';}"
-            + "else{s.textContent='失败 ('+x.status+')';go.disabled=false;}};"
-            + "x.onerror=function(){s.textContent='网络错误，请重试';go.disabled=false;};x.send(file);};"
+            + "var wp=document.getElementById('wp'),apk=document.getElementById('apk'),abort=document.getElementById('abort'),upload=null;"
+            + "var wall=false;function mode(w){if(upload)return;wall=w;f.value='';f.multiple=w;go.disabled=true;s.textContent='';"
+            + "f.accept=w?'.jpg,.jpeg,.png,.webp,.mp4,image/jpeg,image/png,image/webp,video/mp4':'.apk,.apk.1,application/vnd.android.package-archive,application/octet-stream';"
+            + "wp.classList.toggle('on',w);apk.classList.toggle('on',!w);p.textContent=w?'选择图片或 MP4 视频':'选择 APK 文件';"
+            + "document.getElementById('hint').textContent=w?'上传后直接存入车机壁纸库。MP4 最大 1920×1080、30 fps。':'上传后在车机上选择安装。';}"
+            + "wp.onclick=function(){mode(true);};apk.onclick=function(){mode(false);};mode(" + wallpaperFirst + ");"
+            + "f.onchange=function(){if(!f.files.length)return;p.textContent=f.files.length===1?f.files[0].name:'已选择 '+f.files.length+' 个文件';go.disabled=false;};"
+            + "abort.onclick=function(){if(upload)upload.abort();};"
+            + "go.onclick=function(){var files=Array.from(f.files),i=0,failed=[],ok=0;if(!files.length)return;go.disabled=f.disabled=true;abort.hidden=false;"
+            + "function finish(msg){s.textContent=msg;upload=null;f.disabled=false;go.disabled=false;abort.hidden=true;}"
+            + "function next(){if(i===files.length){finish((ok?'已上传 '+ok+' 个文件。':'')+(wall&&ok?'请在车机壁纸库查看。':'')+failed.join('；'));return;}"
+            + "var file=files[i++],tag=i+'/'+files.length+' '+file.name+' · ';s.textContent=tag+'上传中…';"
+            + "var x=upload=new XMLHttpRequest();x.open('POST','/upload?name='+encodeURIComponent(file.name)+(wall?'&wallpaper=1':''));"
+            + "x.upload.onprogress=function(e){if(e.lengthComputable)s.textContent=tag+(e.loaded===e.total?'车机处理中…':Math.round(e.loaded/e.total*100)+'%');};"
+            + "x.onload=function(){if(x.status===200)ok++;else failed.push(file.name+'：'+(x.responseText||'上传失败 ('+x.status+')'));next();};"
+            + "x.onerror=function(){failed.push(file.name+'：网络错误');next();};x.onabort=function(){finish('已取消，已完成 '+ok+' 个文件');};x.send(file);}next();};"
             + "var curRoot='logs',curSub='',flist=document.getElementById('flist'),cpath=document.getElementById('cpath'),upbtn=document.getElementById('upbtn');"
             + "function fmtSz(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(1)+' MB';}"
             + "function esc(str){return str.replace(/[&<>\"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[m];});}"

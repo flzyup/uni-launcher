@@ -2,6 +2,9 @@
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
   <!-- 只读前台窗口原始沉浸标志，避免把全局隐藏原车栏的策略误当作应用请求。 -->
   <uses-permission android:name="android.permission.DUMP"/>
+  <!-- 诊断包要带系统 ANR/OOM：logd 只向 root/system/log 组返回全量缓冲区，
+       普通应用 uid 拿到的只有自己的日志。本应用与系统同签名，签名权限安装即授予。 -->
+  <uses-permission android:name="android.permission.READ_LOGS"/>
   <!-- 无线 adb 桥（xyz.i4o.uni.adbbridge，uid 1000）的 signature 权限，只有同签名能发 SET -->
   <uses-permission android:name="xyz.i4o.uni.adb.BRIDGE"/>
   <uses-permission android:name="android.permission.CHANGE_COMPONENT_ENABLED_STATE"/>

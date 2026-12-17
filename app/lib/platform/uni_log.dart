@@ -66,15 +66,15 @@ class UniLog {
   /// instead of throwing on every call.
   static bool get nativeAvailable => _nativeAvailable;
 
-  /// Debug-level detail; native keeps it out of the file by default.
+  /// Debug-level detail; persisted like every other level (file writes are fixed at DEBUG).
   static void d(String tag, String message, {Map<String, Object?> fields = const {}}) =>
       _write(UniLogLevel.debug, tag, message, fields);
 
-  /// Key state and user actions; persisted by default.
+  /// Key state and user actions.
   static void i(String tag, String message, {Map<String, Object?> fields = const {}}) =>
       _write(UniLogLevel.info, tag, message, fields);
 
-  /// Failures and degradations; always persisted.
+  /// Failures and degradations.
   static void w(String tag, String message,
           {Map<String, Object?> fields = const {}}) =>
       _write(UniLogLevel.warn, tag, message, fields);

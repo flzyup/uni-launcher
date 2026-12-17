@@ -34,6 +34,16 @@ public final class AnchorLedger {
 
     /** 记录一次锚点。 */
     static void record(String tag, String node, String stage, String rendered) {
+        record(tag, node, stage, rendered, true);
+    }
+
+    /**
+     * 记录一次锚点。
+     *
+     * <p>{@code keepRecent=false} 用于每秒一次的周期心跳：次数照常累计，
+     * 但不占用「最近锚点」的环形位置，否则几十秒内真正的事件就全被挤出诊断包。
+     */
+    static void record(String tag, String node, String stage, String rendered, boolean keepRecent) {
         synchronized (LOCK) {
             String key = tag + " " + node;
             Map<String, Integer> stages = COUNTS.get(key);
@@ -43,6 +53,7 @@ public final class AnchorLedger {
             }
             Integer count = stages.get(stage);
             stages.put(stage, count == null ? 1 : count + 1);
+            if (!keepRecent) return;
             RECENT.addFirst(rendered);
             while (RECENT.size() > RECENT_LIMIT) RECENT.removeLast();
         }
@@ -82,6 +93,13 @@ public final class AnchorLedger {
                 sb.append(line).append('\n');
             }
             return sb.toString();
+        }
+    }
+
+    /** 最近锚点条数（测试用）。 */
+    static int recentCount() {
+        synchronized (LOCK) {
+            return RECENT.size();
         }
     }
 

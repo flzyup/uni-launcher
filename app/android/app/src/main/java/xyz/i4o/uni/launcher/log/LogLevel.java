@@ -3,20 +3,20 @@ package xyz.i4o.uni.launcher.log;
 /**
  * 日志级别。
  *
- * 落盘规则：低于 {@code UniLog.level()} 的级别**只进 Logcat 不落盘**，
- * 避免车机长期运行把存储写满。
+ * 落盘规则：低于 {@code UniLog.level()} 的级别**只进 Logcat 不落盘**。
+ * 当前落盘级别固定为 {@code DEBUG}，总占用由 FileLogSink 的上限兜底。
  *
  * 单独成文件是为了让格式化逻辑能在 **JVM 单测**里直接用（不碰
  * {@code android.util.Log} 的 stub）。
  */
 public enum LogLevel {
-    /** 调试细节：默认不落盘。 */
+    /** 调试细节。 */
     DEBUG("D", android.util.Log.DEBUG),
-    /** 关键状态与用户操作：默认落盘。 */
+    /** 关键状态与用户操作。 */
     INFO("I", android.util.Log.INFO),
-    /** 异常与降级：总是落盘。 */
+    /** 异常与降级。 */
     WARN("W", android.util.Log.WARN),
-    /** 错误：总是落盘。 */
+    /** 错误。 */
     ERROR("E", android.util.Log.ERROR);
 
     /** 落盘时的单字符标记。 */
@@ -37,8 +37,8 @@ public enum LogLevel {
     /**
      * 按名字解析（用于持久化后回读）。
      *
-     * 认不出来就返回 null（调用方回落默认级别）——
-     * 持久化的值可能来自旧版本或被手改，不能让它把日志系统搞挂。
+     * 认不出来就返回 null。持久化的值可能来自旧版本或被手改，
+     * 不能让它把日志系统搞挂。
      */
     public static LogLevel byNameOrNull(String name) {
         if (name == null || name.trim().isEmpty()) return null;

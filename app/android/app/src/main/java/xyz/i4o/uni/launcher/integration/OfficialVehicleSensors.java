@@ -2,9 +2,12 @@ package xyz.i4o.uni.launcher.integration;
 
 import android.os.SystemClock;
 import java.lang.reflect.InvocationTargetException;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import xyz.i4o.uni.launcher.log.LogLevel;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
 
@@ -33,10 +36,20 @@ public final class OfficialVehicleSensors {
     public static final int FUEL_LEVEL = 1050112;
     public static final int FLT_INFO_FUEL_CAPACITY = 2097408; // 0x200100
     public static final int INT_INFO_VEHICLE_TYPES = 1049088; // 0x100200
+    private static final long SENSOR_RETRY_MS = 3_000L;
+    /** 厂商固件缺少 getter 或字段时无需频繁调用。 */
+    private static final long MISSING_API_RETRY_MS = 20_000L;
+    /** 已确认可用的 SDK 能力在一次连接里基本不变。 */
+    private static final long SUPPORT_REFRESH_MS = 60000L;
+    /** 油箱容量与车型来自整车配置，同样按窗口重读。 */
+    private static final long VEHICLE_INFO_REFRESH_MS = 60000L;
     private static volatile String lastInvalidDetails = "";
+    /** 上一轮摘要；每拍都一样的采样只留 Logcat，变化才落盘。 */
+    private static volatile String lastSampleSummary = "";
 
     private final Object sdkCar, signals;
     private final Units units;
+    private final Cache cache;
 
     public OfficialVehicleSensors(Object sdkCar, Object signals) {
         this(sdkCar, signals, Units.unconfirmed());
@@ -44,21 +57,93 @@ public final class OfficialVehicleSensors {
 
     /** sdkCar may be null for PA-only reading. signals must be an existing manager. */
     public OfficialVehicleSensors(Object sdkCar, Object signals, Units units) {
+        this(sdkCar, signals, units, null);
+    }
+
+    /** cache keeps short-lived SDK probes across the 1s polling cycle; may be null. */
+    public OfficialVehicleSensors(Object sdkCar, Object signals, Units units, Cache cache) {
         this.sdkCar = sdkCar; this.signals = signals;
         this.units = units == null ? Units.unconfirmed() : units;
+        this.cache = cache;
+    }
+
+    /**
+     * 一次连接内复用的探测结果。
+     *
+     * <p>厂商 SDK 遇到缺失属性时会往 System.err 打整段空指针堆栈。传感器采样
+     * 每秒一轮，而读不到的能力、油箱和车型在两轮之间不会变，所以按窗口缓存，
+     * 让主 Logcat 缓冲区留给真正的变化。连接代次变化时调用方换一个新实例。</p>
+     */
+    static final class Cache {
+        private final Map<Integer, Support> supports = new HashMap<>();
+        private final Map<String, Sample> invalid = new HashMap<>();
+        private float fuelCapacity = -1f;
+        private String powertrainType = "UNKNOWN";
+        private long vehicleInfoAtMs;
+        private boolean vehicleInfoFresh;
+        private boolean signalsReady;
+
+        void updateSignalsReady(boolean ready) {
+            if (ready == signalsReady) return;
+            signalsReady = ready;
+            invalid.clear();
+            supports.clear();
+            vehicleInfoFresh = false;
+        }
+
+        /** 复用退避窗口内的无效读数；需要重探时返回 null。 */
+        Sample reusable(String key, long now) {
+            Sample sample = invalid.get(key);
+            if (sample == null || now >= sample.retryAtMs) return null;
+            return sample;
+        }
+
+        void rememberInvalid(String key, Sample sample, long now) {
+            sample.retryAtMs = now + (sample.missingApi ? MISSING_API_RETRY_MS : SENSOR_RETRY_MS);
+            invalid.put(key, sample);
+        }
+
+        void clearInvalid(String key) { invalid.remove(key); }
+
+        String support(int sensorId, Object sensors) {
+            long now = SystemClock.elapsedRealtime();
+            Support cached = supports.get(sensorId);
+            if (cached != null && now >= cached.atMs) {
+                long refresh = "active".equals(cached.value) ? SUPPORT_REFRESH_MS : SENSOR_RETRY_MS;
+                if (now - cached.atMs < refresh) return cached.value;
+            }
+            String value;
+            try { value = String.valueOf(call(sensors, "isSensorSupported", int.class, sensorId)); }
+            catch (Exception | LinkageError e) { value = "error"; }
+            supports.put(sensorId, new Support(value, now));
+            return value;
+        }
+
+        /** 油箱容量和车型在一次连接里不变；返回 true 表示本轮重读到了新值。 */
+        boolean vehicleInfoDue(long now) {
+            return !vehicleInfoFresh || now - vehicleInfoAtMs >= VEHICLE_INFO_REFRESH_MS || now < vehicleInfoAtMs;
+        }
+    }
+
+    private static final class Support {
+        final String value;
+        final long atMs;
+        Support(String value, long atMs) { this.value = value; this.atMs = atMs; }
     }
 
     /** Performs fresh synchronous reads, returning connected/fields/errors metadata. */
     public synchronized JSONObject snapshot() {
         JSONObject state = new JSONObject(), fields = new JSONObject();
         JSONArray errors = new JSONArray();
-        UniLog.enter(LogTags.SIGNAL, "sensor/sample", "source", "official");
+        UniLog.heartbeatAt(LogLevel.DEBUG, LogTags.SIGNAL, "sensor/sample", "enter", "source", "official");
         try {
-            state.put("connected", ready(signals)).put("writable", false)
+            boolean signalsReady = ready(signals);
+            if (cache != null) cache.updateSignalsReady(signalsReady);
+            state.put("connected", signalsReady).put("writable", false)
                     .put("source", "官方 SDK / VehicleSignalManager 只读传感器")
                     .put("fields", fields).put("errors", errors);
             Object sensors = null;
-            if (sdkCar != null && ready(signals)) {
+            if (sdkCar != null && signalsReady) {
                 try { sensors = call(sdkCar, "getSensorManager"); }
                 catch (Exception | LinkageError e) { errors.put("sdkSensors:" + failure(e)); }
             }
@@ -68,7 +153,17 @@ public final class OfficialVehicleSensors {
             int invalid = 0;
             StringBuilder details = new StringBuilder();
             for (Spec spec : SPECS) {
-                Sample sample = readSample(sensors, signals, spec, units);
+                long now = SystemClock.elapsedRealtime();
+                Sample sample = cache == null ? null : cache.reusable(spec.key, now);
+                if (sample == null) {
+                    sample = readSample(sensors, signals, spec, units, cache);
+                    if (!sample.valid && cache != null) cache.rememberInvalid(spec.key, sample, now);
+                    else if (sample.valid && cache != null) cache.clearInvalid(spec.key);
+                } else {
+                    // 退避期间沿用上一次的失败原因，但观测时间按本轮刷新，
+                    // 免得界面的「多久没更新」把缓存误判成很久以前的数据。
+                    sample.observedAtMs = System.currentTimeMillis();
+                }
                 JSONObject field = sample.json();
                 fields.put(spec.key, field);
                 if (sample.valid) count++;
@@ -94,8 +189,22 @@ public final class OfficialVehicleSensors {
                 lastInvalidDetails = "";
             }
 
-            float fuelCapacity = queryFuelCapacity(sdkCar);
-            String powertrainType = queryVehicleType(sdkCar);
+            float fuelCapacity;
+            String powertrainType;
+            long infoNow = SystemClock.elapsedRealtime();
+            if (cache != null && cache.vehicleInfoDue(infoNow)) {
+                cache.fuelCapacity = queryFuelCapacity(sdkCar);
+                cache.powertrainType = queryVehicleType(sdkCar);
+                cache.vehicleInfoAtMs = infoNow;
+                cache.vehicleInfoFresh = true;
+            }
+            if (cache == null) {
+                fuelCapacity = queryFuelCapacity(sdkCar);
+                powertrainType = queryVehicleType(sdkCar);
+            } else {
+                fuelCapacity = cache.fuelCapacity;
+                powertrainType = cache.powertrainType;
+            }
             boolean capacityFallback = false;
 
             JSONObject batteryField = fields.optJSONObject("batteryPercent");
@@ -159,10 +268,20 @@ public final class OfficialVehicleSensors {
             state.put("connected", connected).put("validFieldCount", count)
                     .put("updatedAtMs", System.currentTimeMillis());
             // The capacity fallback is a guess, not a reading: flag it so nobody
-            // reads the number as a measured tank size.
-            UniLog.done(LogTags.SIGNAL, "sensor/sample", "valid", count, "invalid", invalid,
-                    "connected", connected, "powertrainType", powertrainType,
-                    "fuelCapacity", fuelCapacity, "fuelCapacityFallback", capacityFallback);
+            // reads the number as a measured tank size. Byte-identical cycles are
+            // heartbeats, which keep Logcat and the anchor ledger but skip the file.
+            String summary = count + "/" + invalid + "/" + connected + "/" + powertrainType
+                    + "/" + fuelCapacity + "/" + capacityFallback;
+            if (!summary.equals(lastSampleSummary)) {
+                lastSampleSummary = summary;
+                UniLog.done(LogTags.SIGNAL, "sensor/sample", "valid", count, "invalid", invalid,
+                        "connected", connected, "powertrainType", powertrainType,
+                        "fuelCapacity", fuelCapacity, "fuelCapacityFallback", capacityFallback);
+            } else {
+                UniLog.heartbeat(LogTags.SIGNAL, "sensor/sample", "valid", count, "invalid", invalid,
+                        "connected", connected, "powertrainType", powertrainType,
+                        "fuelCapacity", fuelCapacity, "fuelCapacityFallback", capacityFallback);
+            }
         } catch (Exception | LinkageError e) {
             try { state.put("connected", false).put("reason", failure(e)); } catch (Exception ignored) {}
             UniLog.fail(LogTags.SIGNAL, "sensor/sample", "error", failure(e));
@@ -229,6 +348,10 @@ public final class OfficialVehicleSensors {
     };
 
     static Sample readSample(Object sensors, Object signals, Spec spec, Units units) {
+        return readSample(sensors, signals, spec, units, null);
+    }
+
+    static Sample readSample(Object sensors, Object signals, Spec spec, Units units, Cache cache) {
         Sample sample = new Sample(spec);
         sample.unit = spec.unit != null ? spec.unit : spec.distance ? units.distance : units.speed;
         sample.unitEvidence = spec.unit != null ? "官方接口/原厂资源" : units.evidence;
@@ -259,7 +382,9 @@ public final class OfficialVehicleSensors {
             }
             sample.status = optionalField(pa, "status"); sample.level = optionalField(pa, "level");
             if (sensors != null) {
-                sample.sdkSupport = String.valueOf(call(sensors, "isSensorSupported", int.class, spec.id));
+                sample.sdkSupport = cache == null
+                        ? String.valueOf(call(sensors, "isSensorSupported", int.class, spec.id))
+                        : cache.support(spec.id, sensors);
                 if ("notavailable".equals(sample.sdkSupport) || "error".equals(sample.sdkSupport)) sample.supported = false;
                 boolean sdkOk = "active".equals(sample.sdkSupport)
                         || ((spec.id == FUEL_LEVEL || spec.id == CAR_SPEED) && "notactive".equals(sample.sdkSupport));
@@ -289,11 +414,14 @@ public final class OfficialVehicleSensors {
             sample.valid = true; sample.reason = "";
         } catch (Exception | LinkageError e) {
             sample.reason = failure(e);
+            sample.missingApi = e instanceof NoSuchMethodException || e instanceof NoSuchFieldException;
             // Diagnostic and fallback: old firmware may expose the public sensor
             // even when its PA object reports error or inactive.
             if ((spec.id == FUEL_LEVEL || spec.id == CAR_SPEED) && !sample.valid && sensors != null) {
                 try {
-                    String sup = String.valueOf(call(sensors, "isSensorSupported", int.class, spec.id));
+                    String sup = cache == null
+                            ? String.valueOf(call(sensors, "isSensorSupported", int.class, spec.id))
+                            : cache.support(spec.id, sensors);
                     sample.sdkSupport = sup;
                     if ("active".equals(sup) || "notactive".equals(sup)) {
                         Object mapped = call(sensors, "getSensorLatestValue", int.class, spec.id);
@@ -327,7 +455,9 @@ public final class OfficialVehicleSensors {
                     }
                 } catch (Exception | LinkageError ignored) {}
             } else if (sensors != null && "unqueried".equals(sample.sdkSupport)) try {
-                sample.sdkSupport = String.valueOf(call(sensors, "isSensorSupported", int.class, spec.id));
+                sample.sdkSupport = cache == null
+                        ? String.valueOf(call(sensors, "isSensorSupported", int.class, spec.id))
+                        : cache.support(spec.id, sensors);
                 if ("active".equals(sample.sdkSupport)) {
                     Object mapped = call(sensors, "getSensorLatestValue", int.class, spec.id);
                     if (mapped instanceof Number && finite(((Number) mapped).doubleValue()))
@@ -341,7 +471,9 @@ public final class OfficialVehicleSensors {
 
     static final class Sample {
         final Spec spec;
-        boolean supported, valid, sampleValid, sdkAvailable;
+        boolean supported, valid, sampleValid, sdkAvailable, missingApi;
+        /** 退避到期时间；只在不带缓存调用时保持 0。 */
+        long retryAtMs;
         String availability = "unknown", sdkSupport = "unqueried", reason = "UNKNOWN", unit, unitEvidence;
         Number raw;
         Double value, sdkValue;

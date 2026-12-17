@@ -1,26 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
+import '../controller/launcher_controller.dart';
 import '../platform/log_tools.dart';
 import '../platform/uni_log.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import '../widgets/choice_button.dart';
 import '../widgets/launcher_dialog.dart';
+import '../widgets/native_slice_builder.dart';
 import '../widgets/setting_block.dart';
 import '../l10n/uni_l10n.dart';
 
-/// Diagnostics panel: export the log package, share it, and inspect the log
-/// system state.
+/// Diagnostics panel: hand the log package to a phone over the local network
+/// and inspect the log system state.
 ///
 /// A head unit often has no debugger attached, so the package is the only way
 /// to get evidence off the car: it carries the log files plus a runtime
 /// snapshot (permissions, vehicle channel, spectrum, ambient light, anchors,
 /// every setting key).
 ///
-/// 版式按 sim f14：三列统计 → 导出目录 → 落盘级别四段 → 四个动作按钮 →
-/// 磁盘余量三行 → 「包内有什么」两张说明卡。
+/// 版式按 sim f14：三列统计 → 导出目录 → 固定落盘级别 → 扫码导出卡片 →
+/// 预览与清空 → 磁盘余量三行 → 「包内有什么」两张说明卡。
 class DiagnosticsSettings extends StatefulWidget {
-  const DiagnosticsSettings({super.key});
+  final LauncherController controller;
+
+  const DiagnosticsSettings({super.key, required this.controller});
 
   @override
   State<DiagnosticsSettings> createState() => _DiagnosticsSettingsState();
@@ -32,13 +37,8 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
   bool _previewOpen = false;
   bool _busy = false;
 
-  /// 能不能往公共目录写文件（导出诊断包的前提）。
+  /// 能不能往公共目录写文件（扫码导出诊断包的前提）。
   bool _storageWritable = true;
-
-  /// 刚点的落盘级别。原生回执（`status.level`）到达并与之相符之前，用它画选中
-  /// 态：没有原生插件的环境（Windows 预览）`status` 恒为空，不这样处理就会
-  /// 每次点完立刻弹回「信息」，看着像按钮不响应。
-  String? _localLevel;
 
   @override
   void initState() {
@@ -54,22 +54,7 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
       // 只有原生**明确说**不可写才拦：老原生侧没有这个字段，
       // 按「不可写」处理会让导出直接卡住，比让它按自己的报错走更糟。
       _storageWritable = status['storageWritable'] != false;
-      if (status['level'] == _localLevel) _localLevel = null;
     });
-  }
-
-  Future<void> _setLevel(String name) async {
-    setState(() => _localLevel = name);
-    final applied = await LogTools.setLevel(name == 'DEBUG'
-        ? UniLogLevel.debug
-        : name == 'WARN'
-            ? UniLogLevel.warn
-            : name == 'ERROR'
-                ? UniLogLevel.error
-                : UniLogLevel.info);
-    if (!mounted) return;
-    setState(() => _localLevel = applied.toUpperCase());
-    await _refresh();
   }
 
   /// 弹系统授权框要存储权限。
@@ -87,28 +72,6 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
       showLauncherToast(context, l10n('没有存储权限，请在系统设置里允许「文件和存储」'));
     }
     return granted;
-  }
-
-  Future<void> _export(
-      String label, Future<LogExportResult> Function() action) async {
-    if (_busy) return;
-    if (!_storageWritable) {
-      final granted = await _requestPermission();
-      if (!granted) return;
-    }
-    await _run(label, action);
-  }
-
-  Future<void> _run(
-      String label, Future<LogExportResult> Function() action) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    final result = await action();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    await _refresh();
-    if (result.message.isNotEmpty) showLauncherToast(context, result.message);
-    UniLog.event(UniLogTags.log, label, fields: {'ok': result.ok});
   }
 
   Future<void> _clear() async {
@@ -138,7 +101,9 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
     final bytes = (status['bytes'] as num?)?.toInt() ?? 0;
     final degraded = status['degraded'] == true;
     final anchors = (status['anchors'] as num?)?.toInt() ?? 0;
-    final level = _localLevel ?? (status['level'] as String?) ?? 'INFO';
+    // 落盘级别在原生侧固定为 DEBUG，界面按这条事实展示；旧固件回报的
+    // INFO/WARN 不再影响这里，否则用户会以为当前档位可以降下去。
+    const level = 'DEBUG';
     // 份数与落盘策略由原生 status 提供；老原生侧还没这几个字段时显示「—」，
     // 不拿 0 顶上（0 份是「可以清空」的错觉，实际是没读到）。
     int? num_(String key) => (status[key] as num?)?.toInt();
@@ -168,7 +133,9 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
           Row(children: [
             Expanded(child: _Stat(l10n('已落盘占用'), '${bytes ~/ 1024}', 'KB')),
             Expanded(child: _Stat(l10n('锚点节点'), '$anchors', l10n('个'))),
-            Expanded(child: _Stat(l10n('日志文件'), files == null ? '—' : '$files', l10n('份'))),
+            Expanded(
+                child: _Stat(
+                    l10n('日志文件'), files == null ? '—' : '$files', l10n('份'))),
           ]),
           SizedBox(height: Design.dz(14)),
           Row(children: [
@@ -193,44 +160,22 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
           SizedBox(height: Design.dz(12)),
           DesignFieldLabel(l10n('落盘级别')),
           SizedBox(height: Design.dz(8)),
-          Row(children: [
-            for (final (index, item) in [
-              ('DEBUG', l10n('调试')),
-              ('INFO', l10n('信息')),
-              ('WARN', l10n('警告')),
-              ('ERROR', l10n('仅错误'))
-            ].indexed) ...[
-              if (index > 0) SizedBox(width: Design.dz(8)),
-              Expanded(
-                  child: ChoiceButton(
-                      key: ValueKey('log-level-${item.$1}'),
-                      height: 38,
-                      radius: 11,
-                      selected: level == item.$1,
-                      onPressed: _busy ? null : () => _setLevel(item.$1),
-                      child: Text(l10n(item.$2),
-                          style: TextStyle(fontSize: Design.dz(13.5)))))
-            ]
-          ]),
+          _FixedLevel(level: level),
           SizedBox(height: Design.dz(8)),
-          Text(l10n('「调试」会把全部细节写入文件，车机存储紧张时建议用「信息」。'),
+          Text(l10n('固定按调试级完整写入；占用由总字节上限与磁盘余量保护控制。'),
               style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
           SizedBox(height: Design.dz(12)),
+          _LanDiagnosticsCard(
+              controller: widget.controller,
+              ensureStorage: () async =>
+                  _storageWritable || await _requestPermission()),
+          SizedBox(height: Design.dz(10)),
           Wrap(spacing: Design.dz(9), runSpacing: Design.dz(8), children: [
-            _DiagButton(l10n('导出诊断包'),
-                primary: true,
-                icon: Icons.file_download_outlined,
-                onPressed:
-                    _busy ? null : () => _export(l10n('导出诊断包'), LogTools.export)),
-            _DiagButton(l10n('导出并分享'),
-                icon: Icons.ios_share,
-                onPressed: _busy
-                    ? null
-                    : () => _export(l10n('导出并分享诊断包'), LogTools.exportAndShare)),
             _DiagButton(l10n('预览最近日志'),
                 icon: Icons.visibility_outlined,
                 onPressed: _busy ? null : _loadPreview),
-            _DiagButton(l10n('清空日志'), ghost: true, onPressed: _busy ? null : _clear),
+            _DiagButton(l10n('清空日志'),
+                ghost: true, onPressed: _busy ? null : _clear),
           ]),
           if (_previewOpen) ...[
             SizedBox(height: Design.dz(10)),
@@ -254,8 +199,10 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
           DesignFieldLabel(l10n('磁盘余量')),
           SizedBox(height: Design.dz(6)),
           _KvRow(l10n('日志目录'), 'filesDir/logs/'),
-          _KvRow(l10n('单文件 / 份数'),
-              l10n('${kb(maxFileBytes)} · ${maxFiles == null ? '—' : l10n('$maxFiles 份')}')),
+          _KvRow(
+              l10n('单文件 / 份数'),
+              l10n(
+                  '${kb(maxFileBytes)} · ${maxFiles == null ? '—' : l10n('$maxFiles 份')}')),
           _KvRow(l10n('总字节上限'), mb(maxTotalBytes), muted: l10n('两道约束取更严')),
           _KvRow(l10n('余量保护'),
               minFreeBytes == null ? '—' : l10n('剩余 < ${mb(minFreeBytes)} 停写')),
@@ -268,11 +215,166 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
                     'summary.txt', l10n('环境、版本、权限、车机通道、子系统快照、锚点统计、设置全部取值'))),
             SizedBox(width: Design.dz(9)),
             Expanded(
-                child: _InfoCard(
-                    'logs/', l10n('全部日志文件，按超限后不超过 4 MB；超出了只在最新的一条写 summary 注明')))
-          ])
+                child: _InfoCard('logs/',
+                    l10n('全部日志文件，按超限后不超过 4 MB；超出了只在最新的一条写 summary 注明')))
+          ]),
+          SizedBox(height: Design.dz(9)),
+          _InfoCard('system/',
+              l10n('系统侧证据：/data/anr、lastanr、activity oom、dropbox 与 logcat 的 ANR / OOM / 崩溃事件，读不到的来源会在 summary 写明原因'))
         ]));
   }
+}
+
+/// 车机日志的扫码出口。二维码只指向局域网服务的诊断落地页，手机不会直接
+/// 拿到某个旧文件路径；真正的 ZIP 在手机上点下载时才由车机即时打包。
+class _LanDiagnosticsCard extends StatefulWidget {
+  final LauncherController controller;
+  /// 开启服务前先确认能导出。Android 9 在导出时还会向公共目录写 zip，
+  /// 没授权的话手机点下载只会收到 500。
+  final Future<bool> Function() ensureStorage;
+  const _LanDiagnosticsCard(
+      {required this.controller, required this.ensureStorage});
+
+  @override
+  State<_LanDiagnosticsCard> createState() => _LanDiagnosticsCardState();
+}
+
+class _LanDiagnosticsCardState extends State<_LanDiagnosticsCard> {
+  bool _starting = false;
+
+  static String _downloadUrl(String address) {
+    final base = Uri.tryParse(address);
+    if (base == null || base.host.isEmpty) return '';
+    return base.replace(
+        path: '/',
+        queryParameters: const {'download': 'diagnostics'}).toString();
+  }
+
+  Future<void> _start() async {
+    if (_starting) return;
+    setState(() => _starting = true);
+    if (!await widget.ensureStorage()) {
+      if (mounted) setState(() => _starting = false);
+      return;
+    }
+    await widget.controller.command('transfer-start');
+    if (mounted) setState(() => _starting = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => NativeSliceBuilder(
+      valueListenable: widget.controller.native,
+      select: (native) => native['transfer'],
+      builder: (context, native) {
+        final s = SurfaceStyle.of(context);
+        final transfer = native['transfer'] is Map
+            ? Map<String, dynamic>.from(native['transfer'] as Map)
+            : const <String, dynamic>{};
+        final running = transfer['running'] == true;
+        final url = _downloadUrl('${transfer['url'] ?? ''}');
+        final ready = running && url.isNotEmpty;
+        final accent = s.tintedText;
+        return Container(
+            padding: EdgeInsets.fromLTRB(
+                Design.dz(13), Design.dz(11), Design.dz(13), Design.dz(12)),
+            decoration: BoxDecoration(
+                color: s.nocturne
+                    ? s.text.withValues(alpha: .025)
+                    : s.controlSurface,
+                borderRadius: BorderRadius.circular(Design.dz(13)),
+                border: Border.all(
+                    color: s.text.withValues(alpha: s.nocturne ? .07 : .09))),
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              if (ready)
+                Container(
+                    key: const ValueKey('diagnostics-log-qr'),
+                    width: Design.dz(132),
+                    height: Design.dz(132),
+                    padding: EdgeInsets.all(Design.dz(6)),
+                    // 扫码底板固定白、模块固定近黑，不跟皮肤走；换主题时
+                    // 只有外框和说明文字变色，二维码本身始终可扫。
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(Design.dz(9))),
+                    child: RepaintBoundary(
+                        child: QrImageView(
+                            data: url,
+                            size: Design.dz(120),
+                            padding: EdgeInsets.zero,
+                            backgroundColor: Colors.transparent,
+                            eyeStyle: const QrEyeStyle(
+                                eyeShape: QrEyeShape.square,
+                                color: Color(0xFF0A0C0E)),
+                            dataModuleStyle: const QrDataModuleStyle(
+                                dataModuleShape: QrDataModuleShape.square,
+                                color: Color(0xFF0A0C0E)))))
+              else
+                Container(
+                    width: Design.dz(64),
+                    height: Design.dz(64),
+                    decoration: BoxDecoration(
+                        color: accent.withValues(alpha: .08),
+                        borderRadius: BorderRadius.circular(Design.dz(15)),
+                        border:
+                            Border.all(color: accent.withValues(alpha: .20))),
+                    child: Icon(Icons.qr_code_2_rounded,
+                        size: Design.dz(31),
+                        color: accent.withValues(alpha: .78))),
+              SizedBox(width: Design.dz(13)),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Row(children: [
+                      Expanded(
+                          child: Text(l10n('手机扫码拉取日志'),
+                              style: TextStyle(
+                                  fontSize: Design.dz(14.5),
+                                  fontWeight: FontWeight.w500,
+                                  color: s.text.withValues(alpha: .92)))),
+                      Container(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: Design.dz(7), vertical: Design.dz(3)),
+                          decoration: BoxDecoration(
+                              color: (ready ? accent : s.muted)
+                                  .withValues(alpha: .08),
+                              borderRadius:
+                                  BorderRadius.circular(Design.dz(6))),
+                          child: Text(
+                              l10n(ready
+                                  ? '等待扫码'
+                                  : (_starting ? '正在开启…' : '局域网未开启')),
+                              style: TextStyle(
+                                  fontSize: Design.dz(11.5),
+                                  color: ready ? accent : s.muted)))
+                    ]),
+                    SizedBox(height: Design.dz(4)),
+                    Text(
+                        l10n(ready
+                            ? '手机浏览器会打开下载页，再取诊断日志 ZIP'
+                            : '开启后手机与车机需连接同一 WiFi'),
+                        style: TextStyle(
+                            fontSize: Design.dz(12.5),
+                            height: 1.45,
+                            color: s.muted)),
+                    if (ready) ...[
+                      SizedBox(height: Design.dz(6)),
+                      SelectableText(url,
+                          key: const ValueKey('diagnostics-log-url'),
+                          maxLines: 1,
+                          style: TextStyle(
+                              fontSize: Design.dz(11.5),
+                              color: accent.withValues(alpha: .9)))
+                    ] else ...[
+                      SizedBox(height: Design.dz(8)),
+                      _DiagButton(l10n('开启局域网并显示二维码'),
+                          icon: Icons.wifi_tethering_rounded,
+                          onPressed: _starting ? null : _start)
+                    ]
+                  ]))
+            ]));
+      });
 }
 
 /// `.diag-tag`：24 高的小标签 + 5 的圆点。授予时是主题色，未授予时降成
@@ -311,9 +413,7 @@ class _Stat extends StatelessWidget {
     final s = SurfaceStyle.of(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(l10n(label),
-          style: TextStyle(
-              fontSize: Design.dz(12.5),
-              color: s.muted)),
+          style: TextStyle(fontSize: Design.dz(12.5), color: s.muted)),
       SizedBox(height: Design.dz(4)),
       Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -329,6 +429,52 @@ class _Stat extends StatelessWidget {
                 style: TextStyle(fontSize: Design.dz(12.5), color: s.muted))
           ])
     ]);
+  }
+}
+
+/// 固定落盘级别的只读状态条：左侧一个 DEBUG 徽标，右侧说明采集范围。
+///
+/// 这里刻意不做成可点的四段选择器。落盘级别必须始终是 DEBUG，
+/// 诊断包才有完整的证据链；把它显示成按钮会让用户以为还能降档。
+class _FixedLevel extends StatelessWidget {
+  final String level;
+  const _FixedLevel({required this.level});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    final accent = s.tintedText;
+    return Container(
+        key: const ValueKey('log-level-fixed'),
+        padding: EdgeInsets.symmetric(
+            horizontal: Design.dz(12), vertical: Design.dz(9)),
+        decoration: BoxDecoration(
+            color: accent.withValues(alpha: s.nocturne ? .05 : .07),
+            borderRadius: BorderRadius.circular(Design.dz(11)),
+            border: Border.all(color: accent.withValues(alpha: .22))),
+        child: Row(children: [
+          Container(
+              padding: EdgeInsets.symmetric(
+                  horizontal: Design.dz(9), vertical: Design.dz(3)),
+              decoration: BoxDecoration(
+                  color: accent.withValues(alpha: .13),
+                  borderRadius: BorderRadius.circular(Design.dz(6))),
+              child: Text(level,
+                  key: const ValueKey('log-level-value'),
+                  style: TextStyle(
+                      fontSize: Design.dz(12.5),
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: .4,
+                      color: accent))),
+          SizedBox(width: Design.dz(10)),
+          Expanded(
+              child: Text(l10n('完整采集 · 固定不可调'),
+                  style: TextStyle(
+                      fontSize: Design.dz(13),
+                      color: s.text.withValues(alpha: .82)))),
+          Icon(Icons.lock_outline_rounded,
+              size: Design.dz(14), color: s.muted)
+        ]));
   }
 }
 
@@ -369,7 +515,8 @@ class _InfoCard extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(
             Design.dz(12), Design.dz(10), Design.dz(12), Design.dz(11)),
         decoration: BoxDecoration(
-            color: s.nocturne ? s.text.withValues(alpha: .025) : s.controlSurface,
+            color:
+                s.nocturne ? s.text.withValues(alpha: .025) : s.controlSurface,
             borderRadius: BorderRadius.circular(Design.dz(12)),
             border: Border.all(
                 color: s.text.withValues(alpha: s.nocturne ? .07 : .09))),
@@ -387,14 +534,14 @@ class _InfoCard extends StatelessWidget {
   }
 }
 
-/// `.diag-btn`：44 高的胶囊按钮；主按钮是主题色渐变，幽灵按钮无底无边。
+/// `.diag-btn`：44 高的胶囊按钮；幽灵按钮无底无边。
 class _DiagButton extends StatelessWidget {
   final String label;
   final IconData? icon;
-  final bool primary, ghost;
+  final bool ghost;
   final VoidCallback? onPressed;
   const _DiagButton(this.label,
-      {this.icon, this.primary = false, this.ghost = false, this.onPressed});
+      {this.icon, this.ghost = false, this.onPressed});
   @override
   Widget build(BuildContext context) {
     final content = Row(mainAxisSize: MainAxisSize.min, children: [
@@ -406,7 +553,7 @@ class _DiagButton extends StatelessWidget {
     ]);
     if (ghost) return TextButton(onPressed: onPressed, child: content);
     return ChoiceButton(
-        selected: primary,
+        selected: false,
         onPressed: onPressed,
         height: Design.controlHeight,
         shrink: true,

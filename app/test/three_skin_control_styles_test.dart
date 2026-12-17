@@ -347,8 +347,7 @@ void main() {
       expect(find.byKey(ValueKey('library-wallpaper-${preset.id}')),
           findsOneWidget);
     }
-    expect(find.byKey(const ValueKey('library-wallpaper-custom')),
-        findsOneWidget);
+    expect(find.byKey(const ValueKey('wallpaper-import')), findsOneWidget);
     await t.tap(find.byTooltip('关闭壁纸库'));
     await t.pumpAndSettle();
 

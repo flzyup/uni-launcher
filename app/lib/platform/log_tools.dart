@@ -126,7 +126,7 @@ class LogTools {
     return granted == true;
   }
 
-  /// Change the persistence threshold and return the effective level.
+  /// Legacy compatibility: native ignores the requested level and pins DEBUG.
   static Future<String> setLevel(UniLogLevel level) async {
     final name = await _invoke<String>('level', level.name.toUpperCase());
     return name ?? level.name;

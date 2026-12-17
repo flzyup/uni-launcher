@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../controller/launcher_controller.dart';
 import '../model/appearance.dart';
@@ -6,6 +9,8 @@ import '../platform/native_gateway.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
+import 'file_transfer_popup.dart';
+import 'video_wallpaper.dart';
 import 'launcher_dialog.dart';
 import 'scene_background.dart';
 import 'uni_icon.dart';
@@ -44,14 +49,14 @@ class _LibraryHeader extends StatelessWidget {
         final a = controller.appearance;
         final name = wallpaperPresets
             .firstWhere((p) => p.id == a.wallpaper,
-                orElse: () => const WallpaperPreset('', '自定义图片'))
+                orElse: () => const WallpaperPreset('', '本地壁纸'))
             .name;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(l10n('壁纸库'),
               style: TextStyle(
                   fontSize: Design.px(34), fontWeight: FontWeight.w500)),
           SizedBox(height: Design.px(12)),
-          Text(l10n('${_buildItems(a).length} 张 · 当前「$name」'),
+          Text(l10n('当前「$name」'),
               style: TextStyle(fontSize: Design.px(20), color: s.muted)),
         ]);
       },
@@ -60,13 +65,15 @@ class _LibraryHeader extends StatelessWidget {
 }
 
 /// 壁纸库的条目清单：矢量动态预设在最前，静态预设居中，主题渐变紧邻本地图片之前。
-List<_WallpaperItem> _buildItems(Appearance a) {
+List<_WallpaperItem> _buildItems(
+    Appearance a, Map<String, PickedWallpaper> catalog) {
   final customPaths = <String>{
+    ...catalog.keys,
     for (final entry in a.carouselWallpapers)
       if (Appearance.presetById(entry) == null && entry.isNotEmpty) entry,
     if (a.wallpaperPath.isNotEmpty) a.wallpaperPath,
     if (a.nightWallpaperPath.isNotEmpty) a.nightWallpaperPath,
-  }.toList(growable: false);
+  };
   return [
     for (final preset in wallpaperPresets)
       _WallpaperItem(
@@ -78,28 +85,28 @@ List<_WallpaperItem> _buildItems(Appearance a) {
         carouselEntry: preset.id == 'gradient' ? null : preset.id,
         isDynamic: preset.dynamic,
       ),
-    for (var i = 0; i < customPaths.length; i++)
+    for (final path in customPaths)
       _WallpaperItem(
-        id: 'local-$i',
-        name: _basenameOf(customPaths[i], i + 1),
-        category: _Category.local,
-        customPath: customPaths[i],
-        carouselEntry: customPaths[i],
+        id: 'local-$path',
+        name: catalog[path]?.name ?? _basenameOf(path),
+        category: isVideoWallpaper(path) ? _Category.video : _Category.local,
+        customPath: path,
+        carouselEntry: path,
+        luminance: catalog[path]?.luminance,
+        durationMs: catalog[path]?.duration.inMilliseconds ?? 0,
       ),
-    _WallpaperItem(
-        id: 'custom', name: l10n('本地图片'), category: _Category.local),
   ];
 }
 
-String _basenameOf(String path, int index) {
+String _basenameOf(String path) {
   final seg = path.split('/').where((e) => e.isNotEmpty).lastOrNull ?? '';
-  if (seg.isEmpty) return l10n('本地壁纸 $index');
+  if (seg.isEmpty) return l10n('本地壁纸');
   final dot = seg.lastIndexOf('.');
   final clean = dot > 0 ? seg.substring(0, dot) : seg;
   return clean.length > 14 ? '${clean.substring(0, 14)}…' : clean;
 }
 
-enum _Category { gradient, system, dynamic, local }
+enum _Category { gradient, system, dynamic, local, video }
 
 class _WallpaperItem {
   final String id, name;
@@ -107,6 +114,10 @@ class _WallpaperItem {
   final String? customPath;
   final String? carouselEntry;
   final bool isDynamic;
+  final double? luminance;
+  final int durationMs;
+
+  bool get isVideo => category == _Category.video;
   const _WallpaperItem({
     required this.id,
     required this.name,
@@ -114,6 +125,8 @@ class _WallpaperItem {
     this.customPath,
     this.carouselEntry,
     this.isDynamic = false,
+    this.luminance,
+    this.durationMs = 0,
   });
 }
 
@@ -128,29 +141,108 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
   _Category? _filter;
   bool _editingNight = false;
 
-  List<_WallpaperItem> _allFor(Appearance a) => _buildItems(a);
+  Map<String, PickedWallpaper> _catalog = {};
+  int _loadGeneration = 0;
+  Object? _transferRevision;
+  bool _picking = false;
 
-  List<_WallpaperItem> _visibleFrom(List<_WallpaperItem> all) =>
-      _filter == null
-          ? all
-          : all.where((item) => item.category == _filter).toList();
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.native.addListener(_transferChanged);
+    _transferChanged();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.native.removeListener(_transferChanged);
+    super.dispose();
+  }
+
+  void _transferChanged() {
+    final transfer = widget.controller.native.value['transfer'];
+    final revision = transfer is Map ? transfer['wallpaperRevision'] ?? 0 : 0;
+    if (revision == _transferRevision) return;
+    _transferRevision = revision;
+    unawaited(_refreshCatalog());
+  }
+
+  Future<void> _refreshCatalog() async {
+    final generation = ++_loadGeneration;
+    try {
+      final media = await widget.controller.gateway.listWallpapers();
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() => _catalog = {for (final entry in media) entry.path: entry});
+    } on PlatformException {
+      // Existing selections remain available from Appearance.
+    } on MissingPluginException {
+      // A secondary engine can lack the media catalog channel.
+    }
+  }
+
+  Future<void> _transfer() async {
+    if (!mounted) return;
+    if (_filter != _Category.video) setState(() => _filter = _Category.local);
+    await showFileTransferPopup(context, widget.controller, wallpaper: true);
+    if (mounted) await _refreshCatalog();
+  }
+
+  Future<void> _preview(_WallpaperItem item) => showLauncherSheet<void>(
+        context,
+        title: item.name,
+        subtitle: null,
+        closeLabel: l10n('关闭预览'),
+        width: Design.px(1152),
+        builder: (context) => Center(
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: SceneBackground(
+              appearance: widget.controller.appearance.copyWith(
+                  dualWallpaper: false,
+                  wallpaper: 'custom',
+                  wallpaperPath: item.customPath),
+              animateWallpaper: false,
+              measureBrightness: false,
+              playVideoWallpaper: widget.controller.gateway is AndroidGateway,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+
+  Iterable<_WallpaperItem> _itemsFor(
+          List<_WallpaperItem> all, _Category? filter) =>
+      all.where((item) => filter == null
+          ? item.category != _Category.video
+          : item.category == filter);
 
   Future<void> _pickLocal() async {
+    if (_picking) return;
     final c = widget.controller;
+    setState(() => _picking = true);
     PickedWallpaper? picked;
     try {
       picked = await c.gateway.pickWallpaper();
-    } catch (_) {
-      picked = null;
+    } on PlatformException catch (error) {
+      if (error.code == 'open-wallpaper-transfer') {
+        if (mounted) setState(() => _picking = false);
+        await _transfer();
+        return;
+      }
+      if (mounted) {
+        showLauncherToast(context, error.message ?? l10n('无法导入壁纸'));
+      }
+    } on MissingPluginException {
+      if (mounted) showLauncherToast(context, l10n('本地文件选择器不可用'));
+    } finally {
+      if (mounted) setState(() => _picking = false);
     }
-    if (picked == null) {
-      // 取消、没给存储权限、当前环境根本没有文件选择器（Windows 预览）都走
-      // 这里。以前直接 return，点下去一点反馈都没有，看起来就是按键坏了。
-      if (mounted) showLauncherToast(context, l10n('没有选中图片：本地导入需要文件选择器与存储权限'));
-      return;
-    }
+    if (!mounted) return;
+    if (picked == null) return;
+    final entry = picked;
     final a = c.appearance;
-    final pool = <String>{...a.carouselWallpapers, picked.path}.take(24).toList();
+    final pool =
+        <String>{...a.carouselWallpapers, picked.path}.take(24).toList();
     if (a.dualWallpaper && _editingNight) {
       c.setAppearance(a.copyWith(
           nightWallpaper: 'custom',
@@ -165,7 +257,11 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
           carouselWallpapers: pool,
           mode: a.dualWallpaper ? a.mode : 'smart'));
     }
-    if (mounted) setState(() => _filter = _Category.local);
+    setState(() {
+      _filter = isVideoWallpaper(entry.path) ? _Category.video : _Category.local;
+      _catalog = {..._catalog, entry.path: entry};
+    });
+    unawaited(_refreshCatalog());
   }
 
   @override
@@ -175,11 +271,13 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
         listenable: widget.controller,
         builder: (context, _) {
           final a = widget.controller.appearance;
-          final all = _allFor(a);
-          final items = _visibleFrom(all);
+          final all = _buildItems(a, _catalog);
+          final items = _itemsFor(all, _filter).toList();
           return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _importActions(s),
+                SizedBox(height: Design.px(16)),
                 Expanded(
                   child: SingleChildScrollView(
                     child: Column(
@@ -194,21 +292,21 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                         else
                           LayoutBuilder(builder: (context, box) {
                             // 四列等宽：容器宽度减三档间距再除以四，跟着弹层实际宽度走。
-                            final width = (box.maxWidth - Design.px(14) * 3) / 4;
+                            final width =
+                                (box.maxWidth - Design.px(14) * 3) / 4;
                             return Wrap(
                                 spacing: Design.px(14),
                                 runSpacing: Design.px(14),
                                 children: [
                                   for (final item in items)
-                                    SizedBox(width: width, child: _tile(item, s))
+                                    SizedBox(
+                                        width: width, child: _tile(item, s))
                                 ]);
                           }),
                       ],
                     ),
                   ),
                 ),
-                SizedBox(height: Design.px(16)),
-                _footer(s),
               ]);
         });
   }
@@ -235,7 +333,8 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                 value: a.dualWallpaper,
                 onChanged: (v) {
                   c.setAppearance(a.copyWith(dualWallpaper: v));
-                  if (!v && _editingNight) setState(() => _editingNight = false);
+                  if (!v && _editingNight)
+                    setState(() => _editingNight = false);
                 }),
             SizedBox(width: Design.px(18)),
             if (a.dualWallpaper) ...[
@@ -246,7 +345,8 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                 shrink: true,
                 selected: !_editingNight,
                 onPressed: () => setState(() => _editingNight = false),
-                child: Text(l10n('日间槽位'), style: TextStyle(fontSize: Design.px(15))),
+                child: Text(l10n('日间槽位'),
+                    style: TextStyle(fontSize: Design.px(15))),
               ),
               SizedBox(width: Design.px(8)),
               ChoiceButton(
@@ -256,7 +356,8 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                 shrink: true,
                 selected: _editingNight,
                 onPressed: () => setState(() => _editingNight = true),
-                child: Text(l10n('夜间槽位'), style: TextStyle(fontSize: Design.px(15))),
+                child: Text(l10n('夜间槽位'),
+                    style: TextStyle(fontSize: Design.px(15))),
               ),
             ],
             const Spacer(),
@@ -268,15 +369,14 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
             DesignSwitch(
                 key: const ValueKey('wallpaper-overlay'),
                 value: (a.dualWallpaper && _editingNight
-                        ? a.nightWallpaper
-                        : a.wallpaper) ==
-                    'gradient'
+                            ? a.nightWallpaper
+                            : a.wallpaper) ==
+                        'gradient'
                     ? true
                     : a.wallpaperOverlay,
                 onChanged: (value) {
                   final night = a.dualWallpaper && _editingNight;
-                  final slot =
-                      night ? a.nightWallpaper : a.wallpaper;
+                  final slot = night ? a.nightWallpaper : a.wallpaper;
                   if (!value && slot == 'gradient') {
                     c.deselectThemeGradient(night: night, clearOverlay: true);
                     return;
@@ -316,7 +416,8 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                     wallpaperCarouselSeconds: secs,
                     wallpaperCarouselMinutes: (secs / 60).ceil().clamp(1, 1440),
                   )),
-                  child: Text(l10n(label), style: TextStyle(fontSize: Design.px(13.5))),
+                  child: Text(l10n(label),
+                      style: TextStyle(fontSize: Design.px(13.5))),
                 ),
               ),
             ],
@@ -350,7 +451,10 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
             ],
             const Spacer(),
             if (a.wallpaperCarousel)
-              Text(l10n(selectedCount > 0 ? l10n('已选 $selectedCount 张') : l10n('点按壁纸加入轮播')),
+              Text(
+                l10n(selectedCount > 0
+                    ? l10n('已选 $selectedCount 张')
+                    : l10n('点按壁纸加入轮播')),
                 key: const ValueKey('wallpaper-carousel-count'),
                 style: TextStyle(fontSize: Design.px(14), color: s.muted),
               ),
@@ -383,21 +487,21 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
               horizontal: Design.px(22), vertical: Design.px(11)),
           onPressed: () => setState(() => _filter = filter),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(l10n(label), style: TextStyle(fontSize: Design.px(19), color: fg)),
+            Text(l10n(label),
+                style: TextStyle(fontSize: Design.px(19), color: fg)),
             SizedBox(width: Design.px(8)),
             Text('$count',
                 style: TextStyle(fontSize: Design.px(16), color: s.muted)),
           ]));
     }
 
-    int countOf(_Category? filter) => filter == null
-        ? all.length
-        : all.where((i) => i.category == filter).length;
+    int countOf(_Category? filter) => _itemsFor(all, filter).length;
     return Wrap(spacing: Design.px(10), runSpacing: Design.px(10), children: [
       tab(l10n('全部'), null, countOf(null)),
       tab(l10n('静态'), _Category.system, countOf(_Category.system)),
       tab(l10n('动态'), _Category.dynamic, countOf(_Category.dynamic)),
-      tab(l10n('我的图片'), _Category.local, countOf(_Category.local)),
+      tab(l10n('本地壁纸'), _Category.local, countOf(_Category.local)),
+      tab(l10n('视频'), _Category.video, countOf(_Category.video)),
     ]);
   }
 
@@ -418,16 +522,12 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
     final c = widget.controller;
     final a = c.appearance;
     final editNight = a.dualWallpaper && _editingNight;
-    final isImportEntry = item.id == 'custom';
     final customPath = item.customPath;
     final slotPath = editNight ? a.nightWallpaperPath : a.wallpaperPath;
     final slotId = editNight ? a.nightWallpaper : a.wallpaper;
-    final hasCustom = customPath != null || slotPath.isNotEmpty;
     final selected = customPath != null
         ? (slotId == 'custom' && slotPath == customPath)
-        : (isImportEntry
-            ? (slotId == 'custom' && a.carouselWallpapers.isEmpty)
-            : slotId == item.id);
+        : slotId == item.id;
     final carouselEntry = item.carouselEntry;
     final carouselIndex = carouselEntry == null
         ? -1
@@ -438,18 +538,17 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
     final highlighted = pickingCarousel ? inCarousel : selected;
 
     void applyTile() {
-      if (isImportEntry) {
-        _pickLocal();
-        return;
-      }
       if (customPath != null) {
         if (editNight) {
-          c.setAppearance(
-              a.copyWith(nightWallpaper: 'custom', nightWallpaperPath: customPath));
+          c.setAppearance(a.copyWith(
+              nightWallpaper: 'custom',
+              nightWallpaperPath: customPath,
+              nightWallpaperLuminance: item.luminance));
         } else {
           c.setAppearance(a.copyWith(
               wallpaper: 'custom',
               wallpaperPath: customPath,
+              wallpaperLuminance: item.luminance,
               mode: a.dualWallpaper ? a.mode : 'smart'));
         }
         return;
@@ -493,28 +592,38 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
               AspectRatio(
                   aspectRatio: 16 / 9,
                   child: Stack(fit: StackFit.expand, children: [
-                    if (!isImportEntry || hasCustom)
-                      SceneBackground(
-                          wallpaperCacheWidth: 280,
-                          animateWallpaper: false,
-                          measureBrightness: false,
-                          appearance: customPath != null
-                              ? a.copyWith(
-                                  dualWallpaper: false,
-                                  wallpaper: 'custom',
-                                  wallpaperPath: customPath)
-                              : isImportEntry
-                                  ? a.copyWith(
-                                      dualWallpaper: false,
-                                      wallpaper: 'custom',
-                                      wallpaperPath: slotPath)
-                                  : a.copyWith(
-                                      dualWallpaper: false, wallpaper: item.id),
-                          child: const SizedBox.expand())
-                    else
-                      Center(
-                          child: UniIcon('camera',
-                              size: Design.px(31), color: s.muted)),
+                    SceneBackground(
+                        wallpaperCacheWidth: 280,
+                        animateWallpaper: false,
+                        measureBrightness: false,
+                        appearance: a.copyWith(
+                            dualWallpaper: false,
+                            wallpaper: customPath == null ? item.id : 'custom',
+                            wallpaperPath: customPath),
+                        child: const SizedBox.expand()),
+                    if (item.isVideo)
+                      Positioned(
+                        right: Design.px(7),
+                        bottom: Design.px(7),
+                        child: ChoiceButton(
+                          key: ValueKey('wallpaper-preview-' + item.id),
+                          selected: false,
+                          kind: ChoiceKind.filled,
+                          height: 36,
+                          shrink: true,
+                          onPressed: () => _preview(item),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(Icons.play_arrow_rounded),
+                            Text(item.durationMs > 0
+                                ? Duration(milliseconds: item.durationMs)
+                                    .toString()
+                                    .split('.')
+                                    .first
+                                    .substring(2)
+                                : l10n('预览视频')),
+                          ]),
+                        ),
+                      ),
                     if (showCarouselBadge)
                       Align(
                         alignment: Alignment.topLeft,
@@ -592,17 +701,19 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
             ])));
   }
 
-  Widget _footer(SurfaceStyle s) => Row(children: [
-        OutlinedButton.icon(
+  Widget _importActions(SurfaceStyle s) => Row(children: [
+        DesignSmallAction(_picking ? '正在导入壁纸…' : '导入图片或视频',
             key: const ValueKey('wallpaper-import'),
-            onPressed: _pickLocal,
-            icon: UniIcon('plus', size: Design.px(20), color: s.text),
-            label: Text(l10n('导入本地图片'),
-                style: TextStyle(fontSize: Design.px(19)))),
+            onPressed: _picking ? null : _pickLocal,
+            icon: Icons.add_rounded),
+        SizedBox(width: Design.px(16)),
+        DesignSmallAction('手机扫码传壁纸',
+            key: const ValueKey('wallpaper-transfer'),
+            onPressed: _transfer,
+            icon: Icons.qr_code_rounded),
         SizedBox(width: Design.px(16)),
         Expanded(
-            child: Text(
-                l10n('支持静态与动态壁纸自由加入轮播，导入的本地图片会自动加入轮播池'),
+            child: Text(l10n('MP4 视频最高 1920×1080 · 30 fps'),
                 style: TextStyle(fontSize: Design.px(16), color: s.muted))),
       ]);
 }

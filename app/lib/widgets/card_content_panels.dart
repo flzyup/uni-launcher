@@ -82,12 +82,39 @@ Future<void> showMusicPlayer(BuildContext context, LauncherController c,
 }
 
 /// 桌面头部和底栏之间的全局播放器。只在 [LauncherController.musicDialogOpen] 时挂上。
-class GlobalMusicPlayer extends StatelessWidget {
+class GlobalMusicPlayer extends StatefulWidget {
   final LauncherController controller;
   const GlobalMusicPlayer({super.key, required this.controller});
 
   @override
+  State<GlobalMusicPlayer> createState() => _GlobalMusicPlayerState();
+}
+
+class _GlobalMusicPlayerState extends State<GlobalMusicPlayer> {
+  Timer? _startMotion;
+  bool _motionReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Submit a static frame before the cover and spectrum start ticking.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _startMotion = Timer(const Duration(milliseconds: 90), () {
+        setState(() => _motionReady = true);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _startMotion?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return GestureDetector(
         key: const ValueKey('music-player-global'),
         behavior: HitTestBehavior.opaque,
@@ -100,10 +127,12 @@ class GlobalMusicPlayer extends StatelessWidget {
                 card: true,
                 sampleBackdrop: false,
                 glow: SurfaceStyle.of(context).cardGlow('music'),
-                child: ClipRect(
-                    child: _MusicCardFull(
-                        controller: controller,
-                        onClose: controller.dismissMusicDialog)))));
+                child: TickerMode(
+                    enabled: _motionReady,
+                    child: ClipRect(
+                        child: _MusicCardFull(
+                            controller: controller,
+                            onClose: controller.dismissMusicDialog))))));
   }
 }
 
@@ -162,10 +191,9 @@ class _AppsPage extends StatelessWidget {
                 : content));
     return CanvasScope(
         child: Column(children: [
-          Expanded(child: page),
-          if (dockHole > 0)
-            IgnorePointer(child: SizedBox(height: dockHole)),
-        ]));
+      Expanded(child: page),
+      if (dockHole > 0) IgnorePointer(child: SizedBox(height: dockHole)),
+    ]));
   }
 }
 
@@ -216,15 +244,13 @@ class _AppPanelState extends State<AppPanel> {
                             TextStyle(color: s.muted, fontSize: Design.px(24))))
                 : LayoutBuilder(builder: (context, box) {
                     if (box.maxWidth <= 1) return const SizedBox.shrink();
-                    final columns = (box.maxWidth / Design.px(200))
-                        .floor()
-                        .clamp(4, 8);
+                    final columns =
+                        (box.maxWidth / Design.px(200)).floor().clamp(4, 8);
                     return GridView.builder(
                         key: ValueKey(enabled
                             ? 'apps-enabled-grid'
                             : 'apps-disabled-grid'),
-                        padding:
-                            EdgeInsets.symmetric(vertical: Design.px(6)),
+                        padding: EdgeInsets.symmetric(vertical: Design.px(6)),
                         itemCount: apps.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: columns,
@@ -241,15 +267,14 @@ class _AppPanelState extends State<AppPanel> {
                               index: i);
                         });
                   }));
-        final inner = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!widget.fullPage) ...[
-                Row(children: [pills]),
-                SizedBox(height: Design.px(18)),
-              ],
-              grid,
-            ]);
+        final inner =
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (!widget.fullPage) ...[
+            Row(children: [pills]),
+            SizedBox(height: Design.px(18)),
+          ],
+          grid,
+        ]);
 
         // 整页玻璃（液态玻璃 / 暗夜）外层已经是一张带边框的面板。筛选和网格
         // 直接铺在这张面板里，不再套第二张带边框的内卡。
@@ -319,7 +344,8 @@ class _FilterPills extends StatelessWidget {
         padding: EdgeInsets.all(Design.px(4.8)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           _pill(s, 'apps-enabled', l10n('已启用'), enabledCount, enabled, true),
-          _pill(s, 'apps-disabled', l10n('已禁用'), disabledCount, !enabled, false),
+          _pill(
+              s, 'apps-disabled', l10n('已禁用'), disabledCount, !enabled, false),
         ]));
     if (s.liquidGlass) {
       return LiquidMaterial(radius: outerRadius, shadow: false, child: row);
@@ -530,7 +556,8 @@ Future<void> showAppMenu(BuildContext context, LauncherController c,
                 leading: Icon(app['enabled'] == false
                     ? Icons.check_circle_outline
                     : Icons.block),
-                title: Text(l10n(app['enabled'] == false ? l10n('启用') : l10n('禁用'))),
+                title: Text(
+                    l10n(app['enabled'] == false ? l10n('启用') : l10n('禁用'))),
                 enabled: app['canChangeEnabled'] != false,
                 onTap: app['canChangeEnabled'] == false
                     ? null

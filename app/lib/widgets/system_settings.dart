@@ -77,7 +77,7 @@ class SystemSettingsPanel extends StatelessWidget {
                                   children: [
                                     SimulationSettings(controller: controller),
                                     WirelessAdbSettings(controller: controller),
-                                    const DiagnosticsSettings(),
+                                    DiagnosticsSettings(controller: controller),
                                   ])))),
                   SizedBox(width: Design.dz(11.67)),
                   Expanded(
@@ -91,8 +91,8 @@ class SystemSettingsPanel extends StatelessWidget {
                               onPressed: () => controller
                                   .command('refresh-system-settings')),
                           child: ListView.builder(
-                              key:
-                                  const PageStorageKey('system-settings-scroll'),
+                              key: const PageStorageKey(
+                                  'system-settings-scroll'),
                               padding: EdgeInsets.zero,
                               itemCount: rows.length,
                               itemBuilder: (context, index) {
@@ -117,8 +117,7 @@ class SystemSettingsPanel extends StatelessWidget {
                                             const Spacer(),
                                             Icon(Icons.chevron_right,
                                                 size: Design.dz(18),
-                                                color:
-                                                    fg.withValues(alpha: .7))
+                                                color: fg.withValues(alpha: .7))
                                           ])));
                                   final ink = Material(
                                       color: s.liquidGlass
@@ -168,7 +167,8 @@ class SystemSettingsPanel extends StatelessWidget {
                                   return Padding(
                                       padding:
                                           EdgeInsets.only(top: Design.dz(8)),
-                                      child: Text(l10n('系统应用提供的入口不会随时都在，缺失时「重新检索」。'),
+                                      child: Text(
+                                          l10n('系统应用提供的入口不会随时都在，缺失时「重新检索」。'),
                                           style: TextStyle(
                                               fontSize: Design.dz(12.5),
                                               color: s.muted)));
@@ -188,11 +188,9 @@ class SystemSettingsPanel extends StatelessWidget {
                                     height: 52,
                                     label: '${entry['label']}',
                                     leading: Icon(Icons.tune_outlined,
-                                        size: Design.dz(18),
-                                        color: s.muted),
+                                        size: Design.dz(18), color: s.muted),
                                     trailing: Icon(Icons.chevron_right,
-                                        size: Design.dz(16),
-                                        color: s.muted),
+                                        size: Design.dz(16), color: s.muted),
                                     onTap: () => controller.command(
                                         'open-system-setting',
                                         value: '${entry['id']}'));

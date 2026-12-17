@@ -155,6 +155,9 @@ class FakeGateway implements NativeGateway {
   void onHomeFirst(void Function() callback) {}
   @override
   Future<PickedWallpaper?> pickWallpaper() async => wallpaper;
+
+  @override
+  Future<List<PickedWallpaper>> listWallpapers() async => const [];
   @override
   Future<void> setDesktopPage(int page) async {
     commands.add({'action': 'desktop-page', 'value': '$page'});

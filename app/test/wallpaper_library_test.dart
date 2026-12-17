@@ -20,12 +20,12 @@ void main() {
     final controller = LauncherController(gateway);
     await controller.initialize();
     controller.setAppearance(
-        controller.appearance.copyWith(themeStyle: themeStyle), save: false);
+        controller.appearance.copyWith(themeStyle: themeStyle),
+        save: false);
     late BuildContext context;
     await t.pumpWidget(MaterialApp(
         theme: launcherTheme(SurfaceStyle.from(controller.appearance, true)),
-        home: Scaffold(
-            body: Builder(builder: (ctx) {
+        home: Scaffold(body: Builder(builder: (ctx) {
           context = ctx;
           return const SizedBox.shrink();
         }))));
@@ -42,17 +42,18 @@ void main() {
       // 系统预设磁贴按 id 建 key，六张预设 + 本地入口都在。
       expect(find.byKey(const ValueKey('library-wallpaper-graphite')),
           findsOneWidget);
-      expect(find.byKey(const ValueKey('library-wallpaper-custom')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('wallpaper-dynamic-switch')),
-          findsNothing);
-      expect(find.byKey(const ValueKey('wallpaper-tab-dynamic')), findsOneWidget);
+      expect(find.byKey(const ValueKey('wallpaper-import')), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('wallpaper-dynamic-switch')), findsNothing);
+      expect(
+          find.byKey(const ValueKey('wallpaper-tab-dynamic')), findsOneWidget);
       expect(find.byKey(const ValueKey('wallpaper-carousel-pick-mode')),
           findsNothing);
 
       // 轮播开着时，点磁贴直接加入或移出轮播池。动态壁纸排在库的前面，
       // 暖曦沙丘在折页下方，先滚进视口再点。
-      await t.ensureVisible(find.byKey(const ValueKey('library-wallpaper-dawn')));
+      await t
+          .ensureVisible(find.byKey(const ValueKey('library-wallpaper-dawn')));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('library-wallpaper-dawn')));
       await t.pumpAndSettle();
@@ -103,10 +104,40 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  // 导入本地图片要开系统文件选择器：取消、没权限、或者当前环境根本没有选择器
-  // （Windows 预览）都会拿到 null。以前这里直接 return，按下去一点反馈都没有，
-  // 看起来就是「按键无效」，所以必须回一句话。
-  testWidgets('导入本地图片没拿到图片时给出提示', (t) async {
+  testWidgets('视频仅出现在视频筛选，现有轮播选项保留', (t) async {
+    const poster = '/wallpapers/imported.video.jpg';
+    const rawVideo = '/wallpapers/legacy.MP4';
+    const image = '/wallpapers/photo.jpg';
+    final c = await open(t, 'classic');
+    c.setAppearance(
+        c.appearance.copyWith(carouselWallpapers: [image, poster, rawVideo]),
+        save: false);
+    await t.pumpAndSettle();
+
+    final posterTile =
+        find.byKey(const ValueKey('library-wallpaper-local-$poster'));
+    final rawTile =
+        find.byKey(const ValueKey('library-wallpaper-local-$rawVideo'));
+    final imageTile =
+        find.byKey(const ValueKey('library-wallpaper-local-$image'));
+    expect(posterTile, findsNothing);
+    expect(rawTile, findsNothing);
+
+    await t.tap(find.byKey(const ValueKey('wallpaper-tab-local')));
+    await t.pumpAndSettle();
+    expect(imageTile, findsOneWidget);
+    expect(posterTile, findsNothing);
+    expect(rawTile, findsNothing);
+
+    await t.tap(find.byKey(const ValueKey('wallpaper-tab-video')));
+    await t.pumpAndSettle();
+    expect(posterTile, findsOneWidget);
+    expect(rawTile, findsOneWidget);
+    expect(imageTile, findsNothing);
+    expect(c.appearance.carouselWallpapers, [image, poster, rawVideo]);
+  });
+
+  testWidgets('取消导入时保留壁纸库和当前选择', (t) async {
     final c = await open(t, 'nocturne');
     expect(c.gateway is FakeGateway, isTrue);
     expect((c.gateway as FakeGateway).wallpaper, isNull);
@@ -114,8 +145,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('wallpaper-import')));
     await t.pumpAndSettle();
 
-    expect(find.textContaining('没有选中图片'), findsOneWidget);
-    await t.pump(const Duration(seconds: 3));
-    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('wallpaper-import')), findsOneWidget);
+    expect(c.appearance.wallpaperPath, isEmpty);
   });
 }

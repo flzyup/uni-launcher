@@ -19,11 +19,14 @@ import '../l10n/uni_l10n.dart';
 /// 设计稿 `#f30`（`theme-styles/eclipse/simulator.html`）里的轻浮层：
 /// 贴在底栏右上方的 533.33×716.67 面板（源 640×860 ×5/6），圆角 22.5，
 /// 内边距 20·20·15；右侧带一层渐变遮罩而不是整屏压暗。
-Future<void> showFileTransferPopup(
-    BuildContext context, LauncherController c) async {
-  if (await c.presentGlobalPanel('transfer') || !context.mounted) return;
+Future<void> showFileTransferPopup(BuildContext context, LauncherController c,
+    {bool wallpaper = false}) async {
+  if (!wallpaper && await c.presentGlobalPanel('transfer')) return;
+  if (!context.mounted) return;
+  if (wallpaper) await c.command('transfer-start');
+  if (!context.mounted) return;
   final scope = DockWindowScope.of(context);
-  final closed = Navigator.of(context).push(_TransferRoute(c));
+  final closed = Navigator.of(context).push(_TransferRoute(c, wallpaper));
   if (scope?.onPresented != null) {
     await WidgetsBinding.instance.endOfFrame;
     if (context.mounted) await scope!.onPresented!();
@@ -33,7 +36,8 @@ Future<void> showFileTransferPopup(
 
 class _TransferRoute extends PopupRoute<void> {
   final LauncherController launcherController;
-  _TransferRoute(this.launcherController);
+  final bool wallpaper;
+  _TransferRoute(this.launcherController, this.wallpaper);
   @override
   Color? get barrierColor => null;
   @override
@@ -81,11 +85,7 @@ class _TransferRoute extends PopupRoute<void> {
                                     Color(0x00FFFFFF),
                                     Color(0x8CFFFFFF)
                                   ],
-                            stops: const [
-              0,
-              .38,
-              1
-            ]))))),
+                            stops: const [0, .38, 1]))))),
         Positioned(
             right: Design.dz(11.67),
             bottom: bottom,
@@ -99,7 +99,8 @@ class _TransferRoute extends PopupRoute<void> {
                     // 否则用户调圆角时只有这个窗口四个角不动。
                     padding: EdgeInsets.fromLTRB(Design.dz(20), Design.dz(20),
                         Design.dz(20), Design.dz(15)),
-                    child: _TransferPanel(controller: launcherController))))
+                    child: _TransferPanel(
+                        controller: launcherController, wallpaper: wallpaper))))
       ]);
     }));
   }
@@ -112,7 +113,8 @@ class _TransferRoute extends PopupRoute<void> {
 
 class _TransferPanel extends StatefulWidget {
   final LauncherController controller;
-  const _TransferPanel({required this.controller});
+  final bool wallpaper;
+  const _TransferPanel({required this.controller, required this.wallpaper});
 
   @override
   State<_TransferPanel> createState() => _TransferPanelState();
@@ -251,8 +253,8 @@ class _TransferPanelState extends State<_TransferPanel> {
                   ? null
                   : () =>
                       controller.command('transfer-link-download', value: id)),
-          _button(
-              l10n('删除'), () => controller.command('transfer-link-remove', value: id),
+          _button(l10n('删除'),
+              () => controller.command('transfer-link-remove', value: id),
               dim: true),
         ]);
   }
@@ -293,8 +295,8 @@ class _TransferPanelState extends State<_TransferPanel> {
                                 style: TextStyle(
                                     fontSize: Design.dz(10.5),
                                     color: copied ? s.accent : s.muted))),
-                        _button(
-                            copied ? l10n('已复制') : l10n('复制'), () => _copyText(id, text)),
+                        _button(copied ? l10n('已复制') : l10n('复制'),
+                            () => _copyText(id, text)),
                         _button(
                             l10n('删除'),
                             () => controller.command('transfer-text-remove',
@@ -318,10 +320,10 @@ class _TransferPanelState extends State<_TransferPanel> {
         source: (host == null || host.isEmpty) ? l10n('手机上传') : host,
         title: l10n(name),
         actions: [
-          _button(
-              l10n('安装'), () => controller.command('transfer-install', value: name)),
-          _button(
-              l10n('删除'), () => controller.command('transfer-delete', value: name),
+          _button(l10n('安装'),
+              () => controller.command('transfer-install', value: name)),
+          _button(l10n('删除'),
+              () => controller.command('transfer-delete', value: name),
               dim: true),
         ]);
   }
@@ -454,7 +456,11 @@ class _TransferPanelState extends State<_TransferPanel> {
             ? Map<String, dynamic>.from(native['transfer'] as Map)
             : <String, dynamic>{};
         final running = data['running'] == true;
-        final url = '${data['url'] ?? ''}';
+        final address = '${data['url'] ?? ''}';
+        final url = widget.wallpaper && address.isNotEmpty
+            ? Uri.parse(address)
+                .replace(queryParameters: const {'wallpaper': '1'}).toString()
+            : address;
         final files = data['files'] is List ? data['files'] as List : [];
         final texts = data['texts'] is List ? data['texts'] as List : [];
         final allLinks = data['links'] is List ? data['links'] as List : [];
@@ -482,7 +488,7 @@ class _TransferPanelState extends State<_TransferPanel> {
               SizedBox(
                   height: Design.dz(36),
                   child: Row(children: [
-                    Text(l10n('传文件'),
+                    Text(l10n(widget.wallpaper ? '传壁纸' : '传文件'),
                         style: TextStyle(
                             fontSize: Design.dz(21.67),
                             fontWeight: FontWeight.w500,
@@ -491,7 +497,7 @@ class _TransferPanelState extends State<_TransferPanel> {
                     const Spacer(),
                     _closeButton(s)
                   ])),
-              _tabs(s),
+              if (!widget.wallpaper) _tabs(s),
               if (_tab == 0) ...[
                 _switchRow(s, running),
                 if (running && url.isNotEmpty)
@@ -499,36 +505,39 @@ class _TransferPanelState extends State<_TransferPanel> {
                 else
                   Padding(
                       padding: EdgeInsets.symmetric(vertical: Design.dz(26)),
-                      child: Text(running ? l10n('未检测到可用网络地址') : l10n('开启后显示二维码与访问地址'),
+                      child: Text(
+                          running ? l10n('未检测到可用网络地址') : l10n('开启后显示二维码与访问地址'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: Design.dz(12), color: s.muted))),
                 // `.ft-lh`：左「已接收 N」，右「清空文本」。
-                Container(
-                    padding: EdgeInsets.only(
-                        top: Design.dz(11), bottom: Design.dz(7)),
-                    decoration: BoxDecoration(
-                        border: Border(
-                            top: BorderSide(
-                                color: s.text.withValues(alpha: .07)))),
-                    child: Row(children: [
-                      Text(l10n('已接收 $received'),
-                          style: TextStyle(
-                              fontSize: Design.dz(11.5),
-                              letterSpacing: Design.dz(1.15),
-                              color: s.muted)),
-                      const Spacer(),
-                      if (texts.isNotEmpty)
-                        GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              tapFeedback();
-                              controller.command('transfer-text-clear');
-                            },
-                            child: Text(l10n('清空文本'),
-                                style: TextStyle(
-                                    fontSize: Design.dz(11.5), color: s.muted)))
-                    ]))
+                if (!widget.wallpaper)
+                  Container(
+                      padding: EdgeInsets.only(
+                          top: Design.dz(11), bottom: Design.dz(7)),
+                      decoration: BoxDecoration(
+                          border: Border(
+                              top: BorderSide(
+                                  color: s.text.withValues(alpha: .07)))),
+                      child: Row(children: [
+                        Text(l10n('已接收 $received'),
+                            style: TextStyle(
+                                fontSize: Design.dz(11.5),
+                                letterSpacing: Design.dz(1.15),
+                                color: s.muted)),
+                        const Spacer(),
+                        if (texts.isNotEmpty)
+                          GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                tapFeedback();
+                                controller.command('transfer-text-clear');
+                              },
+                              child: Text(l10n('清空文本'),
+                                  style: TextStyle(
+                                      fontSize: Design.dz(11.5),
+                                      color: s.muted)))
+                      ]))
               ] else
                 SizedBox(
                     height: Design.dz(430),
@@ -536,18 +545,25 @@ class _TransferPanelState extends State<_TransferPanel> {
                         controller: controller,
                         onShowPhone: () => setState(() => _tab = 0))),
               Expanded(
-                  child: rows.isEmpty
-                      ? Align(
-                          alignment: Alignment.topCenter,
-                          child: Padding(
-                              padding: EdgeInsets.only(top: Design.dz(16)),
-                              child: Text(l10n('还没有文件，扫码上传或让手机发送链接/文本'),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: Design.dz(12),
-                                      color: s.muted))))
-                      : ListView(padding: EdgeInsets.zero, children: rows)),
-              if (_tab == 0)
+                  child: widget.wallpaper
+                      ? Padding(
+                          padding: EdgeInsets.only(top: Design.dz(16)),
+                          child: Text(l10n('上传成功后，在壁纸库的「本地壁纸」中选择。'),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontSize: Design.dz(12), color: s.muted)))
+                      : rows.isEmpty
+                          ? Align(
+                              alignment: Alignment.topCenter,
+                              child: Padding(
+                                  padding: EdgeInsets.only(top: Design.dz(16)),
+                                  child: Text(l10n('还没有文件，扫码上传或让手机发送链接/文本'),
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                          fontSize: Design.dz(12),
+                                          color: s.muted))))
+                          : ListView(padding: EdgeInsets.zero, children: rows)),
+              if (_tab == 0 && !widget.wallpaper)
                 Container(
                     padding: EdgeInsets.only(top: Design.dz(9)),
                     decoration: BoxDecoration(

@@ -29,6 +29,13 @@ public final class SystemStatusAdapter {
     private volatile int apClients=-1;
     private volatile String userInitState="CREATING";
     private volatile boolean apCallbackRegistered;
+    /**
+     * 厂商 WPC/DVR 接口在属性缺失时会往 System.err 打空指针堆栈。采样每 2 秒一轮，
+     * 一次失败先停 30 秒再试，期间沿用上次的不可用结果。
+     */
+    private static final long PROBE_RETRY_MS=30000L;
+    private final Map<String,Long> probeRetryAt=new HashMap<>();
+    private final Map<String,JSONObject> probeFailure=new HashMap<>();
     private final PhoneStateListener phoneListener=new PhoneStateListener(){
         @Override public void onSignalStrengthsChanged(SignalStrength s){signalLevel=s==null?-1:s.getLevel();refreshSoon();}
         @Override public void onDataConnectionStateChanged(int value,int type){refreshSoon();}
@@ -135,19 +142,36 @@ public final class SystemStatusAdapter {
         }catch(Exception|LinkageError e){return unavailable(j,e);}
     }
     private JSONObject charging(){
+        JSONObject cached=failedProbe("charging");if(cached!=null)return cached;
         JSONObject j=new JSONObject();try{
             Object w=api("com.ecarx.xui.adaptapi.wpc.WPC","create");int mode=((Number)call(w,"getWorkingMode")).intValue(),status=((Number)call(w,"getChargingStatus")).intValue();
             boolean enabled=mode==2,visible=enabled&&status!=1&&status!=Integer.MIN_VALUE+1&&status!=10&&status!=7&&status!=6;
-            return j.put("known",true).put("mode",mode).put("status",status).put("visible",visible).put("error",status==2||status==3);
-        }catch(Exception|LinkageError e){return unavailable(j,e);}
+            j.put("known",true).put("mode",mode).put("status",status).put("visible",visible).put("error",status==2||status==3);
+        }catch(Exception|LinkageError e){return rememberFailure("charging",j,e);}
+        probeFailure.remove("charging");probeRetryAt.remove("charging");return j;
     }
     private JSONObject dvr(){
+        JSONObject cached=failedProbe("dvr");if(cached!=null)return cached;
         JSONObject j=new JSONObject();try{
             Object device=api("com.ecarx.xui.adaptapi.device.Device","create");
-            if(!Boolean.TRUE.equals(call(device,"isDVRCameraConfigured")))return j.put("known",true).put("visible",false);
+            if(!Boolean.TRUE.equals(call(device,"isDVRCameraConfigured"))){
+                probeFailure.remove("dvr");probeRetryAt.remove("dvr");
+                return j.put("known",true).put("visible",false);
+            }
             Object operation=call(api("com.ecarx.xui.adaptapi.dvr.Dvr","create"),"getOperation");int mode=((Number)call(operation,"getCurrentMode")).intValue();
-            return j.put("known",true).put("mode",mode).put("visible",mode==1018||mode==4).put("recording",mode==1018);
-        }catch(Exception|LinkageError e){return unavailable(j,e);}
+            j.put("known",true).put("mode",mode).put("visible",mode==1018||mode==4).put("recording",mode==1018);
+        }catch(Exception|LinkageError e){return rememberFailure("dvr",j,e);}
+        probeFailure.remove("dvr");probeRetryAt.remove("dvr");return j;
+    }
+    private JSONObject failedProbe(String key){
+        Long retryAt=probeRetryAt.get(key);JSONObject value=probeFailure.get(key);
+        if(retryAt==null||value==null||SystemClock.elapsedRealtime()>=retryAt)return null;
+        try{return new JSONObject(value.toString());}catch(Exception e){return null;}
+    }
+    private JSONObject rememberFailure(String key,JSONObject j,Throwable error){
+        JSONObject value=unavailable(j,error);
+        try{probeFailure.put(key,new JSONObject(value.toString()));probeRetryAt.put(key,SystemClock.elapsedRealtime()+PROBE_RETRY_MS);}catch(Exception ignored){}
+        return value;
     }
     private JSONObject messages(){
         JSONObject j=new JSONObject();

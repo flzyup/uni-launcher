@@ -33,9 +33,10 @@ import xyz.i4o.uni.launcher.audio.SpectrumBridge;
  *
  * <h3>产物</h3>
  * <pre>
- * Download/UNI/uni-logs-20261103-204012.zip
+ * Download/UNI/uni-logs-20261103-204012-….zip
  *   ├── summary.txt 环境 / 版本 / 权限 / 车辆通道 / 锚点 / 设置全量键值
- *   └── logs/ 全部日志文件（uni-yyyyMMdd-N.txt）
+ *   ├── logs/ 全部日志文件（uni-yyyyMMdd-N.txt）
+ *   └── system/ ANR、OOM、dropbox 与系统 logcat 关键事件
  * </pre>
  *
  * <h3>为什么不用 FileProvider</h3>
@@ -128,8 +129,11 @@ public final class Diagnostics {
         // global dock). Make sure the sink exists, otherwise the package would
         // be built without a single log file.
         UniLog.init(app);
+        // 旧版本可能把级别存成 INFO/WARN，导出前钉回 DEBUG，保证这一次证据完整。
+        UniLog.setLevel(LogLevel.DEBUG);
         String stamp = new SimpleDateFormat(STAMP_FMT, Locale.CHINA).format(new Date());
-        String name = PACK_NAME_PREFIX + stamp + ".zip";
+        SystemLogs.Report systemLogs = null;
+        File cacheZip = null;
         try {
             // 从**最新**的文件往回装，装满 PACK_LOG_BYTES 就停
             File dir = UniLog.logDirectory();
@@ -149,8 +153,9 @@ public final class Diagnostics {
             }
             picked.sort((a, b) -> a.getName().compareTo(b.getName()));
             boolean truncated = picked.size() < all.size();
-            String summary = summary(app, truncated, all.size() - picked.size());
-            File cacheZip = new File(app.getCacheDir(), name);
+            systemLogs = SystemLogs.collect(app);
+            String summary = summary(app, truncated, all.size() - picked.size(), systemLogs);
+            cacheZip = File.createTempFile(PACK_NAME_PREFIX + stamp + "-", ".zip", app.getCacheDir());
             long bytes;
             try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(cacheZip))) {
                 zos.putNextEntry(new ZipEntry("summary.txt"));
@@ -165,16 +170,19 @@ public final class Diagnostics {
                     }
                     zos.closeEntry();
                 }
+                for (File file : systemLogs.files()) {
+                    zos.putNextEntry(new ZipEntry(SystemLogs.DIR_NAME + "/" + systemLogs.relative(file)));
+                    try (java.io.InputStream in = new java.io.FileInputStream(file)) {
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = in.read(buffer)) > 0) zos.write(buffer, 0, read);
+                    }
+                    zos.closeEntry();
+                }
             }
             bytes = cacheZip.length();
 
-            PublishResult target = publish(app, cacheZip, name);
-            // 公共目录已经有副本了，cache 里的临时 zip 用完就删（车机存储紧张）
-            try {
-                cacheZip.delete();
-            } catch (Throwable ignored) {
-                // 删不掉就留着，下次导出会被覆盖
-            }
+            PublishResult target = publish(app, cacheZip, cacheZip.getName());
             // 公共目录里的旧诊断包只留最近几份
             pruneOldPacks(app);
             if (target instanceof PublishResult.PublishedUri) {
@@ -193,6 +201,9 @@ public final class Diagnostics {
         } catch (Throwable t) {
             UniLog.e(TAG, "诊断包导出异常", t);
             return Result.fail(t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+        } finally {
+            if (systemLogs != null) systemLogs.cleanup();
+            if (cacheZip != null) cacheZip.delete();
         }
     }
 
@@ -376,8 +387,10 @@ public final class Diagnostics {
      *
      * @param truncated    是否因为超出包体上限而截断了日志
      * @param droppedCount 被截掉的文件数
+     * @param systemLogs   系统侧采集结果（ANR / OOM / dropbox / logcat）
      */
-    public static String summary(Context context, boolean truncated, int droppedCount) {
+    public static String summary(Context context, boolean truncated, int droppedCount,
+                                 SystemLogs.Report systemLogs) {
         Context app = context.getApplicationContext();
         StringBuilder sb = new StringBuilder();
         sb.append("==== UNI 桌面 诊断快照 ====\n");
@@ -390,7 +403,7 @@ public final class Diagnostics {
         sb.append("设备: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
         sb.append("指纹: ").append(Build.FINGERPRINT).append('\n');
         sb.append("分辨率: ").append(display(app)).append('\n');
-        sb.append("日志级别: ").append(UniLog.level().label).append('\n');
+        sb.append("日志级别: ").append(UniLog.level().label).append("（固定，完整采集）\n");
 
         // 冷启动：车机经常连不上 adb，「开机黑屏」到底慢在哪只能靠诊断包看。
         // 这里读 StartupTrace：本次进程的分段 + 上一次冷启动的持久化汇总
@@ -494,6 +507,17 @@ public final class Diagnostics {
                 sb.append("⚠ 诊断包内日志已截断（超出包体上限，丢弃了最老的 ")
                         .append(droppedCount).append(" 个文件）\n");
             }
+        }
+        sb.append("\n---- 系统日志（ANR / OOM）----\n");
+        if (systemLogs == null || systemLogs.fileCount == 0) {
+            sb.append("（未采集到可用的系统日志；下面逐项列出每个来源的结果）\n");
+        } else {
+            sb.append("文件: ").append(systemLogs.fileCount).append(" 份，合计 ")
+                    .append(systemLogs.bytes).append(" bytes（按来源限量，总上限 ")
+                    .append(SystemLogs.MAX_TOTAL_BYTES).append(" bytes）\n");
+        }
+        if (systemLogs != null) {
+            for (String note : systemLogs.notes) sb.append("  - ").append(note).append('\n');
         }
         return sb.toString();
     }

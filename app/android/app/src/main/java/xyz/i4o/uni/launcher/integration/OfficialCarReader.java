@@ -66,6 +66,28 @@ public final class OfficialCarReader implements VehicleAdapter {
     private JSONObject lastFullState; // worker only
     private double cachedTempMin = Double.NaN, cachedTempMax = Double.NaN, cachedTempStep = Double.NaN;
     private int cachedTempEpoch = -1;
+    /**
+     * 驱动模式支持表。厂商 SDK 的 getSupportedFunctionValue 每查一次都会往
+     * System.err 打十几份空指针堆栈再返回 notavailable，而轮询一秒一轮，
+     * 这张表在一次连接里又不会变。按连接代次缓存并隔一段时间重探。
+     */
+    private int cachedDriveModeEpoch = -1;
+    private long cachedDriveModeAtMs;
+    private JSONArray cachedDriveModes = new JSONArray();
+    private static final long DRIVE_MODE_REFRESH_MS = 60000L;
+    /** 传感器探测缓存：读不到的 SDK 能力、油箱和车型在一个连接内不重探。 */
+    private OfficialVehicleSensors.Cache sensorCache;
+    private int sensorCacheEpoch = -1;
+    /** 摄像头能力与启停支持表同一套路：每秒重查只会刷屏。 */
+    private int cachedSupportEpoch = -1;
+    private long cachedSupportAtMs;
+    private int cachedCameraCapability = -1;
+    private boolean cachedStartStopTable;
+    /** 车身门控 zone 支持表；600ms 的探针不必每次都问厂商。 */
+    private int cachedBodyZoneEpoch = -1;
+    private long cachedBodyZoneAtMs;
+    private JSONObject cachedBodyZones = new JSONObject();
+    private static final long SUPPORT_REFRESH_MS = 60000L;
     private final List<Registration> registrations = new ArrayList<>(); // worker only
     private volatile boolean started, closed, sdkReady;
     private volatile Object sdkCar, functions, signals, androidCar, propertyManager;
@@ -87,6 +109,10 @@ public final class OfficialCarReader implements VehicleAdapter {
     // comparison before any readings may be published as vehicle state.
     private long bodyProbeAt;
     private String bodyProbeJson = "{}";
+    /** 上一轮读数的摘要；只在摘要变化时落盘，其余心跳只进 Logcat。 */
+    private String lastReadSummary = "";
+    /** 上一轮车身探针的摘要；同上。 */
+    private String lastBodyProbeSummary = "";
     private String lastGearDiagnostic = "";
     private volatile long lastCommandSettledAtElapsedMs;
     private long commandSequence;
@@ -140,13 +166,12 @@ public final class OfficialCarReader implements VehicleAdapter {
         if (closed) return;
         // Sampled for the log line only; the schedule below keeps its own read.
         boolean visible = xyz.i4o.uni.launcher.LauncherVisibility.visible();
-        // The poll runs every second. Its anchors stay at DEBUG so they reach
-        // Logcat without filling the persisted file — at INFO this alone would
-        // write a few hundred lines a minute and push the real events out.
-        UniLog.enterDebug(LogTags.VEHICLE, "vehicle/poll", "visible", visible);
+        // The poll runs every second. Its anchor is a heartbeat: Logcat and the
+        // anchor ledger see every tick, the 4 MB rolling file does not — at one
+        // line per second this alone would evict the real events within an hour.
         long began = SystemClock.elapsedRealtime();
         try { collectSafely(); } catch (RuntimeException e) { UniLog.w(LogTags.VEHICLE, "轮询异常", e); }
-        UniLog.doneDebug(LogTags.VEHICLE, "vehicle/poll", "visible", visible,
+        UniLog.heartbeat(LogTags.VEHICLE, "vehicle/poll", "visible", visible,
                 "durationMs", SystemClock.elapsedRealtime() - began);
         if (closed) return;
         try {
@@ -825,35 +850,39 @@ public final class OfficialCarReader implements VehicleAdapter {
      * <p>轮询每秒一次；原因不变时重复写同一句话只会把真正的变化冲掉，
      * 而且几小时就能把日志写满。恢复读取后原因会被清空，下次再坏会重新记。
      */
-    private void noteUnavailable(String reason, Object... fields) {
-        if (reason.equals(lastUnavailableReason)) return;
+    private boolean noteUnavailable(String reason, Object... fields) {
+        if (reason.equals(lastUnavailableReason)) return false;
         lastUnavailableReason = reason;
+        lastReadSummary = "";
         UniLog.i(LogTags.VEHICLE, reason, fields);
+        return true;
     }
 
-    private synchronized void collectSafely() {        if (closed) return;
-        // One read per poll second: the anchors stay at DEBUG, the persisted
-        // line is only written when something actually changed.
-        UniLog.enterDebug(LogTags.VEHICLE, "vehicle/read", "source", "official");
+    private synchronized void collectSafely() {
+        if (closed) return;
+        // One read per poll second: enter stays out of the ledger to keep it
+        // readable, and the summary line below only hits the file on change.
         if (pending != null && SystemClock.elapsedRealtime() > pending.deadline) finishCommand("timeout", "未在5秒内获得目标状态读回");
         if (!permitted()) {
             // 原因没变就只留一条：每秒一条 DEBUG 会把 logd 喂到 chatty，
             // 一触发限流写入就阻塞，慢机器上这是实打实的卡顿源。
-            boolean fresh = !"车辆厂商读取权限未授权".equals(lastUnavailableReason);
-            noteUnavailable("车辆厂商读取权限未授权", "permission", OfficialCarContract.PERMISSION);
-            if (fresh) UniLog.skipDebug(LogTags.VEHICLE, "vehicle/read", "reason", "PERMISSION_DENIED");
+            if (noteUnavailable("车辆厂商读取权限未授权", "permission", OfficialCarContract.PERMISSION)) {
+                UniLog.skipDebug(LogTags.VEHICLE, "vehicle/read", "reason", "PERMISSION_DENIED");
+            }
             publishUnavailable("车辆厂商读取权限未授权");
             return;
         }
         if (!sdkReady || propertyManager == null) {
             if (pending != null) finishCommand("failed", "车辆服务已断开；命令不重放");
-            noteUnavailable(setupError.isEmpty() ? "等待官方车辆服务连接" : setupError,
-                    "sdkReady", sdkReady, "manager", propertyManager != null,
-                    "error", setupError.isEmpty() ? null : setupError);
-            UniLog.skipDebug(LogTags.VEHICLE, "vehicle/read", "reason", "SERVICE_NOT_READY",
-                    "sdkReady", sdkReady, "manager", propertyManager != null,
-                    "error", setupError.isEmpty() ? null : setupError);
-            publishUnavailable(setupError.isEmpty() ? "等待官方车辆服务连接" : setupError);
+            String error = setupError;
+            String reason = error.isEmpty() ? "等待官方车辆服务连接" : error;
+            if (noteUnavailable(reason, "sdkReady", sdkReady, "manager", propertyManager != null,
+                    "error", error.isEmpty() ? null : error)) {
+                UniLog.skipDebug(LogTags.VEHICLE, "vehicle/read", "reason", "SERVICE_NOT_READY",
+                        "sdkReady", sdkReady, "manager", propertyManager != null,
+                        "error", error.isEmpty() ? null : error);
+            }
+            publishUnavailable(reason);
             return;
         }
         try {
@@ -871,16 +900,18 @@ public final class OfficialCarReader implements VehicleAdapter {
             add(fields, readField("pressureUnitPreference", OfficialCarContract.PA_PRESSURE_UNIT, 0, 0, "pressureUnit"), "pressureUnitPreference");
             // Owner-confirmed on 2026-10-25: the original UI shows driving range in km.
             // Confirmed on 2026-11-02: vehicle speed 1048832 / getPaNaviVehSpeed normalized to km/h (m/s * 3.6).
+            int sensorEpoch = connectionEpoch.get();
+            if (sensorCache == null || sensorCacheEpoch != sensorEpoch) {
+                sensorCache = new OfficialVehicleSensors.Cache();
+                sensorCacheEpoch = sensorEpoch;
+            }
             JSONObject extraSensors=new OfficialVehicleSensors(sdkCar,signals,
-                    OfficialVehicleSensors.Units.confirmed("km/h", "km", "owner confirmed range km and speed km/h 2026-11-02")).appendTo(fields);
+                    OfficialVehicleSensors.Units.confirmed("km/h", "km", "owner confirmed range km and speed km/h 2026-11-02"),
+                    sensorCache).appendTo(fields);
             if (extraSensors.has("fuelCapacity") && extraSensors.optDouble("fuelCapacity", -1) > 0) {
                 state.put("fuelCapacity", extraSensors.getDouble("fuelCapacity"));
-            } else {
-                float cap = OfficialVehicleSensors.queryFuelCapacity(sdkCar);
-                if (cap > 0) state.put("fuelCapacity", (double) cap);
             }
             String pt = extraSensors.optString("powertrainType", "");
-            if (pt.isEmpty() || "UNKNOWN".equals(pt)) pt = OfficialVehicleSensors.queryVehicleType(sdkCar);
             if (!pt.isEmpty() && !"UNKNOWN".equals(pt)) state.put("powertrainType", pt);
             new OfficialHybridReader(propertyManager).appendTo(fields);
             OfficialGearReader gearReader = new OfficialGearReader(propertyManager);
@@ -916,11 +947,8 @@ public final class OfficialCarReader implements VehicleAdapter {
             boolean inTransition = hasPending || (lastCommandSettledAtElapsedMs > 0 && elapsedNow - lastCommandSettledAtElapsedMs <= 1500);
             stabilizeClimateFields(fields, previousFields, hasPending, inTransition, elapsedNow);
             updateRetainedAndClimate(fields, climate, true);
-            int capability = -1;
-            try {
-                Object value = call(functions, "getFunctionValue", new Class<?>[]{int.class}, OfficialCarContract.PAC_CAMERA_CAPABILITY);
-                if (value instanceof Number) capability = ((Number) value).intValue();
-            } catch (Exception | LinkageError ignored) {}
+            refreshSupport();
+            int capability = cachedCameraCapability;
             cameraCapability = capability;
             state.put("cameraCapability", capability);
             JSONArray sensorErrors=extraSensors.optJSONArray("errors");
@@ -986,8 +1014,15 @@ public final class OfficialCarReader implements VehicleAdapter {
             lastUnavailableReason = "";
             queueMemory(validCount);
             pumpMemory();
-            UniLog.done(LogTags.VEHICLE, "vehicle/read", "validFields", validCount,
-                    "invalidFields", invalidCount, "writable", anyWritable, "errors", errors.length());
+            String readSummary = validCount + "/" + invalidCount + "/" + anyWritable + "/" + errors.length();
+            if (!readSummary.equals(lastReadSummary)) {
+                lastReadSummary = readSummary;
+                UniLog.done(LogTags.VEHICLE, "vehicle/read", "validFields", validCount,
+                        "invalidFields", invalidCount, "writable", anyWritable, "errors", errors.length());
+            } else {
+                UniLog.heartbeat(LogTags.VEHICLE, "vehicle/read", "validFields", validCount,
+                        "invalidFields", invalidCount, "writable", anyWritable, "errors", errors.length());
+            }
         } catch (Exception | LinkageError e) {
             UniLog.fail(LogTags.VEHICLE, "vehicle/read", "error", failure(e));
             publishUnavailable("官方车辆读取失败：" + failure(e));
@@ -998,14 +1033,13 @@ public final class OfficialCarReader implements VehicleAdapter {
      * deliberately does not convert them to door-open/closed UI states. */
     private JSONObject readBodyProbe() {
         JSONObject result = new JSONObject();
-        UniLog.enter(LogTags.VEHICLE, "body/probe", "function", 553779968);
         try {
             final int function = 553779968;
             JSONArray zones = new JSONArray();
             for (int zone : new int[]{1, 4, 16, 64}) {
                 JSONObject entry = new JSONObject().put("zone", zone);
                 try {
-                    Object supported = call(functions, "isFunctionSupported", new Class<?>[]{int.class, int.class}, function, zone);
+                    Object supported = bodyZoneSupport(function, zone);
                     entry.put("support", String.valueOf(supported));
                     if ("active".equalsIgnoreCase(String.valueOf(supported))) {
                         Object raw = call(functions, "getFunctionValue", new Class<?>[]{int.class, int.class}, function, zone);
@@ -1058,8 +1092,15 @@ public final class OfficialCarReader implements VehicleAdapter {
                         .append(",status=").append(entry.opt("statusRaw")).append(')');
             } else appendProbeDetail(details, entry.optString("name"), entry.optString("reason"));
         }
-        UniLog.done(LogTags.VEHICLE, "body/probe", "zonesWithRaw", zoneRaw,
-                "propertiesWithRaw", propertyRaw, "details", details.toString());
+        String probeSummary = zoneRaw + "/" + propertyRaw + "/" + details;
+        if (probeSummary.equals(lastBodyProbeSummary)) {
+            UniLog.heartbeat(LogTags.VEHICLE, "body/probe", "zonesWithRaw", zoneRaw,
+                    "propertiesWithRaw", propertyRaw);
+        } else {
+            lastBodyProbeSummary = probeSummary;
+            UniLog.done(LogTags.VEHICLE, "body/probe", "zonesWithRaw", zoneRaw,
+                    "propertiesWithRaw", propertyRaw, "details", details.toString());
+        }
         return result;
     }
 
@@ -1072,23 +1113,8 @@ public final class OfficialCarReader implements VehicleAdapter {
      * the SDK value table, never from PA availability alone. */
     private JSONObject settingsSnapshot(JSONObject fields, JSONArray errors) throws Exception {
         JSONObject settings = new JSONObject();
-        JSONArray modes = new JSONArray();
-        try {
-            int[] values = (int[]) call(functions, "getSupportedFunctionValue", new Class<?>[]{int.class},
-                    OfficialCarContract.DRIVE_MODE);
-            if (values != null)
-                for (int value : values) {
-                    String name = OfficialCarContract.driveModeNameForSelection(value);
-                    if (name != null) modes.put(name);
-                }
-        } catch (Exception | LinkageError e) { errors.put("driveModes:" + failure(e)); }
-        boolean startStopTable = false;
-        try {
-            int[] values = (int[]) call(functions, "getSupportedFunctionValue", new Class<?>[]{int.class},
-                    OfficialCarContract.START_STOP);
-            startStopTable = values != null && OfficialCarContract.containsValue(values, 0)
-                    && OfficialCarContract.containsValue(values, 1);
-        } catch (Exception | LinkageError e) { errors.put("startStopSupport:" + failure(e)); }
+        JSONArray modes = driveModes(errors);
+        boolean startStopTable = cachedStartStopTable;
         boolean commandable = writeSignaturesAvailable && permitted();
         JSONObject driveMode = fields.optJSONObject("driveMode"), startStop = fields.optJSONObject("startStop");
         boolean driveModeReadable = driveMode != null && driveMode.optBoolean("valid");
@@ -1109,6 +1135,96 @@ public final class OfficialCarReader implements VehicleAdapter {
                 .put("current", startStopReadable ? startStop.opt("value") : JSONObject.NULL)
                 .put("commandable", commandable && startStopTable));
         return settings;
+    }
+
+    /**
+     * 驱动模式支持表，按连接代次缓存。
+     *
+     * <p>厂商的 getSupportedFunctionValue 在模拟器与部分车机上每次都会对空
+     * CarPropertyValue 调 getValue，先往 System.err 打十几份完整堆栈再返回
+     * notavailable。这张表在一次连接里不变，按 {@link #DRIVE_MODE_REFRESH_MS}
+     * 重探即可，避免每秒把主 logcat 缓冲区洗一遍。</p>
+     */
+    private JSONArray driveModes(JSONArray errors) {
+        int epoch = connectionEpoch.get();
+        long now = SystemClock.elapsedRealtime();
+        boolean due = cachedDriveModeEpoch != epoch
+                || now - cachedDriveModeAtMs >= DRIVE_MODE_REFRESH_MS
+                || now < cachedDriveModeAtMs;
+        if (!due) return cachedDriveModes;
+        JSONArray modes = new JSONArray();
+        try {
+            int[] values = (int[]) call(functions, "getSupportedFunctionValue", new Class<?>[]{int.class},
+                    OfficialCarContract.DRIVE_MODE);
+            if (values != null)
+                for (int value : values) {
+                    String name = OfficialCarContract.driveModeNameForSelection(value);
+                    if (name != null) modes.put(name);
+                }
+        } catch (Exception | LinkageError e) {
+            errors.put("driveModes:" + failure(e));
+            // 失败也记下时间：下一轮再试只会再刷一屏堆栈，留到下一个窗口更稳。
+            cachedDriveModeEpoch = epoch;
+            cachedDriveModeAtMs = now;
+            return cachedDriveModes;
+        }
+        cachedDriveModeEpoch = epoch;
+        cachedDriveModeAtMs = now;
+        cachedDriveModes = modes;
+        return modes;
+    }
+
+    /**
+     * 摄像头能力与自动启停支持表。
+     *
+     * <p>两者都是「这个功能装没装」的静态事实，厂商实现却在未实现时每次调用都
+     * 打一行 E 日志（摄像头）或对空属性打整段堆栈（启停）。按连接代次缓存，
+     * 60 秒重探一次即可。</p>
+     */
+    private void refreshSupport() {
+        int epoch = connectionEpoch.get();
+        long now = SystemClock.elapsedRealtime();
+        boolean due = cachedSupportEpoch != epoch
+                || now - cachedSupportAtMs >= SUPPORT_REFRESH_MS
+                || now < cachedSupportAtMs;
+        if (!due) return;
+        int capability = -1;
+        try {
+            Object value = call(functions, "getFunctionValue", new Class<?>[]{int.class},
+                    OfficialCarContract.PAC_CAMERA_CAPABILITY);
+            if (value instanceof Number) capability = ((Number) value).intValue();
+        } catch (Exception | LinkageError ignored) {}
+        boolean startStopTable = false;
+        try {
+            int[] values = (int[]) call(functions, "getSupportedFunctionValue", new Class<?>[]{int.class},
+                    OfficialCarContract.START_STOP);
+            startStopTable = values != null && OfficialCarContract.containsValue(values, 0)
+                    && OfficialCarContract.containsValue(values, 1);
+        } catch (Exception | LinkageError ignored) {}
+        cachedSupportEpoch = epoch;
+        cachedSupportAtMs = now;
+        cachedCameraCapability = capability;
+        cachedStartStopTable = startStopTable;
+    }
+
+    /** 车身门控 zone 支持表，600ms 探针里只需按窗口重问一次。 */
+    private Object bodyZoneSupport(int function, int zone) throws Exception {
+        int epoch = connectionEpoch.get();
+        long now = SystemClock.elapsedRealtime();
+        String key = function + ":" + zone;
+        boolean expired = cachedBodyZoneEpoch != epoch
+                || now - cachedBodyZoneAtMs >= SUPPORT_REFRESH_MS
+                || now < cachedBodyZoneAtMs;
+        if (expired) {
+            cachedBodyZoneEpoch = epoch;
+            cachedBodyZoneAtMs = now;
+            cachedBodyZones = new JSONObject();
+        } else if (cachedBodyZones.has(key)) {
+            return cachedBodyZones.get(key);
+        }
+        Object supported = call(functions, "isFunctionSupported", new Class<?>[]{int.class, int.class}, function, zone);
+        cachedBodyZones.put(key, String.valueOf(supported));
+        return supported;
     }
 
     private JSONObject readField(String key, int property, int function, int zone, String kind) throws Exception {

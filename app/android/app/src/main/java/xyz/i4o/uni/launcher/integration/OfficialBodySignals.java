@@ -64,9 +64,10 @@ final class OfficialBodySignals {
             if (field.optBoolean("valid")) valid++;
             if (field.optBoolean("verified")) verified++;
         }
-        // This mapper runs on every poll, so it only reports one summary line
-        // (logcat only); the persisted raw values come from the body/probe anchor.
-        UniLog.d(LogTags.SIGNAL, "车门候选映射", "driverZone", driverZone, "valid", valid, "verified", verified);
+        // This mapper runs on every poll, so it only reports a logcat heartbeat;
+        // the persisted raw values come from the body/probe anchor.
+        UniLog.heartbeat(LogTags.SIGNAL, "body/map", "driverZone", driverZone,
+                "valid", valid, "verified", verified);
     }
 
     private static JSONObject findZone(JSONArray zones, int targetZone) {

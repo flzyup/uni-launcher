@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
-import 'package:uni_launcher/widgets/choice_button.dart';
 import 'package:uni_launcher/widgets/diagnostics_settings.dart';
+import 'package:uni_launcher/controller/launcher_controller.dart';
+import 'fake_gateway.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -28,7 +29,7 @@ void main() {
       switch (call.method) {
         case 'status':
           return {
-            'level': 'INFO',
+            'level': 'DEBUG',
             'bytes': 2048,
             'degraded': false,
             'anchors': 7,
@@ -48,7 +49,8 @@ void main() {
         case 'export':
           return {
             'ok': true,
-            'path': '/storage/emulated/0/Download/UNI/uni-logs-20261103-204012.zip',
+            'path':
+                '/storage/emulated/0/Download/UNI/uni-logs-20261103-204012.zip',
             'files': 3,
             'bytes': 4096,
             'reason': '',
@@ -58,7 +60,8 @@ void main() {
         case 'exportAndShare':
           return {
             'ok': true,
-            'path': '/storage/emulated/0/Download/UNI/uni-logs-20261103-204012.zip',
+            'path':
+                '/storage/emulated/0/Download/UNI/uni-logs-20261103-204012.zip',
             'files': 3,
             'bytes': 4096,
             'reason': '',
@@ -86,16 +89,64 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
   });
 
-  Future<void> pumpPanel(WidgetTester tester) async {
+  Future<void> pumpPanel(WidgetTester tester,
+      {FakeGateway? gateway}) async {
     // The panel reads the SurfaceStyle theme extension, so it has to be
     // pumped under the app theme like it is on the device.
     final style = SurfaceStyle.from(const Appearance(), false);
+    final controller = LauncherController(gateway ?? FakeGateway());
+    addTearDown(controller.dispose);
     await tester.pumpWidget(MaterialApp(
         theme: launcherTheme(style),
-        home: const Scaffold(
-            body: SingleChildScrollView(child: DiagnosticsSettings()))));
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: DiagnosticsSettings(controller: controller)))));
     await tester.pumpAndSettle();
   }
+
+  /// 调试页只吃控制器里的 transfer 快照。局域网没开时卡片必须给出开启
+  /// 入口；开了之后地址要落到 `?download=diagnostics` 落地页，而不是把
+  /// 通用上传页的地址编进二维码。
+  testWidgets('局域网未开启时，二维码卡片提供开启入口', (tester) async {
+    await pumpPanel(tester);
+
+    expect(find.text('手机扫码拉取日志'), findsOneWidget);
+    expect(find.text('局域网未开启'), findsOneWidget);
+    expect(find.byKey(const ValueKey('diagnostics-log-qr')), findsNothing);
+    expect(find.text('开启局域网并显示二维码'), findsOneWidget);
+  });
+
+  testWidgets('传输服务运行时显示日志落地页二维码', (tester) async {
+    final gateway = FakeGateway();
+    gateway.state['transfer'] = {
+      'running': true,
+      'ip': '192.168.200.2',
+      'port': 8787,
+      'url': 'http://192.168.200.2:8787/',
+      'mode': 'wifi',
+      'files': <dynamic>[],
+      'links': <dynamic>[],
+      'texts': <dynamic>[],
+    };
+    final controller = LauncherController(gateway);
+    await controller.initialize();
+    addTearDown(() async {
+      controller.dispose();
+      await gateway.dispose();
+    });
+    final style = SurfaceStyle.from(const Appearance(), false);
+    await tester.pumpWidget(MaterialApp(
+        theme: launcherTheme(style),
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: DiagnosticsSettings(controller: controller)))));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('diagnostics-log-qr')), findsOneWidget);
+    expect(find.text('等待扫码'), findsOneWidget);
+    expect(find.text('http://192.168.200.2:8787/?download=diagnostics'),
+        findsOneWidget);
+  });
 
   testWidgets('shows the log system state', (tester) async {
     await pumpPanel(tester);
@@ -137,26 +188,16 @@ void main() {
     expect(find.text('0 KB · 0 份'), findsNothing);
   });
 
-  testWidgets('offers export, share, preview and clear', (tester) async {
+  /// 导出只留扫码一条路：车机不落本地按钮，诊断包由手机打开落地页后
+  /// 现取。预览与清空不属于导出，仍然保留。
+  testWidgets('导出入口只保留扫码，预览与清空仍在', (tester) async {
     await pumpPanel(tester);
 
-    expect(find.text('导出诊断包'), findsOneWidget);
-    expect(find.text('导出并分享'), findsOneWidget);
+    expect(find.text('手机扫码拉取日志'), findsOneWidget);
+    expect(find.text('导出诊断包'), findsNothing);
+    expect(find.text('导出并分享'), findsNothing);
     expect(find.text('预览最近日志'), findsOneWidget);
     expect(find.text('清空日志'), findsOneWidget);
-  });
-
-  testWidgets('export asks the native side for a package', (tester) async {
-    await pumpPanel(tester);
-
-    await tester.tap(find.text('导出诊断包'));
-    await tester.pumpAndSettle();
-
-    expect(calls.containsKey('export'), isTrue);
-    // The result toast auto-dismisses after 2s; let the clock run past it so
-    // the test does not end with a pending timer.
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
   });
 
   testWidgets('preview shows the tail of the log', (tester) async {
@@ -169,22 +210,24 @@ void main() {
     expect(find.textContaining('启动完成'), findsOneWidget);
   });
 
-  testWidgets('the level picker changes the persistence threshold',
-      (tester) async {
+  /// 落盘级别固定 DEBUG：页面只显示状态，不给用户降档的入口。
+  testWidgets('落盘级别固定为 DEBUG 且没有级别选择器', (tester) async {
     await pumpPanel(tester);
 
-    // 设计稿的四段是 `.seg` 单选：调试 / 信息 / 警告 / 仅错误。
-    await tester.tap(find.byKey(const ValueKey('log-level-DEBUG')));
-    await tester.pumpAndSettle();
-
-    expect(calls['level'], 'DEBUG');
+    expect(find.byKey(const ValueKey('log-level-fixed')), findsOneWidget);
+    expect(find.text('完整采集 · 固定不可调'), findsOneWidget);
+    for (final name in ['DEBUG', 'INFO', 'WARN', 'ERROR']) {
+      expect(find.byKey(ValueKey('log-level-$name')), findsNothing,
+          reason: '不应再出现 $name 档位按钮');
+    }
+    expect(calls.containsKey('level'), isFalse);
   });
 
   testWidgets('a degraded sink is called out', (tester) async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls[call.method] = call.arguments;
       if (call.method == 'status') {
-        return {'level': 'INFO', 'bytes': 0, 'degraded': true, 'anchors': 0};
+        return {'level': 'DEBUG', 'bytes': 0, 'degraded': true, 'anchors': 0};
       }
       return null;
     });
@@ -202,7 +245,7 @@ void main() {
       switch (call.method) {
         case 'status':
           return {
-            'level': 'INFO',
+            'level': 'DEBUG',
             'bytes': 2048,
             'degraded': false,
             'anchors': 7,
@@ -227,57 +270,56 @@ void main() {
     });
   }
 
-  testWidgets('没有存储权限时先申请再导出', (tester) async {
+  testWidgets('没有存储权限时先申请再开启扫码导出', (tester) async {
     mockWithoutStorage(granted: true);
-    await pumpPanel(tester);
+    final gateway = FakeGateway();
+    await pumpPanel(tester, gateway: gateway);
 
     // 面板要能一眼看出「没权限」。
     expect(find.textContaining('存储权限未授予'), findsOneWidget);
     expect(find.text('申请存储权限'), findsOneWidget);
 
-    await tester.tap(find.text('导出诊断包'));
+    await tester.tap(find.text('开启局域网并显示二维码'));
     await tester.pumpAndSettle();
 
     expect(calls.containsKey('ensurePermission'), isTrue);
-    expect(calls.containsKey('export'), isTrue);
+    expect(
+        gateway.commands.any((c) => c['action'] == 'transfer-start'),
+        isTrue);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });
 
-  testWidgets('存储权限被拒时不再导出', (tester) async {
+  testWidgets('存储权限被拒时不再开启扫码导出', (tester) async {
     mockWithoutStorage(granted: false);
-    await pumpPanel(tester);
+    final gateway = FakeGateway();
+    await pumpPanel(tester, gateway: gateway);
 
-    await tester.tap(find.text('导出诊断包'));
+    await tester.tap(find.text('开启局域网并显示二维码'));
     await tester.pumpAndSettle();
 
     expect(calls.containsKey('ensurePermission'), isTrue);
-    expect(calls.containsKey('export'), isFalse);
+    expect(
+        gateway.commands.any((c) => c['action'] == 'transfer-start'),
+        isFalse);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });
 
-  // 落盘级别是「写进原生 → 再读 status 回填」的链路。原生暂时没回执（或
-  // 根本没有原生插件的预览环境）时，读回来的还是旧值，选中态就会在点下去
-  // 的下一帧弹回去——用户看到的就是「按钮点了不切换」。
-  testWidgets('点过的级别在原生回执之前一直是选中态', (tester) async {
-    // status 恒为 INFO，模拟原生还没把新级别写进状态。
+  /// 老固件即使回报 INFO，页面也必须把固定档位显示成 DEBUG：真实落盘
+  /// 由原生常量决定，界面不能跟着旧回执画出「当前是信息级」的错觉。
+  testWidgets('旧固件回报 INFO 时仍按固定 DEBUG 展示', (tester) async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls[call.method] = call.arguments;
       if (call.method == 'status') return {'level': 'INFO', 'bytes': 0};
-      if (call.method == 'level') return 'WARN';
       return null;
     });
 
     await pumpPanel(tester);
-    await tester.tap(find.byKey(const ValueKey('log-level-WARN')));
-    await tester.pumpAndSettle();
 
-    final warn = tester.widget<ChoiceButton>(
-        find.byKey(const ValueKey('log-level-WARN')));
-    final info = tester.widget<ChoiceButton>(
-        find.byKey(const ValueKey('log-level-INFO')));
-    expect(warn.selected, isTrue);
-    expect(info.selected, isFalse);
+    expect(find.byKey(const ValueKey('log-level-value')), findsOneWidget);
+    final value =
+        tester.widget<Text>(find.byKey(const ValueKey('log-level-value'))).data;
+    expect(value, 'DEBUG');
   });
 }

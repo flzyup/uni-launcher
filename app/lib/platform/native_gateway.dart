@@ -5,7 +5,19 @@ import '../l10n/uni_l10n.dart';
 class PickedWallpaper {
   final String path;
   final double luminance;
-  const PickedWallpaper(this.path, this.luminance);
+  final String name;
+  final Duration duration;
+  const PickedWallpaper(this.path, this.luminance,
+      {this.name = '', this.duration = Duration.zero});
+
+  static PickedWallpaper? fromMap(Map<dynamic, dynamic>? raw) {
+    final path = raw?['path'];
+    final luminance = raw?['luminance'];
+    if (path is! String || path.isEmpty || luminance is! num) return null;
+    return PickedWallpaper(path, luminance.toDouble().clamp(0, 1),
+        name: raw?['name'] as String? ?? '',
+        duration: Duration(milliseconds: raw?['durationMs'] as int? ?? 0));
+  }
 }
 
 abstract class NativeGateway {
@@ -27,6 +39,7 @@ abstract class NativeGateway {
   /// 这条是「用户明确按了 HOME」（回第一屏）。
   void onHomeFirst(void Function() callback);
   Future<PickedWallpaper?> pickWallpaper() async => null;
+  Future<List<PickedWallpaper>> listWallpapers() async => const [];
   Future<void> setDesktopPage(int page) async {}
   Future<bool> resumeOnlineMediaSource() async => false;
 }
@@ -106,10 +119,19 @@ class AndroidGateway implements NativeGateway {
   @override
   Future<PickedWallpaper?> pickWallpaper() async {
     final raw = await methods.invokeMapMethod<String, dynamic>('pickWallpaper');
-    final path = raw?['path'];
-    final luminance = raw?['luminance'];
-    if (path is! String || path.isEmpty || luminance is! num) return null;
-    return PickedWallpaper(path, luminance.toDouble().clamp(0, 1));
+    if (raw?['openTransfer'] == true) {
+      throw PlatformException(code: 'open-wallpaper-transfer');
+    }
+    return PickedWallpaper.fromMap(raw);
+  }
+
+  @override
+  Future<List<PickedWallpaper>> listWallpapers() async {
+    final entries = await methods.invokeListMethod<Map>('listWallpapers');
+    return (entries ?? const <Map>[])
+        .map(PickedWallpaper.fromMap)
+        .whereType<PickedWallpaper>()
+        .toList();
   }
 
   @override

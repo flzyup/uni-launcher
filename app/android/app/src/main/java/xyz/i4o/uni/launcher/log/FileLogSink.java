@@ -53,8 +53,11 @@ final class FileLogSink {
     /** 日志目录名。 */
     static final String DIR_NAME = "logs";
 
-    private static final SimpleDateFormat DAY_FMT = new SimpleDateFormat("yyyyMMdd", Locale.CHINA);
-    private static final SimpleDateFormat TIME_FMT = new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.CHINA);
+    private static final ThreadLocal<SimpleDateFormat> DAY_FMT =
+            ThreadLocal.withInitial(() -> new SimpleDateFormat("yyyyMMdd", Locale.CHINA));
+    /** 日志行的时间戳来自任意线程，SimpleDateFormat 必须一线程一份。 */
+    private static final ThreadLocal<SimpleDateFormat> TIME_FMT =
+            ThreadLocal.withInitial(() -> new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.CHINA));
 
     private final File dir;
     private final Object lock = new Object();
@@ -71,8 +74,8 @@ final class FileLogSink {
      */
     private volatile boolean degraded;
 
-    /** 当前落盘级别（低于这个级别的只进 Logcat，不落盘）。 */
-    private volatile LogLevel level = LogLevel.INFO;
+    /** 当前落盘级别（低于这个级别的只进 Logcat，不落盘）。固定为 DEBUG。 */
+    private volatile LogLevel level = LogLevel.DEBUG;
 
     FileLogSink(Context context) {
         this.dir = new File(context.getFilesDir(), DIR_NAME);
@@ -85,6 +88,9 @@ final class FileLogSink {
      */
     private final java.util.concurrent.ConcurrentLinkedQueue<String> pending =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** 队列长度。ConcurrentLinkedQueue.size() 会遍历整条队列，热路径不能用。 */
+    private final java.util.concurrent.atomic.AtomicInteger pendingCount =
+            new java.util.concurrent.atomic.AtomicInteger();
     /** 队列上限：积压到这个数说明磁盘跟不上，直接丢弃新记录。 */
     private static final int MAX_PENDING = 4096;
     /** 落盘线程。单线程保证顺序，最低优先级，daemon 不挡进程退出。 */
@@ -101,19 +107,20 @@ final class FileLogSink {
     /**
      * 写一行。返回 true 表示已接受（入队）。
      *
-     * <p><b>这里绝不能同步写盘。</b>每次落盘是一次 open/seek/write/close，而
-     * onStart、onResume、快照发布这些热路径上每条日志都在主线程调用它。一次
-     * 「从第三方应用返回桌面」会打出 15~20 条 INFO，以前就是 15~20 次同步文件
-     * 操作压在主线程上，正好压在用户等的那一帧前面。
+     * <p><b>这里绝不能同步写盘。</b>onStart、onResume、快照发布这些热路径上
+     * 每条日志都在主线程调用它。这里只做格式化与入队，真实文件
+     * 操作留给最低优先级的落盘线程。
      */
     boolean write(LogLevel level, String tag, String message, Throwable error) {
         if (!level.reached(this.level)) return false;
         if (degraded) return false;
-        if (pending.size() >= MAX_PENDING) return false;
+        if (pendingCount.get() >= MAX_PENDING) return false;
         try {
-            String line = LogFormat.line(TIME_FMT.format(new Date()), level, tag, message, error);
+            String line = LogFormat.line(TIME_FMT.get().format(new Date()), level, tag, message, error);
+            pendingCount.incrementAndGet();
             pending.add(LogFormat.record(line));
         } catch (Throwable ignored) {
+            releaseQueueSlot();
             return false;
         }
         scheduleDrain();
@@ -129,39 +136,85 @@ final class FileLogSink {
         }
     }
 
+    /** 每批最多取多少条，避免一次排空把内存撑大。 */
+    private static final int MAX_BATCH = 512;
+
     /** 后台线程：把队列排空。期间新到的记录由下一轮处理。 */
     private void drain() {
         try {
+            List<String> batch = new ArrayList<>(MAX_BATCH);
             String record;
-            while ((record = pending.poll()) != null) append(record);
+            while ((record = pending.poll()) != null) {
+                releaseQueueSlot();
+                batch.add(record);
+                if (batch.size() >= MAX_BATCH) {
+                    appendBatch(batch);
+                    batch.clear();
+                }
+            }
+            appendBatch(batch);
         } finally {
             draining.set(false);
             if (!pending.isEmpty()) scheduleDrain();
         }
     }
 
-    /** 真正落盘一条（后台线程，串行）。 */
-    private void append(String record) {
+    /** 归还一个队列名额；清空与写入并发时计数也不允许变成负数。 */
+    private void releaseQueueSlot() {
+        while (true) {
+            int count = pendingCount.get();
+            if (count <= 0) return;
+            if (pendingCount.compareAndSet(count, count - 1)) return;
+        }
+    }
+
+    /**
+     * 真正落盘一批（后台线程，串行）。
+     *
+     * <p>一批只 open/seek/write/close 一次。DEBUG 全量落盘后每秒的记录数会
+     * 明显上升，逐条开关文件的 I/O 次数也跟着涨，这里按批写能把这部分压下来。
+     * 单文件仍然卡在 {@link #MAX_FILE_BYTES}，一批写不下时拆到下一个文件。
+     */
+    private void appendBatch(List<String> batch) {
+        if (batch.isEmpty()) return;
         synchronized (lock) {
-            try {
-                File file = target();
-                if (file == null) return;
-                try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
-                    raf.seek(raf.length());
-                    // 每条记录必须带行分隔符，否则整个文件会挤成一行
-                    raf.write(record.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                }
-                if (++writesSinceTrim >= TRIM_INTERVAL) {
-                    writesSinceTrim = 0;
-                    trim();
-                }
-            } catch (Throwable e) {
-                // 日志系统自己不能把 App 弄崩
-                if (isOutOfSpace(e)) {
-                    degraded = true;
-                    Log.w(LogTags.LOG, "file log write failed: out of space, stop persisting logs");
-                } else {
-                    Log.w(LogTags.LOG, "file log write failed: " + e.getMessage());
+            int index = 0;
+            while (index < batch.size()) {
+                try {
+                    File file = target();
+                    if (file == null) return;
+                    long room = MAX_FILE_BYTES - file.length();
+                    StringBuilder chunk = new StringBuilder();
+                    int taken = 0;
+                    while (index + taken < batch.size()) {
+                        String record = batch.get(index + taken);
+                        int bytes = record.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                        if (chunk.length() > 0 && bytes > room) break;
+                        chunk.append(record);
+                        room -= bytes;
+                        taken++;
+                        if (room <= 0) break;
+                    }
+                    if (taken == 0) return;
+                    try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
+                        raf.seek(raf.length());
+                        raf.write(chunk.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    index += taken;
+                    writesSinceTrim += taken;
+                    if (writesSinceTrim >= TRIM_INTERVAL) {
+                        writesSinceTrim = 0;
+                        trim();
+                    }
+                } catch (Throwable e) {
+                    // 日志系统自己不能把 App 弄崩
+                    if (isOutOfSpace(e)) {
+                        degraded = true;
+                        Log.w(LogTags.LOG, "file log write failed: out of space, stop persisting logs");
+                    } else {
+                        Log.w(LogTags.LOG, "file log write failed: " + e.getMessage());
+                    }
+                    return;
                 }
             }
         }
@@ -178,7 +231,7 @@ final class FileLogSink {
      */
     private File target() {
         if (!dir.exists() && !dir.mkdirs()) return null;
-        String today = DAY_FMT.format(new Date());
+        String today = DAY_FMT.get().format(new Date());
         File file = current;
         if (file != null && file.exists() && LogFormat.isSameDay(file.getName(), today)) {
             if (file.length() < MAX_FILE_BYTES) return file;
@@ -299,6 +352,7 @@ final class FileLogSink {
     /** 清空全部日志（顺带解除降级状态，让落盘重新可用）。 */
     void clear() {
         pending.clear();
+        pendingCount.set(0);
         synchronized (lock) {
             current = null;
             writesSinceTrim = 0;

@@ -51,4 +51,16 @@ public class AnchorLedgerTest {
         assertEquals(0, AnchorLedger.nodeCount());
         assertTrue(AnchorLedger.recentLines().isEmpty());
     }
+
+    @Test public void heartbeatCountsButDoesNotCrowdOutRecentAnchors() {
+        AnchorLedger.record(LogTags.APP, "real/event", LogFormat.STAGE_ENTER, "real");
+        for (int i = 0; i < 500; i++) {
+            AnchorLedger.record(LogTags.VEHICLE, "vehicle/poll", LogFormat.STAGE_DONE, "tick", false);
+        }
+
+        assertTrue("心跳仍要进计数，诊断包才看得出节拍",
+                AnchorLedger.describe().contains("done=500"));
+        assertEquals("心跳不占最近锚点的位置", 1, AnchorLedger.recentCount());
+        assertEquals("real\n", AnchorLedger.recent(10));
+    }
 }

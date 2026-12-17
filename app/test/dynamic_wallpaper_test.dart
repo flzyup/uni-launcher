@@ -166,12 +166,11 @@ void main() {
     await t.pumpAndSettle();
 
     // Dynamic presets lead the library, static photos follow, and theme gradient
-    // sits directly ahead of local picture entries.
+    // follows the built-in photo presets.
     final orderKeys = [
       for (final id in dynamicIds) 'library-wallpaper-$id',
       'library-wallpaper-graphite',
       'library-wallpaper-gradient',
-      'library-wallpaper-custom',
     ];
     final tops = [
       for (final key in orderKeys)

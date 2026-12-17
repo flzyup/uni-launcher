@@ -18,6 +18,8 @@ final class OfficialHybridReader {
     static final int HYBRID_SELECTED = 0x21701042;
     static final int ENERGY_FLOW = 0x21701052, ELECTRIC_RANGE = 0x21701069;
     private static final String[] KEYS = {"driveMode", "hybridSelected", "energyFlow", "electricRange"};
+    /** 上一轮摘要；同一份 HAL 读数每秒重复时只进 Logcat。 */
+    private static volatile String lastReadSummary = "";
     private final Object properties;
     OfficialHybridReader(Object properties) { this.properties = properties; }
 
@@ -40,8 +42,15 @@ final class OfficialHybridReader {
                     .append(",avail=").append(field == null ? null : field.opt("availabilityRaw"))
                     .append(",status=").append(field == null ? null : field.opt("statusRaw")).append(')');
         }
-        UniLog.done(LogTags.SIGNAL, "hybrid/read", "valid", valid, "invalid", KEYS.length - valid,
-                "details", detail.toString());
+        String summary = valid + "/" + detail;
+        if (!summary.equals(lastReadSummary)) {
+            lastReadSummary = summary;
+            UniLog.done(LogTags.SIGNAL, "hybrid/read", "valid", valid, "invalid", KEYS.length - valid,
+                    "details", detail.toString());
+        } else {
+            UniLog.heartbeat(LogTags.SIGNAL, "hybrid/read", "valid", valid,
+                    "invalid", KEYS.length - valid);
+        }
     }
 
     Sample read(int property) {

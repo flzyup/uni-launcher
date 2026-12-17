@@ -248,6 +248,18 @@ const Map<String, String> kEnglish = {
   '回桌面': 'Home',
   '固定色': 'Fixed Color',
   '壁纸库': 'Wallpapers',
+  '本地壁纸': 'Local Wallpapers',
+  '导入图片或视频': 'Import Image or Video',
+  '正在导入壁纸…': 'Importing Wallpaper…',
+  '手机扫码传壁纸': 'Scan to Send Wallpaper',
+  'MP4 视频最高 1920×1080 · 30 fps': 'MP4 up to 1920×1080 at 30 fps',
+  '传壁纸': 'Send Wallpaper',
+  '上传成功后，在壁纸库的「本地壁纸」中选择。':
+      'After uploading, choose a wallpaper under Local Wallpapers.',
+  '关闭预览': 'Close Preview',
+  '预览视频': 'Preview Video',
+  '无法导入壁纸': 'Could not import wallpaper',
+  '本地文件选择器不可用': 'The local file picker is unavailable',
   '外循环': 'Fresh Air',
   '大文件': 'Large File',
   '大暴雨': 'Heavy Rainstorm',
@@ -517,6 +529,9 @@ const Map<String, String> kEnglish = {
   '手势行为': 'Gesture',
   '手机上传': 'Phone Upload',
   '手机扫码': 'Phone Scan',
+  '手机扫码拉取日志': 'Scan to Pull Logs',
+  '手机浏览器会打开下载页，再取诊断日志 ZIP':
+      'The phone browser opens a download page, then pulls the diagnostics ZIP',
   '手机文本': 'Phone Text',
   '打开导航': 'Open Nav',
   '打开应用': 'Open App',
@@ -777,8 +792,6 @@ const Map<String, String> kEnglish = {
   '卡片已移除': 'Card removed',
   '发动机驱动': 'Engine drive',
   '安装桥组件': 'Install the bridge',
-  '导出并分享': 'Export and share',
-  '导出诊断包': 'Export diagnostics',
   '导航播放器': 'Navigation player',
   '尾门已开启': 'Tailgate is open',
   '已停止清理': 'Cleanup stopped',
@@ -1058,7 +1071,6 @@ const Map<String, String> kEnglish = {
   '地图降分辨率渲染': 'Render the map at a lower resolution',
   '大暴雨到特大暴雨': 'Torrential rain to extreme rain',
   '媒体源键（中控）': 'Media source key (center display)',
-  '导出并分享诊断包': 'Export and share diagnostics',
   '将负一屏设为默认': 'Make Minus One the default',
   '尾门与机舱盖正常': 'Tailgate and hood are OK',
   '已发送，等待读回': 'Sent, waiting for read-back',
@@ -1124,6 +1136,12 @@ const Map<String, String> kEnglish = {
   '原车账号与登录状态': 'Vehicle account and sign-in',
   '多方向灯态与倒计时': 'Lamp state and countdown for each direction',
   '开启后扫码上传文件': 'When on, scan to upload files',
+  '开启局域网并显示二维码': 'Turn on LAN and show QR code',
+  '开启后手机与车机需连接同一 WiFi':
+      'After turning it on, the phone and head unit must share the same WiFi',
+  '局域网未开启': 'LAN is off',
+  '等待扫码': 'Waiting for a scan',
+  '正在开启…': 'Turning on…',
   '开机 HOME 键': 'HOME key at boot',
   '当前音源未提供歌词': 'This source has no lyrics',
   '换曲后刷新当前曲目': 'Refresh the track after a song change',
@@ -1232,7 +1250,8 @@ const Map<String, String> kEnglish = {
   '桌面切换日夜时同步通知高德': 'Tell Amap when the home screen switches day and night',
   '正在加载领克 01 模型…': 'Loading the Lynk & Co 01 model…',
   '点击 + 添加底栏快捷应用': 'Tap + to add a dock shortcut',
-  '留给原车语音助手，桌面不抢': 'Left for the vehicle voice assistant. The home screen does not take it.',
+  '留给原车语音助手，桌面不抢':
+      'Left for the vehicle voice assistant. The home screen does not take it.',
   '等待 Android 接入': 'Waiting for Android',
   '车速、总里程、续航与距保养': 'Speed, odometer, range, and distance to service',
   '需要系统授予导航栏管理权限': 'The system must allow navigation-bar control',
@@ -1249,237 +1268,440 @@ const Map<String, String> kEnglish = {
   '需要安装无线 ADB 桥组件': 'The wireless ADB bridge needs to be installed',
   '音乐停止时颜色保留的最低明暗': 'Lowest brightness kept when the music stops',
   '27 分钟 · 12.6 公里': '27 min · 12.6 km',
-  '切换后音乐卡片及控制同步跟随；': 'After the switch, the music card and its controls follow;',
-  '只读原始值，开关含义待实车核对': 'Raw values are read-only. Switch meanings still need a check on the vehicle.',
+  '切换后音乐卡片及控制同步跟随；':
+      'After the switch, the music card and its controls follow;',
+  '只读原始值，开关含义待实车核对':
+      'Raw values are read-only. Switch meanings still need a check on the vehicle.',
   '同一台车、同一首歌上直接对比。': 'Compare directly on the same vehicle and the same song.',
-  '四指弹开抓拢 / 双击显隐组件': 'Four-finger spread or pinch / double-tap to show or hide widgets',
-  '对照原车胎压，查看四轮数据来源': 'Compare with vehicle tire pressure and see where each wheel reading comes from',
+  '四指弹开抓拢 / 双击显隐组件':
+      'Four-finger spread or pinch / double-tap to show or hide widgets',
+  '对照原车胎压，查看四轮数据来源':
+      'Compare with vehicle tire pressure and see where each wheel reading comes from',
   '已打开系统安装界面，请确认安装': 'The system installer is open. Confirm the install.',
   '底栏歌词位 · 1.9× 特写': 'Dock lyric slot · 1.9× close-up',
   '按自定义日间/夜间时刻自动切换': 'Switch automatically at your day and night times',
   '按键诊断 · 实车按下过的键码': 'Key diagnostics · codes pressed on a real vehicle',
-  '整句已有前缀时长，句首直接铺满': 'The line already has a lead-in, so the start fills in at once',
-  '旧布局无法读取，已恢复默认卡片': 'The old layout could not be read. Default cards were restored.',
+  '整句已有前缀时长，句首直接铺满':
+      'The line already has a lead-in, so the start fills in at once',
+  '旧布局无法读取，已恢复默认卡片':
+      'The old layout could not be read. Default cards were restored.',
   '时钟与天气组合，可切换四种布局': 'Clock and weather together, with four layouts',
   '未找到可直接打开的系统设置入口': 'No system settings entry can be opened directly',
   '检查失败，请检查网络或稍后重试': 'Check failed. Check the network or try again later.',
-  '长按空白处开启编辑，不遮挡壁纸': 'Long-press empty space to edit without covering the wallpaper',
+  '长按空白处开启编辑，不遮挡壁纸':
+      'Long-press empty space to edit without covering the wallpaper',
   '音乐最响时颜色能达到的最亮明暗': 'Brightest the color gets when the music is loudest',
   '颜色在色相环上移动时的时间常数': 'Time constant as color moves around the hue wheel',
   '下载或校验失败，请重新检查后重试': 'Download or verification failed. Check again and retry.',
   '下载链接已过期，请重新检查后重试': 'The download link expired. Check again and retry.',
-  '切换后地图卡与红绿灯卡同步换源；': 'After the switch, the map card and the traffic-light card change source together;',
+  '切换后地图卡与红绿灯卡同步换源；':
+      'After the switch, the map card and the traffic-light card change source together;',
   '双击 HOME 打开桌面最近任务': 'Double-tap HOME to open home-screen recents',
-  '按空格与音节切，长词内部不再细分': 'Split on spaces and syllables, and do not break long words further',
+  '按空格与音节切，长词内部不再细分':
+      'Split on spaces and syllables, and do not break long words further',
   '沿用 Android 系统日夜态': 'Follow the Android day and night state',
   '车窗 · 热点 · 智能自动任务': 'Windows · hotspot · smart automatic tasks',
   '从取色器选择，或输入 HEX 色值': 'Pick from the color picker, or enter a HEX value',
-  '位置按屏幕百分比保存，预览即仪表。': 'Position is saved as a percent of the screen. The preview is the cluster.',
+  '位置按屏幕百分比保存，预览即仪表。':
+      'Position is saved as a percent of the screen. The preview is the cluster.',
   '低频 / 中频 / 高频 分别取色': 'Pick colors separately for low / mid / high',
-  '按键增强 · 全局多手势自定义映射': 'Key boost · custom mapping for gestures across the system',
-  '方向、灯态与倒计时，支持多方向信号': 'Direction, lamp state, and countdown, with signals for several directions',
+  '按键增强 · 全局多手势自定义映射':
+      'Key boost · custom mapping for gestures across the system',
+  '方向、灯态与倒计时，支持多方向信号':
+      'Direction, lamp state, and countdown, with signals for several directions',
   '登录一次长期有效，失效时再来扫一次': 'One sign-in lasts. Scan again when it expires.',
-  '逐词时间戳优先；缺词按字数均分句长': 'Word timestamps come first. Missing words split the line evenly by character count.',
-  '领克05原图等比俯视线稿，车头向右': 'Lynk & Co 05 source art, a to-scale top view with the nose to the right',
+  '逐词时间戳优先；缺词按字数均分句长':
+      'Word timestamps come first. Missing words split the line evenly by character count.',
+  '领克05原图等比俯视线稿，车头向右':
+      'Lynk & Co 05 source art, a to-scale top view with the nose to the right',
   '当前未登录，进入账号中心可完成登录。': 'Not signed in. Open Account to sign in.',
-  '数值越大，微弱的声音也越能点亮氛围灯': 'Higher values let quieter sounds light the ambient lighting',
-  '无逐字数据时退回整句淡入，不假装对齐': 'With no per-character data, the whole line fades in and is not treated as aligned',
-  '服务器运行中，手机与车机需在同一网络': 'The server is running. Keep the phone and the head unit on the same network.',
+  '数值越大，微弱的声音也越能点亮氛围灯':
+      'Higher values let quieter sounds light the ambient lighting',
+  '无逐字数据时退回整句淡入，不假装对齐':
+      'With no per-character data, the whole line fades in and is not treated as aligned',
+  '服务器运行中，手机与车机需在同一网络':
+      'The server is running. Keep the phone and the head unit on the same network.',
   '正在重新扫描 · 以下为上次扫描结果': 'Scanning again · results below are from the last scan',
-  '此页空间不足，请先缩小或移动其他卡片': 'This page is out of room. Shrink or move the other cards first.',
-  'UNI菜单，包含传文件和UNI桌面设置': 'UNI menu, with file transfer and UNI Launcher settings',
-  '先打开上面的开关，再拖动预览里的歌词块': 'Turn the switch above on, then drag the lyric block in the preview',
-  '关闭后恢复原有显示；独立于全局底栏设置': 'Turning this off restores the previous display. It is separate from the global dock.',
+  '此页空间不足，请先缩小或移动其他卡片':
+      'This page is out of room. Shrink or move the other cards first.',
+  'UNI菜单，包含传文件和UNI桌面设置':
+      'UNI menu, with file transfer and UNI Launcher settings',
+  '先打开上面的开关，再拖动预览里的歌词块':
+      'Turn the switch above on, then drag the lyric block in the preview',
+  '关闭后恢复原有显示；独立于全局底栏设置':
+      'Turning this off restores the previous display. It is separate from the global dock.',
   '底部 4 个位置已满，请先移除一张卡片': 'All 4 bottom slots are full. Remove a card first.',
-  '按名称筛选，选中后设置开机后第几秒启动': 'Filter by name, then set how many seconds after boot it starts',
-  '正在遍历存储 · 完成后自动勾选安全项': 'Scanning storage · safe items are selected when the scan finishes',
-  '点击底栏图标打开应用，收拢时点网格展开': 'Tap a dock icon to open the app. When collapsed, tap the grid to expand.',
-  '色相加速的上限：消掉「甩过去再顿一下」': 'Hue acceleration cap: removes the overshoot and the hitch that follows',
-  '补偿原车氛围灯过渡延迟；灯光偏慢则调大': 'Compensates for the vehicle ambient-light delay. Raise it if the lights are slow.',
+  '按名称筛选，选中后设置开机后第几秒启动':
+      'Filter by name, then set how many seconds after boot it starts',
+  '正在遍历存储 · 完成后自动勾选安全项':
+      'Scanning storage · safe items are selected when the scan finishes',
+  '点击底栏图标打开应用，收拢时点网格展开':
+      'Tap a dock icon to open the app. When collapsed, tap the grid to expand.',
+  '色相加速的上限：消掉「甩过去再顿一下」':
+      'Hue acceleration cap: removes the overshoot and the hitch that follows',
+  '补偿原车氛围灯过渡延迟；灯光偏慢则调大':
+      'Compensates for the vehicle ambient-light delay. Raise it if the lights are slow.',
   '车内 PM2.5 与独立 AQI 读数': 'In-cabin PM2.5 and a separate AQI reading',
-  '选择触发条件与执行动作，保存后即刻生效': 'Choose a trigger and an action. It takes effect as soon as you save.',
-  '默认应用在「设置 · 应用设置」修改。': 'Change the default app under Settings · App settings.',
+  '选择触发条件与执行动作，保存后即刻生效':
+      'Choose a trigger and an action. It takes effect as soon as you save.',
+  '默认应用在「设置 · 应用设置」修改。':
+      'Change the default app under Settings · App settings.',
   'AdaptAPI 逐扇车窗读取与一键控制': 'AdaptAPI per-window read and one-tap control',
   'showroom-overview-油量': 'showroom-overview-Fuel',
   'showroom-overview-电量': 'showroom-overview-Battery',
-  '两次起拍闪光之间至少隔多久：越小闪得越密': 'Minimum gap between kick flashes: a shorter gap means they flash more often',
-  '勾选「需确认」项前请核对；清理不可撤销。': 'Check items marked Needs confirmation before selecting them. Cleanup cannot be undone.',
-  '声音变小后颜色变暗的快慢（越慢越有余韵）': 'How fast the color dims after the sound falls (slower leaves a longer tail)',
-  '快速切换蓝牙、在线音乐、USB 和收音机': 'Quickly switch among Bluetooth, online music, USB, and radio',
-  '没鼓点时也强制换色的上限：0 是只跟拍子': 'Cap on forced color changes when there is no kick: 0 means follow the beat only',
-  '设为默认后，开机与按 HOME 直达此屏': 'Once it is the default, boot and HOME open this screen directly',
-  '质心不动时（副歌反复）靠时间把色相推着走': 'When the centroid stays still (a repeating chorus), time keeps the hue moving',
-  '默认应用在「设置 · 导航与媒体」修改。': 'Change the default app under Settings · Navigation and media.',
+  '两次起拍闪光之间至少隔多久：越小闪得越密':
+      'Minimum gap between kick flashes: a shorter gap means they flash more often',
+  '勾选「需确认」项前请核对；清理不可撤销。':
+      'Check items marked Needs confirmation before selecting them. Cleanup cannot be undone.',
+  '声音变小后颜色变暗的快慢（越慢越有余韵）':
+      'How fast the color dims after the sound falls (slower leaves a longer tail)',
+  '快速切换蓝牙、在线音乐、USB 和收音机':
+      'Quickly switch among Bluetooth, online music, USB, and radio',
+  '没鼓点时也强制换色的上限：0 是只跟拍子':
+      'Cap on forced color changes when there is no kick: 0 means follow the beat only',
+  '设为默认后，开机与按 HOME 直达此屏':
+      'Once it is the default, boot and HOME open this screen directly',
+  '质心不动时（副歌反复）靠时间把色相推着走':
+      'When the centroid stays still (a repeating chorus), time keeps the hue moving',
+  '默认应用在「设置 · 导航与媒体」修改。':
+      'Change the default app under Settings · Navigation and media.',
   'showroom-overview-总里程': 'showroom-overview-Odometer',
-  '以开机时刻为基准，桌面进程晚起来也能补上。': 'Timed from boot, so a late home-screen process can still catch up.',
-  '优先高德 10019 广播，回落光感与系统': 'Prefer Amap broadcast 10019, then fall back to the light sensor and the system',
-  '关闭后文字直接压在原车画面，适合纯黑仪表底': 'When off, text sits on the vehicle image, which suits a pure black cluster background',
-  '在其他应用中使用相同的首页、空调和音乐控制': 'Use the same home, climate, and music controls in other apps',
-  '左侧媒体键接管 · 右侧音量与语音留给原车': 'Media keys on the left are taken over · volume and voice on the right stay with the vehicle',
-  '已关闭：所有方向键盘交回原车，桌面不再接管': 'Off: all steering-wheel keys go back to the vehicle, and the home screen no longer takes them',
+  '以开机时刻为基准，桌面进程晚起来也能补上。':
+      'Timed from boot, so a late home-screen process can still catch up.',
+  '优先高德 10019 广播，回落光感与系统':
+      'Prefer Amap broadcast 10019, then fall back to the light sensor and the system',
+  '关闭后文字直接压在原车画面，适合纯黑仪表底':
+      'When off, text sits on the vehicle image, which suits a pure black cluster background',
+  '在其他应用中使用相同的首页、空调和音乐控制':
+      'Use the same home, climate, and music controls in other apps',
+  '左侧媒体键接管 · 右侧音量与语音留给原车':
+      'Media keys on the left are taken over · volume and voice on the right stay with the vehicle',
+  '已关闭：所有方向键盘交回原车，桌面不再接管':
+      'Off: all steering-wheel keys go back to the vehicle, and the home screen no longer takes them',
   '手机夸克 App › 扫一扫 › 确认授权': 'Quark app on your phone › Scan › Confirm',
-  '打开右侧 UNI 菜单即可添加底栏快捷应用': 'Open the UNI menu on the right to add dock shortcuts',
+  '打开右侧 UNI 菜单即可添加底栏快捷应用':
+      'Open the UNI menu on the right to add dock shortcuts',
   '按键注入 injectInputEvent': 'Key injection injectInputEvent',
-  '还没有文件，扫码上传或让手机发送链接/文本': 'No files yet. Scan to upload, or send a link or text from your phone.',
-  '颜色基本停在原地，亮度像呼吸一样慢慢起伏。': 'The color mostly stays put, and the brightness rises and falls slowly, like breathing.',
+  '还没有文件，扫码上传或让手机发送链接/文本':
+      'No files yet. Scan to upload, or send a link or text from your phone.',
+  '颜色基本停在原地，亮度像呼吸一样慢慢起伏。':
+      'The color mostly stays put, and the brightness rises and falls slowly, like breathing.',
   'showroom-overview-剩余续航': 'showroom-overview-Remaining range',
   'showroom-overview-驾驶模式': 'showroom-overview-Drive mode',
-  '以开机时刻为基准 · 桌面进程晚起会按序补齐': 'Timed from boot · a late home-screen process catches up in order',
+  '以开机时刻为基准 · 桌面进程晚起会按序补齐':
+      'Timed from boot · a late home-screen process catches up in order',
   '传输控制 TransportControls': 'Transport controls TransportControls',
-  '在 UNI 菜单「快捷应用」中勾选增删与排序': 'In the UNI menu under Shortcuts, select items to add, remove, and reorder',
-  '色相在整圈上慢慢转，颜色沿着光谱一路换过去。': 'The hue turns slowly around the full circle, and the color travels along the spectrum.',
-  '请允许此应用安装软件，返回后点击重新打开安装': 'Allow this app to install software, then come back and tap Reopen installer',
-  '车机氛围灯的绝对亮度，厂商只有高／低／关三档': 'Absolute brightness of the ambient lighting. The maker only offers high, low, and off.',
+  '在 UNI 菜单「快捷应用」中勾选增删与排序':
+      'In the UNI menu under Shortcuts, select items to add, remove, and reorder',
+  '色相在整圈上慢慢转，颜色沿着光谱一路换过去。':
+      'The hue turns slowly around the full circle, and the color travels along the spectrum.',
+  '请允许此应用安装软件，返回后点击重新打开安装':
+      'Allow this app to install software, then come back and tap Reopen installer',
+  '车机氛围灯的绝对亮度，厂商只有高／低／关三档':
+      'Absolute brightness of the ambient lighting. The maker only offers high, low, and off.',
   '铺满档由 _MusicCardFull 处理': 'The full-bleed size is handled by _MusicCardFull',
-  '长按底栏快捷图标，或从 UNI 菜单增删排序': 'Long-press a dock shortcut, or add, remove, and reorder from the UNI menu',
-  '三个分区轮流点亮（仅建议驻车 / 展示时开启）': 'The three zones light in turn (best while parked or on display)',
-  '底部 4 个位置已满，请先移除一张卡片后再添加': 'All 4 bottom slots are full. Remove a card before adding another.',
-  '暂无自动任务规则，点击右上角「新建规则」添加。': 'No automatic rules yet. Tap New rule at the upper right to add one.',
-  '未识别到音乐应用；可先打开播放器并授权媒体访问': 'No music app found. Open a player and allow media access first.',
-  '每个分区停留多久：低于 700ms 会看出硬边': 'How long each zone stays lit: under 700 ms the hard edge shows',
-  '没有存储权限，请在系统设置里允许「文件和存储」': 'Storage permission is off. Allow Files and storage in system settings.',
-  '没有选中图片：本地导入需要文件选择器与存储权限': 'No image selected. A local import needs a file picker and storage permission.',
-  '这台车机没有向应用暴露任何副屏，歌词无法投出。': 'This head unit exposes no secondary display to apps, so lyrics cannot be projected.',
+  '长按底栏快捷图标，或从 UNI 菜单增删排序':
+      'Long-press a dock shortcut, or add, remove, and reorder from the UNI menu',
+  '三个分区轮流点亮（仅建议驻车 / 展示时开启）':
+      'The three zones light in turn (best while parked or on display)',
+  '底部 4 个位置已满，请先移除一张卡片后再添加':
+      'All 4 bottom slots are full. Remove a card before adding another.',
+  '暂无自动任务规则，点击右上角「新建规则」添加。':
+      'No automatic rules yet. Tap New rule at the upper right to add one.',
+  '未识别到音乐应用；可先打开播放器并授权媒体访问':
+      'No music app found. Open a player and allow media access first.',
+  '每个分区停留多久：低于 700ms 会看出硬边':
+      'How long each zone stays lit: under 700 ms the hard edge shows',
+  '没有存储权限，请在系统设置里允许「文件和存储」':
+      'Storage permission is off. Allow Files and storage in system settings.',
+  '没有选中图片：本地导入需要文件选择器与存储权限':
+      'No image selected. A local import needs a file picker and storage permission.',
+  '这台车机没有向应用暴露任何副屏，歌词无法投出。':
+      'This head unit exposes no secondary display to apps, so lyrics cannot be projected.',
   '200087 · 87 · 210005（快进）': '200087 · 87 · 210005 (fast-forward)',
-  'WiFi 局域网 · 手机扫码后浏览器打开上传页': 'WiFi LAN · after the phone scans, the browser opens the upload page',
-  '原车接口仅提供当前天气，联网后会自动补充未来预报': 'The vehicle interface only has the current weather. Online, the forecast is added automatically.',
+  'WiFi 局域网 · 手机扫码后浏览器打开上传页':
+      'WiFi LAN · after the phone scans, the browser opens the upload page',
+  '原车接口仅提供当前天气，联网后会自动补充未来预报':
+      'The vehicle interface only has the current weather. Online, the forecast is added automatically.',
   '拖动调序，「-」移除，「+」添加（最多 4 张）': 'Drag to reorder. - removes, + adds (4 at most).',
-  '日志落盘已降级：磁盘空间不足，只写 Logcat': 'Disk logging is reduced: storage is low, so only Logcat is written',
-  '歌词由投射服务自行获取，桌面不在前台也照常滚动。': 'The projection service fetches the lyrics itself, so they keep scrolling when the home screen is not in front.',
-  '账号服务暂未返回状态，可进入账号中心查看或登录。': 'The account service has not returned a status. Open Account to view it or sign in.',
-  '颜色跟着频谱缓慢换，亮度随音乐起伏，变化幅度小。': 'Color follows the spectrum slowly, brightness moves with the music, and the change stays small.',
-  '（暗一档），两拍之间不写，所以是「一拍一个冲击」': '(one level darker). Nothing is written between beats, so it is one hit per beat.',
-  '优先 AdaptAPI 大灯/光感，读不到回落系统': 'Prefer AdaptAPI headlamps and the light sensor. If they cannot be read, fall back to the system.',
-  '它被评价为「灯在跳，不是灯在流动」。保留它是为了在': 'It was described as the lights jumping, not flowing. It is kept so that',
-  '相邻两帧允许的最大感知色差（ΔE00），越小越平滑': 'Largest perceived color difference allowed between neighboring frames (ΔE00). Smaller is smoother.',
-  '系统悬浮窗直接画在目标屏上，不抢焦点、不拦截触摸；': 'The system overlay is drawn on the target screen. It does not take focus or block touch;',
-  '开启后此处显示二维码\n手机扫码即可向车机上传 APK': 'When this is on, a QR code is shown here.\nScan it with your phone to upload an APK to the head unit.',
-  '开机后自动尝试，失败每 20 秒重试（最多 6 次）': 'It tries on its own after boot, then retries every 20 seconds on failure (6 times at most)',
-  '系统应用提供的入口不会随时都在，缺失时「重新检索」。': 'Entries from system apps are not always present. When one is missing, use Search again.',
-  '低频／中频／高频各有一个颜色区域，可以在上面分别取色。': 'Low, mid, and high each have a color area, and you can pick on each one.',
-  '开机或进入桌面时自动拉起车机热点（10 分钟冷却防重）': 'The head-unit hotspot starts at boot or when the home screen opens (a 10-minute cooldown avoids a second start)',
-  '省电模式：只在换行的那一刻重绘一次，两句之间完全不占帧': 'Power saving: redraw only at the line change, and use no frames between lines',
-  '色相最多能走多远：150° 是安全带，360° 是整圈': 'How far the hue can go: 150° is the safe band, 360° is a full circle',
-  '选择后立刻生效，并会被记住；重启后按屏幕名称重新匹配。': 'The choice applies at once and is remembered. After a restart it is matched again by screen name.',
-  '颜色换得很慢，亮度起伏也小，相邻两帧的色差被压得更紧。': 'Color changes very slowly, brightness moves little, and the gap between neighboring frames is held tighter.',
-  'APK 上传后可直接安装 · 链接任务需在车机点「下载」': 'An uploaded APK can be installed directly · a link task needs Download tapped on the head unit',
-  '安装包已内置，点击右侧按钮可直接唤起系统安装器完成安装。': 'The package is built in. Tap the button on the right to open the system installer and finish.',
-  '已接管：播放/暂停、上一首、下一首；音量与语音键留给原车': 'Taken over: play/pause, previous, and next. Volume and the voice key stay with the vehicle.',
-  '未安装无线 ADB 桥组件（UNI-AdbBridge）': 'Wireless ADB bridge is not installed (UNI-AdbBridge)',
-  '节奏引擎每拍写一次峰值（颜色 + 车机高亮档）与一次谷值': 'Each beat, the rhythm engine writes one peak (color plus the head-unit highlight level) and one valley',
-  '所有参数都开放：亮度包络、色相、彩度、跳变、自转各调各的。': 'Every control is open: brightness envelope, hue, chroma, jumps, and spin are set on their own.',
-  '旧版是实车验证过的现网链路：10Hz 步进、HSV 配色、': 'The legacy path was verified on a real vehicle and is what ships: 10 Hz steps, HSV colors,',
-  '0 是连续平滑；120° 是每次大跳 1/3 圈（三段一组）': '0 is a continuous slide; 120° jumps one third of the circle each time (three steps in a group)',
-  '「调试」会把全部细节写入文件，车机存储紧张时建议用「信息」。': 'Debug writes every detail to a file. When head-unit storage is tight, use Info.',
-  '每次起拍把亮度顶多高：0.35× 是旧值，跳跃用 1.20×': 'How high each kick pushes brightness: 0.35× is the old value, and jump mode uses 1.20×',
-  '颜色最多能有多艳（0.22 是旧上限，0.32 才能出红绿）': 'How vivid the color can be (0.22 is the old cap; 0.32 is needed for red and green)',
-  '只叠加歌词窗口，不接管那个屏幕的触摸，也不修改原车机的仪表界面': 'Only the lyric window is overlaid. Touch on that screen is left alone, and the vehicle cluster is not changed.',
-  '支持静态与动态壁纸自由加入轮播，导入的本地图片会自动加入轮播池': 'Still and live wallpapers can join the rotation, and imported pictures are added to the pool automatically',
-  '沿用音乐卡片动效：逐字柔和擦除、360ms 缓动切行与主题光晕': 'Uses the music-card motion: a soft per-character wipe, a 360 ms ease between lines, and a theme glow',
-  '环境、版本、权限、车机通道、子系统快照、锚点统计、设置全部取值': 'Environment, version, permissions, head-unit channels, subsystem snapshots, anchor stats, and every setting',
-  '一键切换纯壁纸、3D车模、悬浮歌词与频谱。长按车模可换车型与车漆': 'Switch among wallpaper, the 3D car, floating lyrics, and the spectrum in one tap. Long-press the car to change the model and paint.',
-  '一片亮、一片黑。编排用「先开新的、再关旧的」让中间态是多一片亮着。': 'One zone on, one off. The sequence turns the new zone on before the old one off, so the middle state has one more zone lit.',
-  '弹开或双击收起组件看壁纸；3D 车模一并收起，时间、日期和星期保留': 'Spread or double-tap to put the widgets away and see the wallpaper. The 3D car goes too. Time, date, and weekday stay.',
-  '未检测到可用网络地址\n请确认已连接 WiFi 或开启车机热点后重试': 'No usable network address found.\nConnect to WiFi or turn on the head-unit hotspot, then try again.',
-  '这台车机只有分区开关，没有分区颜色和分区亮度，所以切换必然是硬边：': 'This head unit only switches zones on or off, with no per-zone color or brightness, so a change is always a hard edge:',
-  '颜色换得快、饱和度高，亮度起伏大，色相在 120° 的窄带里来回。': 'Color changes quickly, saturation is high, brightness swings wide, and the hue moves back and forth inside a 120° band.',
-  '原车暂未报告可用的驾驶模式，先列出全部；写入前仍会按原车支持列表校验。': 'The vehicle has not reported any drive modes, so all of them are listed. A write is still checked against the list the vehicle supports.',
-  '注入时记下动作分组，250ms 内同组回调直接丢弃，避免「一按跳两首」。': 'On injection the action group is noted, and a repeat from the same group within 250 ms is dropped, so one press does not skip two tracks.',
-  '这一行没有逐字时间戳：整句淡入，不假装对齐（estimated 路径）。': 'This line has no per-character timestamps: the whole line fades in and is not treated as aligned (estimated path).',
-  '颜色一帧硬切到 120° 档位，每次起拍再前进一档，换色间隔 380 ms。': 'The color cuts to a 120° step in one frame, advances one step on each kick, and changes every 380 ms.',
-  '提示：连按三下按「回桌面 → 最近任务 → 回桌面」处理，不会连续触发两次双击。': 'Tip: three taps in a row are handled as home, then recents, then home, and do not fire two double-taps.',
-  '需安装同签名桥组件 UNI-AdbBridge（uid 1000）才能切换调试端口': 'Switching the debug port requires the same-signature bridge UNI-AdbBridge (uid 1000)',
-  '全部日志文件，按超限后不超过 4 MB；超出了只在最新的一条写 summary 注明': 'All log files stay within 4 MB after the limit. Anything past that is noted with a summary on the newest file only.',
-  '共 10 条内置保护规则（含 OTA 包、系统备份、数据库），清单中不可勾选也无法删除。': 'There are 10 built-in protection rules (including OTA packages, system backups, and databases). They cannot be selected or deleted in the list.',
-  '安装包不兼容或签名不一致，缓存已清理；请重新检查更新。若再次出现，请联系发布方核对签名。': 'The package is incompatible or the signature does not match, and the cache was cleared. Check for updates again. If it happens again, ask the publisher to check the signature.',
-  '桌面不在前台也能通过车机有序广播捕获语音键与自定义键；未配置的槽位严格放行车机原厂功能。': 'Even when the home screen is not in front, it can catch the voice key and custom keys from the head unit ordered broadcast. Slots with no action strictly pass the factory function through.',
-  '写入 0x20020100，读回 0x2170f200 校验；原车未报告可用值时只记不改。': 'Write 0x20020100 and read back 0x2170f200 to check. If the vehicle reports no usable value, record it and do not change it.',
-  '当前没有诊断数据：演示模式或原车方控未接入时 media.steeringKeys 为空。': 'No diagnostic data: media.steeringKeys is empty in demo mode or when the vehicle steering-wheel controls are not connected.',
-  '点击发起测试导航；人民大道 × 西藏中路不支持直行，直行测试会切至西藏南路 × 金陵东路。': 'Tap to start a test route. Renmin Avenue × Middle Xizang Road does not allow going straight, so the straight test uses South Xizang Road × East Jinling Road.',
-  '当前没有歌词时间轴：media.lyricTimeline 为空，底栏与音乐卡会退回纯文本歌词。': 'No lyric timeline: media.lyricTimeline is empty, so the dock and the music card fall back to plain lyrics.',
-  '原车 requestKeysInterception 只登记回调、不改路由，所以一次按键会从两条通道回来；': 'The vehicle requestKeysInterception only registers a callback and does not change routing, so one press comes back on two paths;',
-  '无 USB 修改 adbd 网络调试端口需要 system 域权限，当前未检测到同签名的内置桥组件 UNI-AdbBridge（xyz.i4o.uni.adbbridge）。': 'Changing the adbd network debug port without USB needs system-domain permission. The same-signature built-in bridge UNI-AdbBridge (xyz.i4o.uni.adbbridge) was not found.',
+  '日志落盘已降级：磁盘空间不足，只写 Logcat':
+      'Disk logging is reduced: storage is low, so only Logcat is written',
+  '歌词由投射服务自行获取，桌面不在前台也照常滚动。':
+      'The projection service fetches the lyrics itself, so they keep scrolling when the home screen is not in front.',
+  '账号服务暂未返回状态，可进入账号中心查看或登录。':
+      'The account service has not returned a status. Open Account to view it or sign in.',
+  '颜色跟着频谱缓慢换，亮度随音乐起伏，变化幅度小。':
+      'Color follows the spectrum slowly, brightness moves with the music, and the change stays small.',
+  '（暗一档），两拍之间不写，所以是「一拍一个冲击」':
+      '(one level darker). Nothing is written between beats, so it is one hit per beat.',
+  '优先 AdaptAPI 大灯/光感，读不到回落系统':
+      'Prefer AdaptAPI headlamps and the light sensor. If they cannot be read, fall back to the system.',
+  '它被评价为「灯在跳，不是灯在流动」。保留它是为了在':
+      'It was described as the lights jumping, not flowing. It is kept so that',
+  '相邻两帧允许的最大感知色差（ΔE00），越小越平滑':
+      'Largest perceived color difference allowed between neighboring frames (ΔE00). Smaller is smoother.',
+  '系统悬浮窗直接画在目标屏上，不抢焦点、不拦截触摸；':
+      'The system overlay is drawn on the target screen. It does not take focus or block touch;',
+  '开启后此处显示二维码\n手机扫码即可向车机上传 APK':
+      'When this is on, a QR code is shown here.\nScan it with your phone to upload an APK to the head unit.',
+  '开机后自动尝试，失败每 20 秒重试（最多 6 次）':
+      'It tries on its own after boot, then retries every 20 seconds on failure (6 times at most)',
+  '系统应用提供的入口不会随时都在，缺失时「重新检索」。':
+      'Entries from system apps are not always present. When one is missing, use Search again.',
+  '低频／中频／高频各有一个颜色区域，可以在上面分别取色。':
+      'Low, mid, and high each have a color area, and you can pick on each one.',
+  '开机或进入桌面时自动拉起车机热点（10 分钟冷却防重）':
+      'The head-unit hotspot starts at boot or when the home screen opens (a 10-minute cooldown avoids a second start)',
+  '省电模式：只在换行的那一刻重绘一次，两句之间完全不占帧':
+      'Power saving: redraw only at the line change, and use no frames between lines',
+  '色相最多能走多远：150° 是安全带，360° 是整圈':
+      'How far the hue can go: 150° is the safe band, 360° is a full circle',
+  '选择后立刻生效，并会被记住；重启后按屏幕名称重新匹配。':
+      'The choice applies at once and is remembered. After a restart it is matched again by screen name.',
+  '颜色换得很慢，亮度起伏也小，相邻两帧的色差被压得更紧。':
+      'Color changes very slowly, brightness moves little, and the gap between neighboring frames is held tighter.',
+  'APK 上传后可直接安装 · 链接任务需在车机点「下载」':
+      'An uploaded APK can be installed directly · a link task needs Download tapped on the head unit',
+  '安装包已内置，点击右侧按钮可直接唤起系统安装器完成安装。':
+      'The package is built in. Tap the button on the right to open the system installer and finish.',
+  '已接管：播放/暂停、上一首、下一首；音量与语音键留给原车':
+      'Taken over: play/pause, previous, and next. Volume and the voice key stay with the vehicle.',
+  '未安装无线 ADB 桥组件（UNI-AdbBridge）':
+      'Wireless ADB bridge is not installed (UNI-AdbBridge)',
+  '节奏引擎每拍写一次峰值（颜色 + 车机高亮档）与一次谷值':
+      'Each beat, the rhythm engine writes one peak (color plus the head-unit highlight level) and one valley',
+  '所有参数都开放：亮度包络、色相、彩度、跳变、自转各调各的。':
+      'Every control is open: brightness envelope, hue, chroma, jumps, and spin are set on their own.',
+  '旧版是实车验证过的现网链路：10Hz 步进、HSV 配色、':
+      'The legacy path was verified on a real vehicle and is what ships: 10 Hz steps, HSV colors,',
+  '0 是连续平滑；120° 是每次大跳 1/3 圈（三段一组）':
+      '0 is a continuous slide; 120° jumps one third of the circle each time (three steps in a group)',
+  '固定按调试级完整写入；占用由总字节上限与磁盘余量保护控制。':
+      'Always writes at debug level. Total byte and free-space limits keep it bounded.',
+  '完整采集 · 固定不可调': 'Full capture · Fixed',
+  '系统侧证据：/data/anr、lastanr、activity oom、dropbox 与 logcat 的 ANR / OOM / 崩溃事件，读不到的来源会在 summary 写明原因':
+      'System-side evidence: /data/anr, lastanr, activity oom, and ANR / OOM / crash events from dropbox and logcat. Unreadable sources are explained in summary.',
+  '每次起拍把亮度顶多高：0.35× 是旧值，跳跃用 1.20×':
+      'How high each kick pushes brightness: 0.35× is the old value, and jump mode uses 1.20×',
+  '颜色最多能有多艳（0.22 是旧上限，0.32 才能出红绿）':
+      'How vivid the color can be (0.22 is the old cap; 0.32 is needed for red and green)',
+  '只叠加歌词窗口，不接管那个屏幕的触摸，也不修改原车机的仪表界面':
+      'Only the lyric window is overlaid. Touch on that screen is left alone, and the vehicle cluster is not changed.',
+  '支持静态与动态壁纸自由加入轮播，导入的本地图片会自动加入轮播池':
+      'Still and live wallpapers can join the rotation, and imported pictures are added to the pool automatically',
+  '沿用音乐卡片动效：逐字柔和擦除、360ms 缓动切行与主题光晕':
+      'Uses the music-card motion: a soft per-character wipe, a 360 ms ease between lines, and a theme glow',
+  '环境、版本、权限、车机通道、子系统快照、锚点统计、设置全部取值':
+      'Environment, version, permissions, head-unit channels, subsystem snapshots, anchor stats, and every setting',
+  '一键切换纯壁纸、3D车模、悬浮歌词与频谱。长按车模可换车型与车漆':
+      'Switch among wallpaper, the 3D car, floating lyrics, and the spectrum in one tap. Long-press the car to change the model and paint.',
+  '一片亮、一片黑。编排用「先开新的、再关旧的」让中间态是多一片亮着。':
+      'One zone on, one off. The sequence turns the new zone on before the old one off, so the middle state has one more zone lit.',
+  '弹开或双击收起组件看壁纸；3D 车模一并收起，时间、日期和星期保留':
+      'Spread or double-tap to put the widgets away and see the wallpaper. The 3D car goes too. Time, date, and weekday stay.',
+  '未检测到可用网络地址\n请确认已连接 WiFi 或开启车机热点后重试':
+      'No usable network address found.\nConnect to WiFi or turn on the head-unit hotspot, then try again.',
+  '这台车机只有分区开关，没有分区颜色和分区亮度，所以切换必然是硬边：':
+      'This head unit only switches zones on or off, with no per-zone color or brightness, so a change is always a hard edge:',
+  '颜色换得快、饱和度高，亮度起伏大，色相在 120° 的窄带里来回。':
+      'Color changes quickly, saturation is high, brightness swings wide, and the hue moves back and forth inside a 120° band.',
+  '原车暂未报告可用的驾驶模式，先列出全部；写入前仍会按原车支持列表校验。':
+      'The vehicle has not reported any drive modes, so all of them are listed. A write is still checked against the list the vehicle supports.',
+  '注入时记下动作分组，250ms 内同组回调直接丢弃，避免「一按跳两首」。':
+      'On injection the action group is noted, and a repeat from the same group within 250 ms is dropped, so one press does not skip two tracks.',
+  '这一行没有逐字时间戳：整句淡入，不假装对齐（estimated 路径）。':
+      'This line has no per-character timestamps: the whole line fades in and is not treated as aligned (estimated path).',
+  '颜色一帧硬切到 120° 档位，每次起拍再前进一档，换色间隔 380 ms。':
+      'The color cuts to a 120° step in one frame, advances one step on each kick, and changes every 380 ms.',
+  '提示：连按三下按「回桌面 → 最近任务 → 回桌面」处理，不会连续触发两次双击。':
+      'Tip: three taps in a row are handled as home, then recents, then home, and do not fire two double-taps.',
+  '需安装同签名桥组件 UNI-AdbBridge（uid 1000）才能切换调试端口':
+      'Switching the debug port requires the same-signature bridge UNI-AdbBridge (uid 1000)',
+  '全部日志文件，按超限后不超过 4 MB；超出了只在最新的一条写 summary 注明':
+      'All log files stay within 4 MB after the limit. Anything past that is noted with a summary on the newest file only.',
+  '共 10 条内置保护规则（含 OTA 包、系统备份、数据库），清单中不可勾选也无法删除。':
+      'There are 10 built-in protection rules (including OTA packages, system backups, and databases). They cannot be selected or deleted in the list.',
+  '安装包不兼容或签名不一致，缓存已清理；请重新检查更新。若再次出现，请联系发布方核对签名。':
+      'The package is incompatible or the signature does not match, and the cache was cleared. Check for updates again. If it happens again, ask the publisher to check the signature.',
+  '桌面不在前台也能通过车机有序广播捕获语音键与自定义键；未配置的槽位严格放行车机原厂功能。':
+      'Even when the home screen is not in front, it can catch the voice key and custom keys from the head unit ordered broadcast. Slots with no action strictly pass the factory function through.',
+  '写入 0x20020100，读回 0x2170f200 校验；原车未报告可用值时只记不改。':
+      'Write 0x20020100 and read back 0x2170f200 to check. If the vehicle reports no usable value, record it and do not change it.',
+  '当前没有诊断数据：演示模式或原车方控未接入时 media.steeringKeys 为空。':
+      'No diagnostic data: media.steeringKeys is empty in demo mode or when the vehicle steering-wheel controls are not connected.',
+  '点击发起测试导航；人民大道 × 西藏中路不支持直行，直行测试会切至西藏南路 × 金陵东路。':
+      'Tap to start a test route. Renmin Avenue × Middle Xizang Road does not allow going straight, so the straight test uses South Xizang Road × East Jinling Road.',
+  '当前没有歌词时间轴：media.lyricTimeline 为空，底栏与音乐卡会退回纯文本歌词。':
+      'No lyric timeline: media.lyricTimeline is empty, so the dock and the music card fall back to plain lyrics.',
+  '原车 requestKeysInterception 只登记回调、不改路由，所以一次按键会从两条通道回来；':
+      'The vehicle requestKeysInterception only registers a callback and does not change routing, so one press comes back on two paths;',
+  '无 USB 修改 adbd 网络调试端口需要 system 域权限，当前未检测到同签名的内置桥组件 UNI-AdbBridge（xyz.i4o.uni.adbbridge）。':
+      'Changing the adbd network debug port without USB needs system-domain permission. The same-signature built-in bridge UNI-AdbBridge (xyz.i4o.uni.adbbridge) was not found.',
 };
 
 final List<L10nPattern> kEnglishPatterns = [
-  L10nPattern(RegExp('^打开开关后每次开机自动拉起\\ ([\\s\\S]*?)\\ 端口；也可点下方「立即开启无线\\ adb」\$'), 'With the switch on, port {1} starts automatically at each boot; you can also tap "Enable wireless ADB now" below', 35),
-  L10nPattern(RegExp('^当前生效\\ ([\\s\\S]*?)s（正数让歌词更晚，负数更早）。微调只作用于当前曲目\\ \$'), 'Active {1}s (positive delays lyrics, negative advances them). Fine-tuning applies only to the current track ', 32),
-  L10nPattern(RegExp('^adbd\\ 已在\\ ([\\s\\S]*?)\\ 端口监听\\ ·\\ adb\\ connect\\ ([\\s\\S]*?)\$'), 'adbd is listening on port {1} · adb connect {2}', 28),
-  L10nPattern(RegExp('^x\\ ([\\s\\S]*?)%\\ ·\\ y\\ ([\\s\\S]*?)%\\ ·\\ 按住歌词块拖动，松手生效\$'), 'x {1}% · y {2}% · Drag the lyric block and release to apply', 24),
-  L10nPattern(RegExp('^已通知桥组件，等\\ adbd\\ 在\\ ([\\s\\S]*?)\\ 端口监听\\ ·\\ ([\\s\\S]*?)\$'), 'Bridge notified, waiting for adbd to listen on port {1} · {2}', 24),
-  L10nPattern(RegExp('^边沿触发\\ \\+\\ 延迟执行\\ \\+\\ 冷却防抖（([\\s\\S]*?)\\ 条规则）\$'), 'Edge trigger + delayed execution + cooldown debounce ({1} rules)', 24),
-  L10nPattern(RegExp('^已通知桥组件，等\\ adbd\\ 在\\ ([\\s\\S]*?)\\ 端口监听\$'), 'Bridge notified, waiting for adbd to listen on port {1}', 21),
-  L10nPattern(RegExp('^四等分工整排布，还可添加\\ ([\\s\\S]*?)\\ 张紧凑卡片\$'), 'Four equal slots; {1} more compact cards can be added', 19),
-  L10nPattern(RegExp('^四等分底部栏\\ ·\\ 已选\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\\ 张\$'), 'Four-slot bottom bar · {1} / {2} selected', 17),
-  L10nPattern(RegExp('^从开机那一刻开始计时，最大\\ ([\\s\\S]*?)\\ 秒\$'), 'Starts counting at boot, maximum {1} s', 16),
-  L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 手机扫码后浏览器打开上传页\$'), '{1} · Scan the QR code with your phone and the browser opens the upload page', 16),
-  L10nPattern(RegExp('^正在清理\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\\ 个文件\\ ·\\ ([\\s\\S]*?)\$'), 'Cleaning {1} / {2} files · {3}', 15),
-  L10nPattern(RegExp('^原车压制状态：([\\s\\S]*?)\\ ·\\ 最近事件：([\\s\\S]*?)\$'), 'OEM suppression status: {1} · Last event: {2}', 15),
-  L10nPattern(RegExp('^请输入\\ 0\\ 到\\ ([\\s\\S]*?)\\ 之间的秒数\$'), 'Enter a number of seconds between 0 and {1}', 14),
-  L10nPattern(RegExp('^氛围灯帧\\ engine=([\\s\\S]*?)\\ \$'), 'Ambient-light frame engine={1} ', 13),
-  L10nPattern(RegExp('^来自原车服务\\ ·\\ 共\\ ([\\s\\S]*?)\\ 张\$'), 'From OEM services · {1} total', 13),
-  L10nPattern(RegExp('^日间开始\\ ([\\s\\S]*?)\\ ·\\ 夜间开始\\ ([\\s\\S]*?)\$'), 'Day starts {1} · Night starts {2}', 13),
-  L10nPattern(RegExp('^当前句\\ ([\\s\\S]*?)\\ 词\\ ·\\ 填充\\ ([\\s\\S]*?)%\$'), 'Current line {1} words · {2}% filled', 13),
-  L10nPattern(RegExp('^正在清理\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\\ 个文件\$'), 'Cleaning {1} / {2} files', 12),
-  L10nPattern(RegExp('^壁纸轮播\\ ·\\ 已选\\ ([\\s\\S]*?)\\ 张\$'), 'Wallpaper carousel · {1} selected', 12),
-  L10nPattern(RegExp('^壁纸轮播\\ ·\\ 全部\\ ([\\s\\S]*?)\\ 张\$'), 'Wallpaper carousel · {1} total', 12),
-  L10nPattern(RegExp('^已用\\ ([\\s\\S]*?)\\ GB\\ /\\ ([\\s\\S]*?)\\ GB\$'), 'Used {1} GB / {2} GB', 12),
-  L10nPattern(RegExp('^系统级卡片\\ ·\\ 共\\ ([\\s\\S]*?)\\ 张\$'), 'System cards · {1} total', 12),
-  L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 正在点亮车机氛围灯\$'), '{1} · Turning on ambient lights', 12),
-  L10nPattern(RegExp('^已触发\\ ([\\s\\S]*?)\\ 次\\ ·\\ 最近：([\\s\\S]*?)\$'), 'Triggered {1} times · Last: {2}', 12),
-  L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 频谱需要录音权限\$'), '{1} · Spectrum needs microphone permission', 11),
-  L10nPattern(RegExp('^([\\s\\S]*?)\\ 个类目\\ ·\\ ([\\s\\S]*?)\\ 项命中\$'), '{1} categories · {2} matches', 11),
-  L10nPattern(RegExp('^3\\.\\ 延迟执行（([\\s\\S]*?)\\ 秒）\$'), '3. Delayed execution ({1} s)', 11),
-  L10nPattern(RegExp('^\\ ·\\ 播放位置\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\$'), ' · Playback position {1} / {2}', 11),
-  L10nPattern(RegExp('^已将「([\\s\\S]*?)」设为默认主屏\$'), 'Set "{1}" as the default home screen', 10),
-  L10nPattern(RegExp('^当前结果：([\\s\\S]*?)（命中：([\\s\\S]*?)）\$'), 'Current result: {1} (matched: {2})', 10),
-  L10nPattern(RegExp('^adb\\ ([\\s\\S]*?)\\ ·\\ ([\\s\\S]*?)\\ 监听\$'), 'adb {1} · {2} listening', 10),
-  L10nPattern(RegExp('^\\ ·\\ 隐藏\\ API\\ ([\\s\\S]*?)\$'), ' · Hidden API {1}', 10),
-  L10nPattern(RegExp('^车辆状态与胎压示意，([\\s\\S]*?)\$'), 'Vehicle status and tire-pressure diagram, {1}', 10),
-  L10nPattern(RegExp('^清理完成\\ ·\\ 释放\\ ([\\s\\S]*?)\$'), 'Cleanup complete · Freed {1}', 10),
-  L10nPattern(RegExp('^已用\\ /\\ 共\\ ([\\s\\S]*?)\\ GB\$'), 'Used / {1} GB total', 10),
-  L10nPattern(RegExp('^正在匹配「([\\s\\S]*?)」的歌词\$'), 'Matching lyrics for "{1}"', 9),
-  L10nPattern(RegExp('^风量，([\\s\\S]*?)档（共七档）\$'), 'Fan level, {1} (7 levels)', 9),
-  L10nPattern(RegExp('^([\\s\\S]*?)\\ 张\\ ·\\ 当前「([\\s\\S]*?)」\$'), '{1} · Current "{2}"', 9),
-  L10nPattern(RegExp('^动感引擎参数\\ ·\\ ([\\s\\S]*?)\$'), 'Dynamic engine parameters · {1}', 9),
-  L10nPattern(RegExp('^频谱采集不可用（([\\s\\S]*?)）\$'), 'Spectrum capture unavailable ({1})', 9),
-  L10nPattern(RegExp('^领克05车身示意，([\\s\\S]*?)\$'), 'Lynk & Co 05 body diagram, {1}', 9),
-  L10nPattern(RegExp('^领克05胎压示意，([\\s\\S]*?)\$'), 'Lynk & Co 05 tire-pressure diagram, {1}', 9),
-  L10nPattern(RegExp('^步骤\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\\ ·\\ ([\\s\\S]*?)\$'), 'Step {1} / {2} · {3}', 9),
-  L10nPattern(RegExp('^已停止\\ ·\\ 释放\\ ([\\s\\S]*?)\$'), 'Stopped · Freed {1}', 9),
-  L10nPattern(RegExp('^上次清理\\ ([\\s\\S]*?)，释放\\ ([\\s\\S]*?)\$'), 'Last cleanup {1}, freed {2}', 9),
+  L10nPattern(
+      RegExp('^打开开关后每次开机自动拉起\\ ([\\s\\S]*?)\\ 端口；也可点下方「立即开启无线\\ adb」\$'),
+      'With the switch on, port {1} starts automatically at each boot; you can also tap "Enable wireless ADB now" below',
+      35),
+  L10nPattern(
+      RegExp('^当前生效\\ ([\\s\\S]*?)s（正数让歌词更晚，负数更早）。微调只作用于当前曲目\\ \$'),
+      'Active {1}s (positive delays lyrics, negative advances them). Fine-tuning applies only to the current track ',
+      32),
+  L10nPattern(
+      RegExp(
+          '^adbd\\ 已在\\ ([\\s\\S]*?)\\ 端口监听\\ ·\\ adb\\ connect\\ ([\\s\\S]*?)\$'),
+      'adbd is listening on port {1} · adb connect {2}',
+      28),
+  L10nPattern(
+      RegExp('^x\\ ([\\s\\S]*?)%\\ ·\\ y\\ ([\\s\\S]*?)%\\ ·\\ 按住歌词块拖动，松手生效\$'),
+      'x {1}% · y {2}% · Drag the lyric block and release to apply',
+      24),
+  L10nPattern(
+      RegExp('^已通知桥组件，等\\ adbd\\ 在\\ ([\\s\\S]*?)\\ 端口监听\\ ·\\ ([\\s\\S]*?)\$'),
+      'Bridge notified, waiting for adbd to listen on port {1} · {2}',
+      24),
+  L10nPattern(RegExp('^边沿触发\\ \\+\\ 延迟执行\\ \\+\\ 冷却防抖（([\\s\\S]*?)\\ 条规则）\$'),
+      'Edge trigger + delayed execution + cooldown debounce ({1} rules)', 24),
+  L10nPattern(RegExp('^已通知桥组件，等\\ adbd\\ 在\\ ([\\s\\S]*?)\\ 端口监听\$'),
+      'Bridge notified, waiting for adbd to listen on port {1}', 21),
+  L10nPattern(RegExp('^四等分工整排布，还可添加\\ ([\\s\\S]*?)\\ 张紧凑卡片\$'),
+      'Four equal slots; {1} more compact cards can be added', 19),
+  L10nPattern(
+      RegExp('^四等分底部栏\\ ·\\ 已选\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\\ 张\$'),
+      'Four-slot bottom bar · {1} / {2} selected',
+      17),
+  L10nPattern(RegExp('^从开机那一刻开始计时，最大\\ ([\\s\\S]*?)\\ 秒\$'),
+      'Starts counting at boot, maximum {1} s', 16),
+  L10nPattern(
+      RegExp('^([\\s\\S]*?)\\ ·\\ 手机扫码后浏览器打开上传页\$'),
+      '{1} · Scan the QR code with your phone and the browser opens the upload page',
+      16),
+  L10nPattern(
+      RegExp(
+          '^正在清理\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\\ 个文件\\ ·\\ ([\\s\\S]*?)\$'),
+      'Cleaning {1} / {2} files · {3}',
+      15),
+  L10nPattern(RegExp('^原车压制状态：([\\s\\S]*?)\\ ·\\ 最近事件：([\\s\\S]*?)\$'),
+      'OEM suppression status: {1} · Last event: {2}', 15),
+  L10nPattern(RegExp('^请输入\\ 0\\ 到\\ ([\\s\\S]*?)\\ 之间的秒数\$'),
+      'Enter a number of seconds between 0 and {1}', 14),
+  L10nPattern(RegExp('^氛围灯帧\\ engine=([\\s\\S]*?)\\ \$'),
+      'Ambient-light frame engine={1} ', 13),
+  L10nPattern(RegExp('^来自原车服务\\ ·\\ 共\\ ([\\s\\S]*?)\\ 张\$'),
+      'From OEM services · {1} total', 13),
+  L10nPattern(RegExp('^日间开始\\ ([\\s\\S]*?)\\ ·\\ 夜间开始\\ ([\\s\\S]*?)\$'),
+      'Day starts {1} · Night starts {2}', 13),
+  L10nPattern(RegExp('^当前句\\ ([\\s\\S]*?)\\ 词\\ ·\\ 填充\\ ([\\s\\S]*?)%\$'),
+      'Current line {1} words · {2}% filled', 13),
+  L10nPattern(RegExp('^正在清理\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\\ 个文件\$'),
+      'Cleaning {1} / {2} files', 12),
+  L10nPattern(RegExp('^壁纸轮播\\ ·\\ 已选\\ ([\\s\\S]*?)\\ 张\$'),
+      'Wallpaper carousel · {1} selected', 12),
+  L10nPattern(RegExp('^壁纸轮播\\ ·\\ 全部\\ ([\\s\\S]*?)\\ 张\$'),
+      'Wallpaper carousel · {1} total', 12),
+  L10nPattern(RegExp('^已用\\ ([\\s\\S]*?)\\ GB\\ /\\ ([\\s\\S]*?)\\ GB\$'),
+      'Used {1} GB / {2} GB', 12),
+  L10nPattern(RegExp('^系统级卡片\\ ·\\ 共\\ ([\\s\\S]*?)\\ 张\$'),
+      'System cards · {1} total', 12),
+  L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 正在点亮车机氛围灯\$'),
+      '{1} · Turning on ambient lights', 12),
+  L10nPattern(RegExp('^已触发\\ ([\\s\\S]*?)\\ 次\\ ·\\ 最近：([\\s\\S]*?)\$'),
+      'Triggered {1} times · Last: {2}', 12),
+  L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 频谱需要录音权限\$'),
+      '{1} · Spectrum needs microphone permission', 11),
+  L10nPattern(RegExp('^([\\s\\S]*?)\\ 个类目\\ ·\\ ([\\s\\S]*?)\\ 项命中\$'),
+      '{1} categories · {2} matches', 11),
+  L10nPattern(RegExp('^3\\.\\ 延迟执行（([\\s\\S]*?)\\ 秒）\$'),
+      '3. Delayed execution ({1} s)', 11),
+  L10nPattern(RegExp('^\\ ·\\ 播放位置\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\$'),
+      ' · Playback position {1} / {2}', 11),
+  L10nPattern(RegExp('^已将「([\\s\\S]*?)」设为默认主屏\$'),
+      'Set "{1}" as the default home screen', 10),
+  L10nPattern(RegExp('^当前结果：([\\s\\S]*?)（命中：([\\s\\S]*?)）\$'),
+      'Current result: {1} (matched: {2})', 10),
+  L10nPattern(RegExp('^adb\\ ([\\s\\S]*?)\\ ·\\ ([\\s\\S]*?)\\ 监听\$'),
+      'adb {1} · {2} listening', 10),
+  L10nPattern(
+      RegExp('^\\ ·\\ 隐藏\\ API\\ ([\\s\\S]*?)\$'), ' · Hidden API {1}', 10),
+  L10nPattern(RegExp('^车辆状态与胎压示意，([\\s\\S]*?)\$'),
+      'Vehicle status and tire-pressure diagram, {1}', 10),
+  L10nPattern(RegExp('^清理完成\\ ·\\ 释放\\ ([\\s\\S]*?)\$'),
+      'Cleanup complete · Freed {1}', 10),
+  L10nPattern(
+      RegExp('^已用\\ /\\ 共\\ ([\\s\\S]*?)\\ GB\$'), 'Used / {1} GB total', 10),
+  L10nPattern(
+      RegExp('^正在匹配「([\\s\\S]*?)」的歌词\$'), 'Matching lyrics for "{1}"', 9),
+  L10nPattern(
+      RegExp('^风量，([\\s\\S]*?)档（共七档）\$'), 'Fan level, {1} (7 levels)', 9),
+  L10nPattern(RegExp('^([\\s\\S]*?)\\ 张\\ ·\\ 当前「([\\s\\S]*?)」\$'),
+      '{1} · Current "{2}"', 9),
+  L10nPattern(RegExp('^当前「([\\s\\S]*?)」\$'), 'Current "{1}"', 3),
+  L10nPattern(RegExp('^动感引擎参数\\ ·\\ ([\\s\\S]*?)\$'),
+      'Dynamic engine parameters · {1}', 9),
+  L10nPattern(RegExp('^频谱采集不可用（([\\s\\S]*?)）\$'),
+      'Spectrum capture unavailable ({1})', 9),
+  L10nPattern(
+      RegExp('^领克05车身示意，([\\s\\S]*?)\$'), 'Lynk & Co 05 body diagram, {1}', 9),
+  L10nPattern(RegExp('^领克05胎压示意，([\\s\\S]*?)\$'),
+      'Lynk & Co 05 tire-pressure diagram, {1}', 9),
+  L10nPattern(
+      RegExp('^步骤\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\\ ·\\ ([\\s\\S]*?)\$'),
+      'Step {1} / {2} · {3}',
+      9),
+  L10nPattern(
+      RegExp('^已停止\\ ·\\ 释放\\ ([\\s\\S]*?)\$'), 'Stopped · Freed {1}', 9),
+  L10nPattern(RegExp('^上次清理\\ ([\\s\\S]*?)，释放\\ ([\\s\\S]*?)\$'),
+      'Last cleanup {1}, freed {2}', 9),
   L10nPattern(RegExp('^车门未关\\ ·\\ ([\\s\\S]*?)\\ 处\$'), 'Doors open · {1}', 9),
-  L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ ([\\s\\S]*?)\\ 行\\ ·\\ ([\\s\\S]*?)\$'), '{1} · {2} lines · {3}', 8),
-  L10nPattern(RegExp('^扫描\\ ([\\s\\S]*?)\\ 项\\ ·\\ ([\\s\\S]*?)\$'), 'Scanned {1} items · {2}', 8),
-  L10nPattern(RegExp('^剩余\\ <\\ ([\\s\\S]*?)\\ 停写\$'), 'Remaining < {1} stops writing', 8),
+  L10nPattern(
+      RegExp('^([\\s\\S]*?)\\ ·\\ ([\\s\\S]*?)\\ 行\\ ·\\ ([\\s\\S]*?)\$'),
+      '{1} · {2} lines · {3}',
+      8),
+  L10nPattern(RegExp('^扫描\\ ([\\s\\S]*?)\\ 项\\ ·\\ ([\\s\\S]*?)\$'),
+      'Scanned {1} items · {2}', 8),
+  L10nPattern(RegExp('^剩余\\ <\\ ([\\s\\S]*?)\\ 停写\$'),
+      'Remaining < {1} stops writing', 8),
   L10nPattern(RegExp('^\\ ·\\ 接入方式\\ ([\\s\\S]*?)\$'), ' · Link mode {1}', 8),
-  L10nPattern(RegExp('^\\ ·\\ 采集点数\\ ([\\s\\S]*?)\$'), ' · Sample points {1}', 8),
+  L10nPattern(
+      RegExp('^\\ ·\\ 采集点数\\ ([\\s\\S]*?)\$'), ' · Sample points {1}', 8),
   L10nPattern(RegExp('^\\ ·\\ 已收到\\ ([\\s\\S]*?)/\$'), ' · Received {1}/', 8),
-  L10nPattern(RegExp('^移动网络\\ ([\\s\\S]*?)，信号([\\s\\S]*?)\$'), 'Mobile network {1}, signal {2}', 8),
-  L10nPattern(RegExp('^\\ ·\\ 上次清理\\ ([\\s\\S]*?)\$'), ' · Last cleanup {1}', 8),
-  L10nPattern(RegExp('^已选\\ ([\\s\\S]*?)\\ 项\\ ·\\ ([\\s\\S]*?)\$'), '{1} selected · {2}', 8),
+  L10nPattern(RegExp('^移动网络\\ ([\\s\\S]*?)，信号([\\s\\S]*?)\$'),
+      'Mobile network {1}, signal {2}', 8),
+  L10nPattern(
+      RegExp('^\\ ·\\ 上次清理\\ ([\\s\\S]*?)\$'), ' · Last cleanup {1}', 8),
+  L10nPattern(RegExp('^已选\\ ([\\s\\S]*?)\\ 项\\ ·\\ ([\\s\\S]*?)\$'),
+      '{1} selected · {2}', 8),
   L10nPattern(RegExp('^风速\\ ([\\s\\S]*?)\\ km/h\$'), 'Wind {1} km/h', 8),
   L10nPattern(RegExp('^已选\\ ([\\s\\S]*?)\\ 个文件\$'), '{1} files selected', 7),
   L10nPattern(RegExp('^已接管\\ ([\\s\\S]*?)\\ 个键\$'), 'Captured {1} keys', 7),
   L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 尚未开启\$'), '{1} · Not enabled', 7),
-  L10nPattern(RegExp('^([\\s\\S]*?)胎压\\ ([\\s\\S]*?)\\ bar([\\s\\S]*?)\$'), '{1} tire pressure {2} bar{3}', 7),
-  L10nPattern(RegExp('^原始值\\ ([\\s\\S]*?)\\ ·\\ ([\\s\\S]*?)\$'), 'Raw value {1} · {2}', 7),
+  L10nPattern(RegExp('^([\\s\\S]*?)胎压\\ ([\\s\\S]*?)\\ bar([\\s\\S]*?)\$'),
+      '{1} tire pressure {2} bar{3}', 7),
+  L10nPattern(RegExp('^原始值\\ ([\\s\\S]*?)\\ ·\\ ([\\s\\S]*?)\$'),
+      'Raw value {1} · {2}', 7),
   L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 静止定位\$'), '{1} · Static location', 7),
-  L10nPattern(RegExp('^当前句填充\\ ([\\s\\S]*?)%\$'), 'Current line {1}% filled', 7),
+  L10nPattern(
+      RegExp('^当前句填充\\ ([\\s\\S]*?)%\$'), 'Current line {1}% filled', 7),
   L10nPattern(RegExp('^发现新版本\\ ([\\s\\S]*?)\$'), 'New version {1}', 6),
   L10nPattern(RegExp('^正在下载\\ ([\\s\\S]*?)%\$'), 'Downloading {1}%', 6),
   L10nPattern(RegExp('^UNI桌面\\ ([\\s\\S]*?)\$'), 'UNI desktop {1}', 6),
-  L10nPattern(RegExp('^管理\\ \\(([\\s\\S]*?)/([\\s\\S]*?)\\)\$'), 'Manage ({1}/{2})', 6),
+  L10nPattern(
+      RegExp('^管理\\ \\(([\\s\\S]*?)/([\\s\\S]*?)\\)\$'), 'Manage ({1}/{2})', 6),
   L10nPattern(RegExp('^空调与座椅，([\\s\\S]*?)\$'), 'A/C and seats, {1}', 6),
-  L10nPattern(RegExp('^([\\s\\S]*?)\\ \\ 原始值\\ ([\\s\\S]*?)\$'), '{1}  Raw value {2}', 6),
+  L10nPattern(RegExp('^([\\s\\S]*?)\\ \\ 原始值\\ ([\\s\\S]*?)\$'),
+      '{1}  Raw value {2}', 6),
   L10nPattern(RegExp('^([\\s\\S]*?)（长按管理）\$'), '{1} (long-press to manage)', 6),
   L10nPattern(RegExp('^快捷应用（([\\s\\S]*?)）\$'), 'Quick apps ({1})', 6),
-  L10nPattern(RegExp('^已选\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\$'), 'Selected {1} / {2}', 6),
+  L10nPattern(RegExp('^已选\\ ([\\s\\S]*?)\\ /\\ ([\\s\\S]*?)\$'),
+      'Selected {1} / {2}', 6),
   L10nPattern(RegExp('^时钟与天气·([\\s\\S]*?)\$'), 'Clock and weather · {1}', 6),
   L10nPattern(RegExp('^开机后\\ ([\\s\\S]*?)\\ 秒\$'), '{1} s after boot', 6),
   L10nPattern(RegExp('^已尝试\\ ([\\s\\S]*?)\\ 次\$'), 'Tried {1} times', 6),
-  L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 明暗\\ ([\\s\\S]*?)\$'), '{1} · Brightness {2}', 6),
-  L10nPattern(RegExp('^([\\s\\S]*?)胎压\\ 无数据\$'), '{1} tire pressure: no data', 6),
+  L10nPattern(RegExp('^([\\s\\S]*?)\\ ·\\ 明暗\\ ([\\s\\S]*?)\$'),
+      '{1} · Brightness {2}', 6),
+  L10nPattern(
+      RegExp('^([\\s\\S]*?)胎压\\ 无数据\$'), '{1} tire pressure: no data', 6),
   L10nPattern(RegExp('^（延迟\\ ([\\s\\S]*?)s）\$'), '(delay {1}s)', 6),
   L10nPattern(RegExp('^触发阈值（([\\s\\S]*?)）\$'), 'Trigger threshold ({1})', 6),
   L10nPattern(RegExp('^风量\\ ([\\s\\S]*?)\\ 档\$'), 'Fan level {1}', 5),
@@ -1493,7 +1715,8 @@ final List<L10nPattern> kEnglishPatterns = [
   L10nPattern(RegExp('^高德广播：([\\s\\S]*?)\$'), 'Amap broadcast: {1}', 5),
   L10nPattern(RegExp('^光感硬件：([\\s\\S]*?)\$'), 'Light-sensor hardware: {1}', 5),
   L10nPattern(RegExp('^预览\\ ·\\ ([\\s\\S]*?)\$'), 'Preview · {1}', 5),
-  L10nPattern(RegExp('^([\\s\\S]*?)月([\\s\\S]*?)日\\ ·\\ ([\\s\\S]*?)\$'), '{1}/{2} · {3}', 5),
+  L10nPattern(RegExp('^([\\s\\S]*?)月([\\s\\S]*?)日\\ ·\\ ([\\s\\S]*?)\$'),
+      '{1}/{2} · {3}', 5),
   L10nPattern(RegExp('^启动应用：([\\s\\S]*?)\$'), 'Startup app: {1}', 5),
   L10nPattern(RegExp('^最近按键：([\\s\\S]*?)\$'), 'Last key: {1}', 5),
   L10nPattern(RegExp('^\\ 等\\ ([\\s\\S]*?)\\ 个\$'), ' and {1} more', 5),
@@ -1501,7 +1724,8 @@ final List<L10nPattern> kEnglishPatterns = [
   L10nPattern(RegExp('^未读消息\\ ([\\s\\S]*?)\$'), 'Unread messages {1}', 5),
   L10nPattern(RegExp('^当前默认：([\\s\\S]*?)\$'), 'Current default: {1}', 5),
   L10nPattern(RegExp('^确认清理\\ ([\\s\\S]*?)\$'), 'Confirm cleanup of {1}', 5),
-  L10nPattern(RegExp('^当\\ ([\\s\\S]*?)\\ →\\ ([\\s\\S]*?)\$'), 'When {1} → {2}', 5),
+  L10nPattern(
+      RegExp('^当\\ ([\\s\\S]*?)\\ →\\ ([\\s\\S]*?)\$'), 'When {1} → {2}', 5),
   L10nPattern(RegExp('^纯电\\ ·\\ ([\\s\\S]*?)\$'), 'Pure electric · {1}', 5),
   L10nPattern(RegExp('^燃油\\ ·\\ ([\\s\\S]*?)\$'), 'Fuel · {1}', 5),
   L10nPattern(RegExp('^第\\ ([\\s\\S]*?)\\ 页\$'), 'Page {1}', 4),
@@ -1516,7 +1740,8 @@ final List<L10nPattern> kEnglishPatterns = [
   L10nPattern(RegExp('^系统态：([\\s\\S]*?)\$'), 'System state: {1}', 4),
   L10nPattern(RegExp('^已接收\\ ([\\s\\S]*?)\$'), 'Received {1}', 4),
   L10nPattern(RegExp('^不可用：([\\s\\S]*?)\$'), 'Unavailable: {1}', 4),
-  L10nPattern(RegExp('^([\\s\\S]*?)月([\\s\\S]*?)日\\ \\ ([\\s\\S]*?)\$'), '{1}/{2}  {3}', 4),
+  L10nPattern(RegExp('^([\\s\\S]*?)月([\\s\\S]*?)日\\ \\ ([\\s\\S]*?)\$'),
+      '{1}/{2}  {3}', 4),
   L10nPattern(RegExp('^体感\\ ([\\s\\S]*?)°\$'), 'Feels like {1}°', 4),
   L10nPattern(RegExp('^湿度\\ ([\\s\\S]*?)%\$'), 'Humidity {1}%', 4),
   L10nPattern(RegExp('^未接入：([\\s\\S]*?)\$'), 'Not connected: {1}', 4),

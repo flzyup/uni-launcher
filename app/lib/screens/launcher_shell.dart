@@ -204,6 +204,7 @@ class _LauncherShellState extends State<LauncherShell>
                     select: _coveredByFullPanel,
                     builder: (context, native) {
                       final coveredByFullPanel = _coveredByFullPanel(native);
+                      final musicDialogOpen = controller.musicDialogOpen;
                       return Scaffold(
                           // The car's decor already reserves the OEM control bar. Its inset
                           // reports fluctuate when an ActivityView gains focus; never apply
@@ -212,8 +213,15 @@ class _LauncherShellState extends State<LauncherShell>
                           body: SceneBackground(
                             appearance: controller.appearance,
                             forceOverlay: controller.settings,
-                            animateDynamicWallpaper:
-                                _foreground && !coveredByFullPanel,
+                            playVideoWallpaper:
+                                controller.gateway is AndroidGateway &&
+                                    (ModalRoute.isCurrentOf(context) ?? true) &&
+                                    !coveredByFullPanel &&
+                                    !controller.settings,
+                            pauseVideoWallpaper: musicDialogOpen,
+                            animateDynamicWallpaper: _foreground &&
+                                !coveredByFullPanel &&
+                                !musicDialogOpen,
                             pagePosition: pagePosition,
                             child: SafeArea(
                                 top: false,
@@ -237,8 +245,8 @@ class _LauncherShellState extends State<LauncherShell>
                                       'maxHeight': box.maxHeight,
                                       'height': height,
                                       'nativeHeightPx': nativeHeight,
-                                      'dpr':
-                                          MediaQuery.devicePixelRatioOf(context),
+                                      'dpr': MediaQuery.devicePixelRatioOf(
+                                          context),
                                       'page': controller.page,
                                       'settings': controller.settings
                                     });
@@ -264,8 +272,9 @@ class _LauncherShellState extends State<LauncherShell>
                                                       children: [
                                                         Column(children: [
                                                           TickerMode(
-                                                              enabled: _foreground &&
-                                                                  !coveredByFullPanel,
+                                                              enabled:
+                                                                  _foreground &&
+                                                                      !coveredByFullPanel,
                                                               child: Header(
                                                                   controller:
                                                                       controller,
@@ -274,59 +283,51 @@ class _LauncherShellState extends State<LauncherShell>
                                                           Expanded(
                                                               child: ValueListenableBuilder<
                                                                       bool>(
-                                                                  valueListenable: controller
-                                                                      .showroomInfoMode,
-                                                                  builder: (context,
-                                                                      infoOpen, _) {
-                                                                    final onCarDesktop = controller.page == -1 &&
+                                                                  valueListenable:
+                                                                      controller
+                                                                          .showroomInfoMode,
+                                                                  builder:
+                                                                      (context,
+                                                                          infoOpen,
+                                                                          _) {
+                                                                    final onCarDesktop = controller.page ==
+                                                                            -1 &&
                                                                         controller.minusOne.centerMode ==
                                                                             MinusOneCenterMode.showroom;
-                                                                    final overlayVisible = infoOpen &&
-                                                                        (!onCarDesktop ||
-                                                                            controller.settings);
-                                                                    final desktopCovered = controller.settings ||
-                                                                        overlayVisible;
+                                                                    final overlayVisible =
+                                                                        infoOpen &&
+                                                                            (!onCarDesktop ||
+                                                                                controller.settings);
+                                                                    final desktopCovered =
+                                                                        controller.settings ||
+                                                                            overlayVisible;
                                                                     return Stack(
-                                                                        fit: StackFit.expand,
+                                                                        fit: StackFit
+                                                                            .expand,
                                                                         children: [
-                                                                          IgnorePointer(
-                                                                              ignoring: desktopCovered,
-                                                                              child: AnimatedOpacity(
-                                                                                  opacity: desktopCovered ? 0 : 1,
-                                                                                  // Liquid panels sample wallpaper immediately;
-                                                                                  // fading desktop cards beneath them changes
-                                                                                  // the material during the page reveal.
-                                                                                  duration: SurfaceStyle.of(context).liquidGlass
-                                                                                      ? Duration.zero
-                                                                                      : const Duration(milliseconds: 180),
-                                                                                  child: TickerMode(
-                                                                                      enabled: _foreground &&
-                                                                                          !desktopCovered &&
-                                                                                          !coveredByFullPanel,
-                                                                                      child: Desktop(
-                                                                                          controller: controller,
-                                                                                          position: pagePosition)))),
+                                                                          Offstage(
+                                                                              offstage: musicDialogOpen,
+                                                                              child: IgnorePointer(
+                                                                                  ignoring: desktopCovered,
+                                                                                  child: AnimatedOpacity(
+                                                                                      opacity: desktopCovered ? 0 : 1,
+                                                                                      // Liquid panels sample wallpaper immediately;
+                                                                                      // fading desktop cards beneath them changes
+                                                                                      // the material during the page reveal.
+                                                                                      duration: SurfaceStyle.of(context).liquidGlass ? Duration.zero : const Duration(milliseconds: 180),
+                                                                                      child: TickerMode(enabled: _foreground && !desktopCovered && !coveredByFullPanel && !musicDialogOpen, child: Desktop(controller: controller, position: pagePosition))))),
                                                                           IgnorePointer(
                                                                               ignoring: !controller.settings || overlayVisible,
                                                                               child: AnimatedOpacity(
                                                                                   opacity: overlayVisible ? 0 : 1,
                                                                                   duration: const Duration(milliseconds: 180),
                                                                                   child: AnimatedSwitcher(
-                                                                                      transitionBuilder: (child, animation) => LiquidReveal(
-                                                                                          opacity: animation,
-                                                                                          child: FadeTransition(
-                                                                                              opacity: SurfaceStyle.of(context).liquidGlass
-                                                                                                  ? kAlwaysCompleteAnimation
-                                                                                                  : animation,
-                                                                                              child: child)),
+                                                                                      transitionBuilder: (child, animation) => LiquidReveal(opacity: animation, child: FadeTransition(opacity: SurfaceStyle.of(context).liquidGlass ? kAlwaysCompleteAnimation : animation, child: child)),
                                                                                       duration: const Duration(milliseconds: 180),
                                                                                       child: controller.settings
                                                                                           ? MinusOneGuideScope(
                                                                                               anchors: null,
-                                                                                              child: SettingsScreen(
-                                                                                                  key: const ValueKey('settings-page'),
-                                                                                                  controller: controller,
-                                                                                                  update: controller.gateway is AndroidGateway ? update : null),
+                                                                                              child: SettingsScreen(key: const ValueKey('settings-page'), controller: controller, update: controller.gateway is AndroidGateway ? update : null),
                                                                                             )
                                                                                           : const SizedBox.shrink(key: ValueKey('settings-hidden'))))),
                                                                           IgnorePointer(
@@ -342,9 +343,8 @@ class _LauncherShellState extends State<LauncherShell>
                                                                                           ],
                                                                                         )
                                                                                       : const SizedBox.shrink())),
-                                                                          if (controller.musicDialogOpen)
-                                                                            GlobalMusicPlayer(
-                                                                                controller: controller),
+                                                                          if (musicDialogOpen)
+                                                                            GlobalMusicPlayer(controller: controller),
                                                                         ]);
                                                                   })),
                                                           // Dock visibility arrives on the native
@@ -361,7 +361,8 @@ class _LauncherShellState extends State<LauncherShell>
                                                                     is! Map) {
                                                                   return false;
                                                                 }
-                                                                return dock['enabled'] ==
+                                                                return dock[
+                                                                            'enabled'] ==
                                                                         true &&
                                                                     dock['running'] ==
                                                                         true &&
@@ -447,7 +448,8 @@ class _VehicleInfoOverlayBody extends StatelessWidget {
                       ShowroomVehicleInfo(
                         controller: controller,
                         showTires: true,
-                        onClose: () => controller.showroomInfoMode.value = false,
+                        onClose: () =>
+                            controller.showroomInfoMode.value = false,
                       ),
                     ],
                   ),

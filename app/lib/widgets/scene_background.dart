@@ -8,6 +8,7 @@ import '../theme/wallpaper_brightness.dart';
 import 'border_beam.dart';
 import 'dynamic_wallpaper.dart';
 import 'liquid_material.dart';
+import 'video_wallpaper.dart';
 
 class SceneBackground extends StatefulWidget {
   final Widget child;
@@ -18,6 +19,8 @@ class SceneBackground extends StatefulWidget {
   final bool? animateDynamicWallpaper;
   final bool measureBrightness;
   final bool paintBackground;
+  final bool playVideoWallpaper;
+  final bool pauseVideoWallpaper;
   final ValueListenable<double>? pagePosition;
   const SceneBackground(
       {super.key,
@@ -29,6 +32,8 @@ class SceneBackground extends StatefulWidget {
       this.animateDynamicWallpaper,
       this.measureBrightness = true,
       this.paintBackground = true,
+      this.playVideoWallpaper = false,
+      this.pauseVideoWallpaper = false,
       this.pagePosition});
   @override
   State<SceneBackground> createState() => _SceneBackgroundState();
@@ -37,6 +42,8 @@ class SceneBackground extends StatefulWidget {
 class _OpticsPhaseNotifier extends ValueNotifier<double> {
   final VoidCallback onSubscribersChanged;
   _OpticsPhaseNotifier(this.onSubscribersChanged) : super(0.0);
+
+  bool get hasSubscribers => hasListeners;
 
   @override
   void addListener(VoidCallback listener) {
@@ -87,7 +94,8 @@ class _SceneBackgroundState extends State<SceneBackground>
   }
 
   void _updateOpticsRegistration() {
-    final shouldRegister = mounted && _opticsActive && _opticsPhase.hasListeners;
+    final shouldRegister =
+        mounted && _opticsActive && _opticsPhase.hasSubscribers;
     if (shouldRegister != _opticsRegistered) {
       if (shouldRegister) {
         DecorationClock.shared.add(_onOpticsClock, rate: _opticsRate);
@@ -149,12 +157,14 @@ class _SceneBackgroundState extends State<SceneBackground>
       return;
     }
     final asset = preset?.asset;
-    final file =
-        id == 'custom' ? wallpaper!.effectiveWallpaperPath(dark) : '';
+    final file = id == 'custom'
+        ? wallpaperPosterPath(wallpaper!.effectiveWallpaperPath(dark))
+        : '';
     final key = '$asset|$file';
     if (key == _brightnessKey) return;
     _brightnessKey = key;
     if (asset == null && file.isEmpty) {
+      _brightnessRequest = null;
       _brightness = null;
       return;
     }
@@ -196,7 +206,14 @@ class _SceneBackgroundState extends State<SceneBackground>
     final s = SurfaceStyle.of(context);
     final wallpaper = widget.appearance;
     final activeWallpaper = wallpaper?.effectiveWallpaper(s.dark) ?? 'gradient';
-    final hasWallpaper = wallpaper != null && activeWallpaper != 'gradient';
+    final activePath = activeWallpaper == 'custom'
+        ? wallpaper!.effectiveWallpaperPath(s.dark)
+        : '';
+    final isVideo = isVideoWallpaper(activePath);
+    final posterPath = wallpaperPosterPath(activePath);
+    final hasWallpaper = wallpaper != null &&
+        activeWallpaper != 'gradient' &&
+        (!isVideo || (posterPath.isNotEmpty && File(posterPath).existsSync()));
     final activePreset = wallpaper?.effectiveWallpaperPreset(s.dark);
     final hasPhoto = hasWallpaper &&
         (activePreset?.asset != null ||
@@ -224,6 +241,12 @@ class _SceneBackgroundState extends State<SceneBackground>
                   widget.animateDynamicWallpaper ?? widget.animateWallpaper)
         else
           const SizedBox.expand(),
+        if (hasWallpaper &&
+            isVideo &&
+            widget.playVideoWallpaper &&
+            !MediaQuery.disableAnimationsOf(context))
+          VideoWallpaper(
+              path: posterPath, playing: !widget.pauseVideoWallpaper),
         if (s.nocturne)
           _nocturneBackdrop(s, hasWallpaper, showOverlay)
         else if ((s.technicalFrame || s.liquidGlass) && !hasWallpaper)
@@ -398,11 +421,13 @@ class _SceneBackgroundState extends State<SceneBackground>
                           center: const Alignment(.7, .36),
                           radius: .8,
                           colors: [
-                    (s.dark ? const Color(0xFF79A2B7) : const Color(0xFF9FC0D5))
-                        .withValues(alpha: s.dark ? .24 : .42),
-                    const Color(0x0079A2B7)
-                  ])),
-              child: const SizedBox.expand())));
+                        (s.dark
+                                ? const Color(0xFF79A2B7)
+                                : const Color(0xFF9FC0D5))
+                            .withValues(alpha: s.dark ? .24 : .42),
+                        const Color(0x0079A2B7)
+                      ])),
+                  child: const SizedBox.expand())));
 }
 
 class WallpaperImage extends StatefulWidget {
@@ -433,8 +458,7 @@ class _WallpaperImageState extends State<WallpaperImage> {
 
   String _frameKeyFor(String id, String path) => '$id|$path';
 
-  ImageProvider? _providerFor(
-      String id, String path, WallpaperPreset? preset) {
+  ImageProvider? _providerFor(String id, String path, WallpaperPreset? preset) {
     if (preset?.asset != null) {
       return ResizeImage(
         AssetImage(preset!.asset!),
@@ -453,7 +477,8 @@ class _WallpaperImageState extends State<WallpaperImage> {
   void _syncWallpaper({required bool allowAsyncPrecache}) {
     final dark = SurfaceStyle.of(context).dark;
     final nextId = widget.appearance.effectiveWallpaper(dark);
-    final nextPath = widget.appearance.effectiveWallpaperPath(dark);
+    final nextPath =
+        wallpaperPosterPath(widget.appearance.effectiveWallpaperPath(dark));
     final nextPreset = widget.appearance.effectiveWallpaperPreset(dark);
     final nextKey = _frameKeyFor(nextId, nextPath);
 
@@ -670,7 +695,9 @@ class _WallpaperInkState extends State<WallpaperInk> {
         !box.attached) {
       return;
     }
-    if (identical(grid, _sampledGrid) && box.size == _sampledSize && _level != null) {
+    if (identical(grid, _sampledGrid) &&
+        box.size == _sampledSize &&
+        _level != null) {
       return;
     }
     final next = scope.levelBehind(box, lightInk: false, percentile: .5);
@@ -699,7 +726,9 @@ class _WallpaperInkState extends State<WallpaperInk> {
         ? true
         : _level != null
             ? _level! <= WallpaperBrightnessScope.darkBackdropLuma
-            : (customUnavailable ? s.dark : appearance.backgroundIsDark(s.dark));
+            : (customUnavailable
+                ? s.dark
+                : appearance.backgroundIsDark(s.dark));
     final ink = SurfaceStyle.from(
         appearance.copyWith(mode: dark ? 'dark' : 'light'), dark,
         lowPower: s.lowPower);

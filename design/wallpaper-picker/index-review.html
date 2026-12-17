@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>壁纸选择器 · 设计稿评审</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:40px 48px 64px;background:#080c10;color:#e8f1f5;font-family:"Noto Sans CJK SC","PingFang SC",system-ui,sans-serif}
+h1{margin:0;font-size:30px;font-weight:600;letter-spacing:.4px}
+.lede{margin:10px 0 0;font-size:17px;line-height:1.6;color:#93a7b3;max-width:900px}
+.meta{margin:18px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.meta span{height:32px;padding:0 12px;border-radius:10px;display:flex;align-items:center;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-size:14px;color:#b6c6d0}
+section{margin-top:44px}
+h2{margin:0 0 6px;font-size:21px;font-weight:600}
+h2 small{margin-left:10px;font-size:14px;font-weight:400;color:#7e919d;letter-spacing:.3px}
+p.note{margin:0 0 16px;font-size:15px;color:#8298a5}
+figure{margin:0}
+figure img{display:block;width:100%;height:auto;border-radius:16px;border:1px solid rgba(255,255,255,.12);background:#0d141a}
+figcaption{margin-top:8px;font-size:13px;color:#728491}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.pair{margin-top:22px}
+.pair img{width:100%;height:auto;display:block;border-radius:16px;border:1px solid rgba(255,255,255,.12)}
+table{width:100%;border-collapse:collapse;margin-top:12px;font-size:15px}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.09);vertical-align:top}
+th{color:#8fa3af;font-weight:500}
+td b{color:#dff7f3;font-weight:500}
+a{color:#3be2c0}
+@media (max-width:1100px){.grid2{grid-template-columns:1fr}body{padding:28px 20px 48px}}
+</style>
+</head>
+<body>
+<h1>选择壁纸 · 交互设计稿</h1>
+<p class="lede">替换现有原生文件列表页。三栏结构把「从哪来、有哪些、选中了什么」放在同一条视线上，图片与视频共用一套网格，右侧固定显示当前选中项的预览和规格，导入前就能确认能不能播。</p>
+<div class="meta">
+  <span>1920 × 1080 横屏车机</span>
+  <span>液态玻璃 / 暗夜 / 经典 三套主题</span>
+  <span>视频上限 1920 × 1080 · 30 fps</span>
+  <span>静态稿，未改动生产页面</span>
+</div>
+
+<section>
+  <h2>主界面<small>液态玻璃主题 · 已选中一段视频</small></h2>
+  <p class="note">左侧是来源，中间是三列缩略图网格，右侧是选中项详情。视频角标与时长直接压在缩略图上，选中态用主题 accent 的描边加右上角勾选。</p>
+  <figure><img src="shots/glass-select.png" alt="液态玻璃主题的壁纸选择主界面"><figcaption>glass-select.png</figcaption></figure>
+</section>
+
+<section>
+  <h2>三套主题<small>同一页面结构，控件全部跟随主题 token</small></h2>
+  <p class="note">顶栏、侧栏、筛选胶囊、卡片选中态、规格块、主按钮与底栏都取自同一套变量，主题切换时不会残留其他主题的底色或描边。</p>
+  <div class="grid2">
+    <figure><img src="shots/night-select.png" alt="暗夜主题"><figcaption>暗夜 · 琥珀 accent</figcaption></figure>
+    <figure><img src="shots/classic-select.png" alt="经典主题"><figcaption>经典 · 蓝色 accent</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>视频全屏预览<small>双击卡片或点右侧预览键进入</small></h2>
+  <p class="note">预览层只保留画面、时间轴与必要控制，背景虚化压暗，让画面本身占主导。图片打开时隐藏播放控件，改为底部信息条。</p>
+  <figure><img src="shots/glass-preview.png" alt="视频全屏预览"><figcaption>glass-preview.png</figcaption></figure>
+</section>
+
+<section>
+  <h2>扫码传文件<small>与「已传文件」是同一套流程</small></h2>
+  <p class="note">二维码、地址、支持格式和等待状态集中在一屏，传完点「已完成，查看文件」直接落到已传文件目录。</p>
+  <figure><img src="shots/glass-qr.png" alt="扫码传文件弹层"><figcaption>glass-qr.png</figcaption></figure>
+</section>
+
+<section>
+  <h2>空态<small>还没有传过文件时</small></h2>
+  <p class="note">中间给出两条路径，查看本机文件或直接扫码。右侧详情同时收起为占位，避免显示上一次选中的残留内容。</p>
+  <figure><img src="shots/glass-empty.png" alt="已传文件空态"><figcaption>glass-empty.png</figcaption></figure>
+</section>
+
+<section>
+  <h2>交互与规格</h2>
+  <table>
+    <tr><th style="width:190px">操作</th><th>结果</th></tr>
+    <tr><td>单击缩略图</td><td>右侧切换为该文件的预览、规格与位置信息</td></tr>
+    <tr><td>双击缩略图</td><td>打开全屏预览，视频可直接播放</td></tr>
+    <tr><td>筛选 全部 / 图片 / 视频</td><td>网格即时过滤，计数同步；左侧来源计数始终显示本机总数</td></tr>
+    <tr><td>已传文件为空</td><td>显示空态与「扫码传文件」入口，右侧详情收起</td></tr>
+    <tr><td>扫码完成</td><td>回到已传文件目录，新文件与消息队列合并显示</td></tr>
+    <tr><td>主题切换</td><td>所有面板、控件、选中态与底栏跟随主题变量重绘</td></tr>
+  </table>
+  <table>
+    <tr><th style="width:190px">规格</th><th>取值</th></tr>
+    <tr><td>画板</td><td><b>1920 × 1080</b>，1x 导出</td></tr>
+    <tr><td>栏宽</td><td>左 292 · 中自适应 · 右 500，间距 20</td></tr>
+    <tr><td>缩略图</td><td>三列，卡片 214px 高，缩略图 16 : 9</td></tr>
+    <tr><td>视频限制</td><td>最高 1920 × 1080 @ 30fps，超限在导入时提示</td></tr>
+    <tr><td>视频壁纸行为</td><td>静音循环，进入设置或三方应用时暂停</td></tr>
+  </table>
+</section>
+</body>
+</html>
