@@ -286,6 +286,9 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String settingsTab = 'appearance', message = '';
+  /// 桌面插件列表要高亮的插件 id；从无线 ADB 开关跳过来时写成 `wireless-adb`。
+  String focusedPlugin = '';
+  DateTime? settingsOpenedAt;
   List<LauncherCard>? _backup, _undo;
   MinusOneConfig? _backupMinusOne;
   List<String>? _backupShortcutApps;
@@ -561,7 +564,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       _receive(state);
       _applyDesign(
           state['savedDesign'], state['appNames'], state['lastDesktopPage']);
-      if (state['initialSettings'] == true) settings = true;
+      if (state['initialSettings'] == true) {
+        settings = true;
+        settingsOpenedAt = DateTime.now();
+      }
       _subscription = gateway.events.listen(_receive, onError: (Object e) {
         message = l10n('原生连接暂不可用');
         UniLog.w(UniLogTags.app, '原生事件流中断', fields: {'error': '$e'});
@@ -590,7 +596,10 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       _applyDesign(prelude['savedDesign'], prelude['appNames'],
           prelude['lastDesktopPage']);
       // 从设置入口启动时这个标记只发一次（prelude 会消费掉），这里必须接住。
-      if (prelude['initialSettings'] == true) settings = true;
+      if (prelude['initialSettings'] == true) {
+        settings = true;
+        settingsOpenedAt = DateTime.now();
+      }
       designReady = true;
       notifyListeners();
     } catch (_) {
@@ -1591,8 +1600,19 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     if (editing) return;
     showroomInfoMode.value = false;
     settings = true;
+    settingsOpenedAt = DateTime.now();
+    // 全部应用是压在桌面上的路由，设置只是外壳里的一层；不先退栈，
+    // 残留的全部应用会盖住刚打开的设置。
+    popToLauncherRoot();
     if (tab != null) settingsTab = tab == 'sources' ? 'system' : tab;
     notifyListeners();
+  }
+
+  /// 打开设置里的桌面插件列表，并滚到指定插件。
+  Future<void> openPlugins({String plugin = ''}) async {
+    focusedPlugin = plugin;
+    await openSettings(tab: 'plugins');
+    if (settingsTab != 'plugins') tab('plugins');
   }
 
   /// 返回键：一层一层往上收。
@@ -1625,8 +1645,16 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   void tab(String value) {
     settingsTab = value == 'sources' ? 'system' : value;
+    if (settingsTab != 'plugins') focusedPlugin = '';
     notifyListeners();
     if (settingsTab == 'system') command('refresh-system-settings');
+  }
+
+  bool get ignoreStaleAppsPanel {
+    if (!settings) return false;
+    final opened = settingsOpenedAt;
+    if (opened == null) return true;
+    return DateTime.now().difference(opened) < const Duration(milliseconds: 700);
   }
 
   Future<void> switchPage(int value) async {

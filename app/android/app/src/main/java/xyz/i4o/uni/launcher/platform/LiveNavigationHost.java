@@ -17,6 +17,7 @@ import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
+import android.view.WindowManager;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.MethodChannel;
 import io.flutter.view.TextureRegistry;
@@ -27,11 +28,13 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import xyz.i4o.uni.launcher.GlobalDockService;
 import xyz.i4o.uni.launcher.audio.SpectrumBridge;
 import xyz.i4o.uni.launcher.core.NavBlackHealPolicy;
 import xyz.i4o.uni.launcher.integration.NavigationApps;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
+import xyz.i4o.uni.launcher.overlay.TransitionFocusGuard;
 
 /** Android 9 navigation rendered directly into Flutter's live texture.
  * The display and producer Surface survive page/modal visibility changes.
@@ -208,32 +211,59 @@ public final class LiveNavigationHost {
         }catch(Throwable ignored){}
     }
 
+    public void reclaimVirtualDisplayFocus(){
+        if(closed||!hostVisible)return;
+        restoreHostFocusAfter(0L);
+        restoreHostFocusAfter(60L);
+    }
+
     private void restoreHostFocusAsync(){
+        restoreHostFocusAfter(0L);
+    }
+
+    private void restoreHostFocusAfter(long delayMs){
         if(closed||!hostVisible)return;
         final int hostTaskId=activity.getTaskId();
         final String hostPrefix=activity.getPackageName()+"/";
-        watchHandler.post(()->{
-            if(closed||!hostVisible||(map!=null&&!map.disposed&&map.requestedVisible))return;
+        Runnable task=()->restoreHostFocusNow(hostTaskId,hostPrefix);
+        if(delayMs<=0L)watchHandler.post(task);
+        else watchHandler.postDelayed(task,delayMs);
+    }
+
+    private void restoreHostFocusNow(int hostTaskId,String hostPrefix){
+        if(closed||!hostVisible)return;
+        try{
+            Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+            // Only reclaim focus when a secondary/virtual display currently holds global focus;
+            // never steal focus from another visible window on Display 0 (e.g. a permission dialog).
             try{
-                Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-                java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
-                List<?> stacks=(List<?>)all.invoke(manager);
-                if(stacks==null)return;
-                for(Object stack:stacks){
-                    Class<?> type=stack.getClass();
-                    if(type.getField("displayId").getInt(stack)!=Display.DEFAULT_DISPLAY)continue;
-                    int stackId=type.getField("stackId").getInt(stack);
-                    int[] taskIds=(int[])type.getField("taskIds").get(stack);
-                    if(taskIds!=null){
-                        for(int tid:taskIds){if(tid==hostTaskId){focusStack(stackId);return;}}
-                    }
-                    String[] names=(String[])type.getField("taskNames").get(stack);
-                    if(names!=null){
-                        for(String n:names){if(n!=null&&n.startsWith(hostPrefix)){focusStack(stackId);return;}}
-                    }
+                java.lang.reflect.Method focusedMethod=manager.getClass().getMethod("getFocusedStackInfo");
+                focusedMethod.setAccessible(true);
+                Object focused=focusedMethod.invoke(manager);
+                if(focused!=null&&focused.getClass().getField("displayId").getInt(focused)==Display.DEFAULT_DISPLAY){
+                    return;
                 }
             }catch(Throwable ignored){}
-        });
+            java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
+            List<?> stacks=(List<?>)all.invoke(manager);
+            if(stacks==null||stacks.isEmpty())return;
+            for(Object stack:stacks){
+                Class<?> type=stack.getClass();
+                if(type.getField("displayId").getInt(stack)!=Display.DEFAULT_DISPLAY)continue;
+                int stackId=type.getField("stackId").getInt(stack);
+                int[] taskIds=(int[])type.getField("taskIds").get(stack);
+                if(taskIds!=null){
+                    for(int tid:taskIds){if(tid==hostTaskId){focusStack(stackId);return;}}
+                }
+                String[] names=(String[])type.getField("taskNames").get(stack);
+                if(names!=null){
+                    for(String n:names){if(n!=null&&n.startsWith(hostPrefix)){focusStack(stackId);return;}}
+                }
+                boolean vis=false;
+                try{vis=type.getField("visible").getBoolean(stack);}catch(Throwable ignored){}
+                if(vis)return;
+            }
+        }catch(Throwable ignored){}
     }
 
     private final class LiveMap {
@@ -248,6 +278,7 @@ public final class LiveNavigationHost {
         TextureRegistry.SurfaceTextureEntry texture;
         Surface surface;
         VirtualDisplay display;
+        TransitionFocusGuard navGuard;
         Object inputForwarder;
         java.lang.reflect.Method forwardEvent;
         int width,height,activationCount,launchCount,taskMoves,resizeCount,placementAttempts,generation,lastTaskId=-1;
@@ -401,6 +432,15 @@ public final class LiveNavigationHost {
             java.lang.reflect.Method create=input.getClass().getMethod("createInputForwarder",int.class);create.setAccessible(true);
             inputForwarder=create.invoke(input,display.getDisplay().getDisplayId());
             forwardEvent=inputForwarder.getClass().getMethod("forwardEvent",InputEvent.class);forwardEvent.setAccessible(true);
+            try{
+                Context vdContext=activity.createDisplayContext(display.getDisplay());
+                WindowManager vdWindows=(WindowManager)vdContext.getSystemService(Context.WINDOW_SERVICE);
+                if(vdWindows!=null){
+                    navGuard=new TransitionFocusGuard(vdContext,vdWindows,main,"UNI Nav Focus Guard");
+                    boolean useShield=GlobalDockService.shouldUseTransitionShield(activity);
+                    navGuard.sync(useShield,useShield?GlobalDockService.desiredTransitionGuardVisibility(activity):0);
+                }
+            }catch(Throwable ignored){}
         }
         void onCandidateFrame(int epoch,long initialFrame){
             if(disposed||epoch!=generation)return;
@@ -416,19 +456,10 @@ public final class LiveNavigationHost {
             main.postDelayed(()->settleColdStart(epoch,initialFrame),delay);
         }
         void focusEmbeddedStackAsync(){
-            if(disposed||!hostVisible||!requestedVisible||display==null)return;
-            final int epoch=generation;
-            final int targetDisplay=display.getDisplay().getDisplayId();
-            watchHandler.post(()->{
-                if(disposed||epoch!=generation||!hostVisible||!requestedVisible||display==null)return;
-                int sid=lastStackId;
-                if(sid<0){
-                    DisplayProbe probe=probePackageDisplays(targetDisplay,pkg);
-                    sid=probe.targetStackId;
-                    if(sid>=0)lastStackId=sid;
-                }
-                if(sid>=0)focusStack(sid);
-            });
+            // Keep Android 9 global window focus on UNI's host Activity so PhoneWindowManager
+            // continues reading MainActivity's immersive flags instead of the virtual-display
+            // navigation window (which otherwise reveals CarNavigationBar on Display 0).
+            restoreHostFocusAsync();
         }
         void settleColdStart(int epoch,long initialFrame){
             if(disposed||epoch!=generation||!hostVisible||!requestedVisible||display==null)return;
@@ -437,7 +468,6 @@ public final class LiveNavigationHost {
                 DisplayProbe probe=probePackageDisplays(targetDisplay,pkg);
                 if(probe.onTarget&&probe.targetStackId>=0){
                     lastStackId=probe.targetStackId;
-                    if(consumedFrames.get()-coldBaselineFrames<5L)focusStack(probe.targetStackId);
                 }
                 main.post(()->{
                     if(disposed||epoch!=generation||!hostVisible||!requestedVisible||display==null)return;
@@ -462,6 +492,7 @@ public final class LiveNavigationHost {
             if(disposed)return;
             ready=true;surfaceBlank=false;phase="ready";reason="实时地图已连接";
             main.removeCallbacks(timeout);
+            restoreHostFocusAsync();
             publish();
             scheduleHealthWatch();
         }
@@ -588,6 +619,7 @@ public final class LiveNavigationHost {
             watchdogActive=false;
             main.removeCallbacks(watchdog);
             heal.onDeactivated();
+            if(navGuard!=null)navGuard.disarm();
         }
         /** 权威判据：若导航应用有存活 task 但全都不在我们的 VirtualDisplay 上，说明画面已丢失。 */
         boolean isTaskOffDisplay(){
@@ -761,29 +793,45 @@ public final class LiveNavigationHost {
             if(action==1||action==3)pointerDown=false;
             SpectrumBridge.notifyMapTouch(pointerDown);
             MotionEvent event=MotionEvent.obtain(eventDownTime,now,maskedAction,count,properties,coords,0,0,1,1,0,0,InputDevice.SOURCE_TOUCHSCREEN,0);
+            final boolean useShield=GlobalDockService.shouldUseTransitionShield(activity);
+            final int wantVis=useShield?GlobalDockService.desiredTransitionGuardVisibility(activity):0;
+            if(useShield&&action==MotionEvent.ACTION_DOWN){
+                // RootWindowContainer.computeFocusedWindow scans the VirtualDisplay before Display 0.
+                // Arming a pre-attached immersive overlay on the VirtualDisplay keeps
+                // DisplayContent.findFocusedWindow off MainMapActivity even across setFocusedTask.
+                if(navGuard!=null)navGuard.arm(550L,wantVis);
+                GlobalDockService.armTransitionShield(550L);
+            }else if(useShield&&(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)){
+                if(navGuard!=null)navGuard.arm(400L,wantVis);
+                GlobalDockService.armTransitionShield(400L);
+            }
             if(action==2){
                 MotionEvent previous=pendingMove.getAndSet(event);
                 if(previous!=null)previous.recycle();
                 else inputHandler.post(drainMove);
             }else{
+                final boolean awaitShield=useShield&&action==MotionEvent.ACTION_DOWN;
+                final boolean reclaimFocus=action==MotionEvent.ACTION_DOWN
+                        ||action==MotionEvent.ACTION_UP
+                        ||action==MotionEvent.ACTION_CANCEL;
+                final TransitionFocusGuard activeNavGuard=navGuard;
                 inputHandler.post(()->{
                     drainMove.run();
+                    if(awaitShield){
+                        if(activeNavGuard==null||!activeNavGuard.awaitFocus(140L)){
+                            GlobalDockService.awaitTransitionShieldFocus(140L);
+                        }
+                    }
                     try{
                         if(!disposed&&forwardEvent!=null&&inputForwarder!=null){
-                            // Android 9 触摸物理屏卡片时系统会先把焦点切回主屏栈，导致虚拟屏导航进入 onPause
-                            // 并暂停其 GL/UI 触控响应；在注入按下事件前同步聚焦虚拟屏栈以恢复实时交互。
-                            if(action==0&&hostVisible&&requestedVisible&&display!=null){
-                                int sid=lastStackId;
-                                if(sid<0){
-                                    DisplayProbe p=probePackageDisplays(display.getDisplay().getDisplayId(),pkg);
-                                    sid=p.targetStackId;
-                                    if(sid>=0)lastStackId=sid;
-                                }
-                                if(sid>=0)focusStack(sid);
-                            }
                             forwardEvent.invoke(inputForwarder,event);
                         }
                     }catch(Exception ignored){}finally{event.recycle();}
+                    if(reclaimFocus){
+                        restoreHostFocusAfter(0L);
+                        restoreHostFocusAfter(50L);
+                        restoreHostFocusAfter(160L);
+                    }
                 });
             }
         }
@@ -791,6 +839,11 @@ public final class LiveNavigationHost {
             if(!pointerDown)return;
             pointerDown=false;
             SpectrumBridge.notifyMapTouch(false);
+            if(GlobalDockService.shouldUseTransitionShield(activity)){
+                int wantVis=GlobalDockService.desiredTransitionGuardVisibility(activity);
+                if(navGuard!=null)navGuard.arm(300L,wantVis);
+                GlobalDockService.armTransitionShield(300L);
+            }
             final long cancelDownTime=downTime;
             final long now=SystemClock.uptimeMillis();
             inputHandler.post(()->{
@@ -799,6 +852,7 @@ public final class LiveNavigationHost {
                 if(forwardEvent==null||inputForwarder==null)return;
                 MotionEvent event=MotionEvent.obtain(cancelDownTime,now,MotionEvent.ACTION_CANCEL,0,0,0);event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
                 try{forwardEvent.invoke(inputForwarder,event);}catch(Exception ignored){}finally{event.recycle();}
+                restoreHostFocusAfter(30L);
             });
         }
         void close(){
@@ -813,6 +867,7 @@ public final class LiveNavigationHost {
             MotionEvent stale=pendingMove.getAndSet(null);
             if(stale!=null)stale.recycle();
             int displayId=display!=null&&display.getDisplay()!=null?display.getDisplay().getDisplayId():Display.DEFAULT_DISPLAY;
+            if(navGuard!=null){navGuard.detach();navGuard=null;}
             if(displayId!=Display.DEFAULT_DISPLAY)clearDisplayTasks(displayId);
             if(display!=null){try{display.release();}catch(Throwable ignored){}display=null;}
             if(surface!=null){try{surface.release();}catch(Throwable ignored){}surface=null;}

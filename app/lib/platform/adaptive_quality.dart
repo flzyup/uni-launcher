@@ -56,6 +56,16 @@ class AdaptiveQuality extends ChangeNotifier {
   Duration? _lastChange;
   Duration _lastReport = Duration.zero;
   bool _baselineReported = false;
+  Duration _ignoreUntil = Duration.zero;
+
+  /// 已知的一次性加载尖峰（例如打开壁纸库解码一整屏预览）不该把全局画质
+  /// 打下去：降级会让整棵树按新主题重建、所有玻璃一起换样式，本身就是一次
+  /// 肉眼可见的闪屏。这段时间内的帧不参与判断，之前的窗口也清掉。
+  void ignoreFor(Duration duration) {
+    final until = _clock.elapsed + duration;
+    if (until > _ignoreUntil) _ignoreUntil = until;
+    _frames.clear();
+  }
 
   /// 帧预算告急时报一次的间隔（安静时不打日志，车上不该被诊断刷屏）。
   static const Duration _reportEvery = Duration(seconds: 30);
@@ -79,6 +89,7 @@ class AdaptiveQuality extends ChangeNotifier {
   void _onTimings(List<FrameTiming> timings) {
     if (timings.isEmpty) return;
     if (_clock.elapsed < _warmup) return;
+    if (_clock.elapsed < _ignoreUntil) return;
     var worst = 0.0;
     var total = 0.0;
     for (final t in timings) {

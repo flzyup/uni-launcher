@@ -11,6 +11,11 @@ import 'liquid_material.dart';
 import 'video_wallpaper.dart';
 
 class SceneBackground extends StatefulWidget {
+  /// [wallpaperCacheWidth] at or below this renders small thumbnails: built-in
+  /// photos use pre-scaled 384 px assets and dynamic presets a cached raster,
+  /// so a grid of previews never decodes 1920 px JPEGs or paints live scenes.
+  static const int thumbnailMaxWidth = 480;
+
   final Widget child;
   final Appearance? appearance;
   final int wallpaperCacheWidth;
@@ -19,6 +24,9 @@ class SceneBackground extends StatefulWidget {
   final bool? animateDynamicWallpaper;
   final bool measureBrightness;
   final bool paintBackground;
+  /// Decode the wallpaper even while [paintBackground] is false, so a later
+  /// paint does not flash an empty dock strip.
+  final bool retainBackground;
   final bool playVideoWallpaper;
   final bool pauseVideoWallpaper;
   final ValueListenable<double>? pagePosition;
@@ -32,11 +40,34 @@ class SceneBackground extends StatefulWidget {
       this.animateDynamicWallpaper,
       this.measureBrightness = true,
       this.paintBackground = true,
+      this.retainBackground = false,
       this.playVideoWallpaper = false,
       this.pauseVideoWallpaper = false,
       this.pagePosition});
   @override
   State<SceneBackground> createState() => _SceneBackgroundState();
+}
+
+final Set<String> _existingPosters = <String>{};
+
+/// `File.existsSync` used to run on every build of every video tile. Posters
+/// never disappear while the launcher runs, so a positive answer is remembered;
+/// a miss is re-checked (the poster may be written after import).
+bool posterFileExists(String path) {
+  if (path.isEmpty) return false;
+  if (_existingPosters.contains(path)) return true;
+  final exists = File(path).existsSync();
+  if (exists) _existingPosters.add(path);
+  return exists;
+}
+
+/// Pre-scaled 384×216 copy of a built-in wallpaper asset (`assets/wallpapers/thumbs/`).
+String wallpaperThumbnailAsset(String asset) {
+  final slash = asset.lastIndexOf('/');
+  final file = asset.substring(slash + 1);
+  final dot = file.lastIndexOf('.');
+  final base = dot > 0 ? file.substring(0, dot) : file;
+  return '${asset.substring(0, slash + 1)}thumbs/$base.jpg';
 }
 
 class _OpticsPhaseNotifier extends ValueNotifier<double> {
@@ -213,7 +244,7 @@ class _SceneBackgroundState extends State<SceneBackground>
     final posterPath = wallpaperPosterPath(activePath);
     final hasWallpaper = wallpaper != null &&
         activeWallpaper != 'gradient' &&
-        (!isVideo || (posterPath.isNotEmpty && File(posterPath).existsSync()));
+        (!isVideo || (posterPath.isNotEmpty && posterFileExists(posterPath)));
     final activePreset = wallpaper?.effectiveWallpaperPreset(s.dark);
     final hasPhoto = hasWallpaper &&
         (activePreset?.asset != null ||
@@ -227,38 +258,43 @@ class _SceneBackgroundState extends State<SceneBackground>
         wallpaper.wallpaperOverlay ||
         (widget.forceOverlay && !s.liquidGlass);
     return Stack(key: _sceneKey, fit: StackFit.expand, children: [
-      if (widget.paintBackground) ...[
-        if (s.technicalFrame || s.liquidGlass || s.nocturne)
-          ColoredBox(color: s.background)
-        else
-          const SizedBox.expand(),
+      if (widget.paintBackground || widget.retainBackground) ...[
+        if (widget.paintBackground)
+          if (s.technicalFrame || s.liquidGlass || s.nocturne)
+            ColoredBox(color: s.background)
+          else
+            const SizedBox.expand(),
         if (wallpaper != null)
-          WallpaperImage(
-              appearance: wallpaper,
-              cacheWidth: widget.wallpaperCacheWidth,
-              animateTransition: widget.animateWallpaper,
-              animateDynamic:
-                  widget.animateDynamicWallpaper ?? widget.animateWallpaper)
-        else
+          Opacity(
+              opacity: widget.paintBackground ? 1 : 0,
+              child: WallpaperImage(
+                  appearance: wallpaper,
+                  cacheWidth: widget.wallpaperCacheWidth,
+                  animateTransition: widget.animateWallpaper,
+                  animateDynamic:
+                      widget.animateDynamicWallpaper ?? widget.animateWallpaper))
+        else if (widget.paintBackground)
           const SizedBox.expand(),
-        if (hasWallpaper &&
+        if (widget.paintBackground &&
+            hasWallpaper &&
             isVideo &&
             widget.playVideoWallpaper &&
             !MediaQuery.disableAnimationsOf(context))
           VideoWallpaper(
               path: posterPath, playing: !widget.pauseVideoWallpaper),
-        if (s.nocturne)
-          _nocturneBackdrop(s, hasWallpaper, showOverlay)
-        else if ((s.technicalFrame || s.liquidGlass) && !hasWallpaper)
-          _technicalGradient(s)
-        else if ((s.technicalFrame || s.liquidGlass) && showOverlay)
-          _technicalWallpaperOverlay(s)
-        else if (s.technicalFrame || s.liquidGlass)
-          const SizedBox.expand()
-        else if (showOverlay)
-          _classicBackdrop(s, hasWallpaper)
-        else
-          const SizedBox.expand(),
+        if (widget.paintBackground)
+          if (s.nocturne)
+            _nocturneBackdrop(s, hasWallpaper, showOverlay)
+          else if ((s.technicalFrame || s.liquidGlass) && !hasWallpaper)
+            _technicalGradient(s)
+          else if ((s.technicalFrame || s.liquidGlass) && showOverlay)
+            _technicalWallpaperOverlay(s)
+          else if (s.technicalFrame || s.liquidGlass)
+            const SizedBox.expand()
+          else if (showOverlay)
+            _classicBackdrop(s, hasWallpaper)
+          else
+            const SizedBox.expand(),
       ],
       // 顶栏不再铺对比色带。经典浅色曾经在照片上盖一条 96% 的白带，
       // 状态栏变成一整块白；深色那条黑带更早去掉了。时钟、状态和
@@ -458,8 +494,12 @@ class _WallpaperImageState extends State<WallpaperImage> {
 
   String _frameKeyFor(String id, String path) => '$id|$path';
 
+  bool get _thumbnail =>
+      widget.cacheWidth <= SceneBackground.thumbnailMaxWidth;
+
   ImageProvider? _providerFor(String id, String path, WallpaperPreset? preset) {
     if (preset?.asset != null) {
+      if (_thumbnail) return AssetImage(wallpaperThumbnailAsset(preset!.asset!));
       return ResizeImage(
         AssetImage(preset!.asset!),
         width: widget.cacheWidth,
@@ -537,13 +577,24 @@ class _WallpaperImageState extends State<WallpaperImage> {
       String activeId, String activePath, WallpaperPreset? preset) {
     final key = ValueKey('wallpaper-frame-$activeId|$activePath');
     if (preset?.dynamic == true) {
+      final animate = widget.animateDynamic ?? widget.animateTransition;
+      if (!animate && _thumbnail) {
+        return DynamicWallpaperThumbnail(key: key, presetId: preset!.id);
+      }
       return DynamicWallpaper(
         key: key,
         presetId: preset!.id,
-        animate: widget.animateDynamic ?? widget.animateTransition,
+        animate: animate,
       );
     }
     if (preset?.asset != null) {
+      if (_thumbnail) {
+        return Image.asset(wallpaperThumbnailAsset(preset!.asset!),
+            key: key,
+            fit: widget.fit,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.low);
+      }
       // cacheWidth already matches the panel width, so this is a 1:1 blit: mipmaps
       // cost VRAM and upload time without changing a single pixel.
       return Image.asset(preset!.asset!,

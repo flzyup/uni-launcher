@@ -41,11 +41,14 @@ class _LauncherShellState extends State<LauncherShell>
   bool _foreground = true;
   String? _activeNativePanel;
   int _nativePanelEpoch = 0;
+  bool _settingsWasOpen = false;
   @override
   void initState() {
     super.initState();
     _foreground = isLifecycleVisible(WidgetsBinding.instance.lifecycleState);
     WidgetsBinding.instance.addObserver(this);
+    _settingsWasOpen = widget.controller.settings;
+    widget.controller.addListener(_onControllerChanged);
     widget.controller.onOpenRecentsRequested = _openFallbackRecents;
     widget.controller.onMusicDialogRequested = _openDockMusicDialog;
     widget.controller.onOpenPanelRequested = _handleNativeOpenPanel;
@@ -84,8 +87,29 @@ class _LauncherShellState extends State<LauncherShell>
     unawaited(_presentNativePanel(kind));
   }
 
+  void _onControllerChanged() {
+    final open = widget.controller.settings;
+    if (open && !_settingsWasOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !widget.controller.settings) return;
+        dismissFallbackRecents(Navigator.of(context));
+        dismissAppsPanel(Navigator.of(context));
+        Navigator.of(context).popUntil((r) => r.isFirst);
+        _activeNativePanel = null;
+      });
+    }
+    _settingsWasOpen = open;
+  }
+
   Future<void> _presentNativePanel(String kind) async {
     if (!mounted) return;
+    // 设置已经铺上时，迟到的全部应用不能再盖到设置上面。
+    if (kind == 'apps' &&
+        (widget.controller.settings ||
+            widget.controller.ignoreStaleAppsPanel)) {
+      dismissAppsPanel(Navigator.of(context));
+      return;
+    }
     if (kind == 'recents') {
       if (_activeNativePanel != null && _activeNativePanel != 'recents') {
         Navigator.of(context).popUntil((r) => r.isFirst);
@@ -170,6 +194,7 @@ class _LauncherShellState extends State<LauncherShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.controller.removeListener(_onControllerChanged);
     if (widget.controller.onOpenPanelRequested == _handleNativeOpenPanel) {
       widget.controller.onOpenPanelRequested = null;
     }

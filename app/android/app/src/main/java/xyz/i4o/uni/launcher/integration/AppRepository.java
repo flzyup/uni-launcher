@@ -210,6 +210,7 @@ public final class AppRepository {
         ComponentName c=allowed.get(key);if(c==null){UniLog.i(LogTags.APPS,"应用未找到","key",key);UniLog.fail(LogTags.APPS,"apps/launch","key",key,"reason","not-found");return false;}
         UniLog.enter(LogTags.APPS,"apps/launch","key",key,"package",c.getPackageName());
         try {if (!usable(context.getPackageManager().getActivityInfo(c,0))) {UniLog.i(LogTags.APPS,"应用不可启动","key",key,"package",c.getPackageName());UniLog.fail(LogTags.APPS,"apps/launch","key",key,"package",c.getPackageName(),"reason","not-launchable");return false;}
+            xyz.i4o.uni.launcher.GlobalDockService.armLaunchTransitionShield(c.getPackageName());
             context.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             UniLog.done(LogTags.APPS,"apps/launch","key",key,"package",c.getPackageName());return true;}
         catch(Exception e){UniLog.fail(LogTags.APPS,"apps/launch","key",key,"package",c.getPackageName(),"error",String.valueOf(e.getMessage()));return false;}
@@ -218,6 +219,7 @@ public final class AppRepository {
         try {
             Intent i = packageIntent(pkg);
             if (i == null) {UniLog.i(LogTags.APPS,"应用不可启动","package",pkg);return false;}
+            xyz.i4o.uni.launcher.GlobalDockService.armLaunchTransitionShield(pkg);
             context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return true;
         } catch(Exception e){UniLog.i(LogTags.APPS,"应用启动失败","package",pkg,"error",String.valueOf(e.getMessage()));return false;}
     }
@@ -260,20 +262,23 @@ public final class AppRepository {
     public boolean launchOfficialCamera(int capability) {
         PackageManager pm=context.getPackageManager();
         ComponentName avm=new ComponentName("com.ecarx.parking","com.ecarx.park2.MainAvmActivity");
+        ComponentName e03Avm=new ComponentName("com.ecarx.parking","com.ecarx.parking.MainAvmActivity");
         ComponentName pac=new ComponentName("com.ecarx.parking","com.ecarx.park2.MainPacActivity");
         try{
             if(capability==OfficialCarContract.PAC_CAMERA_360AM){
                 setCameraComponent(pm,avm,true);setCameraComponent(pm,pac,false);
-                return startCameraComponent(avm);
+                if(startCameraComponent(avm))return true;
+                return startCameraComponent(e03Avm);
             }
             if(capability==OfficialCarContract.PAC_CAMERA_REARONLY){
                 setCameraComponent(pm,pac,true);setCameraComponent(pm,avm,false);
                 return startCameraComponent(pac);
             }
             // This IP753 reports 255 for the capability function while the OEM
-            // itself has already enabled MainAvmActivity at power-on. Respect
-            // the current component states: start whichever is enabled.
+            // itself has already enabled MainAvmActivity at power-on; E03 ships
+            // com.ecarx.parking.MainAvmActivity exported directly.
             if(startCameraComponent(avm))return true;
+            if(startCameraComponent(e03Avm))return true;
             return startCameraComponent(pac);
         }catch(Exception e){return false;}
     }

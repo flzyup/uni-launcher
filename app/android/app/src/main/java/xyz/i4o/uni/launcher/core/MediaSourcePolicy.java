@@ -11,6 +11,10 @@ public final class MediaSourcePolicy {
         return BLUETOOTH_PACKAGE.equals(pkg);
     }
 
+    public static boolean isCallSession(String pkg) {
+        return "com.android.server.telecom".equals(pkg);
+    }
+
     /** True for built-in car OEM multimedia container apps (wecarflow or legacy ecarx.multimedia). */
     public static boolean isOemMultimediaPackage(String pkg) {
         return WECARFLOW_PACKAGE.equals(pkg) || ECARX_MULTIMEDIA_PACKAGE.equals(pkg);
@@ -35,6 +39,37 @@ public final class MediaSourcePolicy {
     public static boolean isOemUsbPlayback(int sourceType, String packageName) {
         if (isUsbSource(sourceType)) return true;
         return sourceType == 0 && isOemMultimediaPackage(packageName);
+    }
+
+    /**
+     * Minus-one / dock source chip for the currently selected session.
+     * 爱趣听 online playback often reports container type 0; a local USB file
+     * is the type-0 case that still carries a media path.
+     */
+    public static int uiCarSourceType(
+            int clusterLock,
+            boolean oemAvailable,
+            int oemSourceType,
+            String oemPackage,
+            String oemMediaPath,
+            String selectedPackage) {
+        if (isNativeCarOnlySource(clusterLock) || clusterLock == 2 || clusterLock == 6) {
+            return clusterLock;
+        }
+        if (!isOemMultimediaPackage(selectedPackage)) return clusterLock;
+        if (oemAvailable) {
+            if (isUsbSource(oemSourceType) || oemSourceType == 2
+                    || oemSourceType == 3 || oemSourceType == 4) {
+                return oemSourceType;
+            }
+            if (oemSourceType == 6) return 6;
+            if (oemSourceType == 0) {
+                boolean usbFile = oemMediaPath != null && !oemMediaPath.isEmpty();
+                if (usbFile && isOemMultimediaPackage(oemPackage)) return 1;
+                return 6;
+            }
+        }
+        return 6;
     }
 
     /** Ordered OEM package candidates for launching native media sources when TransitionActivity is absent. */
@@ -62,7 +97,7 @@ public final class MediaSourcePolicy {
 
     /** Never inject global hardware media keys when an online source or online lock is active. */
     public static boolean shouldAllowGlobalKeyRelay(String pkg, boolean onlineLocked, String ownPackage) {
-        if (onlineLocked) return false;
+        if (onlineLocked || isCallSession(pkg)) return false;
         return !isOnlineSource(pkg, ownPackage);
     }
 
@@ -81,6 +116,13 @@ public final class MediaSourcePolicy {
             return false;
         }
         return adapterSupported || (actions & ((1L << 2) /* ACTION_PLAY */ | (1L << 9) /* ACTION_PLAY_PAUSE */)) != 0;
+    }
+
+    public static boolean canResumeBluetoothAtBoot(boolean wasPlaying, int playbackState, long actions,
+            boolean competingPlayback) {
+        // The AVRCP session can exist before the phone has provided a playback state.
+        return wasPlaying && !competingPlayback && playbackState != 0 /* STATE_NONE */
+                && canResumeOnlinePlayerState(playbackState, actions, false);
     }
 
     /** True when cold boot should restore/auto-play the last saved online music player. */
@@ -102,7 +144,7 @@ public final class MediaSourcePolicy {
     /** Any real online media player other than Bluetooth, OEM car proxy/container, or the launcher itself. */
     public static boolean isOnlineSource(String pkg, String ownPackage) {
         if (pkg == null || pkg.isEmpty()) return false;
-        if (BLUETOOTH_PACKAGE.equals(pkg)
+        if (isBluetoothSource(pkg) || isCallSession(pkg)
                 || OEM_MEDIACENTER_PACKAGE.equals(pkg)
                 || isOemMultimediaPackage(pkg)) return false;
         return ownPackage == null || !ownPackage.equals(pkg);
@@ -112,6 +154,40 @@ public final class MediaSourcePolicy {
     public static boolean isExplicitOnline(String preferred, String ownPackage) {
         return preferred != null && !preferred.isEmpty() && !"auto".equals(preferred)
                 && isOnlineSource(preferred, ownPackage);
+    }
+
+    /** True for any player selectable under Online Music, including built-in 爱趣听 (wecarflow). */
+    public static boolean isSelectableOnlineSource(String pkg, String ownPackage) {
+        return isOnlineSource(pkg, ownPackage) || isOemMultimediaPackage(pkg);
+    }
+
+    /** True when the user explicitly locked a third-party or built-in OEM online player. */
+    public static boolean isExplicitSelectableOnline(String preferred, String ownPackage) {
+        return preferred != null && !preferred.isEmpty() && !"auto".equals(preferred)
+                && isSelectableOnlineSource(preferred, ownPackage);
+    }
+
+    /**
+     * True when OEM multimedia (wecarflow/ecarx.multimedia) playback should be suppressed as a
+     * competing source while Online Music is locked.
+     *
+     * <p>USB (1/7), Radio (3/4), and legacy wecarflow container (0) are suppressed unless
+     * wecarflow itself is explicitly serving Online Music (sourceType == 6). When the user
+     * chooses wecarflow under Online Music—or manually plays 爱趣听 in auto mode without a
+     * third-party online switch in flight—we must not pause wecarflow.
+     */
+    public static boolean shouldSuppressOemMultimedia(
+            boolean onlineLocked,
+            boolean oemOnlineSelected,
+            boolean explicitThirdPartyOnline,
+            boolean onlineSwitchInFlight,
+            int oemSourceType) {
+        if (!onlineLocked) return false;
+        if (oemOnlineSelected) {
+            return isNativeCarOnlySource(oemSourceType);
+        }
+        if (isNativeCarOnlySource(oemSourceType) || oemSourceType == 0) return true;
+        return explicitThirdPartyOnline || onlineSwitchInFlight;
     }
 
     /** Session-level selection: never merge two tokens merely because their package matches. */
@@ -128,7 +204,7 @@ public final class MediaSourcePolicy {
             boolean[] playing, boolean[] hasMetadata, boolean[] current, boolean excludeBluetooth) {
         int n=packages.length;
         if(playing.length!=n||hasMetadata.length!=n||current.length!=n)return -1;
-        boolean locked=preferred!=null&&!preferred.isEmpty()&&!"auto".equals(preferred);
+        boolean locked=preferred!=null&&!preferred.isEmpty()&&!"auto".equals(preferred)&&!isCallSession(preferred);
         if(locked){
             if(excludeBluetooth&&BLUETOOTH_PACKAGE.equals(preferred))return -1;
             for(int i=0;i<n;i++)if(preferred.equals(packages[i])&&playing[i])return i;
@@ -251,7 +327,7 @@ public final class MediaSourcePolicy {
     }
 
     private static boolean allowed(String pkg, boolean excludeBluetooth) {
-        return !excludeBluetooth || !BLUETOOTH_PACKAGE.equals(pkg);
+        return !isCallSession(pkg) && (!excludeBluetooth || !isBluetoothSource(pkg));
     }
     public static int select(String preferred,String[] packages,boolean[] playing){
         return select(preferred, "", packages, playing);

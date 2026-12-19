@@ -163,6 +163,13 @@ public final class OfficialMediaBridgePolicyTest {
         assertFalse(MediaSourcePolicy.isOemUsbPlayback(3, "com.tencent.wecarflow"));
         assertFalse(MediaSourcePolicy.isOemUsbPlayback(6, "com.tencent.wecarflow"));
 
+        assertEquals(6, MediaSourcePolicy.uiCarSourceType(-1, true, 6, "com.tencent.wecarflow", "", "com.tencent.wecarflow"));
+        assertEquals(6, MediaSourcePolicy.uiCarSourceType(-1, true, 0, "com.tencent.wecarflow", "", "com.tencent.wecarflow"));
+        assertEquals(1, MediaSourcePolicy.uiCarSourceType(-1, true, 0, "com.tencent.wecarflow", "/storage/usb/song.mp3", "com.tencent.wecarflow"));
+        assertEquals(1, MediaSourcePolicy.uiCarSourceType(1, true, 6, "com.tencent.wecarflow", "", "com.tencent.wecarflow"));
+        assertEquals(6, MediaSourcePolicy.uiCarSourceType(-1, false, -1, "", "", "com.tencent.wecarflow"));
+        assertEquals(-1, MediaSourcePolicy.uiCarSourceType(-1, true, 6, "com.tencent.wecarflow", "", "com.netease.cloudmusic.iot"));
+
         assertFalse(MediaSourcePolicy.shouldAllowGlobalKeyRelay("com.netease.cloudmusic.iot", false, "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.shouldAllowGlobalKeyRelay("com.android.bluetooth", true, "xyz.i4o.uni.launcher"));
         assertFalse(MediaSourcePolicy.shouldAllowGlobalKeyRelay("", true, "xyz.i4o.uni.launcher"));
@@ -292,5 +299,147 @@ public final class OfficialMediaBridgePolicyTest {
         assertFalse(MediaSourcePolicy.shouldColdLaunchBootOnline(
                 DimMediaBridge.SOURCE_ONLINE, DimMediaBridge.SOURCE_ONLINE,
                 "com.netease.cloudmusic.iot", "xyz.i4o.uni.launcher", true, false, true));
+    }
+
+    @Test
+    public void coldBootBluetoothWaitsForPlayableStateAndDoesNotInterruptAnotherSource() {
+        long play = android.media.session.PlaybackState.ACTION_PLAY;
+        long toggle = android.media.session.PlaybackState.ACTION_PLAY_PAUSE;
+        int paused = android.media.session.PlaybackState.STATE_PAUSED;
+        assertTrue(MediaSourcePolicy.canResumeBluetoothAtBoot(true, paused, play, false));
+        assertTrue(MediaSourcePolicy.canResumeBluetoothAtBoot(true,
+                android.media.session.PlaybackState.STATE_STOPPED, toggle, false));
+        assertFalse(MediaSourcePolicy.canResumeBluetoothAtBoot(false, paused, play, false));
+        assertFalse(MediaSourcePolicy.canResumeBluetoothAtBoot(true, paused, play, true));
+        assertFalse(MediaSourcePolicy.canResumeBluetoothAtBoot(true, paused, 0L, false));
+        assertFalse(MediaSourcePolicy.canResumeBluetoothAtBoot(true,
+                android.media.session.PlaybackState.STATE_NONE, play, false));
+        assertFalse(MediaSourcePolicy.canResumeBluetoothAtBoot(true,
+                android.media.session.PlaybackState.STATE_CONNECTING, play, false));
+    }
+
+    @Test
+    public void telecomIsExcludedEvenIfMarkedAsPlayingOrPreviouslySelected() {
+        String telecom = "com.android.server.telecom";
+        String own = "xyz.i4o.uni.launcher";
+        assertFalse(MediaSourcePolicy.isOnlineSource(telecom, own));
+        assertFalse(MediaSourcePolicy.shouldAllowGlobalKeyRelay(telecom, false, own));
+        assertFalse(MediaSourcePolicy.shouldColdLaunchBootOnline(
+                DimMediaBridge.SOURCE_ONLINE, DimMediaBridge.SOURCE_ONLINE, telecom, own, true, false, false));
+        assertEquals(1, MediaSourcePolicy.selectSessions(telecom, telecom,
+                new String[]{telecom, "com.netease.cloudmusic.iot"},
+                new boolean[]{true, false}, new boolean[]{true, true}, new boolean[]{true, false}));
+        assertEquals(-1, MediaSourcePolicy.selectSessions("auto", telecom,
+                new String[]{telecom}, new boolean[]{true}, new boolean[]{true}, new boolean[]{true}));
+    }
+
+    @Test
+    public void yieldsWhenCurrentOnlinePlayerOrThirdPartyBridgeAlreadyOwnsMediaCenter() {
+        String own = "xyz.i4o.uni.launcher";
+        String jimu = "com.uestcit.jimu.music";
+        String lx = "cn.toside.music.mobile";
+
+        // Same online player natively registered in ecarx.xsf.mediacenter (e.g. 积木音乐)
+        assertTrue(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, jimu, "演员", "薛之谦",
+                "", own, true, OfficialMediaBridge.ONLINE, false, jimu, "演员", "薛之谦", false));
+        assertTrue(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, jimu, "演员", "薛之谦",
+                "", own, true, OfficialMediaBridge.ONLINE, true, jimu, "演员", "薛之谦", true));
+
+        // Third-party MediaCenter bridge (MusicBridge / HY) holding ONLINE focus
+        assertTrue(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, lx, "稻香", "周杰伦",
+                "", own, true, OfficialMediaBridge.ONLINE, true, "com.ecarx.musicbridge", "稻香", "周杰伦", false));
+        assertTrue(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, lx, "稻香", "周杰伦",
+                "com.hyphp.hywebview", own, false, -1, false, "", "", "", false));
+
+        // Unknown external client mirroring the exact same track on ONLINE
+        assertTrue(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, lx, "稻香", "周杰伦",
+                "", own, true, OfficialMediaBridge.ONLINE, false, "com.custom.bridge", "稻香", "周杰伦", false));
+
+        // Anonymous bridge (empty pkg) actively playing the SAME track on ONLINE before UNI has claimed
+        assertTrue(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, lx, "稻香", "周杰伦",
+                "", own, true, OfficialMediaBridge.ONLINE, true, "", "稻香", "周杰伦", false));
+        // Stale empty-pkg cache from a previous UNI process with a DIFFERENT track must NOT block UNI from claiming
+        assertFalse(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, lx, "稻香", "周杰伦",
+                "", own, true, OfficialMediaBridge.ONLINE, true, "", "灿之", "陈鸿宇", false));
+        // Stale empty-pkg cache from a previous UNI process even on the SAME track is recognized by UNI's artwork URI
+        assertFalse(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, lx, "稻香", "周杰伦",
+                "", own, true, OfficialMediaBridge.ONLINE, true, "", "稻香", "周杰伦",
+                "content://xyz.i4o.uni.launcher.artwork/cover_12345.png", false));
+        // Once UNI itself already claimed ONLINE and pkg is empty, do NOT mistake UNI's own state for an external client
+        assertFalse(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, lx, "稻香", "周杰伦",
+                "", own, true, OfficialMediaBridge.ONLINE, true, "", "稻香", "周杰伦", true));
+
+        // Switching from a paused native client (jimu) to a different unregistered player (lx) -> take over
+        assertFalse(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, lx, "稻香", "周杰伦",
+                "", own, true, OfficialMediaBridge.ONLINE, false, jimu, "演员", "薛之谦", false));
+
+        // OEM Bluetooth / USB / FM or wecarflow is NEVER treated as an external online client
+        assertFalse(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, jimu, "演员", "薛之谦",
+                "", own, true, OfficialMediaBridge.BLUETOOTH, true, "com.android.bluetooth", "演员", "薛之谦", false));
+        assertFalse(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, jimu, "演员", "薛之谦",
+                "", own, true, OfficialMediaBridge.ONLINE, true, "com.tencent.wecarflow", "演员", "薛之谦", false));
+
+        // On IP753 (focusOwner==""), once UNI has claimed ONLINE and AllPlaybackInfo confirms ONLINE,
+        // keepalive must NOT spam requestPlay every 10s; if source drifted to BT/USB, it still reclaims.
+        assertFalse(OfficialMediaBridge.shouldReclaimOnline(
+                true, OfficialMediaBridge.ONLINE, "", own, OfficialMediaBridge.ONLINE, true));
+        assertTrue(OfficialMediaBridge.shouldReclaimOnline(
+                true, OfficialMediaBridge.ONLINE, "", own, OfficialMediaBridge.BLUETOOTH, true));
+        assertTrue(OfficialMediaBridge.shouldReclaimOnline(
+                true, OfficialMediaBridge.ONLINE, "", own, OfficialMediaBridge.ONLINE, false));
+    }
+
+    @Test
+    public void wecarflowAsSelectedOnlineSourceYieldsMediaCenterAndIsNotSuppressed() {
+        String own = "xyz.i4o.uni.launcher";
+        String wecarflow = MediaSourcePolicy.WECARFLOW_PACKAGE;
+        String netease = "com.netease.cloudmusic.iot";
+
+        // When wecarflow itself is the selected sampleSource, UNI must yield MediaCenter so
+        // requestPlay() does not cause ecarx.xsf.mediacenter to send onPause() back to wecarflow.
+        assertTrue(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, wecarflow, "如果累了就回故乡", "江川Kael",
+                "", own, false, -1, false, "", "", "", false));
+        assertTrue(OfficialMediaBridge.isExternalOnlineClientActive(
+                OfficialMediaBridge.ONLINE, wecarflow, "如果累了就回故乡", "江川Kael",
+                "", own, true, OfficialMediaBridge.ONLINE, true, wecarflow, "如果累了就回故乡", "江川Kael", false));
+
+        // Selectable online sources include built-in OEM multimedia without altering isOnlineSource().
+        assertFalse(MediaSourcePolicy.isOnlineSource(wecarflow, own));
+        assertTrue(MediaSourcePolicy.isSelectableOnlineSource(wecarflow, own));
+        assertTrue(MediaSourcePolicy.isSelectableOnlineSource(netease, own));
+        assertFalse(MediaSourcePolicy.isSelectableOnlineSource("com.android.bluetooth", own));
+        assertTrue(MediaSourcePolicy.isExplicitSelectableOnline(wecarflow, own));
+        assertFalse(MediaSourcePolicy.isExplicitSelectableOnline("auto", own));
+
+        // Suppression policy:
+        // 1. wecarflow selected for Online Music -> never suppress 爱趣听 (sourceType=6), still suppress USB/Radio.
+        assertFalse(MediaSourcePolicy.shouldSuppressOemMultimedia(true, true, false, false, 6));
+        assertTrue(MediaSourcePolicy.shouldSuppressOemMultimedia(true, true, false, false, 1));
+        assertTrue(MediaSourcePolicy.shouldSuppressOemMultimedia(true, true, false, false, 3));
+        // 2. Explicit third-party online locked (NetEase) -> suppress wecarflow online/USB/container.
+        assertTrue(MediaSourcePolicy.shouldSuppressOemMultimedia(true, false, true, false, 6));
+        assertTrue(MediaSourcePolicy.shouldSuppressOemMultimedia(true, false, true, false, 1));
+        assertTrue(MediaSourcePolicy.shouldSuppressOemMultimedia(true, false, true, false, 0));
+        // 3. Auto mode with third-party switch in flight -> suppress wecarflow.
+        assertTrue(MediaSourcePolicy.shouldSuppressOemMultimedia(true, false, false, true, 6));
+        // 4. Auto mode, no third-party switch in flight -> manual 爱趣听 (6) allowed; USB (1/0) still suppressed.
+        assertFalse(MediaSourcePolicy.shouldSuppressOemMultimedia(true, false, false, false, 6));
+        assertTrue(MediaSourcePolicy.shouldSuppressOemMultimedia(true, false, false, false, 1));
+        assertTrue(MediaSourcePolicy.shouldSuppressOemMultimedia(true, false, false, false, 0));
+        // 5. Not online-locked -> never suppress.
+        assertFalse(MediaSourcePolicy.shouldSuppressOemMultimedia(false, false, true, true, 1));
     }
 }

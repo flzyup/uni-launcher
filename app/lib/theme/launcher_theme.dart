@@ -175,13 +175,19 @@ abstract final class Nocturne {
 class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   final bool dark, glass, technicalFrame, nocturne, liquidGlass;
 
-  /// 皮肤标识。用 getter 从既有布尔位推出来，不新增构造参数——
-  /// 三处工厂都已分别置位（technicalFrame 只有 blueGlass 为真、
-  /// nocturne 只有 eclipse 为真），所以推出来的值与 themeStyle 一一对应，
-  /// 而 `==` / hashCode 一个都不用改。
-  LauncherSkin get skin => liquidGlass || technicalFrame
-      ? LauncherSkin.blueGlass
-      : (nocturne ? LauncherSkin.eclipse : LauncherSkin.classic);
+  /// 零界：0 圆角、0 间距的建筑色阶。圆角存在 Appearance 里，这里只把解析结果钉成 0。
+  final bool zeroEdge;
+
+  /// 1px 分界线。关闭后相邻色块无描边，靠色阶本身分界。
+  final bool zeroEdgeHairline;
+
+  /// 皮肤标识。从布尔位推出来，和 themeStyle 一一对应。
+  /// [zeroEdge] / [zeroEdgeHairline] 会改变描边，必须进 `==` / hashCode。
+  LauncherSkin get skin => zeroEdge
+      ? LauncherSkin.zeroEdge
+      : liquidGlass || technicalFrame
+          ? LauncherSkin.blueGlass
+          : (nocturne ? LauncherSkin.eclipse : LauncherSkin.classic);
 
   /// 这套皮肤在这个明暗态下的「新元素配色表」。布局是全局共用的，
   /// 只有颜色按皮肤分发，缺一项就会出现某皮肤下元素不可见。
@@ -218,6 +224,8 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       this.technicalFrame = false,
       this.liquidGlass = false,
       this.nocturne = false,
+      this.zeroEdge = false,
+      this.zeroEdgeHairline = true,
       this.lowPower = false,
       this.borderBeam = false,
       this.liquidOpticsMotion = true,
@@ -240,6 +248,12 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       {bool adaptToWallpaper = false, bool lowPower = false}) {
     // 只有暗夜需要这个标记：另两套皮肤本来就靠玻璃底色吃照片。
     final backed = a.wallpaper != 'gradient';
+    if (a.themeStyle == 'zeroEdge') {
+      final dark = adaptToWallpaper && a.mode == 'smart'
+          ? a.backgroundIsDark(systemDark)
+          : a.isDark(systemDark);
+      return SurfaceStyle._zeroEdge(a, lowPower, backed, dark);
+    }
     if (a.themeStyle == 'nocturne') {
       // 暗夜也分深浅：浅色是「同一套造型 + 透明玻璃」。
       final dark = adaptToWallpaper && a.mode == 'smart'
@@ -346,10 +360,47 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
         shadow: light ? Nocturne.shadowInkLight : Nocturne.shadowInk);
   }
 
+  /// 零界：直角色阶。深色画布 `#090B0E`，浅色 `#EEF1F5`。
+  ///
+  /// `glass` 打开时色阶改成约 68%–78% 的半透，壁纸从缝里透一点；
+  /// 实时 BackdropFilter 仍关掉，和暗夜一样把 820A 的帧预算留给界面本身。
+  /// 存下来的 [Appearance.radius] 不在这里改写，解析结果固定是 0。
+  factory SurfaceStyle._zeroEdge(Appearance a, bool lowPower,
+      bool wallpaperBacked, bool dark) {
+    final accent = a.accent(dark);
+    final glass = a.glass;
+    Color pane(Color solid, double alpha) =>
+        glass ? solid.withValues(alpha: alpha) : solid;
+    final s1 = dark ? const Color(0xFF0E1116) : const Color(0xFFFFFFFF);
+    final s2 = dark ? const Color(0xFF141820) : const Color(0xFFF4F6F9);
+    final s3 = dark ? const Color(0xFF1B202B) : const Color(0xFFE8ECF2);
+    return SurfaceStyle(
+        zeroEdge: true,
+        zeroEdgeHairline: a.zeroEdgeHairline,
+        lowPower: lowPower,
+        wallpaperBacked: wallpaperBacked,
+        dark: dark,
+        glass: glass,
+        spectrumStyle: a.spectrumStyle,
+        radius: 0,
+        accent: accent,
+        accentText: foregroundOn(accent),
+        seed: a.seed(),
+        text: dark ? const Color(0xFFF4F6FA) : const Color(0xFF0E141F),
+        muted: dark ? const Color(0xFF8B95A7) : const Color(0xFF536073),
+        disabled: dark ? const Color(0xFF5E6778) : const Color(0xFF7C8899),
+        soft: pane(s1, dark ? .68 : .72),
+        surface: pane(s2, dark ? .72 : .74),
+        strong: pane(s3, dark ? .76 : .78),
+        edge: dark ? const Color(0x1AFFFFFF) : const Color(0x1C0F172A),
+        shadow: dark ? const Color(0x7A000000) : const Color(0x400F172A));
+  }
+
   /// 820A 上逐帧离屏高斯会直接吃掉帧预算，暗夜按设计稿只用静态色阶，
   /// 不开实时模糊（设计稿 820A Budget 一节）。[lowPower] 是运行时降级：
   /// 帧预算真的不够时，同一套配色优先保住帧率。
-  bool get liveBlur => glass && !technicalFrame && !nocturne && !lowPower;
+  bool get liveBlur =>
+      glass && !technicalFrame && !nocturne && !zeroEdge && !lowPower;
 
   /// 实时玻璃打开后是否真的采样背景。
   ///
@@ -358,15 +409,35 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
   /// BackdropFilter，整屏就会闪一下。负一屏的频谱画在壁纸上所以不闪；
   /// 音乐卡旁边任何一张还在采样的玻璃都会被带着闪。
   bool get samplesBackdrop => false;
-  double get controlRadius =>
-      technicalFrame ? (radius * .5).clamp(0, Design.px(16)) : radius * .64;
+  double get controlRadius => zeroEdge
+      ? 0
+      : technicalFrame
+          ? (radius * .5).clamp(0, Design.px(16))
+          : radius * .64;
+
+  /// 桌面网格间距。零界贴死，其余皮肤保持原来的 20。
+  double get gridGap => zeroEdge ? 0 : 20;
+
+  /// 卡片页左右留白。零界贴边。
+  double get desktopHorizontalPadding => zeroEdge ? 0 : Design.px(32);
+
+  /// 顶栏左右留白。零界收到 16（1920 稿），避免字贴上屏幕倒角。
+  double get headerHorizontalPadding =>
+      zeroEdge ? Design.px(16) : Design.px(40);
+
+  /// 负一屏底部四格的间距。
+  double get compactStripGap => zeroEdge ? 0 : Design.px(18);
   Color get corner => dark ? const Color(0xFF829AB2) : const Color(0xFF738DA8);
-  Color get dock => nocturne
-      ? (dark ? Nocturne.dockPlane : Nocturne.dockPlaneLight)
-      : (dark ? const Color(0xFF0C1929) : const Color(0xFFF5F8FC));
-  Color get background => nocturne
-      ? (dark ? Nocturne.background : Nocturne.backgroundLight)
-      : technicalFrame || liquidGlass
+  Color get dock => zeroEdge
+      ? (dark ? const Color(0xFF0E1116) : const Color(0xFFFFFFFF))
+      : nocturne
+          ? (dark ? Nocturne.dockPlane : Nocturne.dockPlaneLight)
+          : (dark ? const Color(0xFF0C1929) : const Color(0xFFF5F8FC));
+  Color get background => zeroEdge
+      ? (dark ? const Color(0xFF090B0E) : const Color(0xFFEEF1F5))
+      : nocturne
+          ? (dark ? Nocturne.background : Nocturne.backgroundLight)
+          : technicalFrame || liquidGlass
           ? (dark ? const Color(0xFF07111F) : const Color(0xFFE8EEF5))
           : (dark ? const Color(0xFF0A1018) : const Color(0xFFEDF2F7));
 
@@ -712,6 +783,8 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
       other.technicalFrame == technicalFrame &&
       other.liquidGlass == liquidGlass &&
       other.nocturne == nocturne &&
+      other.zeroEdge == zeroEdge &&
+      other.zeroEdgeHairline == zeroEdgeHairline &&
       other.lowPower == lowPower &&
       other.borderBeam == borderBeam &&
       other.liquidOpticsMotion == liquidOpticsMotion &&
@@ -736,6 +809,8 @@ class SurfaceStyle extends ThemeExtension<SurfaceStyle> {
         technicalFrame,
         liquidGlass,
         nocturne,
+        zeroEdge,
+        zeroEdgeHairline,
         lowPower,
         borderBeam,
         liquidOpticsMotion,

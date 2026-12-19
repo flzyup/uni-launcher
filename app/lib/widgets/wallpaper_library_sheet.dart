@@ -5,10 +5,14 @@ import 'package:flutter/services.dart';
 
 import '../controller/launcher_controller.dart';
 import '../model/appearance.dart';
+import '../platform/adaptive_quality.dart';
 import '../platform/native_gateway.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import 'border_beam.dart';
 import 'choice_button.dart';
+import 'deferred_reveal.dart';
+import 'dynamic_wallpaper.dart';
 import 'file_transfer_popup.dart';
 import 'video_wallpaper.dart';
 import 'launcher_dialog.dart';
@@ -24,43 +28,85 @@ import '../l10n/uni_l10n.dart';
 Future<void> showWallpaperLibrary(
   BuildContext context,
   LauncherController controller,
-) =>
-    showLauncherSheet<void>(
-      context,
-      title: l10n('壁纸库'),
-      subtitle: null,
-      closeLabel: l10n('关闭壁纸库'),
-      width: Design.px(1440),
-      glowType: 'clockWeather',
-      titleWidget: _LibraryHeader(controller: controller),
-      builder: (context) => _WallpaperLibrary(controller: controller),
-    );
+) {
+  // Opening decodes/rasterizes previews for a moment. That burst must not trip
+  // the frame watchdog into a whole-UI quality switch (itself a visible flash
+  // plus a full rebuild), and the desktop's decorations behind the dimmed
+  // sheet pause briefly so the raster thread serves the sheet first.
+  AdaptiveQuality.shared.ignoreFor(const Duration(milliseconds: 2500));
+  DecorationClock.shared.holdFor(const Duration(milliseconds: 1500));
+  return showLauncherSheet<void>(
+    context,
+    title: l10n('壁纸库'),
+    subtitle: null,
+    closeLabel: l10n('关闭壁纸库'),
+    width: Design.px(1440),
+    glowType: 'clockWeather',
+    // Full-screen BackdropFilter over 24 decoding tiles + live desktop/3D showroom
+    // causes multi-pass GPU readbacks and frame drops on 820A; keep static glass.
+    // 静态底改走桌面卡片 / 全部应用同一套半透明材质，避免弹层实心灰板。
+    sampleBackdrop: false,
+    desktopSurface: true,
+    titleWidget: _LibraryHeader(controller: controller),
+    builder: (context) => _WallpaperLibrary(controller: controller),
+  );
+}
 
-class _LibraryHeader extends StatelessWidget {
+class _LibraryHeader extends StatefulWidget {
   final LauncherController controller;
   const _LibraryHeader({required this.controller});
 
   @override
+  State<_LibraryHeader> createState() => _LibraryHeaderState();
+}
+
+class _LibraryHeaderState extends State<_LibraryHeader> {
+  late Appearance _appearance = widget.controller.appearance;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onController);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LibraryHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onController);
+      _appearance = widget.controller.appearance;
+      widget.controller.addListener(_onController);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onController);
+    super.dispose();
+  }
+
+  void _onController() {
+    final next = widget.controller.appearance;
+    if (identical(next, _appearance)) return;
+    setState(() => _appearance = next);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final a = controller.appearance;
-        final name = wallpaperPresets
-            .firstWhere((p) => p.id == a.wallpaper,
-                orElse: () => const WallpaperPreset('', '本地壁纸'))
-            .name;
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(l10n('壁纸库'),
-              style: TextStyle(
-                  fontSize: Design.px(34), fontWeight: FontWeight.w500)),
-          SizedBox(height: Design.px(12)),
-          Text(l10n('当前「$name」'),
-              style: TextStyle(fontSize: Design.px(20), color: s.muted)),
-        ]);
-      },
-    );
+    final a = _appearance;
+    final name = wallpaperPresets
+        .firstWhere((p) => p.id == a.wallpaper,
+            orElse: () => const WallpaperPreset('', '本地壁纸'))
+        .name;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(l10n('壁纸库'),
+          style: TextStyle(
+              fontSize: Design.px(34), fontWeight: FontWeight.w500)),
+      SizedBox(height: Design.px(12)),
+      Text(l10n('当前「$name」'),
+          style: TextStyle(fontSize: Design.px(20), color: s.muted)),
+    ]);
   }
 }
 
@@ -145,18 +191,39 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
   int _loadGeneration = 0;
   Object? _transferRevision;
   bool _picking = false;
+  late Appearance _appearance = widget.controller.appearance;
 
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
     widget.controller.native.addListener(_transferChanged);
     _transferChanged();
   }
 
   @override
+  void didUpdateWidget(covariant _WallpaperLibrary oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      oldWidget.controller.native.removeListener(_transferChanged);
+      _appearance = widget.controller.appearance;
+      widget.controller.addListener(_onControllerChanged);
+      widget.controller.native.addListener(_transferChanged);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     widget.controller.native.removeListener(_transferChanged);
     super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final next = widget.controller.appearance;
+    if (identical(next, _appearance)) return;
+    setState(() => _appearance = next);
   }
 
   void _transferChanged() {
@@ -267,48 +334,46 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return ListenableBuilder(
-        listenable: widget.controller,
-        builder: (context, _) {
-          final a = widget.controller.appearance;
-          final all = _buildItems(a, _catalog);
-          final items = _itemsFor(all, _filter).toList();
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _importActions(s),
-                SizedBox(height: Design.px(16)),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _dualAndCarouselRow(s),
-                        SizedBox(height: Design.px(16)),
-                        _tabs(s, all),
-                        SizedBox(height: Design.px(20)),
-                        if (items.isEmpty)
-                          _emptyState(s)
-                        else
-                          LayoutBuilder(builder: (context, box) {
-                            // 四列等宽：容器宽度减三档间距再除以四，跟着弹层实际宽度走。
-                            final width =
-                                (box.maxWidth - Design.px(14) * 3) / 4;
-                            return Wrap(
-                                spacing: Design.px(14),
-                                runSpacing: Design.px(14),
-                                children: [
-                                  for (final item in items)
-                                    SizedBox(
-                                        width: width, child: _tile(item, s))
-                                ]);
-                          }),
-                      ],
-                    ),
-                  ),
-                ),
-              ]);
-        });
+    final a = _appearance;
+    final all = _buildItems(a, _catalog);
+    final items = _itemsFor(all, _filter).toList();
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _importActions(s),
+          SizedBox(height: Design.px(16)),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _dualAndCarouselRow(s),
+                  SizedBox(height: Design.px(16)),
+                  _tabs(s, all),
+                  SizedBox(height: Design.px(20)),
+                  if (items.isEmpty)
+                    _emptyState(s)
+                  else
+                    LayoutBuilder(builder: (context, box) {
+                      // 四列等宽：容器宽度减三档间距再除以四，跟着弹层实际宽度走。
+                      final width =
+                          (box.maxWidth - Design.px(14) * 3) / 4;
+                      return Wrap(
+                          spacing: Design.px(14),
+                          runSpacing: Design.px(14),
+                          children: [
+                            for (final item in items)
+                              SizedBox(
+                                  key: ValueKey('wallpaper-cell-${item.id}'),
+                                  width: width,
+                                  child: _tile(item, s))
+                          ]);
+                    }),
+                ],
+              ),
+            ),
+          ),
+        ]);
   }
 
   Widget _dualAndCarouselRow(SurfaceStyle s) {
@@ -592,15 +657,20 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
               AspectRatio(
                   aspectRatio: 16 / 9,
                   child: Stack(fit: StackFit.expand, children: [
-                    SceneBackground(
-                        wallpaperCacheWidth: 280,
-                        animateWallpaper: false,
-                        measureBrightness: false,
-                        appearance: a.copyWith(
-                            dualWallpaper: false,
-                            wallpaper: customPath == null ? item.id : 'custom',
-                            wallpaperPath: customPath),
-                        child: const SizedBox.expand()),
+                    DeferredReveal(
+                        revealKey: 'wallpaper-thumb-${item.id}',
+                        placeholder: const SizedBox.expand(),
+                        child: SceneBackground(
+                            wallpaperCacheWidth:
+                                DynamicWallpaperThumbnail.renderWidth,
+                            animateWallpaper: false,
+                            measureBrightness: false,
+                            appearance: a.copyWith(
+                                dualWallpaper: false,
+                                wallpaper:
+                                    customPath == null ? item.id : 'custom',
+                                wallpaperPath: customPath),
+                            child: const SizedBox.expand())),
                     if (item.isVideo)
                       Positioned(
                         right: Design.px(7),

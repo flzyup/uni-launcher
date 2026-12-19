@@ -114,6 +114,18 @@ void main() {
         t.widget<Semantics>(button(source)).properties.selected == true;
 
     expect(isSelected('bluetooth'), isTrue);
+
+    gateway.state['media'] = {
+      'available': true,
+      'playing': true,
+      'source': 'com.tencent.wecarflow',
+      'carSourceType': -1,
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    expect(isSelected('online'), isTrue);
+    expect(isSelected('bluetooth'), isFalse);
+    expect(isSelected('usb'), isFalse);
     final btRect = t.getRect(button('bluetooth'));
     final onlineRect = t.getRect(button('online'));
     final usbRect = t.getRect(button('usb'));
@@ -1437,5 +1449,79 @@ void main() {
     await t.pump();
     expect(c.minusOne.centerMode, MinusOneCenterMode.spectrum);
     expect(calls.where((method) => method == 'permission').length, 1);
+  });
+
+  testWidgets('负一屏歌词跨过短暂 playing=false 缓冲抖动不卸载重播，长暂停后再隐藏',
+      (t) async {
+    t.view.physicalSize = const Size(1920, 1080);
+    t.view.devicePixelRatio = 1;
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    final gateway = FakeGateway();
+    gateway.state['mediaDemo'] = false;
+    gateway.state['lastDesktopPage'] = -1;
+    gateway.state['media'] = {
+      'available': true,
+      'playing': true,
+      'source': 'com.uestcit.jimu.music',
+      'title': "Losin' The Love",
+      'artist': 'Joy Enriquez',
+      'lyrics': '[00:01.00]There are days when i regret it\n[00:06.00]The things I said to you',
+      'positionMs': 1500,
+      'sampledAtMs': DateTime.now().millisecondsSinceEpoch,
+      'durationMs': 281835,
+      'positionKnown': true,
+    };
+    final c = LauncherController(gateway);
+    await c.initialize();
+    c.setMinusOneCenterMode(MinusOneCenterMode.lyrics);
+    c.setMinusOneLyricStyle(MinusOneLyricStyle.glyphCloud3d);
+    addTearDown(() async {
+      await t.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+      await gateway.dispose();
+    });
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('minus1-hero-glyphCloud3d')), findsOneWidget);
+    final initialState =
+        t.state(find.byKey(const ValueKey('minus1-hero-glyphCloud3d')));
+
+    // Simulate a 540ms buffering/state-blip dip to playing=false then back to true.
+    gateway.state['media'] = {
+      ...(gateway.state['media'] as Map<String, dynamic>),
+      'playing': false,
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 540));
+    expect(find.byKey(const ValueKey('minus1-hero-glyphCloud3d')), findsOneWidget);
+
+    gateway.state['media'] = {
+      ...(gateway.state['media'] as Map<String, dynamic>),
+      'playing': true,
+      'sampledAtMs': DateTime.now().millisecondsSinceEpoch,
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    expect(
+        identical(
+            t.state(find.byKey(const ValueKey('minus1-hero-glyphCloud3d'))),
+            initialState),
+        isTrue);
+
+    // Sustained pause (>1200ms) hides hero lyrics cleanly.
+    gateway.state['media'] = {
+      ...(gateway.state['media'] as Map<String, dynamic>),
+      'playing': false,
+    };
+    gateway.stream.add(Map.of(gateway.state));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 1300));
+    expect(find.byKey(const ValueKey('minus1-hero-glyphCloud3d')), findsNothing);
+    expect(t.takeException(), isNull);
   });
 }

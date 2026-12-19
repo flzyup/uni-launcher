@@ -37,6 +37,10 @@ Future<T?> showLauncherSheet<T>(
   /// 音乐弹层里有实时频谱。弹层玻璃和背后的整屏模糊都盖住频谱时，
   /// 音柱每帧都会让整屏重新采样。这种弹层只留静态底。
   bool sampleBackdrop = true,
+
+  /// 壁纸库这类大面板改用桌面卡片 / 全部应用同一套半透明底，
+  /// 不再走弹层 98% 实心底。仍关闭实时采样，避免 820A 闪屏。
+  bool desktopSurface = false,
   required WidgetBuilder builder,
 }) async {
   final dock = DockWindowScope.of(context);
@@ -81,6 +85,7 @@ Future<T?> showLauncherSheet<T>(
                         padding: padding,
                         actions: actions,
                         sampleBackdrop: sampleBackdrop,
+                        desktopSurface: desktopSurface,
                         child: Builder(builder: builder))))));
     if (dock?.onPresented != null) {
       await WidgetsBinding.instance.endOfFrame;
@@ -138,6 +143,7 @@ class LauncherSheet extends StatelessWidget {
   final EdgeInsets? padding;
   final Widget? actions;
   final bool sampleBackdrop;
+  final bool desktopSurface;
   final Widget child;
   const LauncherSheet(
       {super.key,
@@ -153,6 +159,7 @@ class LauncherSheet extends StatelessWidget {
       this.padding,
       this.actions,
       this.sampleBackdrop = true,
+      this.desktopSurface = false,
       required this.child});
   @override
   Widget build(BuildContext context) {
@@ -165,8 +172,10 @@ class LauncherSheet extends StatelessWidget {
                   onTap: () => Navigator.pop(context),
                   child: ColoredBox(
                       color: s.dark
-                          ? const Color(0x8007151D)
-                          : (s.samplesBackdrop
+                          ? (desktopSurface
+                              ? const Color(0x4D07151D)
+                              : const Color(0x8007151D))
+                          : ((s.samplesBackdrop || desktopSurface)
                               ? const Color(0x3361716B)
                               : const Color(0x52394A4D))))),
           if (sampleBackdrop && s.samplesBackdrop && !s.liquidGlass)
@@ -191,10 +200,16 @@ class LauncherSheet extends StatelessWidget {
                             width: width,
                             height: height,
                             child: GlassSurface(
+                                key: desktopSurface
+                                    ? const ValueKey('launcher-sheet-desktop')
+                                    : null,
                                 tone: SurfaceTone.strong,
-                                sheet: true,
-                                sampleBackdrop:
-                                    s.liquidGlass ? sampleBackdrop : false,
+                                sheet: !desktopSurface,
+                                page: desktopSurface && s.nocturne,
+                                card: desktopSurface && !s.nocturne,
+                                sampleBackdrop: desktopSurface
+                                    ? false
+                                    : (s.liquidGlass ? sampleBackdrop : false),
                                 // 弹层沿用来源卡片的一卡一色光晕，
                                 // 暗夜下才有；其他主题返回 null。
                                 // 稿子里 `.dlg.pick` 是实色无光晕，

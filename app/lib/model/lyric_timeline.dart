@@ -283,7 +283,7 @@ class LyricTimeline {
           words.add(LyricWord(
             _int(entry[0]),
             _int(entry[1]),
-            _text(entry[2]),
+            _wordText(entry[2]),
           ));
         }
       }
@@ -466,6 +466,13 @@ class LyricTimeline {
     return trimmed.length > maxTextLength
         ? trimmed.substring(0, maxTextLength)
         : trimmed;
+  }
+
+  static String _wordText(Object? value) {
+    if (value is! String) return '';
+    return value.length > maxTextLength
+        ? value.substring(0, maxTextLength)
+        : value;
   }
 
   int qualityScore() => lines.fold(

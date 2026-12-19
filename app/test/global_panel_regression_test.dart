@@ -168,6 +168,56 @@ void main() {
     }
   });
 
+  testWidgets('global dock strip taps hit climate and all-apps separately',
+      (t) async {
+    final (c, g) = await setup(t, host: 'global-dock', global: true);
+    t.view.physicalSize = const Size(1920, 96);
+    g.state['globalDock'] = {
+      'enabled': true,
+      'running': true,
+      'visible': true,
+      'allowed': true,
+      'panel': '',
+      'panelRevision': 0,
+      'displayWidth': 1920,
+      'displayHeight': 1080,
+      'y': 984,
+      'height': 96,
+      'hostCoversDock': true,
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pumpWidget(GlobalDockApp(controller: c));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const ValueKey('climate')));
+    await t.pump();
+    expect(g.commands.last['action'], 'show-dock-panel');
+    expect(g.commands.last['value'], 'climate');
+
+    await t.tap(find.byKey(const ValueKey('all-apps')));
+    await t.pump();
+    expect(g.commands.last['action'], 'show-dock-panel');
+    expect(g.commands.last['value'], 'apps');
+
+    final climate = t.getRect(find.byKey(const ValueKey('climate')));
+    final apps = t.getRect(find.byKey(const ValueKey('all-apps')));
+    expect(climate.left, greaterThan(apps.right));
+
+    g.commands.clear();
+    await t.tapAt(climate.center);
+    await t.pump();
+    expect(g.commands.last['value'], 'climate');
+
+    g.commands.clear();
+    await t.tapAt(Offset(climate.center.dx + 280, climate.center.dy));
+    await t.pump();
+    expect(
+        g.commands.where((c) => c['value'] == 'apps'),
+        isEmpty,
+        reason: '底栏中部空白点击不能落到全部应用');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('header transfer icon follows service and opens global popup',
       (t) async {
     final (c, g) = await setup(t, global: true);
@@ -410,7 +460,62 @@ void main() {
     await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
     await t.pumpAndSettle();
     expect(c.settings, isTrue);
+    expect(find.byKey(const ValueKey('apps-panel')), findsNothing);
     expect(g.commands, isEmpty);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('opening desktop settings closes an already open All Apps panel',
+      (t) async {
+    final (c, g) = await setup(t);
+    g.state['apps'] = [
+      {
+        'id': 'test.player/.Main',
+        'package': 'test.player',
+        'label': '测试播放器',
+        'launchable': true
+      }
+    ];
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('all-apps')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('apps-panel')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('uni-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
+    await t.pumpAndSettle();
+    expect(c.settings, isTrue);
+    expect(find.byKey(const ValueKey('apps-panel')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-page')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('late All Apps open cannot cover desktop settings', (t) async {
+    final (c, g) = await setup(t);
+    g.state['apps'] = [
+      {
+        'id': 'test.player/.Main',
+        'package': 'test.player',
+        'label': '测试播放器',
+        'launchable': true
+      }
+    ];
+    await t.pumpWidget(LauncherApp(controller: c));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('uni-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('uni-menu-settings')));
+    await t.pumpAndSettle();
+    expect(c.settings, isTrue);
+    expect(find.byKey(const ValueKey('settings-page')), findsOneWidget);
+
+    final shellContext = t.element(find.byKey(const ValueKey('settings-page')));
+    await showAppsPanel(shellContext, c);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('apps-panel')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-page')), findsOneWidget);
+    expect(c.settings, isTrue);
     expect(t.takeException(), isNull);
   });
 
@@ -1218,7 +1323,7 @@ void main() {
     final popup =
         t.widget<GlassSurface>(find.byKey(const ValueKey('uni-popup-panel')));
     expect(popup.sheet, isTrue);
-    expect(find.text('车辆信息'), findsWidgets);
+    expect(find.text('UNI 桌面设置'), findsWidgets);
     expect(t.takeException(), isNull);
   });
 

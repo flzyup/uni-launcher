@@ -100,6 +100,7 @@ class GlobalDockApp extends StatelessWidget {
                                                             false,
                                                         paintBackground:
                                                             !hostCoversDock,
+                                                        retainBackground: true,
                                                         // 底栏是透明的，墨色要看自己底下那一条壁纸。
                                                         measureBrightness: true,
                                                         child: Stack(children: [

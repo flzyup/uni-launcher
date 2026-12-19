@@ -38,6 +38,7 @@ public final class MainActivity extends FlutterActivity {
     private static java.lang.ref.WeakReference<MainActivity> active=new java.lang.ref.WeakReference<>(null);
     private static volatile int hostContentHeightPx=0;
     public static int hostContentHeightPx(){return hostContentHeightPx;}
+    private static int panelRequestSeq;
     private static final HomeKeyPolicy.Detector homeDoubleDetector=new HomeKeyPolicy.Detector();
     private static volatile String lastHomeEvent="暂无 Home 按键记录";
     private static volatile long lastHomeEventAtMs=0L;
@@ -885,6 +886,9 @@ public final class MainActivity extends FlutterActivity {
     @Override protected void onPause(){
         if (wallpaperVideo != null) wallpaperVideo.setVisible(false);
         captureResumeSnapshot();
+        if(!isFinishing()&&!GlobalDockService.isSuspendedForCameraOrExternalHome()){
+            GlobalDockService.armTransitionShield(600L);
+        }
         if(mapHost==null||!mapHost.hasActiveVisibleMap()){
             LauncherVisibility.set(false);
             GlobalDockService.onHostVisibilityChanged();
@@ -930,7 +934,16 @@ public final class MainActivity extends FlutterActivity {
         UniLog.enter(LogTags.APP,"launcher/onStop");
     }
 
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&chrome!=null)chrome.apply();}
+    @Override public void onPostResume(){
+        super.onPostResume();
+        if(chrome!=null)chrome.apply();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(focus){if(chrome!=null)chrome.apply();}
+        else if(!isFinishing()&&mapHost!=null)mapHost.reclaimVirtualDisplayFocus();
+    }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev){
         if(ev!=null){
@@ -1029,7 +1042,9 @@ public final class MainActivity extends FlutterActivity {
     public static boolean requestPanel(String kind){
         MainActivity host=active.get();
         if(host==null||host.channel==null||!LauncherVisibility.visible())return false;
+        final int seq=++panelRequestSeq;
         host.runOnUiThread(()->{
+            if(seq!=panelRequestSeq)return;
             try{if(host.channel!=null)host.channel.invokeMethod("open-panel",kind);}
             catch(RuntimeException e){UniLog.w(LogTags.APP,"主窗口打开面板失败",e,"panel",kind);}
         });
@@ -1131,6 +1146,7 @@ public final class MainActivity extends FlutterActivity {
     private void bringSelfToFront(){
         if(isFinishing()||hasWindowFocus())return;
         try{
+            GlobalDockService.armTransitionShield(650L);
             Intent intent=new Intent(this,MainActivity.class)
                 .putExtra("uniBringToFront",true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -1207,6 +1223,7 @@ public final class MainActivity extends FlutterActivity {
         // 面板窗口（全部应用 / 最近任务 / 媒体 / 空调）是独立 overlay，压在 Activity
         // 之上；先直接收掉，不等 Dart 往返，否则用户看到的是「HOME 按了没反应」。
         GlobalDockService.dismissPanelNow("home");
+        GlobalDockService.armTransitionShield(650L);
         // The parameter is the input channel that reported the key ("window", 方控…). It used to
         // shadow the Flutter MethodChannel field, so the call below did not compile.
         if(channel!=null)channel.invokeMethod("home-first",null);

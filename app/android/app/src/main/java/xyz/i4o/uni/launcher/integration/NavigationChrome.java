@@ -2,60 +2,194 @@ package xyz.i4o.uni.launcher.integration;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
-import android.provider.Settings;
+import android.os.Looper;
 import android.view.View;
-import xyz.i4o.uni.launcher.log.LogTags;
-import xyz.i4o.uni.launcher.log.UniLog;
+import java.lang.ref.WeakReference;
+import xyz.i4o.uni.launcher.GlobalDockService;
+import xyz.i4o.uni.launcher.overlay.SystemNavigationPolicy;
 
-/** Official window flag path + Dudu's optional policy_control path, preserving prior policy. */
+/**
+ * Per-window immersive navigation controller for UNI's host Activity.
+ *
+ * <p>Uses only window-scoped {@link View#setSystemUiVisibility(int)} flags (plus {@code STATUS_BAR}
+ * transient-reveal disable bits when granted) so no OS-wide {@code Settings.Global.policy_control}
+ * rule ever survives service death or package uninstall.
+ */
 public final class NavigationChrome {
-    private static final String GLOBAL_RULE="immersive.navigation=*";
+    private static final long INTRUSION_RECHECK_MS=450L;
+    private static final int MAX_INTRUSION_RECHECKS=10;
+    private static volatile WeakReference<NavigationChrome> activeHost=new WeakReference<>(null);
+
     private final Activity activity;
     private final SharedPreferences prefs;
-    public NavigationChrome(Activity activity, SharedPreferences prefs) { this.activity=activity; this.prefs=prefs; }
+    private Boolean statusBarGrantedCache;
+    private boolean listenerInstalled;
+    private volatile boolean lastIntruding;
+    private int intrusionRechecks;
+    private final Runnable recheckIntrusion=this::pollIntrusionUntilCleared;
+
+    public NavigationChrome(Activity activity, SharedPreferences prefs) {
+        this.activity=activity;
+        this.prefs=prefs;
+        activeHost=new WeakReference<>(this);
+    }
+
+    /** Re-align the active host window's SystemUI flags when navigation preferences or dock state change. */
+    public static void refreshActiveHost() {
+        NavigationChrome host=activeHost.get();
+        if (host==null || host.activity.isFinishing() || host.activity.isDestroyed()) return;
+        host.activity.runOnUiThread(() -> {
+            if (!host.activity.isFinishing() && !host.activity.isDestroyed()) host.apply();
+        });
+    }
+
+    /**
+     * True while OEM {@code CarNavigationBar} is transiently or forcibly visible above the active
+     * host window (e.g. carryover transient reveal from a 3rd-party app or IME {@code mForcingShowNavBar}),
+     * so {@link GlobalDockService} paints an opaque dock backdrop instead of letting the OEM bar bleed through.
+     */
+    public static boolean isHostNavigationIntruding() {
+        NavigationChrome host=activeHost.get();
+        if (host==null || host.activity.isFinishing() || host.activity.isDestroyed()) return false;
+        android.view.Window window=host.activity.getWindow();
+        View decor=window!=null ? window.getDecorView() : null;
+        if (decor==null) return false;
+        boolean expectHidden=host.currentExpectHidden();
+        boolean intruding=SystemNavigationPolicy.isSystemNavigationIntruding(
+            decor.getWindowSystemUiVisibility(), expectHidden);
+        if (Looper.myLooper()==Looper.getMainLooper()) {
+            if (intruding) {
+                host.lastIntruding=true;
+                host.scheduleIntrusionRecheck(decor);
+            } else if (host.lastIntruding) {
+                host.lastIntruding=false;
+                host.intrusionRechecks=0;
+                decor.removeCallbacks(host.recheckIntrusion);
+            }
+        }
+        return intruding;
+    }
+
+    private boolean statusBarGranted() {
+        if (statusBarGrantedCache==null) {
+            statusBarGrantedCache=SystemNavigationPolicy.statusBarGranted(activity);
+        }
+        return statusBarGrantedCache;
+    }
+
+    private boolean currentExpectHidden() {
+        return prefs.getBoolean("hideNavigation", false)
+            || SystemNavigationPolicy.isEffectivelyHidden(activity, prefs);
+    }
+
+    private int computeDesiredFlags(boolean systemNavHidden, boolean hide) {
+        // UNI's own host Activity always renders navigation/settings controls (either via
+        // GlobalDockService or its inline fallback BottomDock) and its window flags only apply
+        // while MainActivity itself holds focus, so suppress OEM edge reveal whenever hiding is on.
+        boolean suppressTransient=SystemNavigationPolicy.shouldSuppressTransientNavigation(
+            systemNavHidden,
+            statusBarGranted(),
+            true);
+        return SystemNavigationPolicy.desiredWindowSystemUiVisibility(hide, suppressTransient);
+    }
+
+    private void installVisibilityListener(View decor) {
+        if (listenerInstalled) return;
+        listenerInstalled=true;
+        decor.setOnSystemUiVisibilityChangeListener(visibility -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            boolean systemNavHidden=SystemNavigationPolicy.isEffectivelyHidden(activity, prefs);
+            boolean hide=prefs.getBoolean("hideNavigation", false) || systemNavHidden;
+            int want=computeDesiredFlags(systemNavHidden, hide);
+            if (decor.getSystemUiVisibility()!=want) {
+                decor.setSystemUiVisibility(want);
+            }
+            syncIntrusionState(decor, hide);
+        });
+        decor.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus -> {
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                SystemNavigationPolicy.syncStatusBarService(activity, prefs, false);
+                return;
+            }
+            SystemNavigationPolicy.syncStatusBarService(
+                activity,
+                prefs,
+                hasFocus || xyz.i4o.uni.launcher.GlobalDockService.isTransitionShieldArmed());
+        });
+        decor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) {
+                SystemNavigationPolicy.syncStatusBarService(activity, prefs, false);
+            }
+        });
+    }
+
+    private void syncIntrusionState(View decor, boolean expectHidden) {
+        boolean intruding=SystemNavigationPolicy.isSystemNavigationIntruding(
+            decor.getWindowSystemUiVisibility(), expectHidden);
+        if (intruding!=lastIntruding) {
+            lastIntruding=intruding;
+            GlobalDockService.onHostVisibilityChanged();
+        }
+        if (intruding) {
+            scheduleIntrusionRecheck(decor);
+        } else {
+            intrusionRechecks=0;
+            decor.removeCallbacks(recheckIntrusion);
+        }
+    }
+
+    private void scheduleIntrusionRecheck(View decor) {
+        if (intrusionRechecks>=MAX_INTRUSION_RECHECKS) return;
+        decor.removeCallbacks(recheckIntrusion);
+        decor.postDelayed(recheckIntrusion, INTRUSION_RECHECK_MS);
+    }
+
+    private void pollIntrusionUntilCleared() {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        android.view.Window window=activity.getWindow();
+        View decor=window!=null ? window.getDecorView() : null;
+        if (decor==null) return;
+        intrusionRechecks++;
+        boolean expectHidden=currentExpectHidden();
+        boolean intruding=SystemNavigationPolicy.isSystemNavigationIntruding(
+            decor.getWindowSystemUiVisibility(), expectHidden);
+        if (!intruding) {
+            intrusionRechecks=0;
+            if (lastIntruding) {
+                lastIntruding=false;
+                GlobalDockService.onHostVisibilityChanged();
+            }
+            return;
+        }
+        if (intrusionRechecks<MAX_INTRUSION_RECHECKS) {
+            decor.postDelayed(recheckIntrusion, INTRUSION_RECHECK_MS);
+        }
+    }
 
     /**
      * 把窗口的沉浸状态对齐到偏好。
      *
      * <p>这个方法在一次「从第三方应用返回桌面」里会被调用三次（onStart、onResume、
-     * onWindowFocusChanged）。以前它无条件 setSystemUiVisibility + requestApplyInsets
-     * + requestLayout：{@code setSystemUiVisibility} 自身就会 requestLayout，于是每一次
-     * 返回都会强制整窗重新测量、重新分发 insets，而 content 的 OnLayoutChangeListener
-     * 又据此再打一次全量快照。现在只在系统 UI 标志真的变了时才动窗口 —— 值没变时
-     * 这条路径是零副作用的。
+     * onWindowFocusChanged）。只在系统 UI 标志真的变了时才调用 {@code setSystemUiVisibility}，
+     * 值没变时这条路径零副作用；同时不再向 {@code Settings.Global.policy_control} 写入任何
+     * 全局沉浸规则，仅清理旧版本遗留字段，确保服务退出或卸载后原车底栏自动恢复。
      */
     public void apply() {
-        boolean hide = prefs.getBoolean("hideNavigation", false) || prefs.getBoolean("systemNavigationHidden", false);
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        activeHost=new WeakReference<>(this);
+        boolean systemNavHidden = SystemNavigationPolicy.isEffectivelyHidden(activity, prefs);
+        boolean hide = prefs.getBoolean("hideNavigation", false) || systemNavHidden;
         View decor = activity.getWindow().getDecorView();
-        int want = hide
-            ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
-            : 0;
-        // setSystemUiVisibility 内部会 requestLayout；相同值不调用，返回路径就不再有
-        // 那次被动的整窗重排版与随之而来的二次快照。
-        if (decor.getSystemUiVisibility() != want) {
+        installVisibilityListener(decor);
+        int want = computeDesiredFlags(systemNavHidden, hide);
+        if (decor.getSystemUiVisibility() != want
+                || (hide && SystemNavigationPolicy.isSystemNavigationIntruding(
+                        decor.getWindowSystemUiVisibility(), true))) {
             decor.setSystemUiVisibility(want);
             decor.requestApplyInsets();
         }
-        if (!prefs.getBoolean("globalNavigation", false) && !prefs.contains("savedPolicy")) return;
-        if (activity.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) return;
-        try {
-            String current = Settings.Global.getString(activity.getContentResolver(), "policy_control");
-            if (hide && prefs.getBoolean("globalNavigation", false)) {
-                // 已经是我们的规则：再写一次会让 WindowManager 重算一次沉浸策略，
-                // 而这条路径每次 onStart 都会走 —— 值没变就必须不写。
-                if (GLOBAL_RULE.equals(current)) { UniLog.d(LogTags.NAV,"全局导航栏策略已是目标状态，跳过写入"); return; }
-                // Do not replace another component's immersive configuration.
-                if (current != null && current.length()>0) return;
-                if (!prefs.contains("savedPolicy")) prefs.edit().putString("savedPolicy", current == null ? "<unset>" : current).apply();
-                Settings.Global.putString(activity.getContentResolver(), "policy_control", GLOBAL_RULE);
-            } else if (prefs.contains("savedPolicy")) {
-                if (GLOBAL_RULE.equals(current)) {
-                    String saved=prefs.getString("savedPolicy", "<unset>");
-                    Settings.Global.putString(activity.getContentResolver(), "policy_control", "<unset>".equals(saved)?null:saved);
-                }
-                prefs.edit().remove("savedPolicy").apply();
-            }
-        } catch (SecurityException e) { UniLog.i(LogTags.NAV, "全局导航栏策略未授权"); }
+        SystemNavigationPolicy.syncStatusBarService(activity, prefs, activity.hasWindowFocus());
+        syncIntrusionState(decor, hide);
     }
 }

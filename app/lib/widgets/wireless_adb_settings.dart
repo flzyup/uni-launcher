@@ -4,71 +4,18 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
-import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
 import '../l10n/uni_l10n.dart';
 
-/// 无线 ADB 调试卡片：放在「系统调试」左栏，提供开机自启开关、即时拉起与
-/// 内置桥组件（UNI-AdbBridge）缺失提示与安装入口。
+/// 无线 ADB 调试卡片：打开开关后立刻让已安装插件开启无线 ADB。
+/// 插件未安装时跳到桌面插件列表，不在这里直接装桥。
 class WirelessAdbSettings extends StatelessWidget {
   final LauncherController controller;
   const WirelessAdbSettings({super.key, required this.controller});
 
-  static Future<void> _showMissingBridgePrompt(
-      BuildContext context, LauncherController c) {
-    return showLauncherSheet<void>(
-      context,
-      title: '需要安装无线 ADB 桥组件',
-      compact: true,
-      width: Design.dz(520),
-      builder: (sheetCtx) {
-        final s = SurfaceStyle.of(sheetCtx);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '无 USB 修改 adbd 网络调试端口需要 system 域权限，当前未检测到同签名的内置桥组件 UNI-AdbBridge（xyz.i4o.uni.adbbridge）。',
-              style: TextStyle(
-                fontSize: Design.dz(14),
-                height: 1.5,
-                color: s.muted,
-              ),
-            ),
-            SizedBox(height: Design.dz(18)),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                ChoiceButton(
-                  key: const ValueKey('wireless-adb-dialog-cancel'),
-                  height: Design.controlHeight,
-                  shrink: true,
-                  selected: false,
-                  onPressed: () => Navigator.pop(sheetCtx),
-                  child: Text('稍后再说',
-                      style: TextStyle(fontSize: Design.dz(14))),
-                ),
-                SizedBox(width: Design.dz(10)),
-                ChoiceButton(
-                  key: const ValueKey('wireless-adb-dialog-install'),
-                  height: Design.controlHeight,
-                  shrink: true,
-                  selected: true,
-                  onPressed: () {
-                    Navigator.pop(sheetCtx);
-                    c.command('wireless-adb-install-bridge');
-                  },
-                  child: Text('立即安装桥组件',
-                      style: TextStyle(fontSize: Design.dz(14))),
-                ),
-              ],
-            ),
-          ],
-        );
-      },
-    );
-  }
+  Future<void> _requirePlugin() =>
+      controller.openPlugins(plugin: 'wireless-adb');
 
   @override
   Widget build(BuildContext context) => NativeSliceBuilder(
@@ -101,25 +48,25 @@ class WirelessAdbSettings extends StatelessWidget {
 
           const labels = {
             'ready': '已就绪',
-            'pending': '等待中',
+            'pending': '正在开启',
             'blocked': '被系统拦下',
             'failed': '执行失败',
             'idle': '待执行',
-            'missing': '缺少桥组件',
+            'missing': '缺少插件',
             'off': '未开启',
           };
           final detail = switch (state) {
-            'ready' => 'adbd 已在 $port 端口监听 · adb connect $address',
+            'ready' => '无线 ADB 已开启 · $port 端口监听 · adb connect $address',
             'pending' => reason.isEmpty
-                ? '已通知桥组件，等 adbd 在 $port 端口监听'
-                : '已通知桥组件，等 adbd 在 $port 端口监听 · $reason',
+                ? '正在通过插件开启无线 ADB'
+                : '正在通过插件开启无线 ADB · $reason',
             'blocked' || 'failed' =>
               reason.isEmpty ? '系统没有允许修改调试端口' : reason,
             'missing' => reason.isEmpty
-                ? '需安装同签名桥组件 UNI-AdbBridge（uid 1000）才能切换调试端口'
+                ? '需先在桌面插件中安装无线 ADB 插件'
                 : reason,
-            'off' => '打开开关后每次开机自动拉起 $port 端口；也可点下方「立即开启无线 adb」',
-            _ => '开机后自动尝试，失败每 20 秒重试（最多 6 次）',
+            'off' => '打开开关后由插件自动开启无线 ADB，无需等待车机端口事先就绪',
+            _ => '打开后由插件写入调试端口并重启 adbd',
           };
 
           return Padding(
@@ -130,8 +77,15 @@ class WirelessAdbSettings extends StatelessWidget {
               trailing: DesignSwitch(
                 key: const ValueKey('wireless-adb-enabled'),
                 value: enabled,
-                onChanged: (v) =>
-                    controller.command('wireless-adb-enabled', enabled: v),
+                onChanged: (v) async {
+                  await controller.command('wireless-adb-enabled', enabled: v);
+                  if (!v) return;
+                  final latest = controller.native.value['wirelessAdb'];
+                  final missing = latest is Map
+                      ? latest['bridge'] == false
+                      : !bridge;
+                  if (missing || !bridge) await _requirePlugin();
+                },
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -191,7 +145,7 @@ class WirelessAdbSettings extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '未安装无线 ADB 桥组件（UNI-AdbBridge）',
+                                  l10n('未安装无线 ADB 插件'),
                                   style: TextStyle(
                                     fontSize: Design.dz(13.5),
                                     fontWeight: FontWeight.w500,
@@ -200,7 +154,7 @@ class WirelessAdbSettings extends StatelessWidget {
                                 ),
                                 SizedBox(height: Design.dz(3)),
                                 Text(
-                                  '安装包已内置，点击右侧按钮可直接唤起系统安装器完成安装。',
+                                  l10n('请到桌面插件中安装。安装后即可开启无线 ADB。'),
                                   style: TextStyle(
                                     fontSize: Design.dz(12),
                                     height: 1.4,
@@ -212,13 +166,12 @@ class WirelessAdbSettings extends StatelessWidget {
                           ),
                           SizedBox(width: Design.dz(12)),
                           ChoiceButton(
-                            key: const ValueKey('wireless-adb-install-bridge'),
+                            key: const ValueKey('wireless-adb-open-plugins'),
                             height: Design.controlHeight,
                             shrink: true,
                             selected: true,
-                            onPressed: () => controller
-                                .command('wireless-adb-install-bridge'),
-                            child: Text('安装桥组件',
+                            onPressed: _requirePlugin,
+                            child: Text(l10n('打开插件列表'),
                                 style: TextStyle(fontSize: Design.dz(13.5))),
                           ),
                         ],
@@ -239,11 +192,12 @@ class WirelessAdbSettings extends StatelessWidget {
                         '立即开启无线 adb',
                         key: const ValueKey('wireless-adb-run'),
                         chevron: false,
-                        onPressed: () {
-                          controller.command('wireless-adb-run');
+                        onPressed: () async {
                           if (!bridge || state == 'missing') {
-                            _showMissingBridgePrompt(context, controller);
+                            await _requirePlugin();
+                            return;
                           }
+                          await controller.command('wireless-adb-run');
                         },
                       ),
                     ],

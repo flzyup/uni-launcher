@@ -1,7 +1,7 @@
 name: uni_launcher
 description: Flutter launcher for Lynk & Co head units with native Android integrations.
 publish_to: none
-version: 1.0.3+2116
+version: 1.0.5+2119
 environment:
   sdk: '>=3.5.0 <4.0.0'
 dependencies:
@@ -30,6 +30,7 @@ flutter:
     - assets/icons/oem_climate/
     - assets/art/
     - assets/wallpapers/
+    - assets/wallpapers/thumbs/
   shaders:
     - assets/shaders/fluid_progress.frag
     - assets/shaders/liquid_glass.frag

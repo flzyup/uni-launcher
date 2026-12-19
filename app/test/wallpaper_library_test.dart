@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/model/appearance.dart';
 import 'package:uni_launcher/theme/launcher_theme.dart';
+import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/wallpaper_library_sheet.dart';
 
 import 'fake_gateway.dart';
@@ -39,6 +40,15 @@ void main() {
     testWidgets('$style 皮肤下壁纸库可开、可选', (t) async {
       final c = await open(t, style);
       expect(find.text('壁纸库'), findsWidgets);
+      final panel = t.widget<GlassSurface>(
+          find.byKey(const ValueKey('launcher-sheet-desktop')));
+      expect(panel.sheet, isFalse, reason: '壁纸库不再使用弹层实心底');
+      expect(panel.sampleBackdrop, isFalse);
+      if (style == 'nocturne') {
+        expect(panel.page, isTrue, reason: '暗夜壁纸库与全部应用同一套整页玻璃');
+      } else {
+        expect(panel.card, isTrue, reason: '壁纸库底与桌面卡片同一套材质');
+      }
       // 系统预设磁贴按 id 建 key，六张预设 + 本地入口都在。
       expect(find.byKey(const ValueKey('library-wallpaper-graphite')),
           findsOneWidget);

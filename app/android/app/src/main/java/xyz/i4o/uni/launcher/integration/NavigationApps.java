@@ -266,6 +266,7 @@ public final class NavigationApps {
     public boolean launchFullscreen(){
         String pkg=selected();Intent intent=displayIntent();if(pkg.isEmpty()||intent==null){UniLog.fail(LogTags.NAV,"nav/launch","package",pkg,"reason","没有可用的导航入口");return false;}
         UniLog.enter(LogTags.NAV,"nav/launch","package",pkg,"mode","fullscreen");
+        xyz.i4o.uni.launcher.GlobalDockService.armLaunchTransitionShield(pkg);
         xyz.i4o.uni.launcher.MainActivity.hideEmbeddedNavigation();
         try{moveOwnSingleTaskToDisplay(pkg);}
         catch(Exception|LinkageError e){UniLog.w(LogTags.NAV,"No embedded navigation stack to restore",e,"package",pkg);}

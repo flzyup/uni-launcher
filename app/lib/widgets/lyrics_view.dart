@@ -45,6 +45,8 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   Timer? timer;
   Duration? _timerPeriod;
   final ValueNotifier<int> _positionNotifier = ValueNotifier<int>(0);
+  final LyricPlaybackClock _playbackClock = LyricPlaybackClock();
+  String _suppressedLiveLine = '';
   Lyrics lyrics = const Lyrics([]);
   LyricTimeline _timeline = LyricTimeline.empty;
   int _positionMs = 0;
@@ -98,7 +100,8 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   void didUpdateWidget(LyricsView old) {
     super.didUpdateWidget(old);
     final trackChanged = widget.media['title'] != old.media['title'] ||
-        widget.media['artist'] != old.media['artist'];
+        widget.media['artist'] != old.media['artist'] ||
+        widget.media['source'] != old.media['source'];
     if (trackChanged) {
       _hasParsedSource = false;
       _rawTimeline = null;
@@ -106,6 +109,8 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
       payload = '';
       lyrics = const Lyrics([]);
       _timeline = LyricTimeline.empty;
+      _playbackClock.reset();
+      _suppressedLiveLine = '';
       _positionMs = 0;
       _positionNotifier.value = 0;
       active = -1;
@@ -150,6 +155,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
         lyrics = timeline.lines.isEmpty
             ? Lyrics.parse(raw)
             : Lyrics.fromTimeline(timeline);
+        _suppressedLiveLine = '';
         active = -1;
         _miniMetricsSignature = '';
         _miniExpandedMetrics.clear();
@@ -200,41 +206,39 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
 
   void updateLine({bool reset = false}) {
     final timeline = MediaTimeline.fromJson(widget.media);
-    final pos =
-        timeline.known ? timeline.at(DateTime.now().millisecondsSinceEpoch) : 0;
-    var next = timeline.known ? lyrics.activeAt(pos) : -1;
+    final sample = _playbackClock.sample(
+      timeline,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      trackSignature: lyricTrackSignature(widget.media),
+      lyricSignature: payload,
+      forceReset: reset,
+    );
+    final pos = sample.positionMs;
+    final effectiveReset = reset || sample.backwardSeek;
     final liveLine = widget.media['lyricLine']?.toString().trim() ?? '';
-    if (liveLine.isNotEmpty && lyrics.lines.isNotEmpty) {
-      if (next < 0 ||
-          next >= lyrics.lines.length ||
-          lyrics.lines[next].text.trim() != liveLine) {
-        int found = -1;
-        final start = (next - 3).clamp(0, lyrics.lines.length);
-        final end = (next + 4).clamp(0, lyrics.lines.length);
-        for (var i = start; i < end; i++) {
-          if (lyrics.lines[i].text.trim() == liveLine) {
-            found = i;
-            break;
-          }
-        }
-        if (found < 0) {
-          for (var i = 0; i < lyrics.lines.length; i++) {
-            if (lyrics.lines[i].text.trim() == liveLine) {
-              found = i;
-              break;
-            }
-          }
-        }
-        if (found >= 0) {
-          next = found;
-        }
-      }
+    if (reset) {
+      _suppressedLiveLine = '';
+    } else if (sample.backwardSeek) {
+      _suppressedLiveLine = liveLine;
+    } else if (_suppressedLiveLine.isNotEmpty &&
+        liveLine != _suppressedLiveLine) {
+      _suppressedLiveLine = '';
     }
+    final next = resolveLyricActiveLine(
+      lyrics: lyrics,
+      timelineKnown: timeline.known,
+      positionMs: pos,
+      liveLine: liveLine,
+      currentActive: active,
+      allowBackward: effectiveReset,
+      hasWordTiming: _timeline.hasWordTiming,
+      suppressedLiveLine: _suppressedLiveLine,
+    );
     final lineChanged = next != active;
     final karaokeTick = _karaokeActive && next >= 0 && pos != _positionMs;
-    if (!lineChanged && !karaokeTick && !reset) return;
+    if (!lineChanged && !karaokeTick && !effectiveReset) return;
     if (!mounted) return;
-    if (!lineChanged && !reset) {
+    if (!lineChanged && !effectiveReset) {
       // 30Hz karaoke tick: only notify active SoftKaraokeLine without rebuilding LyricsView.
       _positionMs = pos;
       _positionNotifier.value = pos;
@@ -253,7 +257,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
               ? _lineOffsets[next]
               : next * rowHeight;
       final target = rawTarget.clamp(0.0, scroll.position.maxScrollExtent);
-      if (reset || MediaQuery.disableAnimationsOf(context)) {
+      if (effectiveReset || MediaQuery.disableAnimationsOf(context)) {
         scroll.jumpTo(target);
       } else {
         scroll.animateTo(target,

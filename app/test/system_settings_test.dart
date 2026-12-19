@@ -136,10 +136,11 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('已就绪'), findsOneWidget);
       expect(
-          find.text('adbd 已在 5555 端口监听 · adb connect 192.168.22.18:5555'),
+          find.text(
+              '无线 ADB 已开启 · 5555 端口监听 · adb connect 192.168.22.18:5555'),
           findsOneWidget);
       expect(
-          find.byKey(const ValueKey('wireless-adb-install-bridge')), findsNothing);
+          find.byKey(const ValueKey('wireless-adb-open-plugins')), findsNothing);
       expect(t.takeException(), isNull);
     });
 
@@ -160,39 +161,33 @@ void main() {
       expect(t.takeException(), isNull);
     });
 
-    testWidgets('missing bridge prompts user and exposes install button',
-        (t) async {
-      final (_, g) = await open(t);
+    testWidgets('missing plugin jumps to the desktop plugin list', (t) async {
+      final (c, g) = await open(t);
       g.state['wirelessAdb'] = {
         'enabled': false,
         'bridge': false,
         'state': 'missing',
-        'reason': '未安装无线 ADB 桥组件',
+        'reason': '未安装无线 ADB 插件',
         'port': 5555,
       };
       g.stream.add(Map.of(g.state));
       await t.pumpAndSettle();
-      expect(find.textContaining('缺少桥组件'), findsOneWidget);
-      final installBtn = find.byKey(const ValueKey('wireless-adb-install-bridge'));
-      await reveal(t, installBtn);
-      expect(installBtn, findsOneWidget);
-      await t.tap(installBtn);
+      expect(find.textContaining('缺少插件'), findsOneWidget);
+      final pluginsBtn =
+          find.byKey(const ValueKey('wireless-adb-open-plugins'));
+      await reveal(t, pluginsBtn);
+      expect(pluginsBtn, findsOneWidget);
+      await t.tap(pluginsBtn);
       await t.pumpAndSettle();
-      expect(g.commands.last,
-          containsPair('action', 'wireless-adb-install-bridge'));
+      expect(c.settingsTab, 'plugins');
+      expect(find.byKey(const ValueKey('plugin-wireless-adb')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plugin-install-wireless-adb')),
+          findsOneWidget);
 
-      // Tapping run while bridge is missing opens the install guide sheet too.
-      final runBtn = find.byKey(const ValueKey('wireless-adb-run'));
-      await reveal(t, runBtn);
-      await t.tap(runBtn);
+      await t.tap(find.byKey(const ValueKey('plugin-install-wireless-adb')));
       await t.pumpAndSettle();
-      final dialogInstall =
-          find.byKey(const ValueKey('wireless-adb-dialog-install'));
-      expect(dialogInstall, findsOneWidget);
-      await t.tap(dialogInstall);
-      await t.pumpAndSettle();
-      expect(g.commands.last,
-          containsPair('action', 'wireless-adb-install-bridge'));
+      expect(g.commands.last, containsPair('action', 'plugin-install'));
+      expect(g.commands.last, containsPair('value', 'wireless-adb'));
       expect(t.takeException(), isNull);
     });
 
@@ -214,8 +209,59 @@ void main() {
       await t.tap(find.byKey(const ValueKey('wireless-adb-run')));
       await t.pumpAndSettle();
       expect(g.commands.last, containsPair('action', 'wireless-adb-run'));
-      expect(
-          find.byKey(const ValueKey('wireless-adb-dialog-install')), findsNothing);
+      expect(find.byKey(const ValueKey('plugin-wireless-adb')), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('turning the switch on without the plugin opens plugins',
+        (t) async {
+      final (c, g) = await open(t);
+      g.state['wirelessAdb'] = {
+        'enabled': false,
+        'bridge': false,
+        'state': 'missing',
+      };
+      g.stream.add(Map.of(g.state));
+      await t.pumpAndSettle();
+      await reveal(t, find.byKey(const ValueKey('wireless-adb-enabled')));
+      await t.tap(find.byKey(const ValueKey('wireless-adb-enabled')));
+      await t.pumpAndSettle();
+      expect(g.commands.any((entry) =>
+          entry['action'] == 'wireless-adb-enabled' && entry['enabled'] == true),
+          isTrue);
+      expect(c.settingsTab, 'plugins');
+      expect(c.focusedPlugin, 'wireless-adb');
+      expect(find.byKey(const ValueKey('plugin-wireless-adb')), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('plugin list can uninstall the wireless ADB plugin', (t) async {
+      final (c, g) = await open(t);
+      g.state['wirelessAdb'] = {
+        'enabled': false,
+        'bridge': true,
+        'state': 'off',
+        'plugins': [
+          {
+            'id': 'wireless-adb',
+            'name': '无线 ADB',
+            'package': 'xyz.i4o.uni.adbbridge',
+            'installed': true,
+            'summary': '开启车机无线 ADB 调试端口，供电脑 adb connect 使用',
+          }
+        ],
+      };
+      g.stream.add(Map.of(g.state));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('tab-plugins')));
+      await t.pumpAndSettle();
+      expect(c.settingsTab, 'plugins');
+      expect(find.byKey(const ValueKey('plugin-uninstall-wireless-adb')),
+          findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('plugin-uninstall-wireless-adb')));
+      await t.pumpAndSettle();
+      expect(g.commands.last, containsPair('action', 'plugin-uninstall'));
+      expect(g.commands.last, containsPair('value', 'wireless-adb'));
       expect(t.takeException(), isNull);
     });
   });

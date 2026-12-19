@@ -1916,3 +1916,95 @@ class DynamicWallpaperPainter extends CustomPainter {
     }
   }
 }
+
+/// Static preview of a dynamic preset for grids (wallpaper library, settings).
+///
+/// A live [DynamicWallpaper] tile records the full vector scene and keeps a
+/// complex raster-cached layer per tile; eight of them in the library cost the
+/// 820A several heavy frames on open. This paints each preset once, at
+/// [DynamicWallpaper.staticHeroTime], into a small raster kept for the process
+/// lifetime (8 × 384×216 ≈ 2.6 MB), so reopening the library is instant.
+class DynamicWallpaperThumbnail extends StatefulWidget {
+  static const int renderWidth = 384;
+  static const int renderHeight = 216;
+
+  static final Map<String, ui.Image> _cache = <String, ui.Image>{};
+  static final Map<String, Future<ui.Image?>> _pending =
+      <String, Future<ui.Image?>>{};
+
+  final String presetId;
+  const DynamicWallpaperThumbnail({super.key, required this.presetId});
+
+  /// Already rasterized preview, if any.
+  static ui.Image? cached(String presetId) => _cache[presetId];
+
+  /// Rasterizes the preview once; concurrent callers share the same future.
+  static Future<ui.Image?> render(String presetId) {
+    final hit = _cache[presetId];
+    if (hit != null) return Future<ui.Image?>.value(hit);
+    return _pending[presetId] ??= _rasterize(presetId);
+  }
+
+  static Future<ui.Image?> _rasterize(String presetId) async {
+    final time = ValueNotifier<double>(DynamicWallpaper.staticHeroTime);
+    ui.Picture? picture;
+    try {
+      final recorder = ui.PictureRecorder();
+      DynamicWallpaperPainter(presetId: presetId, time: time).paint(
+          Canvas(recorder),
+          Size(renderWidth.toDouble(), renderHeight.toDouble()));
+      picture = recorder.endRecording();
+      final image = await picture.toImage(renderWidth, renderHeight);
+      _cache[presetId] = image;
+      return image;
+    } catch (_) {
+      return null;
+    } finally {
+      picture?.dispose();
+      time.dispose();
+      _pending.remove(presetId);
+    }
+  }
+
+  @override
+  State<DynamicWallpaperThumbnail> createState() =>
+      _DynamicWallpaperThumbnailState();
+}
+
+class _DynamicWallpaperThumbnailState
+    extends State<DynamicWallpaperThumbnail> {
+  ui.Image? _image;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant DynamicWallpaperThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.presetId != widget.presetId) _load();
+  }
+
+  void _load() {
+    final id = widget.presetId;
+    _image = DynamicWallpaperThumbnail.cached(id);
+    if (_image != null) return;
+    DynamicWallpaperThumbnail.render(id).then((image) {
+      if (!mounted || widget.presetId != id || image == null) return;
+      setState(() => _image = image);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _image;
+    if (image == null) return const SizedBox.expand();
+    return RawImage(
+      image: image,
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.low,
+    );
+  }
+}

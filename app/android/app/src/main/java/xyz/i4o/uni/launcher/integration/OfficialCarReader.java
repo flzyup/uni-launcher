@@ -51,7 +51,7 @@ public final class OfficialCarReader implements VehicleAdapter {
     private static final Class<?>[] NONE = new Class<?>[0];
     // This SDK has no unregisterReadyChangedCallback. Register exactly one SDK
     // watcher per process; activity-scoped readers are held only weakly.
-    private static volatile Object sharedSdkCar, sharedFunctions, sharedSignals, sharedWatcher;
+    private static volatile Object sharedSdkCar, sharedFunctions, sharedSignals, sharedWatcher, sharedTpms;
     private static volatile boolean sharedReady;
     private static final List<WeakReference<OfficialCarReader>> readers = new ArrayList<>();
     private final Context context;
@@ -91,7 +91,15 @@ public final class OfficialCarReader implements VehicleAdapter {
     private final List<Registration> registrations = new ArrayList<>(); // worker only
     private volatile boolean started, closed, sdkReady;
     private volatile Object sdkCar, functions, signals, androidCar, propertyManager;
+    /** ICar opened by {@link CarOSRouter} before this reader started. Not a second create. */
+    private volatile Object adoptedSdkCar;
     private volatile String setupError = "";
+    /** Class.forName missed VehicleSignalManager; do not probe it again. */
+    private static volatile boolean signalsUnavailable;
+    private static volatile boolean tpmsUnavailable;
+    private AdaptApiTelemetry.SupportCache adaptCache;
+    private int adaptCacheEpoch = -1;
+    private boolean adaptSubscribed;
     private volatile String stateJson = "{}";
     private volatile String lastNotifiedSignature = "";
     private static final java.util.regex.Pattern TIMESTAMP_PATTERN =
@@ -178,7 +186,8 @@ public final class OfficialCarReader implements VehicleAdapter {
             // 没有车厂读取权限时（模拟器、非 IP753 车机）每秒走一次官方通道
             // 什么也读不到，只换来一次 binder 往返加四条 logcat：退到 15s，
             // 权限授予后最迟 15 秒自动回到 1s。
-            worker.schedule(this, permitted() ? (visible ? 1 : 3) : (visible ? 15 : 30), TimeUnit.SECONDS);
+            boolean fast = permitted() || sdkCar != null;
+            worker.schedule(this, pollSeconds(visible, fast), TimeUnit.SECONDS);
         } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }};
 
@@ -196,6 +205,7 @@ public final class OfficialCarReader implements VehicleAdapter {
      * No intent/receiver/background task calls this method. One command at a time.
      */
     @Override public synchronized boolean command(final String action, final String zone, final String mode) {
+        if (adaptApiEligible()) return commandAdapt(action, zone, mode);
         if (OfficialCarCommand.isSetting(action)) return settingCommand(action, mode);
         boolean acquired = false;
         final String key = OfficialCarCommand.key(action, zone, mode);
@@ -242,6 +252,52 @@ public final class OfficialCarReader implements VehicleAdapter {
         } catch (Exception e) {
             if (acquired) commandBusy.set(false);
             UniLog.w(LogTags.VEHICLE, "命令入队失败", e, "key", key, "action", action);
+            return false;
+        }
+    }
+
+    /** AdaptAPI HVAC / drive-mode write used when the PA channel is absent. */
+    private boolean commandAdapt(final String action, final String zone, final String mode) {
+        if (closed || !started || !sdkReady) return false;
+        if (functions == null && sdkCar != null) {
+            try {
+                Object resolved = call(sdkCar, "getICarFunction", NONE);
+                if (resolved != null) functions = resolved;
+            } catch (Exception | LinkageError ignored) {}
+        }
+        if (functions == null) return false;
+        boolean known = OfficialCarCommand.isSetting(action) || "steering-heat".equals(action)
+                || OfficialCarCommand.key(action, zone, mode) != null;
+        if (!known) {
+            UniLog.w(LogTags.VEHICLE, "AdaptAPI 命令被拒绝", "action", action, "zone", zone, "mode", mode);
+            return false;
+        }
+        if (!commandBusy.compareAndSet(false, true)) return false;
+        final long id = ++commandSequence;
+        final String key = "drive-mode".equals(action) ? OfficialCarCommand.DRIVE_MODE
+                : "start-stop".equals(action) ? OfficialCarCommand.START_STOP
+                : "steering-heat".equals(action) ? "steeringWheelHeat"
+                : OfficialCarCommand.key(action, zone, mode);
+        commandStatus(id, key, "queued", "等待 AdaptAPI 发送");
+        final Object target = functions;
+        try {
+            worker.execute(new Runnable() { public void run() {
+                try {
+                    AdaptApiTelemetry.SupportCache cache = adaptCache == null ? new AdaptApiTelemetry.SupportCache() : adaptCache;
+                    AdaptApiTelemetry.WriteOutcome outcome = AdaptApiTelemetry.perform(target, action, zone, mode, cache);
+                    commandStatus(id, outcome.key, outcome.accepted ? "sent" : "failed", outcome.reason);
+                    UniLog.i(LogTags.VEHICLE, "AdaptAPI 写入结束", "key", outcome.key, "accepted", outcome.accepted,
+                            "rolledBack", outcome.rolledBack, "reason", outcome.reason);
+                } catch (Exception | LinkageError e) {
+                    commandStatus(id, key, "failed", failure(e));
+                } finally {
+                    commandBusy.set(false);
+                    refreshSoon();
+                }
+            } });
+            return true;
+        } catch (RejectedExecutionException e) {
+            commandBusy.set(false);
             return false;
         }
     }
@@ -538,6 +594,44 @@ public final class OfficialCarReader implements VehicleAdapter {
         }
     }
 
+    /** The process-wide {@code ICar} when an earlier reader already created one.
+     * Routing reuses it so a second channel never opens a parallel transport. */
+    public static Object borrowedSdkCar() { return sharedSdkCar; }
+
+    /**
+     * Adopts the {@code ICar} {@link CarOSRouter} already created. {@code start}
+     * must run after this. A later {@code Car.create} is skipped while this
+     * handle, or {@link #borrowedSdkCar()}, is live.
+     */
+    public void adoptSdkCar(Object car) { if (car != null) adoptedSdkCar = car; }
+
+    /**
+     * Full PA + VehicleSignalManager is used only when the vendor permission,
+     * the property manager and the signal manager are all present. Any gap
+     * with a live SDK car is the AdaptAPI-only channel (09 and 01 OSN 1.5).
+     */
+    static boolean adaptApiEligible(boolean permitted, boolean sdkReady, boolean hasCar,
+                                    boolean hasSignals, boolean hasManager) {
+        if (!sdkReady || !hasCar) return false;
+        return !permitted || !hasSignals || !hasManager;
+    }
+
+    /** Poll period. A live SDK handle keeps the 1s cadence even without the vendor permission. */
+    static int pollSeconds(boolean visible, boolean fast) {
+        if (fast) return visible ? 1 : 3;
+        return visible ? 15 : 30;
+    }
+
+    /** Shared handle wins, then the router handle, otherwise the caller creates one. */
+    static Object resolveSdkHandle(Object shared, Object adopted) {
+        if (shared != null) return shared;
+        return adopted;
+    }
+
+    private boolean adaptApiEligible() {
+        return adaptApiEligible(permitted(), sdkReady, sdkCar != null, signals != null, propertyManager != null);
+    }
+
     /** Whether the shared SDK has reported itself connected. */
     public static boolean borrowedSdkReady() { return sharedReady; }
 
@@ -567,50 +661,92 @@ public final class OfficialCarReader implements VehicleAdapter {
     private void initializeOnMain() {
         if (closed) return;
         UniLog.enter(LogTags.VEHICLE, "vehicle/connect", "source", "official-reader");
-        if (!permitted()) {
+        // 09 and 01 OSN 1.5 are ordinary apps: CAR_VENDOR_EXTENSION is absent and
+        // AdaptAPI still connects. Missing permission must not skip Car.create.
+        boolean vendor = permitted();
+        if (!vendor) {
             UniLog.i(LogTags.VEHICLE, "车辆厂商读取权限未授权", "permission", OfficialCarContract.PERMISSION,
-                    "phase", "connect");
-            UniLog.fail(LogTags.VEHICLE, "vehicle/connect", "source", "official-reader", "reason", "PERMISSION_DENIED");
-            publishUnavailable("车辆厂商读取权限未授权");
-            return;
+                    "phase", "connect", "adaptApi", "continue");
         }
         try {
             attachSharedSdk();
-            try {
-                functions.getClass().getMethod("setFunctionValue", int.class, int.class);
-                functions.getClass().getMethod("setFunctionValue", int.class, int.class, int.class);
-                functions.getClass().getMethod("setCustomizeFunctionValue", int.class, int.class, float.class);
-                writeSignaturesAvailable = true;
-            } catch (NoSuchMethodException missingWriteContract) { writeSignaturesAvailable = false; }
-            // Public Android 9 signature confirmed in the actual android.car.jar.
-            androidCar = Class.forName("android.car.Car")
-                    .getMethod("createCar", Context.class, ServiceConnection.class)
-                    .invoke(null, context, propertyConnection);
-            if (androidCar == null) throw new IllegalStateException("ANDROID_CAR_ABSENT");
-            call(androidCar, "connect", NONE);
+            if (functions != null) {
+                try {
+                    functions.getClass().getMethod("setFunctionValue", int.class, int.class);
+                    functions.getClass().getMethod("setFunctionValue", int.class, int.class, int.class);
+                    functions.getClass().getMethod("setCustomizeFunctionValue", int.class, int.class, float.class);
+                    writeSignaturesAvailable = true;
+                } catch (NoSuchMethodException missingWriteContract) { writeSignaturesAvailable = false; }
+            }
+            if (vendor) {
+                try {
+                    // Public Android 9 signature confirmed in the actual android.car.jar.
+                    androidCar = Class.forName("android.car.Car")
+                            .getMethod("createCar", Context.class, ServiceConnection.class)
+                            .invoke(null, context, propertyConnection);
+                    if (androidCar == null) throw new IllegalStateException("ANDROID_CAR_ABSENT");
+                    call(androidCar, "connect", NONE);
+                } catch (Exception | LinkageError e) {
+                    setupError = failure(e);
+                    propertyManager = null;
+                    UniLog.w(LogTags.VEHICLE, "属性通道不可用，遥测改走 AdaptAPI", "error", setupError);
+                }
+            }
             UniLog.done(LogTags.VEHICLE, "vehicle/connect", "source", "official-reader",
-                    "writeSignatures", writeSignaturesAvailable, "sdkReady", sdkReady);
+                    "writeSignatures", writeSignaturesAvailable, "sdkReady", sdkReady,
+                    "signals", signals != null, "permitted", vendor);
         } catch (Exception | LinkageError e) {
             setupError = failure(e);
             UniLog.e(LogTags.VEHICLE, "官方车辆接口初始化失败", e, "error", setupError);
             UniLog.fail(LogTags.VEHICLE, "vehicle/connect", "source", "official-reader", "error", setupError);
-            publishUnavailable("官方车辆接口初始化失败：" + setupError);
+            if (sdkCar == null) publishUnavailable("官方车辆接口初始化失败：" + setupError);
         }
+        refreshSoon();
     }
 
     private void attachSharedSdk() throws Exception {
         synchronized (OfficialCarReader.class) {
             if (sharedSdkCar == null) {
-                Object car = Class.forName(OfficialCarContract.SDK_CAR).getMethod("create", Context.class).invoke(null, context);
+                Object car = resolveSdkHandle(null, adoptedSdkCar);
+                boolean created = car == null;
+                if (car == null) {
+                    car = Class.forName(OfficialCarContract.SDK_CAR).getMethod("create", Context.class).invoke(null, context);
+                }
                 if (car == null) throw new IllegalStateException("SDK_CAR_ABSENT");
-                Object function = call(car, "getICarFunction", NONE);
-                Object signal = Class.forName(OfficialCarContract.SIGNALS).getMethod("getInstance", Context.class).invoke(null, context);
-                Class<?> type = Class.forName(OfficialCarContract.CONNECT_WATCHER);
-                Object watcher = proxy(type, new Callback() { public void event(String name, Object[] args) { dispatchSharedConnection(name); } });
-                call(car, "registerConnectWatcher", new Class<?>[]{type}, watcher);
+                Object function = null;
+                try { function = call(car, "getICarFunction", NONE); }
+                catch (Exception | LinkageError e) {
+                    UniLog.w(LogTags.VEHICLE, "ICarFunction 暂不可用", "error", failure(e));
+                }
+                Object signal = null;
+                if (!signalsUnavailable) {
+                    try {
+                        signal = Class.forName(OfficialCarContract.SIGNALS).getMethod("getInstance", Context.class).invoke(null, context);
+                    } catch (ClassNotFoundException | NoClassDefFoundError e) {
+                        signalsUnavailable = true;
+                        UniLog.i(LogTags.VEHICLE, "VehicleSignalManager 不在本机，遥测改走 AdaptAPI", "error", failure(e));
+                    } catch (Exception | LinkageError e) {
+                        UniLog.w(LogTags.VEHICLE, "VehicleSignalManager 暂不可用", "error", failure(e));
+                    }
+                }
+                Object watcher = null;
+                try {
+                    Class<?> type = Class.forName(OfficialCarContract.CONNECT_WATCHER);
+                    watcher = proxy(type, new Callback() { public void event(String name, Object[] args) { dispatchSharedConnection(name); } });
+                    call(car, "registerConnectWatcher", new Class<?>[]{type}, watcher);
+                } catch (Exception | LinkageError e) {
+                    watcher = null;
+                    sharedReady = true;
+                    UniLog.w(LogTags.VEHICLE, "连接监听不可用，按已连接轮询 AdaptAPI", "error", failure(e));
+                }
                 sharedSdkCar = car; sharedFunctions = function; sharedSignals = signal; sharedWatcher = watcher;
-                UniLog.i(LogTags.VEHICLE, "官方 SDK 已创建", "sdk", OfficialCarContract.SDK_CAR,
-                        "signals", OfficialCarContract.SIGNALS);
+                UniLog.i(LogTags.VEHICLE, created ? "官方 SDK 已创建" : "官方 SDK 复用路由句柄",
+                        "sdk", OfficialCarContract.SDK_CAR, "signals", signal != null, "adopted", !created);
+            } else if (sharedFunctions == null) {
+                try {
+                    Object function = call(sharedSdkCar, "getICarFunction", NONE);
+                    if (function != null) sharedFunctions = function;
+                } catch (Exception | LinkageError ignored) {}
             }
             sdkCar = sharedSdkCar; functions = sharedFunctions; signals = sharedSignals;
             sdkReady = sharedReady;
@@ -858,12 +994,102 @@ public final class OfficialCarReader implements VehicleAdapter {
         return true;
     }
 
+    private Object resolveSharedTpms() {
+        if (sharedTpms != null) return sharedTpms;
+        if (tpmsUnavailable) return null;
+        synchronized (OfficialCarReader.class) {
+            if (sharedTpms != null) return sharedTpms;
+            if (tpmsUnavailable) return null;
+            try {
+                sharedTpms = Class.forName(AdaptApiTelemetry.TPMS_CLASS)
+                        .getMethod("create", Context.class).invoke(null, context);
+            } catch (ClassNotFoundException | NoClassDefFoundError e) {
+                tpmsUnavailable = true;
+            } catch (Exception | LinkageError ignored) {}
+            return sharedTpms;
+        }
+    }
+
+    /** AdaptAPI snapshot. Listener registration is best-effort and never aborts the read. */
+    private void collectAdaptApi() {
+        try {
+            if (functions == null && sdkCar != null) {
+                try {
+                    Object resolved = call(sdkCar, "getICarFunction", NONE);
+                    if (resolved != null) {
+                        functions = resolved;
+                        synchronized (OfficialCarReader.class) {
+                            if (sharedFunctions == null) sharedFunctions = resolved;
+                        }
+                    }
+                } catch (Exception | LinkageError ignored) {}
+            }
+            int epoch = connectionEpoch.get();
+            if (adaptCache == null || adaptCacheEpoch != epoch) {
+                adaptCache = new AdaptApiTelemetry.SupportCache();
+                adaptCacheEpoch = epoch;
+                adaptSubscribed = false;
+            }
+            Object sensors = null, info = null;
+            try { sensors = call(sdkCar, "getSensorManager", NONE); }
+            catch (Exception | LinkageError ignored) {}
+            try { info = call(sdkCar, "getCarInfoManager", NONE); }
+            catch (Exception | LinkageError ignored) {}
+            if (!adaptSubscribed) {
+                adaptSubscribed = true;
+                int failed = AdaptApiTelemetry.subscribe(sensors, AdaptApiTelemetry.polledSensorIds());
+                if (failed > 0) UniLog.i(LogTags.VEHICLE, "部分传感器监听注册失败，继续轮询", "failed", failed);
+            }
+            Object tpms = resolveSharedTpms();
+            JSONObject state = AdaptApiTelemetry.read(sensors, functions, info, tpms, adaptCache);
+            VehicleIdentity.Info id = resolveIdentity();
+            if (id != null) {
+                if (!id.brand.isEmpty()) state.put("brand", id.brand);
+                if (!id.model.isEmpty()) state.put("model", id.model);
+                if (!id.vehicleType.isEmpty()) state.put("vehicleType", id.vehicleType);
+                if (!id.projectCode.isEmpty()) state.put("projectCode", id.projectCode);
+                if (!id.displayName.isEmpty()) state.put("displayName", id.displayName);
+            }
+            state.put("channel", "ECARX");
+            int cap = AdaptApiTelemetry.readCameraCapability(functions, adaptCache, System.currentTimeMillis());
+            cameraCapability = cap;
+            state.put("cameraCapability", cap);
+            lastFullState = state;
+            publish(state);
+            lastUnavailableReason = "";
+            int validCount = state.optInt("validFieldCount");
+            String readSummary = "adapt/" + validCount;
+            if (!readSummary.equals(lastReadSummary)) {
+                lastReadSummary = readSummary;
+                UniLog.done(LogTags.VEHICLE, "vehicle/read", "transport", "adaptapi", "validFields", validCount);
+            } else {
+                UniLog.heartbeat(LogTags.VEHICLE, "vehicle/read", "transport", "adaptapi", "validFields", validCount);
+            }
+        } catch (Exception | LinkageError e) {
+            UniLog.fail(LogTags.VEHICLE, "vehicle/read", "transport", "adaptapi", "error", failure(e));
+            publishUnavailable("AdaptAPI 读取失败：" + failure(e));
+        }
+    }
+
     private synchronized void collectSafely() {
         if (closed) return;
         // One read per poll second: enter stays out of the ledger to keep it
         // readable, and the summary line below only hits the file on change.
         if (pending != null && SystemClock.elapsedRealtime() > pending.deadline) finishCommand("timeout", "未在5秒内获得目标状态读回");
+        // PA + signals stay the only path when all three are present. Otherwise a
+        // live ICar is read through AdaptAPI instead of publishing a hard failure.
+        if (adaptApiEligible()) {
+            collectAdaptApi();
+            return;
+        }
         if (!permitted()) {
+            if (sdkCar != null) {
+                if (noteUnavailable("等待 AdaptAPI 车辆服务连接", "sdkReady", sdkReady)) {
+                    UniLog.skipDebug(LogTags.VEHICLE, "vehicle/read", "reason", "ADAPTAPI_NOT_READY");
+                }
+                publishUnavailable("等待 AdaptAPI 车辆服务连接");
+                return;
+            }
             // 原因没变就只留一条：每秒一条 DEBUG 会把 logd 喂到 chatty，
             // 一触发限流写入就阻塞，慢机器上这是实打实的卡顿源。
             if (noteUnavailable("车辆厂商读取权限未授权", "permission", OfficialCarContract.PERMISSION)) {
@@ -1194,6 +1420,16 @@ public final class OfficialCarReader implements VehicleAdapter {
                     OfficialCarContract.PAC_CAMERA_CAPABILITY);
             if (value instanceof Number) capability = ((Number) value).intValue();
         } catch (Exception | LinkageError ignored) {}
+        if (capability < 0 || capability == 0xFF) {
+            try {
+                Object legacy = call(functions, "getFunctionValue", new Class<?>[]{int.class},
+                        OfficialCarContract.PAS_FUNC_PAC_CAMERA_TYPE);
+                if (legacy instanceof Number) {
+                    int lv = ((Number) legacy).intValue();
+                    if (lv >= 0 && lv != 0xFF) capability = OfficialCarContract.normalizeCameraCapability(lv);
+                }
+            } catch (Exception | LinkageError ignored) {}
+        }
         boolean startStopTable = false;
         try {
             int[] values = (int[]) call(functions, "getSupportedFunctionValue", new Class<?>[]{int.class},

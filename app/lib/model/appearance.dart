@@ -66,6 +66,8 @@ const wallpaperPresets = <WallpaperPreset>[
   WallpaperPreset('live_starrails', '极夜星轨', null, true, true),
   WallpaperPreset('live_velvet', '丝绒鎏金', null, true, true),
   WallpaperPreset(
+      'along_coast', '沿途海岸', 'assets/wallpapers/along-coast.webp', true),
+  WallpaperPreset(
       'coastal', '海岸晨雾', 'assets/wallpapers/coastal-mist.jpg', false),
   WallpaperPreset(
       'graphite', '石墨夜色', 'assets/wallpapers/graphite-night.jpg', true),
@@ -87,7 +89,7 @@ const wallpaperPresets = <WallpaperPreset>[
 ];
 
 class Appearance {
-  static const themeStyles = ['classic', 'blueGlass', 'nocturne'];
+  static const themeStyles = ['classic', 'blueGlass', 'nocturne', 'zeroEdge'];
   static const spectrumStyles = [
     'bars',
     'segments',
@@ -109,12 +111,14 @@ class Appearance {
     final value = raw?.toString() ?? '';
     return wallpaperTransitions.contains(value) ? value : 'fade';
   }
+
   static const dockSizes = ['small', 'medium', 'large', 'extraLarge'];
   static const dockLayouts = ['full', 'floating'];
-  /// 出厂轮播池。第一张跟随液态玻璃的默认壁纸（极夜星轨）；
+
+  /// 出厂轮播池。第一张跟随液态玻璃的默认壁纸（沿途海岸）；
   /// 换到暗夜 / 经典且池子仍是出厂内容时，由 [withThemeStyle] 换成对应壁纸。
   static const defaultDarkWallpapers = <String>[
-    'live_starrails',
+    'along_coast',
     'graphite',
     'neon',
     'terrain',
@@ -123,21 +127,23 @@ class Appearance {
     'nebula',
   ];
 
-  /// 三套主题的出厂壁纸：液态玻璃 → 极夜星轨，暗夜 → 极境流缎，经典 → 丝绒鎏金。
+  /// 出厂壁纸：液态玻璃 / 零界 → 沿途海岸，暗夜 → 极境流缎，经典 → 丝绒鎏金。
   static const themeWallpaperDefaults = <String, String>{
-    'blueGlass': 'live_starrails',
+    'blueGlass': 'along_coast',
     'nocturne': 'live_horizon',
     'classic': 'live_velvet',
+    'zeroEdge': 'along_coast',
   };
 
   static const themePairedWallpaperIds = <String>{
+    'along_coast',
     'live_starrails',
     'live_horizon',
     'live_velvet',
   };
 
   static String defaultWallpaperForTheme(String themeStyle) =>
-      themeWallpaperDefaults[themeStyle] ?? 'live_starrails';
+      themeWallpaperDefaults[themeStyle] ?? 'along_coast';
   static const defaultHomePages = ['minusOne', 'main'];
   static const int bootPageDefault = -3;
   static const int bootPageMinusOne = -2;
@@ -169,6 +175,10 @@ class Appearance {
   final double? wallpaperLuminance;
   final double? nightWallpaperLuminance;
   final bool glass;
+
+  /// 零界的 1px 建筑分界线。关闭后卡片改成无缝色阶拼接，圆角偏好仍原样保留。
+  final bool zeroEdgeHairline;
+
   /// 液态玻璃主题下的「动态高光」：开启动态壁纸时随底层光感缓慢呼吸微移，
   /// 并响应桌面划屏与点击微移边缘高光；静态壁纸空闲时保持 0fps 休眠。
   final bool liquidOpticsMotion;
@@ -188,6 +198,7 @@ class Appearance {
     if (seconds < 60) return '${seconds}秒';
     return '${seconds ~/ 60}分钟';
   }
+
   final bool dockMusicProgressBackground;
 
   /// 底栏音乐进度条的显示样式。
@@ -218,6 +229,7 @@ class Appearance {
       switch (themeStyle) {
         'blueGlass' => 'meniscusLens',
         'nocturne' => 'fluid',
+        'zeroEdge' => 'gradient',
         _ => 'gradient',
       };
 
@@ -232,8 +244,10 @@ class Appearance {
   final bool dockMusicFluid;
   final String dockMusicProgressStyle;
   final bool dockMusicVisual;
+
   /// 底栏音乐工具条是否显示歌词行（默认关闭：关闭时歌曲信息区上行显示歌名、下行显示歌手）。
   final bool dockMusicLyrics;
+
   /// 底栏音乐控制条右侧独立的快捷应用列表（与桌面/负一屏快捷应用卡片数据独立，最多 6 个）。
   static const int maxDockShortcuts = 6;
   final List<String> dockShortcutApps;
@@ -265,6 +279,7 @@ class Appearance {
       this.custom = '#38A4A0',
       this.radius = 24,
       this.glass = true,
+      this.zeroEdgeHairline = true,
       this.liquidOpticsMotion = true,
       this.wallpaperOverlay = false,
       this.dockMusicProgressBackground = true,
@@ -283,10 +298,10 @@ class Appearance {
       this.minusOneGuideSeen = false,
       this.pageTransition = 'slide',
       this.spectrumStyle = 'segments',
-      this.wallpaper = 'live_starrails',
+      this.wallpaper = 'along_coast',
       this.wallpaperPath = '',
       this.dualWallpaper = false,
-      this.nightWallpaper = 'live_starrails',
+      this.nightWallpaper = 'along_coast',
       this.nightWallpaperPath = '',
       this.nightWallpaperLuminance,
       this.wallpaperCarousel = true,
@@ -359,6 +374,9 @@ class Appearance {
             ? (json['radius'] as num).toDouble().clamp(0, 40)
             : 28,
         glass: json['glass'] == true,
+        zeroEdgeHairline: json['zeroEdgeHairline'] is bool
+            ? json['zeroEdgeHairline'] as bool
+            : true,
         liquidOpticsMotion: json['liquidOpticsMotion'] is bool
             ? json['liquidOpticsMotion'] as bool
             : true,
@@ -455,6 +473,7 @@ class Appearance {
           String? custom,
           double? radius,
           bool? glass,
+          bool? zeroEdgeHairline,
           bool? liquidOpticsMotion,
           bool? wallpaperOverlay,
           bool? dockMusicProgressBackground,
@@ -494,6 +513,7 @@ class Appearance {
           custom: custom ?? this.custom,
           radius: (radius ?? this.radius).clamp(0, 40),
           glass: glass ?? this.glass,
+          zeroEdgeHairline: zeroEdgeHairline ?? this.zeroEdgeHairline,
           liquidOpticsMotion: liquidOpticsMotion ?? this.liquidOpticsMotion,
           wallpaperOverlay: wallpaperOverlay ?? this.wallpaperOverlay,
           dockMusicProgressBackground:
@@ -553,6 +573,7 @@ class Appearance {
         'custom': custom,
         'radius': radius.round(),
         'glass': glass,
+        'zeroEdgeHairline': zeroEdgeHairline,
         if (!liquidOpticsMotion) 'liquidOpticsMotion': false,
         'wallpaperOverlay': wallpaperOverlay,
         'dockMusicProgressBackground': dockMusicProgressBackground,
@@ -611,6 +632,9 @@ class Appearance {
           ? paired
           : nightWallpaper,
       carouselWallpapers: pool,
+      // 零界从设置里切进来时铺满底栏。fromJson / copyWith 不改用户存过的 dockLayout，
+      // 圆角偏好也留在 Appearance.radius 里，只在 SurfaceStyle 里解析成 0。
+      dockLayout: style == 'zeroEdge' ? 'full' : dockLayout,
     );
   }
 

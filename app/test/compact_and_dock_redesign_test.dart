@@ -210,6 +210,8 @@ void main() {
     // Desktop visible underneath -> GlobalDockApp avoids painting duplicate background.
     expect(t.widget<SceneBackground>(find.byType(SceneBackground)).paintBackground,
         isFalse);
+    expect(t.widget<SceneBackground>(find.byType(SceneBackground)).retainBackground,
+        isTrue);
 
     // External app in front (hostCoversDock=false) -> GlobalDockApp paints sliced wallpaper.
     gateway.stream.add({

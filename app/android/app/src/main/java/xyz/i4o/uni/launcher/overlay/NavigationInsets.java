@@ -51,17 +51,86 @@ public final class NavigationInsets {
             return ok;
         }catch(Exception e){UniLog.w(LogTags.SYS,"Native navigation resources unavailable",e,"tag","UniInsets");UniLog.fail(LogTags.SYS,"sys/insets","action","activate","error",e.getClass().getSimpleName());return false;}
     }
+    interface OverlayController {
+        boolean hasChangeOverlayPermission();
+        /** Null when {@link #PACKAGE} is not installed; true/false for its active enabled state. */
+        Boolean isUniOverlayEnabled()throws Exception;
+        /** Disables {@link #PACKAGE} ({@code enable=false}) and returns true iff accepted. */
+        boolean disableUniOverlay()throws Exception;
+        void refreshDisplayPolicy();
+    }
+
+    private static OverlayController systemOverlayController(final Context c){
+        return new OverlayController(){
+            private Object cachedManager;
+            private final int user=android.os.Process.myUid()/100000;
+            private Object getManager()throws Exception{
+                if(cachedManager==null)cachedManager=manager();
+                return cachedManager;
+            }
+            @Override public boolean hasChangeOverlayPermission(){
+                return c!=null&&c.checkSelfPermission("android.permission.CHANGE_OVERLAY_PACKAGES")==PackageManager.PERMISSION_GRANTED;
+            }
+            @Override public Boolean isUniOverlayEnabled()throws Exception{
+                Object info=invoke(getManager(),"getOverlayInfo",new Class<?>[]{String.class,int.class},PACKAGE,user);
+                if(info==null)return null;
+                return Boolean.TRUE.equals(info.getClass().getMethod("isEnabled").invoke(info));
+            }
+            @Override public boolean disableUniOverlay()throws Exception{
+                return Boolean.TRUE.equals(invoke(getManager(),"setEnabled",
+                    new Class<?>[]{String.class,boolean.class,int.class},PACKAGE,false,user));
+            }
+            @Override public void refreshDisplayPolicy(){
+                refreshPolicy(c);
+            }
+        };
+    }
+
+    /**
+     * Migrate UNI's separate {@link #PACKAGE} RRO to inactive ({@code false}) so it never remains
+     * active after launcher uninstall. Preserves {@code SAVED}/{@code APPLIED} bookkeeping whenever
+     * permission is absent or {@code setEnabled(..., false, user)} fails/throws so later calls retry.
+     */
     public static void restore(Context c,SharedPreferences p){
-        if(!p.contains(SAVED)){UniLog.skip(LogTags.SYS,"sys/insets","action","restore","reason","nothing-saved");return;}
-        UniLog.enter(LogTags.SYS,"sys/insets","action","restore");
+        restore(c!=null?systemOverlayController(c):null,p);
+    }
+
+    static boolean restore(OverlayController controller,SharedPreferences p){
+        boolean hasSaved=p!=null&&p.contains(SAVED);
+        boolean hasApplied=p!=null&&p.contains(APPLIED);
+        if(controller==null||!controller.hasChangeOverlayPermission()){
+            UniLog.skip(LogTags.SYS,"sys/insets","action","restore","reason","no-change-overlay-permission");
+            return false;
+        }
         try{
-            Object manager=manager();int user=android.os.Process.myUid()/100000;
-            boolean previous=p.getBoolean(SAVED,false);
-            invoke(manager,"setEnabled",new Class<?>[]{String.class,boolean.class,int.class},PACKAGE,previous,user);
-            p.edit().remove(SAVED).remove(APPLIED).commit();
-            refreshPolicy(c);
-            UniLog.done(LogTags.SYS,"sys/insets","action","restore","restored",previous);
-        }catch(Exception e){UniLog.w(LogTags.SYS,"Unable to restore native navigation resources",e,"tag","UniInsets");UniLog.fail(LogTags.SYS,"sys/insets","action","restore","error",e.getClass().getSimpleName());}
+            Boolean enabledState=controller.isUniOverlayEnabled();
+            boolean currentlyEnabled=Boolean.TRUE.equals(enabledState);
+            if(!currentlyEnabled&&!hasSaved&&!hasApplied){
+                UniLog.skip(LogTags.SYS,"sys/insets","action","restore","reason","already-inactive");
+                return true;
+            }
+            UniLog.enter(LogTags.SYS,"sys/insets","action","restore");
+            if(currentlyEnabled){
+                boolean ok=controller.disableUniOverlay();
+                if(!ok){
+                    UniLog.fail(LogTags.SYS,"sys/insets","action","restore","reason","set-enabled-rejected");
+                    return false;
+                }
+                controller.refreshDisplayPolicy();
+            }
+            if(p!=null&&(hasSaved||hasApplied)){
+                if(!p.edit().remove(SAVED).remove(APPLIED).commit()){
+                    UniLog.fail(LogTags.SYS,"sys/insets","action","restore","reason","prefs-not-saved");
+                    return false;
+                }
+            }
+            UniLog.done(LogTags.SYS,"sys/insets","action","restore","restored",false,"wasEnabled",currentlyEnabled);
+            return true;
+        }catch(Exception e){
+            UniLog.w(LogTags.SYS,"Unable to restore native navigation resources",e,"tag","UniInsets");
+            UniLog.fail(LogTags.SYS,"sys/insets","action","restore","error",e.getClass().getSimpleName());
+            return false;
+        }
     }
     private static void refreshPolicy(Context c){
         // Android 9 caches policy dimensions independently of app resources.

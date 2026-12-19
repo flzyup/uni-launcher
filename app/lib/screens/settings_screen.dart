@@ -33,6 +33,7 @@ import '../widgets/storage_cleaner_panel.dart';
 import '../widgets/color_picker.dart';
 import '../widgets/native_slice_builder.dart';
 import '../widgets/wallpaper_library_sheet.dart';
+import '../widgets/plugin_settings.dart';
 import '../widgets/shortcut_grid_picker.dart';
 import '../platform/ambient_light.dart';
 import '../l10n/uni_l10n.dart';
@@ -83,6 +84,7 @@ class SettingsScreen extends StatelessWidget {
         'memory' => VehicleMemorySettings(controller: c),
         'cleaner' => CleanerPanel(controller: c),
         'system' => SystemSettingsPanel(controller: c),
+        'plugins' => PluginSettings(controller: c),
         'about' => update == null
             ? const Center(child: Text('更新服务暂不可用'))
             : AboutPanel(
@@ -160,6 +162,7 @@ class _SettingsNav extends StatelessWidget {
       ('cleaner', Icons.cleaning_services_outlined, l10n('垃圾清理')),
       ('dock', Icons.dashboard_outlined, l10n('应用设置')),
       ('system', Icons.settings_suggest_outlined, l10n('系统调试')),
+      ('plugins', Icons.extension_outlined, l10n('桌面插件')),
       ('about', Icons.info_outline, l10n('关于UNI桌面')),
     ];
     final list = SingleChildScrollView(
@@ -1126,9 +1129,10 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
   }
 }
 
-/// 主题样式：三套主题（液态玻璃 / 暗夜 / 经典）及各自归属的子开关。
+/// 主题样式：液态玻璃 / 暗夜 / 零界 / 经典，及各自归属的子开关。
 /// - 液态玻璃：实时玻璃效果
 /// - 暗夜：流光边缘
+/// - 零界：1px 分界线（圆角仍按用户存的值，画面上锁成 0）
 /// - 经典：无子开关
 class _ThemeStyleBlock extends StatelessWidget {
   final LauncherController controller;
@@ -1140,10 +1144,12 @@ class _ThemeStyleBlock extends StatelessWidget {
     final styles = [
       ('blueGlass', l10n('液态玻璃')),
       ('nocturne', l10n('暗夜')),
+      ('zeroEdge', l10n('零界')),
       ('classic', l10n('经典')),
     ];
-    final hasSubSwitch =
-        a.themeStyle == 'blueGlass' || a.themeStyle == 'nocturne';
+    final hasSubSwitch = a.themeStyle == 'blueGlass' ||
+        a.themeStyle == 'nocturne' ||
+        a.themeStyle == 'zeroEdge';
     return SettingBlock(
         title: l10n('主题样式'),
         dense: true,
@@ -1181,8 +1187,25 @@ class _ThemeStyleBlock extends StatelessWidget {
                 SizedBox(
                   key: const ValueKey('capability-switch-row'),
                   height: Design.dz(42),
-                  child: a.themeStyle == 'nocturne'
+                  child: a.themeStyle == 'zeroEdge'
                       ? Row(children: [
+                          Expanded(
+                              child: Text(l10n('1px 分界线'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: Design.dz(14.5),
+                                      fontWeight: FontWeight.w500,
+                                      color: s.text))),
+                          SizedBox(width: Design.dz(12)),
+                          DesignSwitch(
+                              key: const ValueKey('zero-edge-hairline-switch'),
+                              value: a.zeroEdgeHairline,
+                              onChanged: (v) => c.setAppearance(
+                                  a.copyWith(zeroEdgeHairline: v))),
+                        ])
+                      : a.themeStyle == 'nocturne'
+                          ? Row(children: [
                           Expanded(
                               child: Text(l10n('流光边缘'),
                                   maxLines: 1,
@@ -1708,6 +1731,7 @@ class RadiusSetting extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller, a = c.appearance, s = SurfaceStyle.of(context);
+    final locked = a.themeStyle == 'zeroEdge';
     return SettingBlock(
         title: '卡片圆角',
         dense: true,
@@ -1728,19 +1752,31 @@ class RadiusSetting extends StatelessWidget {
                       trackShape: const RoundedRectSliderTrackShape()),
                   child: Slider(
                       key: const ValueKey('radius-slider'),
-                      value: a.radius,
+                      value: locked ? 0 : a.radius,
                       min: 0,
                       max: 40,
                       divisions: 40,
-                      onChanged: c.previewRadius,
-                      onChangeEnd: (_) => c.finishRadiusChange()))),
+                      onChanged: locked ? null : c.previewRadius,
+                      onChangeEnd:
+                          locked ? null : (_) => c.finishRadiusChange()))),
           SizedBox(width: Design.dz(12)),
           Text('40',
               style: TextStyle(fontSize: Design.dz(13.5), color: s.muted)),
           SizedBox(width: Design.dz(16)),
           // 设计稿只有滑杆；数字输入是本项目原有能力，收成右下角 15 号的
-          // 无边框小字段，不占视觉重心。
-          SizedBox(
+          // 无边框小字段，不占视觉重心。零界只把画面锁成 0，不改存下来的圆角。
+          if (locked)
+            SizedBox(
+                width: Design.dz(120),
+                child: Text(l10n('0px（零界锁定）'),
+                    key: const ValueKey('radius-zero-edge-lock'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style:
+                        TextStyle(fontSize: Design.dz(13), color: s.muted)))
+          else
+            SizedBox(
               width: Design.dz(56),
               child: TextFormField(
                   key: ValueKey('radius-number-${a.radius.round()}'),

@@ -144,10 +144,10 @@ void main() {
     expect(fresh.glass, isTrue);
     expect(fresh.radius, 24);
     expect(fresh.dockLayout, 'floating');
-    expect(fresh.wallpaper, 'live_starrails');
-    expect(fresh.nightWallpaper, 'live_starrails');
+    expect(fresh.wallpaper, 'along_coast');
+    expect(fresh.nightWallpaper, 'along_coast');
     expect(fresh.defaultHomePage, 'minusOne');
-    expect(Appearance.defaultWallpaperForTheme('blueGlass'), 'live_starrails');
+    expect(Appearance.defaultWallpaperForTheme('blueGlass'), 'along_coast');
     expect(Appearance.defaultWallpaperForTheme('nocturne'), 'live_horizon');
     expect(Appearance.defaultWallpaperForTheme('classic'), 'live_velvet');
     final nocturne = fresh.withThemeStyle('nocturne');
@@ -168,7 +168,7 @@ void main() {
     expect(custom.wallpaper, 'coastal');
     expect(custom.nightWallpaper, 'neon');
     expect(custom.carouselWallpapers, ['coastal']);
-    expect(classic.withThemeStyle('blueGlass').wallpaper, 'live_starrails');
+    expect(classic.withThemeStyle('blueGlass').wallpaper, 'along_coast');
     expect(fresh.wallpaperTransition, 'zoom');
     expect(fresh.wallpaperCarousel, isTrue);
     expect(fresh.effectiveCarouselSeconds, 30);
@@ -303,7 +303,7 @@ void main() {
     expect(c.appearance.wallpaper, 'live_velvet');
     await t.tap(find.byKey(const ValueKey('theme-style-blueGlass')));
     await t.pumpAndSettle();
-    expect(c.appearance.wallpaper, 'live_starrails');
+    expect(c.appearance.wallpaper, 'along_coast');
     expect(t.takeException(), null);
   });
 

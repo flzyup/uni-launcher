@@ -22,6 +22,8 @@ void dismissAppsPanel(NavigatorState nav) {
 }
 
 Future<void> showAppsPanel(BuildContext context, LauncherController c) async {
+  // 设置打开后，残留点击或迟到的 open-panel 不能再把全部应用盖到设置上面。
+  if (c.settings || c.ignoreStaleAppsPanel) return;
   final nav = Navigator.of(context);
   final active = _activeAppsRoutes[nav];
   if (active != null && active.isActive) {

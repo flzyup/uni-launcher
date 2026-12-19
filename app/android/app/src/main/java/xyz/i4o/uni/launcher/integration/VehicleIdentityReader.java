@@ -19,6 +19,7 @@ public final class VehicleIdentityReader {
         String projectCode = "";
         String manufacturer = "";
         String model = "";
+        String operatorName = "";
 
         // 1. ECARX AdaptAPI Device.create(context)
         if (context != null) {
@@ -29,6 +30,7 @@ public final class VehicleIdentityReader {
                 if (device != null) {
                     vehicleType = callString(device, "getVehicleType");
                     projectCode = callString(device, "getProjectCode");
+                    operatorName = callString(device, "getOperatorName");
                 }
             } catch (Throwable ignored) {}
         }
@@ -66,6 +68,7 @@ public final class VehicleIdentityReader {
                 projectCode,
                 manufacturer,
                 model,
+                operatorName,
                 Build.BRAND,
                 Build.MANUFACTURER,
                 Build.MODEL);

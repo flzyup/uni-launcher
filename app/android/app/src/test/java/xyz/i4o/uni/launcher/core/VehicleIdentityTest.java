@@ -42,4 +42,13 @@ public class VehicleIdentityTest {
         assertFalse(emu.isKnown());
         assertEquals("", emu.displayName);
     }
+
+    @Test
+    public void usesE03OperatorNameWithVehicleCode() {
+        VehicleIdentity.Info e03 = VehicleIdentity.resolve("02701L", "DHU701L", "", "", "LYNKCO", "Dolphin_D3", "telechips", "Lynk & Co");
+        assertEquals("LYNK & CO", e03.brand);
+        assertEquals("02701L", e03.model);
+        assertEquals("LYNK & CO / 02701L", e03.displayName);
+        assertEquals("DHU701L", e03.projectCode);
+    }
 }

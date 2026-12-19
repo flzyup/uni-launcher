@@ -104,10 +104,17 @@ public final class OfficialMediaBridge {
     private static final long DEFEND_DEBOUNCE_MS=800;
     private volatile long lastDefendAt;
     private volatile String focusOwner="";
+    private boolean pendingInitialConnect;
+    private String lastExternalYieldKey="";
     private final Runnable keepalive=()->{
         if(!running||!registered||token==null)return;
         worker.execute(this::reclaim);
     };
+    private final Runnable initialConnectFallback=()->worker.execute(()->{
+        if(!running||!pendingInitialConnect)return;
+        pendingInitialConnect=false;
+        completeInitialConnectOnWorker();
+    });
 
     public OfficialMediaBridge(Context context,Commands commands,Runnable changed){
         this.context=context.getApplicationContext();this.commands=commands;this.changed=changed;
@@ -134,6 +141,98 @@ public final class OfficialMediaBridge {
         return owner.contains(MediaSourcePolicy.WECARFLOW_PACKAGE)
                 ||owner.contains(MediaSourcePolicy.ECARX_MULTIMEDIA_PACKAGE)
                 ||owner.contains("com.geely.radio");
+    }
+    /**
+     * 第三方原车媒体中心桥接组件（如 MusicBridge、HY 仪表方控助手等）。
+     * 当它们或当前播放器自身已作为 sourceType=6 客户端持有原车媒体中心焦点时，
+     * UNI 再次调用 requestPlay() 会触发 MediaCenterService 回调旧客户端 onPause()，
+     * 直接把正在播放的音乐暂停。
+     */
+    static boolean isThirdPartyMediaBridge(String pkg){
+        if(pkg==null||pkg.isEmpty())return false;
+        String low=pkg.toLowerCase(java.util.Locale.ROOT);
+        return low.contains("musicbridge")
+                ||low.contains("hywebview")
+                ||low.contains("lyricscompanion");
+    }
+    static boolean sameTrackMetadata(String titleA,String artistA,String titleB,String artistB){
+        String tA=titleA==null?"":titleA.trim();
+        String tB=titleB==null?"":titleB.trim();
+        if(tA.isEmpty()||!tA.equals(tB))return false;
+        String aA=artistA==null?"":artistA.trim();
+        String aB=artistB==null?"":artistB.trim();
+        return aA.isEmpty()||aB.isEmpty()||aA.equals(aB);
+    }
+    static boolean isOwnArtworkUri(String artworkUri,String ownPackage){
+        if(artworkUri==null||artworkUri.isEmpty()||ownPackage==null||ownPackage.isEmpty())return false;
+        return artworkUri.startsWith("content://"+ownPackage+".")
+                ||artworkUri.startsWith("content://"+ownPackage+"/");
+    }
+    /**
+     * 判断原车媒体中心当前是否已由「同一在线播放器自身」或「第三方媒体中心桥接」托管。
+     * 返回 true 时绝不能再调用 requestPlay() 抢焦点，否则原车会向对方派发 onPause() 暂停音乐。
+     */
+    static boolean isExternalOnlineClientActive(
+            int sampleType,
+            String sampleSource,
+            String sampleTitle,
+            String sampleArtist,
+            String focusOwner,
+            String ownPackage,
+            boolean oemAvailable,
+            int oemSourceType,
+            boolean oemPlaying,
+            String oemPackage,
+            String oemTitle,
+            String oemArtist,
+            boolean alreadyClaimedByUs){
+        return isExternalOnlineClientActive(
+                sampleType,sampleSource,sampleTitle,sampleArtist,
+                focusOwner,ownPackage,oemAvailable,oemSourceType,oemPlaying,
+                oemPackage,oemTitle,oemArtist,"",alreadyClaimedByUs);
+    }
+    static boolean isExternalOnlineClientActive(
+            int sampleType,
+            String sampleSource,
+            String sampleTitle,
+            String sampleArtist,
+            String focusOwner,
+            String ownPackage,
+            boolean oemAvailable,
+            int oemSourceType,
+            boolean oemPlaying,
+            String oemPackage,
+            String oemTitle,
+            String oemArtist,
+            String oemArtworkUri,
+            boolean alreadyClaimedByUs){
+        if(sampleType!=ONLINE)return false;
+        // Built-in car OEM multimedia (e.g. 爱趣听 / com.tencent.wecarflow) is already a native
+        // ecarx.xsf.mediacenter client; claiming focus on its behalf makes MediaCenter send
+        // onPause() back to wecarflow ~20ms after playback starts.
+        if(MediaSourcePolicy.isOemMultimediaPackage(sampleSource))return true;
+        boolean ownerIsUs=focusOwner!=null&&!focusOwner.isEmpty()
+                &&ownPackage!=null&&!ownPackage.isEmpty()
+                &&focusOwner.contains(ownPackage);
+        if(ownerIsUs)return false;
+        if(focusOwner!=null&&!focusOwner.isEmpty()&&!"null".equals(focusOwner)
+                &&!isOemMediaClient(focusOwner)){
+            if((sampleSource!=null&&!sampleSource.isEmpty()&&focusOwner.contains(sampleSource))
+                    ||isThirdPartyMediaBridge(focusOwner)){
+                return true;
+            }
+        }
+        if(!oemAvailable||oemSourceType!=ONLINE)return false;
+        String pkg=oemPackage==null?"":oemPackage.trim();
+        if(!pkg.isEmpty()){
+            if(ownPackage!=null&&!ownPackage.isEmpty()&&pkg.equals(ownPackage))return false;
+            if(isOemMediaClient(pkg))return false;
+            if(sampleSource!=null&&!sampleSource.isEmpty()&&pkg.equals(sampleSource))return true;
+            if(isThirdPartyMediaBridge(pkg))return true;
+            return sameTrackMetadata(sampleTitle,sampleArtist,oemTitle,oemArtist);
+        }
+        if(isOwnArtworkUri(oemArtworkUri,ownPackage))return false;
+        return !alreadyClaimedByUs&&oemPlaying&&sameTrackMetadata(sampleTitle,sampleArtist,oemTitle,oemArtist);
     }
     /**
      * Decide whether INTERNAL_TX_PAUSE can actually reach an OEM client on IP753.
@@ -189,6 +288,52 @@ public final class OfficialMediaBridge {
         if(!ownerIsUs)return true;
         return (onlineLocked||currentSampleType==ONLINE)&&oemCurrentSourceType>=0&&oemCurrentSourceType!=ONLINE;
     }
+    /**
+     * IP753 等车型无 queryCurrentFocusClient（focusOwner 恒为空串）：
+     * 若本桥已成功 claim 且 AllPlaybackInfo 仍显示 ONLINE(6) 且无外部客户端接管，
+     * 无需每隔 10 秒重复调用 requestPlay()；只有音源漂移到非 ONLINE 或尚未 claim 时才补抢。
+     */
+    static boolean shouldReclaimOnline(
+            boolean onlineLocked,
+            int currentSampleType,
+            String focusOwner,
+            String ownPackage,
+            int oemCurrentSourceType,
+            boolean alreadyClaimedByUs){
+        boolean focusUnknown=focusOwner==null||focusOwner.isEmpty()||"null".equals(focusOwner);
+        if(focusUnknown&&alreadyClaimedByUs&&oemCurrentSourceType==ONLINE){
+            return false;
+        }
+        return shouldReclaimOnline(onlineLocked,currentSampleType,focusOwner,ownPackage,oemCurrentSourceType);
+    }
+    private boolean externalOnlineClientActiveOnWorker(Sample target){
+        if(target==null||!target.available||target.type!=ONLINE)return false;
+        OemPlayback oem=oemPlayback;
+        String owner=focusOwner();
+        return isExternalOnlineClientActive(
+                target.type,target.source,target.title,target.artist,
+                owner,context.getPackageName(),
+                oem.available,oem.sourceType,oem.playing,oem.packageName,oem.title,oem.artist,
+                oem.artworkUri,playClaimed);
+    }
+    private void yieldToExternalOnlineClientOnWorker(Sample target,String stage){
+        if(registered)release();
+        if(target!=null){
+            lastSource=target.source;
+            lastPlaying=target.playing;
+        }
+        needsInitialClaim=false;
+        reason="原车媒体中心已由当前播放器/桥接托管";
+        OemPlayback oem=oemPlayback;
+        String key=(target==null?"":target.source)+"|"+oem.packageName+"|"+oem.sourceType+"|"+stage;
+        if(!key.equals(lastExternalYieldKey)){
+            lastExternalYieldKey=key;
+            UniLog.i(LogTags.MEDIA,"原车媒体中心已由外部在线客户端托管，跳过抢占",
+                    "stage",stage,"source",target==null?"":target.source,
+                    "oemPkg",oem.packageName,"oemSource",oem.sourceType,"oemPlaying",oem.playing);
+        }
+        notifyChanged();
+    }
     /** Re-assert ONLINE source focus immediately when a background Bluetooth tick tries to steal the cluster card. */
     public void defendOnlineSource(){
         if(!running||!enabled)return;
@@ -206,14 +351,22 @@ public final class OfficialMediaBridge {
         });
     }
     /** Claim the current sample's source without fabricating playback state. */
-    public void claimCurrent(){
+    public void claimCurrent(java.util.function.BooleanSupplier stillRequested){
         if(!running||!enabled)return;
-        worker.execute(()->{claim();scheduleKeepalive();});
+        worker.execute(()->{
+            if(!stillRequested.getAsBoolean())return;
+            claim();scheduleKeepalive();
+        });
     }
     /** 断言"当前音源是我"，并把播放信息重新推一遍。OEM Binder 调用，跑在 worker 上。 */
     private void claim(){
         if(!running||!enabled||!sample.available)return;
         if(shouldRejectSample(onlineLocked,sample.type))return;
+        if(sample.type==ONLINE&&internalBinder!=null&&internalBinder.isBinderAlive())pollOemPlaybackOnWorker();
+        if(externalOnlineClientActiveOnWorker(sample)){
+            yieldToExternalOnlineClientOnWorker(sample,"claim");
+            return;
+        }
         if(!initialized)initialize();
         if(!registered&&apiReady)register();
         if(!registered||token==null)return;
@@ -233,20 +386,29 @@ public final class OfficialMediaBridge {
     /** 保底心跳：焦点丢了或原车音源类型漂移到蓝牙时重新抢占，一秒不多抢。 */
     private void reclaim(){
         if(!running||!enabled||!registered||token==null)return;
+        boolean reschedule=true;
         try{
-            if(shouldRejectSample(onlineLocked,sample.type)){scheduleKeepalive();return;}
+            if(shouldRejectSample(onlineLocked,sample.type))return;
+            if(sample.type==ONLINE&&internalBinder!=null&&internalBinder.isBinderAlive())pollOemPlaybackOnWorker();
+            if(externalOnlineClientActiveOnWorker(sample)){
+                yieldToExternalOnlineClientOnWorker(sample,"reclaim");
+                reschedule=false;
+                return;
+            }
             String owner=focusOwner();
             int oemSource=queryOemSourceType();
             if(oemSource<0&&oemPlayback.available)oemSource=oemPlayback.sourceType;
             if(!onlineLocked&&!sample.playing&&isOemMediaClient(owner)){
                 UniLog.i(LogTags.MEDIA,"检测到原车客户端接管焦点，桌面让出媒体中心注册","owner",owner,"oemSource",oemSource);
                 yieldToNativeSource();
+                reschedule=false;
                 return;
             }
             if(!onlineLocked&&sample.type==BLUETOOTH){
                 if(shouldYieldBluetooth(nativeBluetoothOwned,owner,oemSource)){
                     UniLog.i(LogTags.MEDIA,"检测到原车接管蓝牙焦点，桌面让出媒体中心注册","owner",owner,"oemSource",oemSource);
                     yieldToNativeSource();
+                    reschedule=false;
                     return;
                 }
                 boolean ownerIsUs=owner!=null&&!owner.isEmpty()&&owner.contains(context.getPackageName());
@@ -255,7 +417,6 @@ public final class OfficialMediaBridge {
                     android.util.Log.i("UniOemMedia","claim keepalive bt focus="+(owner.isEmpty()?"unknown":owner)+" oemSource="+oemSource);
                     claim();
                 }
-                scheduleKeepalive();
                 return;
             }
             if(!onlineLocked&&!sample.playing){
@@ -263,15 +424,14 @@ public final class OfficialMediaBridge {
                     android.util.Log.i("UniOemMedia","claim keepalive paused focus="+(owner.isEmpty()?"unknown":owner)+" oemSource="+oemSource);
                     claim();
                 }
-                scheduleKeepalive();
                 return;
             }
-            if(!shouldReclaimOnline(onlineLocked,sample.type,owner,context.getPackageName(),oemSource)){
-                scheduleKeepalive();return;
+            if(!shouldReclaimOnline(onlineLocked,sample.type,owner,context.getPackageName(),oemSource,playClaimed)){
+                return;
             }
             android.util.Log.i("UniOemMedia","claim keepalive focus="+(owner.isEmpty()?"unknown":owner)+" oemSource="+oemSource);
             claim();
-        }finally{scheduleKeepalive();}
+        }finally{if(reschedule)scheduleKeepalive();}
     }
     private void scheduleKeepalive(){
         main.removeCallbacks(keepalive);
@@ -318,6 +478,10 @@ public final class OfficialMediaBridge {
             return;
         }
         if(incomingBluetooth&&nativeBluetoothOwned){
+            yieldToNativeSource();
+            return;
+        }
+        if(controller!=null&&MediaSourcePolicy.isOemMultimediaPackage(controller.getPackageName())){
             yieldToNativeSource();
             return;
         }
@@ -381,11 +545,16 @@ public final class OfficialMediaBridge {
         return sendInternalControl(action,false,onFallback);
     }
     public boolean sendInternalControl(String action,boolean explicitOemTakeover,Runnable onFallback){
+        return sendInternalControl(action,explicitOemTakeover,onFallback,()->true);
+    }
+    public boolean sendInternalControl(String action,boolean explicitOemTakeover,Runnable onFallback,
+            java.util.function.BooleanSupplier stillRequested){
         if(registered&&sample.type==BLUETOOTH&&!explicitOemTakeover&&!isOemMediaClient(focusOwner))return false;
         int tx=internalTransactionFor(action);
         IBinder binder=internalBinder;
         if(tx<0||binder==null||!binder.isBinderAlive())return false;
         worker.execute(()->{
+            if(!stillRequested.getAsBoolean())return;
             if("pause".equals(action)){
                 OemPlayback latestOem=oemPlayback;
                 String owner=focusOwner();
@@ -403,7 +572,9 @@ public final class OfficialMediaBridge {
             UniLog.i(LogTags.MEDIA,"原车内部播控通道","action",action,"tx",tx,"result",result,"ok",ok,"takeover",explicitOemTakeover);
             if(!ok){
                 if(wasRegistered&&!registered&&sample.available)publish(sample);
-                if(onFallback!=null)main.post(onFallback);
+                if(onFallback!=null)main.post(()->{
+                    if(stillRequested.getAsBoolean())onFallback.run();
+                });
             }
         });
         return true;
@@ -460,7 +631,9 @@ public final class OfficialMediaBridge {
     }
     public void stop(){
         running=false;generation++;
-        main.removeCallbacks(keepalive);main.removeCallbacks(emptySource);waitingForSource=false;sample=Sample.EMPTY;worker.execute(()->{
+        main.removeCallbacks(keepalive);main.removeCallbacks(emptySource);main.removeCallbacks(initialConnectFallback);waitingForSource=false;sample=Sample.EMPTY;worker.execute(()->{
+            pendingInitialConnect=false;
+            lastExternalYieldKey="";
             release();
             if(bound&&connection!=null)try{context.unbindService(connection);}catch(RuntimeException ignored){}
             bound=false;apiReady=false;initialized=false;api=null;connection=null;
@@ -474,7 +647,14 @@ public final class OfficialMediaBridge {
             @Override public void onServiceConnected(ComponentName name,IBinder binder){
                 if(!readerRunning)return;
                 internalBinder=binder;
-                worker.execute(OfficialMediaBridge.this::pollOemPlaybackOnWorker);
+                worker.execute(()->{
+                    pollOemPlaybackOnWorker();
+                    if(pendingInitialConnect&&running&&apiReady){
+                        pendingInitialConnect=false;
+                        main.removeCallbacks(initialConnectFallback);
+                        completeInitialConnectOnWorker();
+                    }
+                });
             }
             @Override public void onServiceDisconnected(ComponentName name){
                 internalBinder=null;
@@ -488,6 +668,11 @@ public final class OfficialMediaBridge {
                     .setComponent(new ComponentName("ecarx.xsf.mediacenter","ecarx.xsf.mediacenter.MediaCenterService")),
                 internalConnection,Context.BIND_AUTO_CREATE);
         }catch(RuntimeException ignored){internalBound=false;}
+    }
+    private void completeInitialConnectOnWorker(){
+        if(!running||!enabled||!apiReady)return;
+        register();
+        publish(sample);
     }
     private void notifyChanged(){main.post(changed);}
     private final java.util.Set<String> askedMethods=java.util.Collections.synchronizedSet(new java.util.TreeSet<>());
@@ -534,12 +719,24 @@ public final class OfficialMediaBridge {
                         try{
                             apiType=Class.forName("ecarx.xsf.mediacenter.IMediaCenterSvc",true,serviceLoader);
                             api=Class.forName("ecarx.xsf.mediacenter.IMediaCenterSvc$Stub",true,serviceLoader).getMethod("asInterface",IBinder.class).invoke(null,binder);
-                            apiReady=api!=null;register();publish(sample);
+                            apiReady=api!=null;
+                            if(internalBinder!=null&&internalBinder.isBinderAlive()){
+                                pollOemPlaybackOnWorker();
+                                completeInitialConnectOnWorker();
+                            }else if(internalBound){
+                                pendingInitialConnect=true;
+                                main.removeCallbacks(initialConnectFallback);
+                                main.postDelayed(initialConnectFallback,200);
+                            }else{
+                                completeInitialConnectOnWorker();
+                            }
                         }catch(Exception|LinkageError e){reason="原车媒体Binder连接失败："+root(e).getClass().getSimpleName();UniLog.w(LogTags.MEDIA,reason,e,"tag","UniOemMedia","stage","binder-connect");UniLog.fail(LogTags.MEDIA,"media/oem-session","reason","binder-connect-failed","error",root(e).getClass().getSimpleName());notifyChanged();}
                     });
                 }
                 @Override public void onServiceDisconnected(ComponentName name){
                     if(session!=generation)return;
+                    main.removeCallbacks(initialConnectFallback);
+                    worker.execute(()->{pendingInitialConnect=false;});
 apiReady=false;registered=false;registeredType=-1;registeredTypes="";playbackAccepted=false;playClaimed=false;token=null;lastTrack="";lastArtVersion=0;artworkKey="";artworkUri=null;reason="原车媒体服务已断开";
                     UniLog.fail(LogTags.MEDIA,"media/oem-session","reason","service-disconnected","component",name==null?"":name.getPackageName());
                     notifyChanged();
@@ -559,11 +756,16 @@ apiReady=false;registered=false;registeredType=-1;registeredTypes="";playbackAcc
                 "available",sample.available,"registered",registered,"api",api!=null,"apiReady",apiReady);
             return;
         }
+        if(sample.type==ONLINE&&internalBinder!=null&&internalBinder.isBinderAlive())pollOemPlaybackOnWorker();
+        if(externalOnlineClientActiveOnWorker(sample)){
+            yieldToExternalOnlineClientOnWorker(sample,"register");
+            return;
+        }
         try{
             token=invoke("registerMusic",wireClient);
             registered=token!=null;
             reason=registered?"":"原车媒体注册未返回令牌";
-if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateMediaSourceTypeList",token,sourceTypes(sample));registeredTypes=sourceTypesKey(sample);}
+if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateMediaSourceTypeList",token,sourceTypes(sample));registeredTypes=sourceTypesKey(sample);lastExternalYieldKey="";}
             UniLog.i(LogTags.MEDIA,"原车媒体注册结果","tag","UniOemMedia","registered",registered,"token",token!=null,"sourceType",registeredType);
             if(registered)UniLog.done(LogTags.MEDIA,"media/oem-session","action","register","sourceType",registeredType);
             else UniLog.fail(LogTags.MEDIA,"media/oem-session","action","register","reason","no-token");
@@ -577,6 +779,16 @@ if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateM
         if(next!=sample)return;
         if(shouldRejectSample(onlineLocked,next.type))return;
         if(!next.available){if(registered)release();return;}
+        if(pendingInitialConnect)return;
+        if(next.type==ONLINE){
+            boolean mayAcquire=!registered||!playClaimed||needsInitialClaim
+                    ||(next.playing&&(!lastPlaying||!next.source.equals(lastSource)));
+            if(mayAcquire&&internalBinder!=null&&internalBinder.isBinderAlive())pollOemPlaybackOnWorker();
+            if(externalOnlineClientActiveOnWorker(next)){
+                yieldToExternalOnlineClientOnWorker(next,"publish");
+                return;
+            }
+        }
         if(!initialized)initialize();
         if(!registered&&apiReady)register();
         if(!registered)return;
@@ -1104,7 +1316,8 @@ if(registered){needsInitialClaim=true;registeredType=sample.type;invoke("updateM
                 MediaMetadata m=c.getMetadata();PlaybackState p=c.getPlaybackState();
                 Intent intent=context.getPackageManager().getLaunchIntentForPackage(pkg);
                 PendingIntent launch=intent==null?null:PendingIntent.getActivity(context,1,intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),PendingIntent.FLAG_UPDATE_CURRENT);
-                String title=text(m,MediaMetadata.METADATA_KEY_TITLE);
+                String title=xyz.i4o.uni.launcher.core.OemMediaMetadata.resolveTitle(
+                        pkg,text(m,MediaMetadata.METADATA_KEY_TITLE),text(m,MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
                 if(title.isEmpty()&&MediaSourcePolicy.isBluetoothSource(pkg)&&p!=null)title="蓝牙音乐";
                 return new Sample(p!=null,p!=null&&p.getState()==PlaybackState.STATE_PLAYING,pkg,title,text(m,MediaMetadata.METADATA_KEY_ARTIST),text(m,MediaMetadata.METADATA_KEY_ALBUM),p==null?0:Math.max(0,p.getPosition()),m==null?0:Math.max(0,m.getLong(MediaMetadata.METADATA_KEY_DURATION)),launch);
             }catch(RuntimeException e){return EMPTY;}

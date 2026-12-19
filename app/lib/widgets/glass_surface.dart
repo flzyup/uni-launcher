@@ -104,10 +104,12 @@ class GlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = SurfaceStyle.of(context),
-        shape = BorderRadius.circular(radius ?? s.radius),
-        m = s.material;
-    final effectiveRadius = radius ?? s.radius;
+    final s = SurfaceStyle.of(context);
+    final shape = s.zeroEdge
+        ? BorderRadius.zero
+        : BorderRadius.circular(radius ?? s.radius);
+    final m = s.material;
+    final effectiveRadius = s.zeroEdge ? 0.0 : (radius ?? s.radius);
     final body = Material(
         key: const ValueKey('glass-surface-body'),
         type: MaterialType.transparency,
@@ -115,8 +117,20 @@ class GlassSurface extends StatelessWidget {
 
     // 未开启「底栏背景」时底栏不铺自己的色板，背景直接留给壁纸；
     // 开启后按当前主题样式铺一层半透玻璃底色，确保壁纸仍能透过显现。
-    if (dock && !dockBackground) return body;
+    // 零界即使不铺底，铺满档仍留一条顶部分界线。
+    if (dock && !dockBackground) {
+      if (s.zeroEdge && s.zeroEdgeHairline) {
+        return DecoratedBox(
+            decoration: BoxDecoration(
+                border: dockFramed
+                    ? Border.all(color: s.edge)
+                    : Border(top: BorderSide(color: s.edge))),
+            child: body);
+      }
+      return body;
+    }
 
+    if (s.zeroEdge) return _zeroEdge(s, body);
     if (s.nocturne) return _nocturne(s, shape, body);
     if (s.liquidGlass) return _liquid(s, shape, body);
     final color = dock && s.technicalFrame
@@ -259,6 +273,48 @@ class GlassSurface extends StatelessWidget {
                   ]
                 : null),
         child: clipped);
+  }
+
+  /// 零界色块：直角、静止时无投影。分界线打开时卡片只画右、下两条 1px，
+  /// 相邻块拼成一条共用缝；弹层和编辑描边仍四边都在，避免内容糊成一片。
+  Widget _zeroEdge(SurfaceStyle s, Widget body) {
+    final toneColor = switch (tone) {
+      SurfaceTone.normal => s.surface,
+      SurfaceTone.strong => s.strong,
+      SurfaceTone.soft => s.soft,
+    };
+    var fill = flat ? s.material.capsule : toneColor;
+    if (sheet || page) {
+      // 弹层和整页至少 0.97，背后的字不能透上来。
+      if (fill.a < .97) fill = fill.withValues(alpha: .97);
+    } else if (dock && s.glass) {
+      // 卡片停在 68%–78%。底栏再透一档，亮壁纸才还能被认出来。
+      fill = (s.dark ? const Color(0xFF141820) : const Color(0xFFF7F9FC))
+          .withValues(alpha: .50);
+    }
+    return DecoratedBox(
+        decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.zero,
+            border: _zeroEdgeBorder(s)),
+        child: body);
+  }
+
+  Border? _zeroEdgeBorder(SurfaceStyle s) {
+    if (borderColor != null || sheet || page) {
+      return Border.all(
+          color: borderColor ?? s.edge, width: borderColor != null ? 1.5 : 1);
+    }
+    if (flat) {
+      return s.zeroEdgeHairline
+          ? Border.all(color: s.material.capsuleEdge)
+          : null;
+    }
+    if (!s.zeroEdgeHairline) return null;
+    if (dock && !dockFramed) return Border(top: BorderSide(color: s.edge));
+    if (dock) return Border.all(color: s.edge);
+    return Border(
+        right: BorderSide(color: s.edge), bottom: BorderSide(color: s.edge));
   }
 
   Widget _liquid(SurfaceStyle s, BorderRadius shape, Widget body) {

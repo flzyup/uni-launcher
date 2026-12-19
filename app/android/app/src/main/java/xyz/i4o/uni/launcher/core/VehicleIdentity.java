@@ -37,6 +37,19 @@ public final class VehicleIdentity {
             String buildBrand,
             String buildManufacturer,
             String buildModel) {
+        return resolve(vehicleType, projectCode, carManufacturer, carModel, "",
+                buildBrand, buildManufacturer, buildModel);
+    }
+
+    public static Info resolve(
+            String vehicleType,
+            String projectCode,
+            String carManufacturer,
+            String carModel,
+            String operatorName,
+            String buildBrand,
+            String buildManufacturer,
+            String buildModel) {
         String vt = clean(vehicleType);
         String pc = clean(projectCode);
 
@@ -50,7 +63,12 @@ public final class VehicleIdentity {
 
         // 2. Android Automotive CarInfoManager / AdaptAPI ICarInfo manufacturer + model
         String brand = normalizeBrand(carManufacturer);
+        if (brand.isEmpty()) brand = normalizeBrand(operatorName);
         String model = cleanValue(carModel);
+        if (!brand.isEmpty() && model.isEmpty()) {
+            String rawCode = !vt.isEmpty() && !isGeneric(vt) ? vt : (!pc.isEmpty() && !isGeneric(pc) ? pc : "");
+            model = rawCode;
+        }
         if (!brand.isEmpty() || !model.isEmpty()) {
             return new Info(brand, model, vt, pc, formatDisplay(brand, model));
         }

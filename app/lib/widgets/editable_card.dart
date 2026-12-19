@@ -62,6 +62,13 @@ class _EditableCardState extends State<EditableCard> {
             scaleAmount: .012,
             child: GlassSurface(
             padding: EdgeInsets.zero,
+            // 零界关掉分界线后，相邻卡片靠色阶分开，不能落成同一块底色。
+            tone: s.zeroEdge
+                ? ((card.type == 'music' ||
+                        ((card.x ~/ 4) + (card.y ~/ 3)).isOdd)
+                    ? SurfaceTone.soft
+                    : SurfaceTone.normal)
+                : SurfaceTone.normal,
             // 只有桌面卡片要卡底压暗带；面板、弹窗、设置块不要。
             card: true,
             // 音乐卡里的频谱叠在玻璃上。实时采样会让整屏跟着音柱闪。
@@ -77,7 +84,82 @@ class _EditableCardState extends State<EditableCard> {
                           child: IgnorePointer(
                               ignoring: c.editing,
                               child: CardContent(card: card, controller: c))))),
-              if (c.editing) ...[
+              if (c.editing && s.zeroEdge) ...[
+                Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: Design.px(28),
+                    child: Row(children: [
+                      _DeleteCardAction(card: card, controller: c),
+                      Expanded(
+                          child: GestureDetector(
+                              key: ValueKey('move-${card.id}'),
+                              behavior: HitTestBehavior.opaque,
+                              onPanStart: (d) =>
+                                  start(false, d.globalPosition),
+                              onPanUpdate: (_) {},
+                              child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                      color: s.soft,
+                                      border: Border(
+                                          left: BorderSide(
+                                              color: s.zeroEdgeHairline
+                                                  ? s.edge
+                                                  : s.accent),
+                                          right: BorderSide(
+                                              color: s.zeroEdgeHairline
+                                                  ? s.edge
+                                                  : s.accent),
+                                          bottom: BorderSide(
+                                              color: s.accent,
+                                              width: s.zeroEdgeHairline
+                                                  ? 1
+                                                  : 2))),
+                                  child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        UniIcon('move',
+                                            color: s.accent,
+                                            size: Design.px(15)),
+                                        SizedBox(width: Design.px(6)),
+                                        Text('${card.w} × ${card.h}',
+                                            style: TextStyle(
+                                                color: s.text,
+                                                fontSize: Design.px(13),
+                                                fontWeight: FontWeight.w600)),
+                                      ])))),
+                      _EditCardBadge(
+                          card: card,
+                          onTap: () => editCard(context, c, card)),
+                    ])),
+                Positioned(
+                    bottom: 0,
+                    right: 0,
+                    width: Design.px(32),
+                    height: Design.px(32),
+                    child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        key: ValueKey('resize-${card.id}'),
+                        onPanStart: (d) => start(true, d.globalPosition),
+                        onPanUpdate: (_) {},
+                        child: DecoratedBox(
+                            decoration: BoxDecoration(
+                                color: s.soft,
+                                border: Border(
+                                    top: BorderSide(
+                                        color: s.zeroEdgeHairline
+                                            ? s.edge
+                                            : s.accent),
+                                    left: BorderSide(
+                                        color: s.zeroEdgeHairline
+                                            ? s.edge
+                                            : s.accent))),
+                            child: Center(
+                                child: UniIcon('resize',
+                                    size: Design.px(16), color: s.accent))))),
+              ] else if (c.editing) ...[
                 // Top-left floating delete badge
                 Positioned(
                     top: Design.px(10),
@@ -171,17 +253,22 @@ class _EditCardBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final dim = Design.px(36);
+    final dim = s.zeroEdge ? Design.px(28) : Design.px(36);
     return Tooltip(
         message: l10n('编辑${l10n(card.title)}'),
         child: Semantics(
             button: true,
             label: l10n('编辑${l10n(card.title)}'),
             child: Material(
-                color: s.strong.withValues(alpha: .84),
+                color: s.zeroEdge ? s.soft : s.strong.withValues(alpha: .84),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(s.controlRadius),
-                    side: BorderSide(color: s.edge.withValues(alpha: .85))),
+                    borderRadius: s.zeroEdge
+                        ? BorderRadius.zero
+                        : BorderRadius.circular(s.controlRadius),
+                    side: BorderSide(
+                        color: s.zeroEdge
+                            ? (s.zeroEdgeHairline ? s.edge : s.accent)
+                            : s.edge.withValues(alpha: .85))),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                     onTap: onTap,
@@ -199,7 +286,7 @@ class _DeleteCardAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    final dim = Design.px(36);
+    final dim = s.zeroEdge ? Design.px(28) : Design.px(36);
     return Tooltip(
         message: l10n('删除${l10n(card.title)}'),
         child: LiquidPress(
@@ -209,10 +296,16 @@ class _DeleteCardAction extends StatelessWidget {
                 child: Material(
                     color: const Color(0xFFE05252),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(s.controlRadius),
+                        borderRadius: s.zeroEdge
+                            ? BorderRadius.zero
+                            : BorderRadius.circular(s.controlRadius),
                         side: BorderSide(
-                            color: Colors.white.withValues(alpha: .35))),
-                    elevation: 2,
+                            color: s.zeroEdge
+                                ? (s.zeroEdgeHairline
+                                    ? s.edge
+                                    : const Color(0xFFFF5D6C))
+                                : Colors.white.withValues(alpha: .35))),
+                    elevation: s.zeroEdge ? 0 : 2,
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                         key: ValueKey('delete-${card.id}'),

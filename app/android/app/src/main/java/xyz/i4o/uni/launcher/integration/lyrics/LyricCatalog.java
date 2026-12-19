@@ -102,7 +102,8 @@ public final class LyricCatalog {
         if (pkg == null) return "";
         String value = pkg.toLowerCase(Locale.ROOT);
         if (value.startsWith("com.netease.cloudmusic")) return NETEASE;
-        if (value.startsWith("com.tencent.qqmusic")) return QQ;
+        if (value.startsWith("com.tencent.qqmusic")
+                || "com.tencent.wecarflow".equals(value)) return QQ;
         if (value.startsWith("com.kugou.")) return KUGOU;
         if (value.startsWith("cn.kuwo.") || value.startsWith("com.shaiban.audioplayer")) return KUWO;
         // 汽水音乐 (qishui) and 咪咕音乐: neither publishes lyrics through the media session,
@@ -502,6 +503,11 @@ public final class LyricCatalog {
             String rid = mediaId.replace("MUSIC_", "");
             if (numeric(rid) > 0) return kuwoById(rid);
         } else if (QQ.equals(provider)) {
+            long id = numeric(mediaId);
+            if (id > 0) {
+                LyricTimeline byId = qqById(id);
+                if (byId.usable()) return byId;
+            }
             if (mediaId.matches("[0-9A-Za-z]{10,16}")) return qqByMid(mediaId);
         } else if (SODA.equals(provider)) {
             // 汽水的 PC 搜索接口匿名调用必空，会话里的 MEDIA_ID 就是 track_id，直接用 id 取词。
@@ -650,17 +656,25 @@ public final class LyricCatalog {
         }
         if (best < ACCEPT) return LyricTimeline.EMPTY;
         if (songId > 0) {
-            String qrc = get("https://c.y.qq.com/qqmusic/fcgi-bin/lyric_download.fcg?version=15"
-                    + "&miniversion=82&lrctype=4&musicid=" + songId, "https://y.qq.com/");
-            String enhanced = LyricCodecs.qq(qrc);
-            String translation = LyricCodecs.entities(cdata(qrc, "contentts"));
-            if (!enhanced.isEmpty()) {
-                return LyricTimeline.parse(
-                        LyricCodecs.enhancedToPlain(enhanced), translation, enhanced, "");
-            }
+            LyricTimeline byId = qqById(songId);
+            if (byId.usable()) return byId;
         }
         if (mid.isEmpty()) return LyricTimeline.EMPTY;
         return qqByMid(mid);
+    }
+
+    /** Word-timed QQ QRC lyric document for one known numeric musicid (QQ Music / wecarflow). */
+    private LyricTimeline qqById(long songId) throws Exception {
+        if (songId <= 0) return LyricTimeline.EMPTY;
+        String qrc = get("https://c.y.qq.com/qqmusic/fcgi-bin/lyric_download.fcg?version=15"
+                + "&miniversion=82&lrctype=4&musicid=" + songId, "https://y.qq.com/");
+        String enhanced = LyricCodecs.qq(qrc);
+        String translation = LyricCodecs.entities(cdata(qrc, "contentts"));
+        if (!enhanced.isEmpty()) {
+            return LyricTimeline.parse(
+                    LyricCodecs.enhancedToPlain(enhanced), translation, enhanced, "");
+        }
+        return LyricTimeline.EMPTY;
     }
 
     /** Plain QQ lyric document for one known songmid. */

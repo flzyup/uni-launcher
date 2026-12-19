@@ -47,7 +47,7 @@ public final class ImmersiveEdgeGesture implements AutoCloseable {
 
     public ImmersiveEdgeGesture(Context context,boolean internalWindow,Runnable reveal) {
         windows=(WindowManager)context.getSystemService(Context.WINDOW_SERVICE);
-        threshold=8*context.getResources().getDisplayMetrics().density;
+        threshold=3*context.getResources().getDisplayMetrics().density;
         edge=new View(context);edge.setBackgroundColor(Color.TRANSPARENT);
         edge.setOnApplyWindowInsetsListener((v,i)->i.consumeSystemWindowInsets().consumeStableInsets());
         bounds=new WindowManager.LayoutParams();

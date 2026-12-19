@@ -42,6 +42,7 @@ void main() {
       'memory',
       'cleaner',
       'system',
+      'plugins',
       'about',
     ]) {
       expect(find.byKey(ValueKey('tab-$id')), findsOneWidget,

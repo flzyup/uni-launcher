@@ -34,6 +34,18 @@ class DecorationClock {
   Ticker? _ticker;
   Duration _previous = Duration.zero;
   Duration _played = Duration.zero;
+  final Stopwatch _holdClock = Stopwatch()..start();
+  Duration _holdUntil = Duration.zero;
+
+  /// Skips every client for [duration] (wall time) so a one-off heavy frame
+  /// burst — e.g. a sheet decoding its previews — owns the raster thread.
+  /// Clients resume with a larger `dt`; animated clients clamp their step.
+  void holdFor(Duration duration) {
+    final until = _holdClock.elapsed + duration;
+    if (until > _holdUntil) _holdUntil = until;
+  }
+
+  bool get holding => _holdClock.elapsed < _holdUntil;
 
   /// Playing time since the clock started; beams derive their phase from it.
   Duration get played => _played;
@@ -70,6 +82,7 @@ class DecorationClock {
     _played += elapsed - _previous;
     _previous = elapsed;
     if (_clients.isEmpty) return;
+    if (holding) return;
     // A listener may unregister itself (lens reaching 100%), so iterate a copy.
     for (final client in List.of(_clients.entries)) {
       final dt = _played - (_last[client.key] ?? Duration.zero);

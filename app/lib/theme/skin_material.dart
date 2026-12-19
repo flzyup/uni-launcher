@@ -9,11 +9,12 @@ const bool kCardBottomShade = true;
 
 /// 皮肤标识。`nocturne` 这个字符串 ID 保留不动（老配置无损），
 /// 但它代表的外观现在是 eclipse（日蚀）这一套。
-enum LauncherSkin { classic, blueGlass, eclipse }
+enum LauncherSkin { classic, blueGlass, eclipse, zeroEdge }
 
 LauncherSkin launcherSkinOf(String themeStyle) => switch (themeStyle) {
       'nocturne' => LauncherSkin.eclipse,
       'blueGlass' => LauncherSkin.blueGlass,
+      'zeroEdge' => LauncherSkin.zeroEdge,
       _ => LauncherSkin.classic,
     };
 
@@ -52,7 +53,25 @@ class SkinMaterial {
         LauncherSkin.eclipse => dark ? _eclipse : _eclipseLight,
         LauncherSkin.blueGlass => dark ? _glassDark : _glassLight,
         LauncherSkin.classic => dark ? _classicDark : _classicLight,
+        LauncherSkin.zeroEdge => dark ? _zeroEdgeDark : _zeroEdgeLight,
       };
+
+  /// 零界：无压暗带，页点与底栏色块保留半透通透感以便透出壁纸。
+  static const _zeroEdgeDark = SkinMaterial(
+    cardShade: 0,
+    pageDot: Color(0x73FFFFFF),
+    pageDotActive: Color(0xFFF4F6FA),
+    capsule: Color(0x78141820),
+    capsuleEdge: Color(0x1AFFFFFF),
+  );
+
+  static const _zeroEdgeLight = SkinMaterial(
+    cardShade: 0,
+    pageDot: Color(0x730E141F),
+    pageDotActive: Color(0xFF0E141F),
+    capsule: Color(0x8CFFFFFF),
+    capsuleEdge: Color(0x1C0F172A),
+  );
 
   static const _eclipse = SkinMaterial(
     cardShade: .34,

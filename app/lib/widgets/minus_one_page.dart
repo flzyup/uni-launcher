@@ -189,7 +189,8 @@ class _MinusOnePageState extends State<MinusOnePage> {
     if (delta >= strongDelta || (ratio >= 1.18 && delta >= ratioDelta)) {
       _fourFingerTriggered = true;
       c.setMinusOneOverlaysHidden(true);
-    } else if (delta <= -strongDelta || (ratio <= 0.84 && delta <= -ratioDelta)) {
+    } else if (delta <= -strongDelta ||
+        (ratio <= 0.84 && delta <= -ratioDelta)) {
       _fourFingerTriggered = true;
       c.setMinusOneOverlaysHidden(false);
     }
@@ -210,9 +211,11 @@ class _MinusOnePageState extends State<MinusOnePage> {
     final config = c.minusOne;
     final showroom = config.centerMode == MinusOneCenterMode.showroom;
     final showStrip = config.items.isNotEmpty || editing;
+    final s = SurfaceStyle.of(context);
     // 紧凑卡片占掉的高度。车模纹理要画到卡片后面，配置浮层仍停在卡片上方。
+    // 零界外缘和条间距都是 0，车模只让出卡片本身的高度。
     final cardChromeInset = showroom && showStrip
-        ? Design.px(158) + Design.px(12) + Design.px(12)
+        ? Design.px(158) + (s.zeroEdge ? 0 : Design.px(12) + Design.px(12))
         : 0.0;
     final hidden = !editing && c.minusOneOverlaysHidden;
     final parentTicker = TickerMode.valuesOf(context).enabled;
@@ -250,26 +253,28 @@ class _MinusOnePageState extends State<MinusOnePage> {
           // without adding double-tap disambiguation delay to buttons.
           // 3D 车模自己接收拖动、缩放和长按，不能再被这层不透明手势挡住。
           if (!showroom)
-          Positioned.fill(
-            child: KeyedSubtree(
-              key: ValueKey('minus1-surface-epoch-$_gestureEpoch'),
-              child: GestureDetector(
-                key: const ValueKey('minus1-surface'),
-                behavior: HitTestBehavior.opaque,
-                onLongPress: editing ? null : c.beginEdit,
-                onDoubleTap: editing || c.minusOneGuideVisible
-                    ? null
-                    : c.toggleMinusOneOverlays,
+            Positioned.fill(
+              child: KeyedSubtree(
+                key: ValueKey('minus1-surface-epoch-$_gestureEpoch'),
+                child: GestureDetector(
+                  key: const ValueKey('minus1-surface'),
+                  behavior: HitTestBehavior.opaque,
+                  onLongPress: editing ? null : c.beginEdit,
+                  onDoubleTap: editing || c.minusOneGuideVisible
+                      ? null
+                      : c.toggleMinusOneOverlays,
+                ),
               ),
             ),
-          ),
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              Design.px(32),
-              Design.px(8),
-              Design.px(32),
-              Design.px(12),
-            ),
+            padding: s.zeroEdge
+                ? EdgeInsets.zero
+                : EdgeInsets.fromLTRB(
+                    Design.px(32),
+                    Design.px(8),
+                    Design.px(32),
+                    Design.px(12),
+                  ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -317,7 +322,7 @@ class _MinusOnePageState extends State<MinusOnePage> {
                   ),
                 ),
                 if (showStrip) ...[
-                  SizedBox(height: Design.px(12)),
+                  SizedBox(height: s.zeroEdge ? 0 : Design.px(12)),
                   IgnorePointer(
                     ignoring: hidden,
                     child: AnimatedSlide(
@@ -434,19 +439,23 @@ class _CenterHeroStage extends StatelessWidget {
                     return [
                       native['mediaDemo'],
                       map?['playing'],
+                      map?['source'],
                       map?['title'],
                       map?['artist'],
                       map?['lyrics'],
+                      map?['lyricsSource'],
                       map?['lyricLine'],
                       map?['lyricPrevious'],
                       map?['lyricNext'],
                       map?['lyricTimeline'],
+                      map?['lyricTimelineLabel'],
                       map?['lyricTimelineWords'],
                       map?['positionMs'],
                       map?['durationMs'],
                       map?['positionKnown'],
                       map?['positionUpdatedAtMs'],
                       map?['sampledAtMs'],
+                      map?['speed'],
                       map?['playbackRate'],
                     ];
                   },
@@ -510,7 +519,7 @@ class _CenterHeroStage extends StatelessWidget {
   }
 }
 
-class _HeroLyrics extends StatelessWidget {
+class _HeroLyrics extends StatefulWidget {
   final LauncherController controller;
   final Map<String, dynamic> media;
   final MinusOneLyricStyle lyricStyle;
@@ -524,10 +533,56 @@ class _HeroLyrics extends StatelessWidget {
     required this.editing,
   });
 
+  @override
+  State<_HeroLyrics> createState() => _HeroLyricsState();
+}
+
+class _HeroLyricsState extends State<_HeroLyrics> {
+  static const Duration _pauseHideGrace = Duration(milliseconds: 1200);
+  bool _visible = false;
+  Timer? _hideTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _visible = widget.playing || widget.editing;
+  }
+
+  @override
+  void didUpdateWidget(covariant _HeroLyrics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final trackChanged = widget.media['title'] != oldWidget.media['title'] ||
+        widget.media['artist'] != oldWidget.media['artist'] ||
+        widget.media['source'] != oldWidget.media['source'];
+    if (widget.playing || widget.editing) {
+      _hideTimer?.cancel();
+      _hideTimer = null;
+      _visible = true;
+    } else if (trackChanged) {
+      _hideTimer?.cancel();
+      _hideTimer = null;
+      _visible = false;
+    } else if (_visible && _hideTimer == null) {
+      _hideTimer = Timer(_pauseHideGrace, () {
+        if (!mounted) return;
+        setState(() {
+          _visible = false;
+          _hideTimer = null;
+        });
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    super.dispose();
+  }
+
   bool _hasLyrics() {
-    final raw = media['lyrics']?.toString().trim() ?? '';
-    final live = media['lyricLine']?.toString().trim() ?? '';
-    final timeline = media['lyricTimeline'];
+    final raw = widget.media['lyrics']?.toString().trim() ?? '';
+    final live = widget.media['lyricLine']?.toString().trim() ?? '';
+    final timeline = widget.media['lyricTimeline'];
     final hasTimeline = timeline is Map &&
         timeline['lines'] is List &&
         (timeline['lines'] as List).isNotEmpty;
@@ -538,12 +593,12 @@ class _HeroLyrics extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasLyrics = _hasLyrics();
 
-    if (!playing && !editing) return const SizedBox.shrink();
+    if (!_visible && !widget.editing) return const SizedBox.shrink();
 
     if (!hasLyrics) {
       // Do not display a song-info capsule when a track has no lyrics. In edit
       // mode, show only the neutral layout guide pill centered in the stage.
-      if (!editing) return const SizedBox.shrink();
+      if (!widget.editing) return const SizedBox.shrink();
       return const Center(
         child: _HeroSongPill(
           title: '悬浮歌词区域',
@@ -556,12 +611,13 @@ class _HeroLyrics extends StatelessWidget {
     return RepaintBoundary(
       child: SizedBox.expand(
         child: SpatialLyricsView(
-          key: ValueKey('minus1-hero-${l10n(lyricStyle.name)}'),
-          media: media,
-          style: lyricStyle,
-          editing: editing,
-          onTapLyric:
-              editing ? null : () => showMusicPlayer(context, controller),
+          key: ValueKey('minus1-hero-${l10n(widget.lyricStyle.name)}'),
+          media: widget.media,
+          style: widget.lyricStyle,
+          editing: widget.editing,
+          onTapLyric: widget.editing
+              ? null
+              : () => showMusicPlayer(context, widget.controller),
         ),
       ),
     );
@@ -573,7 +629,8 @@ class _SpectrumPermissionGate extends StatefulWidget {
   const _SpectrumPermissionGate();
 
   @override
-  State<_SpectrumPermissionGate> createState() => _SpectrumPermissionGateState();
+  State<_SpectrumPermissionGate> createState() =>
+      _SpectrumPermissionGateState();
 }
 
 class _SpectrumPermissionGateState extends State<_SpectrumPermissionGate> {
@@ -724,7 +781,8 @@ class _HeroSongPill extends StatelessWidget {
           Icon(Icons.music_note_rounded, size: Design.px(16), color: s.accent),
           SizedBox(width: Design.px(8)),
           Flexible(
-            child: Text(l10n(artist.isNotEmpty ? '$title · $artist' : title),
+            child: Text(
+              l10n(artist.isNotEmpty ? '$title · $artist' : title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -818,7 +876,8 @@ class _CenterModeSwitcher extends StatelessWidget {
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                       horizontal: Design.px(20), vertical: Design.px(13)),
-                  child: Text(l10n(label),
+                  child: Text(
+                    l10n(label),
                     style: TextStyle(
                       fontSize: Design.px(18),
                       fontWeight:
@@ -873,7 +932,8 @@ class _LyricOptionsPill extends StatelessWidget {
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                         horizontal: Design.px(18), vertical: Design.px(10)),
-                    child: Text(l10n(value.label),
+                    child: Text(
+                      l10n(value.label),
                       style: TextStyle(
                         fontSize: Design.px(16),
                         fontWeight:
@@ -1171,7 +1231,7 @@ class _CompactStripState extends State<_CompactStrip> {
     final items = widget.config.items;
     final editing = widget.editing;
     final showAddSlot = editing && items.length < MinusOneConfig.maxItems;
-    final gap = Design.px(18);
+    final gap = s.compactStripGap;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
 
     return Listener(
@@ -1238,7 +1298,9 @@ class _CompactStripState extends State<_CompactStrip> {
                   key: const ValueKey('minus1-drop-preview'),
                   decoration: BoxDecoration(
                     color: s.accent.withValues(alpha: .10),
-                    borderRadius: BorderRadius.circular(s.radius),
+                    borderRadius: s.zeroEdge
+                        ? BorderRadius.zero
+                        : BorderRadius.circular(s.radius),
                     border: Border.all(width: 2, color: s.accent),
                   ),
                 ),
@@ -1336,8 +1398,7 @@ class _EditableCompactSlot extends StatelessWidget {
       item: item,
       controller: controller,
       editing: editing,
-      seeThrough:
-          controller.minusOne.centerMode == MinusOneCenterMode.showroom,
+      seeThrough: controller.minusOne.centerMode == MinusOneCenterMode.showroom,
     );
 
     final content = Stack(
@@ -1379,9 +1440,7 @@ class _EditableCompactSlot extends StatelessWidget {
                     color: s.strong.withValues(alpha: .84),
                     borderRadius: BorderRadius.circular(s.controlRadius),
                     border: Border.all(
-                      color: lifted
-                          ? s.accent
-                          : s.edge.withValues(alpha: .85),
+                      color: lifted ? s.accent : s.edge.withValues(alpha: .85),
                     ),
                   ),
                   child: Row(
@@ -1415,8 +1474,8 @@ class _EditableCompactSlot extends StatelessWidget {
                 color: s.strong.withValues(alpha: .86),
                 iconColor: s.text,
                 size: 32,
-                onTap: () => showCompactShortcutPicker(
-                    context, controller, item),
+                onTap: () =>
+                    showCompactShortcutPicker(context, controller, item),
               ),
             ),
         ],
@@ -1435,18 +1494,25 @@ class _EditableCompactSlot extends StatelessWidget {
         curve: Curves.easeOutCubic,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(s.radius),
+            borderRadius: s.zeroEdge
+                ? BorderRadius.zero
+                : BorderRadius.circular(s.radius),
+            border: s.zeroEdge && lifted
+                ? Border.all(color: s.accent, width: 2)
+                : null,
             boxShadow: lifted
                 ? [
                     BoxShadow(
                       color: s.accent.withValues(alpha: .24),
-                      blurRadius: 24,
-                      spreadRadius: -2,
+                      blurRadius: s.zeroEdge ? 0 : 24,
+                      spreadRadius: s.zeroEdge ? 0 : -2,
                     ),
                     BoxShadow(
-                      color: s.shadow.withValues(alpha: .42),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
+                      color: s.zeroEdge
+                          ? const Color(0x7A000000)
+                          : s.shadow.withValues(alpha: .42),
+                      blurRadius: s.zeroEdge ? 28 : 24,
+                      offset: Offset(0, s.zeroEdge ? 14 : 10),
                     ),
                   ]
                 : const [],

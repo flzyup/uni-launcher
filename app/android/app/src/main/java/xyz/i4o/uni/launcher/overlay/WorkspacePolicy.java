@@ -1,5 +1,6 @@
 package xyz.i4o.uni.launcher.overlay;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -40,6 +41,12 @@ public final class WorkspacePolicy {
      *  以前这里数的是 resizeStack 的调用次数——系统接受了但没落地也算，
      *  快照里的 `workspaceResizes` 于是会说谎，「已预留」而应用仍被压住。 */
     private final java.util.Map<Integer,String> landed=new java.util.HashMap<>();
+    /** 记录每个栈已成功下发过 resizeStack 的「目标高度|栈顶 Activity」签名。
+     *  Android 9 在已缩放的 fullscreen 栈里启动新 Activity（例如网易云 LoadingActivity -> CloudMusicRNActivity
+     *  或设置进入子页 SubSettings）时，新 Activity 的 AppWindowToken overrideBounds 为空，
+     *  WindowState.inFullscreenContainer() 返回 true 会忽略栈高度回退到 1080p，
+     *  需要对同一栈重新下发一次同尺寸 resizeStack 把 overrideBounds 刷给新栈顶 Activity。 */
+    private final java.util.Map<Integer,String> stampedActivity=new java.util.HashMap<>();
     /** 上一次记过日志的已落地任务数：轮询每秒一次，只在数量变化时落一条。 */
     private int loggedResized=-1;
     /** 记录已向系统请求过调整的栈与目标尺寸，防止不支持缩放的全屏栈每秒重复触发 resizeStack。 */
@@ -47,6 +54,8 @@ public final class WorkspacePolicy {
     /** 每个栈被系统拒绝的次数：拒绝后还会重试两次，够了就停，别每秒骚扰 AMS。 */
     private final java.util.Map<Integer,Integer> failures=new java.util.HashMap<>();
     private static final int MAX_RESIZE_ATTEMPTS=3;
+    private static final long POKE_FOLLOWUP_MS=400;
+    private final Runnable pokeFollowup=()->{if(running&&available)update();};
     /** 「系统接受了，下一秒 bounds 又回到满屏」的栈：接受 != 落地，得重发。
      *  但重发要冷却，否则就成了每秒一次 resizeStack 的老毛病。 */
     private final java.util.Map<Integer,Integer> stickyRetries=new java.util.HashMap<>();
@@ -125,7 +134,17 @@ public final class WorkspacePolicy {
             available=true;
         }catch(Exception e){UniLog.w(LogTags.SYS,"Task workspace API unavailable",e,"tag","UniWorkspace");UniLog.fail(LogTags.SYS,"sys/workspace","reason","api-unavailable","error",e.getClass().getSimpleName());}
     }
-    public void start(){running=true;UniLog.enter(LogTags.SYS,"sys/workspace","action","start");handler.post(check);UniLog.done(LogTags.SYS,"sys/workspace","action","start");}
+    public void start(){
+        if(running)return;
+        running=true;UniLog.enter(LogTags.SYS,"sys/workspace","action","start");handler.post(check);UniLog.done(LogTags.SYS,"sys/workspace","action","start");
+    }
+    /** Trigger an immediate stack bounds pass plus a short follow-up for splash->main activity handoffs. */
+    public void poke(){
+        if(!running||!available)return;
+        handler.post(this::update);
+        handler.removeCallbacks(pokeFollowup);
+        handler.postDelayed(pokeFollowup,POKE_FOLLOWUP_MS);
+    }
     public void setImmersivePackage(String pkg){
         String value=pkg==null?"":pkg;
         if(value.equals(immersivePackage))return;
@@ -135,12 +154,15 @@ public final class WorkspacePolicy {
     public boolean available(){return available;}
     /** 当前**落地**的栈数（不是请求成功数），供底栏快照的 `workspaceResizes` 使用。 */
     public int resized(){return landed.size();}
-    public static int systemBarHeight(Context c,SharedPreferences p){
-        if(SystemNavigationPolicy.isEffectivelyHidden(c,p))return 0;
+    public static int rawSystemBarHeight(Context c){
         android.content.res.Resources r=c.getResources();
         int id=r.getIdentifier("navigation_bar_height_landscape","dimen","android");
         if(id==0)id=r.getIdentifier("navigation_bar_height","dimen","android");
         return id==0?0:r.getDimensionPixelSize(id);
+    }
+    public static int systemBarHeight(Context c,SharedPreferences p){
+        if(SystemNavigationPolicy.isEffectivelyHidden(c,p))return 0;
+        return rawSystemBarHeight(c);
     }
     public static int dockHeight(Context c,SharedPreferences p){
         DisplayMetrics real=new DisplayMetrics();((WindowManager)c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(real);
@@ -156,6 +178,20 @@ public final class WorkspacePolicy {
     private boolean resize(int id,Rect bounds)throws Exception{
         Object result=resize.invoke(manager,id,bounds,true,true,false,-1);
         return !(result instanceof Boolean)||((Boolean)result);
+    }
+    /** Returns true when a stack sitting at target bounds still needs resizeStack re-dispatched
+     *  because its top Activity changed (or was never stamped in this process lifetime). */
+    static boolean needsActivityRestamp(boolean boundsAtTarget,String currentActivitySig,String stampedSig){
+        return boundsAtTarget&&!currentActivitySig.equals(stampedSig);
+    }
+    private static String topActivityName(Class<?> stackInfoType,Object info,String[] names){
+        try{
+            Object top=stackInfoType.getField("topActivity").get(info);
+            if(top instanceof ComponentName){
+                return ((ComponentName)top).flattenToShortString();
+            }
+        }catch(Exception ignored){}
+        return names!=null&&names.length>0?names[names.length-1]:"";
     }
     private void update(){
         if(!available)return;
@@ -176,9 +212,9 @@ public final class WorkspacePolicy {
                 // Release the reserved strip for actual immersive requests.
                 // Keep it released even while the transient UNI bar overlays the app.
                 if(WorkspaceCompatibilityPolicy.isImmersiveTask(names,immersivePackage)){
-                    forget(id);landed.remove(id);
+                    forget(id);landed.remove(id);stampedActivity.remove(id);
                     Rect full=new Rect(0,0,real.widthPixels,real.heightPixels);
-                    if(!full.equals(bounds))resize(id,full);
+                    if(!full.equals(bounds))resize(id,null);
                     continue;
                 }
                 // OEM recents, OEM launcher, AppPane and home apps must retain native size.
@@ -199,19 +235,23 @@ public final class WorkspacePolicy {
                     ||(bounds.height()!=real.heightPixels&&!bounds.equals(target)
                        &&bounds.height()!=real.heightPixels-Math.round(real.widthPixels*96f/1920f)
                        &&!originals.has(""+id)))continue;
-                if(bounds.equals(target)){
-                    // 亲眼看到它坐在目标高度上：这才算数，顺手把重试账本清零。
-                    landed.put(id,target.flattenToString());
+                String targetSig=target.flattenToString();
+                String topName=topActivityName(t,info,names);
+                String activitySig=targetSig+"|"+topName;
+                boolean atTarget=bounds.equals(target);
+                if(atTarget&&!needsActivityRestamp(true,activitySig,stampedActivity.get(id))){
+                    // 亲眼看到栈在目标高度，且当前栈顶 Activity 已刷过 overrideBounds：清账本跳过。
+                    landed.put(id,targetSig);
                     forget(id);continue;
                 }
-                String attemptSig=target.flattenToString()+"|"+bounds.flattenToString()+"|"+names[0];
+                String attemptSig=activitySig+"|"+bounds.flattenToString();
                 if(attemptSig.equals(attempted.get(id))){
                     Integer rejected=failures.get(id);
                     int sticky=stickyRetries.containsKey(id)?stickyRetries.get(id):0;
                     // 被系统明确拒绝到头：这条路走不通，留一条痕就别再骚扰 AMS。
                     if(rejected!=null&&rejected>=MAX_RESIZE_ATTEMPTS){
                         if(loggedGiveUp.add(id+"|"+attemptSig))
-                            UniLog.w(LogTags.SYS,"工作区放弃缩放","stack",id,"task",names[0],
+                            UniLog.w(LogTags.SYS,"工作区放弃缩放","stack",id,"task",topName,
                                 "reason","rejected","attempts",rejected);
                         continue;
                     }
@@ -228,10 +268,10 @@ public final class WorkspacePolicy {
                         if(slow){
                             if(loggedGiveUp.add(id+"|"+attemptSig))
                                 UniLog.w(LogTags.SYS,"工作区一直没粘住，转慢速重试","stack",id,
-                                    "task",names[0],"attempts",sticky);
+                                    "task",topName,"attempts",sticky);
                         }else{
                             stickyRetries.put(id,sticky+1);
-                            UniLog.w(LogTags.SYS,"工作区没粘住，重新请求","stack",id,"task",names[0],
+                            UniLog.w(LogTags.SYS,"工作区没粘住，重新请求","stack",id,"task",topName,
                                 "attempt",sticky+1,"bounds",bounds.flattenToString());
                         }
                     }
@@ -239,20 +279,31 @@ public final class WorkspacePolicy {
                 attempted.put(id,attemptSig);
                 String key=""+id;
                 if(!originals.has(key)){
-                    originals.put(key,bounds.flattenToString());prefs.edit().putString(SAVED,originals.toString()).apply();
+                    Rect savedOriginal=atTarget?new Rect(0,0,real.widthPixels,real.heightPixels):bounds;
+                    originals.put(key,savedOriginal.flattenToString());prefs.edit().putString(SAVED,originals.toString()).apply();
                 }
-                if(resize(id,target)){failures.remove(id);acceptedAt.put(id,now);landed.remove(id);}
-                else{
+                if(resize(id,target)){
+                    failures.remove(id);acceptedAt.put(id,now);
+                    stampedActivity.put(id,activitySig);
+                    if(atTarget){
+                        landed.put(id,targetSig);
+                        forget(id);
+                        UniLog.i(LogTags.SYS,"工作区同步新页面高度","stack",id,"activity",topName,"target",targetSig);
+                    }else{
+                        landed.remove(id);
+                    }
+                }else{
                     int tried=(failures.containsKey(id)?failures.get(id):0)+1;
                     failures.put(id,tried);
                     if(tried>=MAX_RESIZE_ATTEMPTS)
-                        UniLog.fail(LogTags.SYS,"sys/workspace","action","resize","stack",id,"task",names[0],"attempts",tried);
+                        UniLog.fail(LogTags.SYS,"sys/workspace","action","resize","stack",id,"task",topName,"attempts",tried);
                     else
-                        UniLog.w(LogTags.SYS,"任务拒绝工作区缩放，稍后重试","stack",id,"task",names[0],"attempt",tried);
+                        UniLog.w(LogTags.SYS,"任务拒绝工作区缩放，稍后重试","stack",id,"task",topName,"attempt",tried);
                 }
             }
-            // 每秒跑一次：消失的栈从「已落地」名单里剔掉，只在数量变化时落一条日志。
+            // 每秒跑一次：消失的栈从「已落地」与「已同步栈顶」名单里剔掉，只在数量变化时落一条日志。
             landed.keySet().retainAll(seen);
+            stampedActivity.keySet().retainAll(seen);
             if(landed.size()!=loggedResized){
                 loggedResized=landed.size();
                 UniLog.i(LogTags.SYS,"工作区已预留","tasks",loggedResized);
@@ -264,7 +315,7 @@ public final class WorkspacePolicy {
         attempted.remove(id);failures.remove(id);stickyRetries.remove(id);acceptedAt.remove(id);
     }
     private void restoreOne(int id,Rect current,DisplayMetrics real)throws Exception{
-        forget(id);landed.remove(id);
+        forget(id);landed.remove(id);stampedActivity.remove(id);
         String key=""+id;
         Rect original=null;
         if(originals.has(key)){
@@ -274,10 +325,14 @@ public final class WorkspacePolicy {
         if(original==null&&real!=null){
             original=new Rect(0,0,real.widthPixels,real.heightPixels);
         }
-        if(original!=null&&!original.equals(current))resize(id,original);
+        if(original!=null&&!original.equals(current)){
+            Rect full=real!=null?new Rect(0,0,real.widthPixels,real.heightPixels):null;
+            resize(id,full!=null&&full.equals(original)?null:original);
+        }
     }
     public void stopAndRestore(){
-        running=false;handler.removeCallbacks(check);
+        running=false;handler.removeCallbacks(check);handler.removeCallbacks(pokeFollowup);
+        stampedActivity.clear();
         // 停止时撤销的是「当前已落地」的那些栈，先记下来，循环里会逐个清空。
         int restore=landed.size();
         UniLog.enter(LogTags.SYS,"sys/workspace","action","stop","resized",restore);

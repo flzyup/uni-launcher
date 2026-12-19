@@ -22,6 +22,7 @@ import xyz.i4o.uni.launcher.overlay.WorkspacePolicy;
 import xyz.i4o.uni.launcher.overlay.NavigationInsets;
 import xyz.i4o.uni.launcher.overlay.RecentTasksRepository;
 import xyz.i4o.uni.launcher.overlay.ImmersiveWindowMonitor;
+import xyz.i4o.uni.launcher.overlay.ImmersiveWindowState;
 import xyz.i4o.uni.launcher.overlay.ImmersiveEdgeGesture;
 
 /** A small, touch-bounded global window; expanded only while a dock panel is open.
@@ -32,6 +33,15 @@ public final class GlobalDockService extends Service {
     private static final String STOP="xyz.i4o.uni.launcher.STOP_DOCK", RESTORE="xyz.i4o.uni.launcher.RESTORE_NAV";
     private static GlobalDockService active;
     public static GlobalDockService getActive(){return active;}
+    /**
+     * True only while the UNI Global Dock window is live and actively providing replacement
+     * navigation (not disabled and not suspended for OEM external Home or camera). Zero-IPC check.
+     */
+    public static boolean isReplacementDockActive(Context c,SharedPreferences p){
+        if(p==null||!p.getBoolean("globalDockEnabled",false))return false;
+        GlobalDockService s=active;
+        return s!=null&&s.dockWindow!=null&&!s.cameraSuspended&&!s.externalHomeSuspended;
+    }
     /** 按键点击音总开关，与主窗口同一份 pref。
      *
      * <p>底栏与面板是两个独立窗口，各有自己的 {@code FlutterView}，得各设一次；
@@ -47,6 +57,187 @@ public final class GlobalDockService extends Service {
     private WindowManager windows;
     private WorkspacePolicy workspace;
     private OverlayWindow dockWindow, panelWindow;
+    private TopBarBridge topBarBridge;
+    private xyz.i4o.uni.launcher.overlay.TransitionFocusGuard shieldGuard;
+    private static final long LAUNCH_SHIELD_MAX_MS=2600L;
+    private static final long LAUNCH_DISARM_AFTER_COVER_MS=60L;
+    private static final long HOME_EXIT_COVER_MS=3500L;
+    private static final long DOCK_SHOW_ANIM_MS=200L;
+    private static final long DOCK_HIDE_ANIM_MS=180L;
+    private String pendingLaunchPackage="";
+    private boolean oemNavBarVisible, homeExitCoverActive, immersiveSwipeCoverActive;
+    private int oemNavBarTop=-1;
+    private final Runnable delayedLaunchDisarm=this::disarmTransitionShieldNow;
+    private final Runnable clearHomeExitCover=this::clearHomeExitCoverNow;
+    private final Runnable clearImmersiveSwipeCover=this::clearImmersiveSwipeCoverNow;
+    private final Runnable dismissTransientAgain=()->SystemNavigationPolicy.dismissTransientNavigationBar(this);
+    private final Runnable dismissTransientFast=()->SystemNavigationPolicy.dismissTransientNavigationBar(this);
+
+    private xyz.i4o.uni.launcher.overlay.TransitionFocusGuard ensureShieldGuard(){
+        if(shieldGuard==null&&windows!=null){
+            shieldGuard=new xyz.i4o.uni.launcher.overlay.TransitionFocusGuard(
+                this,windows,main,"UNI Transition Guard",
+                this::onTransitionGuardBeforeDisarm);
+        }
+        return shieldGuard;
+    }
+    private void onTransitionGuardBeforeDisarm(){
+        pendingLaunchPackage="";
+        xyz.i4o.uni.launcher.integration.NavigationChrome.refreshActiveHost();
+    }
+
+    public static boolean isTransitionShieldArmed(){
+        GlobalDockService s=active;
+        return s!=null&&s.shieldGuard!=null&&s.shieldGuard.isArmed();
+    }
+    /** Wait briefly off the main thread until the pre-attached Transition Guard holds WMS focus. */
+    public static boolean awaitTransitionShieldFocus(long timeoutMs){
+        GlobalDockService s=active;
+        if(s==null||s.shieldGuard==null||s.cameraSuspended||s.externalHomeSuspended||!s.panel.isEmpty()){
+            return false;
+        }
+        return s.shieldGuard.awaitFocus(timeoutMs);
+    }
+    public static boolean isSuspendedForCameraOrExternalHome(){
+        GlobalDockService s=active;
+        return s!=null&&(s.cameraSuspended||s.externalHomeSuspended);
+    }
+    public static boolean shouldUseTransitionShield(Context context){
+        GlobalDockService s=active;
+        if(s!=null){
+            if(s.cameraSuspended||s.externalHomeSuspended)return false;
+            if(s.runtime!=null){
+                SharedPreferences p=s.runtime.prefs();
+                boolean sysHidden=SystemNavigationPolicy.isEffectivelyHidden(s,p);
+                return p.getBoolean("hideNavigation",false)||sysHidden;
+            }
+        }
+        if(context==null)return false;
+        SharedPreferences p=context.getSharedPreferences("launcher",0);
+        return p.getBoolean("hideNavigation",false)||SystemNavigationPolicy.isEffectivelyHidden(context,p);
+    }
+    public static int desiredTransitionGuardVisibility(Context context){
+        GlobalDockService s=active;
+        Context host=s!=null?s:context;
+        SharedPreferences p=s!=null&&s.runtime!=null
+            ?s.runtime.prefs()
+            :host.getSharedPreferences("launcher",0);
+        boolean sysHidden=SystemNavigationPolicy.isEffectivelyHidden(host,p);
+        boolean statusGranted=s!=null?s.statusBarGranted():SystemNavigationPolicy.statusBarGranted(host);
+        boolean suppress=SystemNavigationPolicy.shouldSuppressTransientNavigation(
+            sysHidden,statusGranted,isReplacementDockActive(host,p));
+        return SystemNavigationPolicy.desiredWindowSystemUiVisibility(true,suppress);
+    }
+    public static void armTransitionShield(long durationMs){
+        GlobalDockService s=active;
+        if(s==null)return;
+        if(Looper.getMainLooper().isCurrentThread()){
+            s.armTransitionShieldNow(durationMs);
+        }else{
+            s.main.post(()->{if(active==s)s.armTransitionShieldNow(durationMs);});
+        }
+    }
+    public static void armLaunchTransitionShield(String pkgOrComponent){
+        GlobalDockService s=active;
+        if(s==null)return;
+        String pkg=extractPackageName(pkgOrComponent);
+        if(Looper.getMainLooper().isCurrentThread()){
+            s.armLaunchTransitionShieldNow(pkg);
+        }else{
+            s.main.post(()->{if(active==s)s.armLaunchTransitionShieldNow(pkg);});
+        }
+    }
+    public static void disarmTransitionShield(){
+        GlobalDockService s=active;
+        if(s==null)return;
+        if(Looper.getMainLooper().isCurrentThread()){
+            s.disarmTransitionShieldNow();
+        }else{
+            s.main.post(()->{if(active==s)s.disarmTransitionShieldNow();});
+        }
+    }
+    private static String extractPackageName(String raw){
+        if(raw==null)return "";
+        String value=raw.trim();
+        int slash=value.indexOf('/');
+        if(slash>0)value=value.substring(0,slash);
+        return value.indexOf('.')>0?value:"";
+    }
+    private void syncTransitionShield(){
+        if(windows==null||runtime==null)return;
+        xyz.i4o.uni.launcher.overlay.TransitionFocusGuard guard=ensureShieldGuard();
+        if(guard==null)return;
+        boolean enabled=shouldUseTransitionShield(this);
+        guard.sync(enabled,enabled?desiredTransitionGuardVisibility(this):0);
+    }
+    private void armTransitionShieldNow(long durationMs){
+        if(windows==null||runtime==null||cameraSuspended||externalHomeSuspended||!panel.isEmpty())return;
+        if(!shouldUseTransitionShield(this)){
+            if(shieldGuard!=null)shieldGuard.detach();
+            return;
+        }
+        main.removeCallbacks(delayedLaunchDisarm);
+        xyz.i4o.uni.launcher.overlay.TransitionFocusGuard guard=ensureShieldGuard();
+        if(guard!=null)guard.arm(durationMs,desiredTransitionGuardVisibility(this));
+    }
+    private void armLaunchTransitionShieldNow(String pkg){
+        if(windows==null||runtime==null||cameraSuspended||externalHomeSuspended)return;
+        if(!shouldUseTransitionShield(this)){
+            if(shieldGuard!=null)shieldGuard.detach();
+            return;
+        }
+        main.removeCallbacks(delayedLaunchDisarm);
+        clearHomeExitCoverNow();
+        pendingLaunchPackage=pkg==null?"":pkg;
+        xyz.i4o.uni.launcher.overlay.TransitionFocusGuard guard=ensureShieldGuard();
+        if(guard!=null)guard.arm(LAUNCH_SHIELD_MAX_MS,desiredTransitionGuardVisibility(this));
+        if(immersiveMonitor!=null&&!pendingLaunchPackage.isEmpty()){
+            immersiveMonitor.watchLaunch(pendingLaunchPackage,LAUNCH_SHIELD_MAX_MS);
+        }
+        // Paint the dock wallpaper before the desktop disappears, otherwise the
+        // transparent strip shows a black gap until the next host-visibility publish.
+        publish();
+    }
+    private void disarmTransitionShieldNow(){
+        main.removeCallbacks(delayedLaunchDisarm);
+        pendingLaunchPackage="";
+        if(shieldGuard!=null)shieldGuard.disarm();
+    }
+    private void preserveShieldForHomeExit(){
+        SystemNavigationPolicy.dismissTransientNavigationBar(this);
+        main.removeCallbacks(dismissTransientAgain);
+        main.postDelayed(dismissTransientAgain,90L);
+        boolean shieldWasActive=xyz.i4o.uni.launcher.overlay.HomeExitCoverPolicy.shouldArmHomeExitCover(
+            homeExitCoverActive,oemNavBarVisible,immersiveSwipeCoverActive,transientDockVisible(),
+            topBarBridge!=null&&topBarBridge.isVisible(),
+            !externalForegroundPkg.isEmpty(),immersive,LauncherVisibility.visible());
+        immersiveSwipeCoverActive=false;
+        main.removeCallbacks(clearImmersiveSwipeCover);
+        if(!shieldWasActive||cameraSuspended||externalHomeSuspended)return;
+        boolean wasActive=homeExitCoverActive;
+        homeExitCoverActive=true;
+        main.removeCallbacks(clearHomeExitCover);
+        main.postDelayed(clearHomeExitCover,HOME_EXIT_COVER_MS);
+        if(immersiveMonitor!=null){
+            immersiveMonitor.watchNavBarHide(HOME_EXIT_COVER_MS,this::clearHomeExitCoverNow);
+        }
+        // Make the dock opaque in the same frame the cover is armed (CarNavigationBar sits below it).
+        if(!wasActive)publish();
+    }
+    private void clearHomeExitCoverNow(){
+        main.removeCallbacks(clearHomeExitCover);
+        if(immersiveMonitor!=null)immersiveMonitor.cancelNavBarHideWatch();
+        if(!homeExitCoverActive)return;
+        homeExitCoverActive=false;
+        update();
+    }
+    private void clearImmersiveSwipeCoverNow(){
+        main.removeCallbacks(clearImmersiveSwipeCover);
+        if(!immersiveSwipeCoverActive&&!oemNavBarVisible)return;
+        immersiveSwipeCoverActive=false;
+        if(immersive)oemNavBarVisible=false;
+        update();
+    }
     private RecentTasksRepository recentTasks;
     private JSONArray recentTaskItems=new JSONArray();
     private boolean recentTasksReady, hostRecents;
@@ -56,14 +247,34 @@ public final class GlobalDockService extends Service {
     private ImmersiveEdgeGesture immersiveEdge;
     private boolean immersive, dockTouching;
     private String immersivePackage="";
+    /** Last external package reported by the window monitor ("" while UNI itself is in front). */
+    private String externalForegroundPkg="";
     private long transientUntil;
-    private static final long TRANSIENT_BAR_MS=2250;
+    /** Exceeds Android 9 BarController's 3000ms transient timeout so the dock covers OEM bar hide animation. */
+    private static final long TRANSIENT_BAR_MS=3250;
     private final Runnable hideTransientDock=new Runnable(){public void run(){
         if(immersive&&(!panel.isEmpty()||dockTouching))main.postDelayed(this,TRANSIENT_BAR_MS);
         else update();
     }};
     private boolean transientDockVisible(){return immersive&&(dockTouching||!panel.isEmpty()||SystemClock.elapsedRealtime()<transientUntil);}
     private void revealImmersiveDock(){
+        if(!immersive)return;
+        SystemNavigationPolicy.dismissTransientNavigationBar(this);
+        main.removeCallbacks(dismissTransientFast);
+        main.postDelayed(dismissTransientFast,40L);
+        main.removeCallbacks(dismissTransientAgain);
+        main.postDelayed(dismissTransientAgain,120L);
+        immersiveSwipeCoverActive=true;
+        main.removeCallbacks(clearImmersiveSwipeCover);
+        main.postDelayed(clearImmersiveSwipeCover,HOME_EXIT_COVER_MS);
+        if(immersiveMonitor!=null){
+            immersiveMonitor.watchNavBarHide(HOME_EXIT_COVER_MS,this::clearImmersiveSwipeCoverNow);
+        }
+        transientUntil=SystemClock.elapsedRealtime()+TRANSIENT_BAR_MS;
+        main.removeCallbacks(hideTransientDock);main.postDelayed(hideTransientDock,TRANSIENT_BAR_MS);
+        update();
+    }
+    private void extendImmersiveDockTimer(){
         if(!immersive)return;
         transientUntil=SystemClock.elapsedRealtime()+TRANSIENT_BAR_MS;
         main.removeCallbacks(hideTransientDock);main.postDelayed(hideTransientDock,TRANSIENT_BAR_MS);
@@ -73,15 +284,51 @@ public final class GlobalDockService extends Service {
         if(!immersive)return;
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){dockTouching=true;main.removeCallbacks(hideTransientDock);}
-        else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){dockTouching=false;revealImmersiveDock();}
+        else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){dockTouching=false;extendImmersiveDockTimer();}
     }
-    private void applyImmersiveState(String pkg,boolean hidden){
-        if(immersive==hidden&&(!hidden||pkg.equals(immersivePackage)))return;
-        immersive=hidden;immersivePackage=hidden?pkg:"";transientUntil=0;dockTouching=false;
-        main.removeCallbacks(hideTransientDock);
-        if(workspace!=null)workspace.setImmersivePackage(immersivePackage);
-        UniLog.i(LogTags.DOCK,"应用沉浸式状态变化","package",pkg,"immersive",hidden);
-        update();MainActivity.requestPublish();
+    private void applyImmersiveState(String pkg,ImmersiveWindowState state){
+        if(state==null)state=ImmersiveWindowState.normal();
+        if(pkg==null)pkg="";
+        externalForegroundPkg=pkg;
+        boolean hidden=state.immersive;
+        boolean nextNavVisible=!LauncherVisibility.visible()&&state.navBarVisible;
+        int nextNavTop=state.navBarTop>=0?state.navBarTop:oemNavBarTop;
+        boolean immersiveChanged=immersive!=hidden||(hidden&&!pkg.equals(immersivePackage));
+        boolean navChanged=oemNavBarVisible!=nextNavVisible||oemNavBarTop!=nextNavTop;
+        oemNavBarVisible=nextNavVisible;
+        oemNavBarTop=nextNavTop;
+        if(immersiveChanged){
+            immersive=hidden;immersivePackage=hidden?pkg:"";transientUntil=0;dockTouching=false;
+            immersiveSwipeCoverActive=false;
+            main.removeCallbacks(clearImmersiveSwipeCover);
+            main.removeCallbacks(hideTransientDock);
+            if(workspace!=null)workspace.setImmersivePackage(immersivePackage);
+            UniLog.i(LogTags.DOCK,"应用沉浸式状态变化","package",pkg,"immersive",hidden,"oemNavBarVisible",nextNavVisible);
+        }
+        if(immersive&&nextNavVisible){
+            if(!transientDockVisible())revealImmersiveDock();
+            else SystemNavigationPolicy.dismissTransientNavigationBar(this);
+        }
+        if(!pendingLaunchPackage.isEmpty()&&shieldGuard!=null&&shieldGuard.isArmed()){
+            boolean pkgMatches=pkg.equals(pendingLaunchPackage);
+            if(pkgMatches&&state.known&&state.appReady&&!state.splashActive){
+                pendingLaunchPackage="";
+                if(hidden){
+                    disarmTransitionShieldNow();
+                }else{
+                    update();
+                    main.removeCallbacks(delayedLaunchDisarm);
+                    main.postDelayed(delayedLaunchDisarm,LAUNCH_DISARM_AFTER_COVER_MS);
+                }
+            }
+        }
+        if(immersiveChanged||navChanged){
+            update();
+            if(immersiveChanged)MainActivity.requestPublish();
+        }
+        if(!hidden&&state.appReady&&!state.splashActive&&workspace!=null){
+            workspace.poke();
+        }
     }
     private int physicalDockTop(){
         if(!immersive)return WorkspacePolicy.dockTop(this,runtime.prefs());
@@ -92,16 +339,48 @@ public final class GlobalDockService extends Service {
     private int panelRevision;
     private byte[] panelBackdrop;
     private boolean panelReady;
+    private Boolean statusBarGrantedCache;
+    private Boolean lastReplacementActive;
+
+    private boolean statusBarGranted(){
+        if(statusBarGrantedCache==null)statusBarGrantedCache=SystemNavigationPolicy.statusBarGranted(this);
+        return statusBarGrantedCache;
+    }
+    private void syncHostNavigationChrome(){
+        boolean nowActive=dockWindow!=null&&!cameraSuspended&&!externalHomeSuspended
+            &&runtime!=null&&runtime.prefs().getBoolean("globalDockEnabled",false);
+        if(panelWindow!=null)panelWindow.syncSystemUiVisibility();
+        syncTransitionShield();
+        if(runtime!=null)SystemNavigationPolicy.syncStatusBarService(this,runtime.prefs());
+        if(lastReplacementActive==null||lastReplacementActive!=nowActive){
+            lastReplacementActive=nowActive;
+            xyz.i4o.uni.launcher.integration.NavigationChrome.refreshActiveHost();
+        }
+    }
 
     public static void suspendDockForExternalHome(){
         GlobalDockService s=active;
         if(s!=null){
+            s.pendingLaunchPackage="";
+            s.homeExitCoverActive=false;
+            s.immersiveSwipeCoverActive=false;
+            s.main.removeCallbacks(s.clearHomeExitCover);
+            s.main.removeCallbacks(s.clearImmersiveSwipeCover);
+            s.main.removeCallbacks(s.dismissTransientFast);
+            s.main.removeCallbacks(s.dismissTransientAgain);
+            if(s.immersiveMonitor!=null)s.immersiveMonitor.cancelNavBarHideWatch();
+            s.oemNavBarVisible=false;
+            s.disarmTransitionShieldNow();
             s.dismissPanel();
             s.externalHomeSuspended=true;
             s.visible=false;
+            if(s.topBarBridge!=null){
+                s.topBarBridge.update(false,0,0);
+            }
             if(s.dockWindow!=null){
                 s.dockWindow.updateVisibility(false,false);
             }
+            s.syncHostNavigationChrome();
         }
     }
     public static void resumeDockForExternalHome(){
@@ -111,15 +390,43 @@ public final class GlobalDockService extends Service {
             // command. Restore the overlay before publishing the home viewport,
             // otherwise home draws a second inline dock above the reserved strip.
             s.cameraSuspended=false;
-            if(s.immersiveMonitor!=null)s.immersiveMonitor.setForeground(s.getPackageName());
+            s.pendingLaunchPackage="";
+            s.preserveShieldForHomeExit();
+            s.oemNavBarVisible=false;
+            if(s.immersiveMonitor!=null){
+                s.immersiveMonitor.clearLaunchWatch();
+                s.immersiveMonitor.setForeground(s.getPackageName());
+            }
             s.externalHomeSuspended=false;
             s.update();
         }
     }
     public static void onHostVisibilityChanged(){
         GlobalDockService s=active;
-        if(s!=null&&s.dockWindow!=null){
-            s.main.post(s::publish);
+        if(s!=null){
+            if(s.runtime!=null)SystemNavigationPolicy.syncStatusBarService(s,s.runtime.prefs());
+            s.main.post(()->{
+                if(active!=s)return;
+                if(LauncherVisibility.visible()){
+                    s.pendingLaunchPackage="";
+                    s.preserveShieldForHomeExit();
+                    s.oemNavBarVisible=false;
+                    if(s.immersiveMonitor!=null){
+                        s.immersiveMonitor.clearLaunchWatch();
+                        s.immersiveMonitor.setForeground(s.getPackageName());
+                    }
+                    s.update();
+                }else{
+                    s.clearHomeExitCoverNow();
+                    if(s.immersiveMonitor!=null){
+                        String top=s.topTaskPackage();
+                        s.immersiveMonitor.setForeground(top);
+                        s.immersiveMonitor.poke();
+                    }
+                    if(s.workspace!=null)s.workspace.poke();
+                    s.update();
+                }
+            });
         }
     }
     private final BroadcastReceiver closeDialogsReceiver=new BroadcastReceiver(){
@@ -134,6 +441,9 @@ public final class GlobalDockService extends Service {
                     boolean isUni="uni".equals(target)||context.getPackageName().equals(target);
                     if(!isUni){
                         suspendDockForExternalHome();
+                    }else{
+                        preserveShieldForHomeExit();
+                        armTransitionShieldNow(650L);
                     }
                 }
             }
@@ -191,6 +501,9 @@ public final class GlobalDockService extends Service {
              .put("visible",s!=null&&s.visible).put("expanded",s!=null&&!s.panel.isEmpty())
              .put("cameraSuspended",s!=null&&s.cameraSuspended)
              .put("immersive",s!=null&&s.immersive).put("immersivePackage",s==null?"":s.immersivePackage)
+             .put("oemNavBarVisible",s!=null&&s.oemNavBarVisible)
+             .put("oemNavBarTop",s==null?-1:s.oemNavBarTop)
+             .put("systemBarShieldVisible",s!=null&&s.topBarBridge!=null&&s.topBarBridge.isVisible())
              .put("transientVisible",s!=null&&s.transientDockVisible())
              .put("nativeNavigationInsets",s!=null&&s.nativeInsets)
              .put("workspaceReserved",s!=null&&!s.immersive&&(s.nativeInsets||s.workspace!=null&&s.workspace.available()))
@@ -214,14 +527,22 @@ public final class GlobalDockService extends Service {
                 DisplayMetrics real=new DisplayMetrics();
                 WindowManager wm=(WindowManager)c.getSystemService(Context.WINDOW_SERVICE);
                 if(wm!=null)wm.getDefaultDisplay().getRealMetrics(real);
-                int dockBottom=b.y+b.height;
+                int dockBar=WorkspacePolicy.dockHeight(c,c.getSharedPreferences("launcher",0));
+                int dockY=s.dockWindow.isEffectivelyParked()?real.heightPixels:Math.max(0,real.heightPixels-dockBar);
+                int dockBottom=dockY+dockBar;
                 int hostH=MainActivity.hostContentHeightPx();
                 boolean hostVisible=LauncherVisibility.visible();
-                boolean hostCoversDock=hostVisible&&(hostH<=0||hostH>=dockBottom);
-                j.put("width",b.width).put("height",b.height).put("x",b.x).put("y",b.y)
+                boolean hostNavIntruding=hostVisible
+                    &&xyz.i4o.uni.launcher.integration.NavigationChrome.isHostNavigationIntruding();
+                boolean launching=!s.pendingLaunchPackage.isEmpty();
+                boolean hostCoversDock=!launching&&xyz.i4o.uni.launcher.overlay.HomeExitCoverPolicy.hostCoversDock(
+                    hostVisible,hostNavIntruding,hostH,dockBottom,s.homeExitCoverActive);
+                j.put("width",b.width).put("height",dockBar).put("x",b.x).put("y",dockY)
+                 .put("windowY",b.y).put("windowHeight",b.height)
                  .put("screenY",location[1]).put("viewHeight",s.dockWindow.view.getHeight())
                  .put("displayWidth",real.widthPixels).put("displayHeight",real.heightPixels)
                  .put("hostVisible",hostVisible).put("hostContentHeightPx",hostH)
+                 .put("hostNavigationIntruding",hostNavIntruding)
                  .put("hostCoversDock",hostCoversDock)
                  .put("dockRelayouts",s.dockWindow.relayouts);
                 if(s.panelWindow!=null)j.put("panelHeight",s.panelWindow.bounds.height)
@@ -246,18 +567,20 @@ public final class GlobalDockService extends Service {
             rt.publish();return true;
         }
         if("system-navigation-hidden".equals(a)){
-            if(active!=null&&active.nativeInsets){
-                if(r.optBoolean("enabled"))NavigationInsets.activate(c,p);
-                else{active.dismissPanel();NavigationInsets.restore(c,p);}
-            }
-            if(!SystemNavigationPolicy.setHidden(c,p,r.optBoolean("enabled")))toast(c,"当前系统未允许管理原有导航栏");
-            MainActivity.refreshNavigationChrome(r.optBoolean("enabled"));
+            boolean wantHidden=r.optBoolean("enabled");
+            if(!wantHidden&&active!=null)active.dismissPanel();
+            NavigationInsets.restore(c,p);
+            if(!SystemNavigationPolicy.setHidden(c,p,wantHidden))toast(c,"当前系统未允许管理原有导航栏");
+            boolean effectiveHidden=SystemNavigationPolicy.isEffectivelyHidden(c,p);
+            MainActivity.refreshNavigationChrome(effectiveHidden);
             if(active!=null){
+                active.nativeInsets=false;
+                active.reconcileWorkspace();
                 active.update();
                 // Overlay-resource changes settle asynchronously on Android 9.
                 // Re-read dimensions after policy refresh without restarting engines.
                 GlobalDockService service=active;
-                service.main.postDelayed(()->{if(active==service)service.update();},400);
+                service.main.postDelayed(()->{if(active==service){service.reconcileWorkspace();service.update();}},400);
             }
             rt.publish();return true;
         }
@@ -299,25 +622,42 @@ public final class GlobalDockService extends Service {
             return true;
         }
         if("show-home".equals(a)||"show-desktop-settings".equals(a)){
-            if(active!=null){active.dismissPanel();active.cameraSuspended=false;active.externalHomeSuspended=false;}
+            if(active!=null){
+                active.cameraSuspended=false;active.externalHomeSuspended=false;
+                active.preserveShieldForHomeExit();
+                active.pendingLaunchPackage="";active.oemNavBarVisible=false;
+                active.dismissPanel();
+                active.armTransitionShieldNow(650L);
+                active.update();
+            }
             c.startActivity(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 .putExtra("uniSettings","show-desktop-settings".equals(a))
                 .putExtra("uniSettingsTab",r.optString("value","")));return true;
         }
-        if("open-official".equals(a)&&"camera".equals(r.optString("value"))&&active!=null){active.dismissPanel();active.cameraSuspended=true;active.update();}
+        if("open-official".equals(a)&&"camera".equals(r.optString("value"))&&active!=null){
+            active.pendingLaunchPackage="";active.clearHomeExitCoverNow();active.oemNavBarVisible=false;
+            active.disarmTransitionShieldNow();active.dismissPanel();active.cameraSuspended=true;active.update();
+        }
         // Launching an external app must always collapse the glass panel first.
         // Otherwise the panel keeps input focus over the launched app and its
         // touch never reaches it (e.g. the map stays frozen when opened from the
         // navigation picker while it was already the front task).
         if("launch-app".equals(a)||"launch-navigation".equals(a)||"launch-player".equals(a)||"open-system-setting".equals(a)||"open-official".equals(a)){
-            if(active!=null)active.dismissPanel();
+            if(active!=null){
+                active.dismissPanel();
+                if(!("open-official".equals(a)&&"camera".equals(r.optString("value")))){
+                    String launchPkg=extractPackageName(r.optString("value"));
+                    if(!launchPkg.isEmpty())active.armLaunchTransitionShieldNow(launchPkg);
+                    else active.armTransitionShieldNow(1200L);
+                }
+            }
         }
         return false;
     }
-    /** Hide the OEM bar; task bounds reserve the workspace without synthetic insets. */
+    /** Reconcile navigation preference and retire any persistent RRO/overscan/policy_control mutations. */
     private static void enableBarModifications(Context c,SharedPreferences p){
         boolean hide=p.getBoolean("systemNavigationHidden",true);
-        if(hide)NavigationInsets.activate(c,p);else NavigationInsets.restore(c,p);
+        NavigationInsets.restore(c,p);
         SystemNavigationPolicy.setHidden(c,p,hide);
         // Migrate the old overscan reservation: OEM apps consume it multiple times.
         if(OverscanPolicy.applied(c))OverscanPolicy.apply(c,p,false);
@@ -350,26 +690,40 @@ public final class GlobalDockService extends Service {
         startForeground(753,notification());
         try{registerReceiver(closeDialogsReceiver,new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));}catch(Throwable ignored){}
         windows=(WindowManager)getSystemService(WINDOW_SERVICE);
-        NavigationInsets.prepare(this,()->{if(active==this)startWindows();});
+        // Do not install separate xyz.i4o.uni.launcher.insets APK: separate RRO packages survive
+        // launcher uninstall and mutate OEM navigation bar dimensions permanently.
+        startWindows();
     }
-    /** 全屏沉浸规则会把导航栏 inset 归零；读不到时按「会清零」处理，宁可多预留。 */
-    private static boolean immersiveFull(Context c){
+    /** 仅当全局 policy_control 显式清零导航栏 inset（immersive.full / immersive.navigation）时才需缩放任务栈。
+     *  卸载安全模式下 policy_control 为 null，系统原生导航栏 inset（实车 136px / 模拟器 112px）
+     *  已天然大于 UNI 96px 全局底栏，不需要也不应再对应用做 resizeStack（避免沉浸式音乐 App 底部留白）。 */
+    private static boolean policyClearsNavigationInsets(Context c){
         try{
             String policy=android.provider.Settings.Global.getString(c.getContentResolver(),"policy_control");
-            return policy==null||policy.contains("immersive.full");
-        }catch(RuntimeException e){return true;}
+            if(policy==null||policy.isEmpty())return false;
+            return policy.contains("immersive.full")||policy.contains("immersive.navigation");
+        }catch(RuntimeException e){return false;}
+    }
+    private void reconcileWorkspace(){
+        if(workspace==null||runtime==null)return;
+        boolean hidden=SystemNavigationPolicy.isEffectivelyHidden(this,runtime.prefs());
+        boolean policyCleared=hidden&&policyClearsNavigationInsets(this);
+        boolean nativeBarReservesDock=nativeInsets
+            ||WorkspacePolicy.rawSystemBarHeight(this)>=WorkspacePolicy.dockHeight(this,runtime.prefs());
+        if(policyCleared||!nativeBarReservesDock)workspace.start();
+        else workspace.stopAndRestore();
     }
     private void startWindows(){
         if(dockWindow!=null)return;
         enableBarModifications(this,runtime.prefs());nativeInsets=NavigationInsets.applied(this);
         workspace=new WorkspacePolicy(this,runtime.prefs());
-        // insets 资源包生效 ≠ 系统真的在底部留了 96px：`policy_control` 里只要还有
-        // `immersive.full`，原厂导航栏就连 inset 一起被清掉，任务照样铺满 1080，
-        // 底栏会压住它最后一条。所以按「策略有没有清零 inset」决定要不要缩放任务，
-        // 而不是只看资源包是否启用（用户 2026-11-15 反馈应用底部被底栏遮挡）。
-        if(nativeInsets&&!immersiveFull(this))workspace.stopAndRestore();
-        else workspace.start();
+        reconcileWorkspace();
         UniLog.enter(LogTags.DOCK,"dock/attach","surface","dock");
+        // Attach the lightweight OEM top-strip bridge BEFORE dockWindow so dockWindow NEVER changes
+        // bounds.y or bounds.height when opening/closing apps (zero vertical dock jitter).
+        try{topBarBridge=new TopBarBridge();}catch(RuntimeException e){
+            UniLog.w(LogTags.DOCK,"Top bar bridge attach failed",e,"tag","UniDock");
+        }
         try{dockWindow=new OverlayWindow(false);}catch(RuntimeException e){
             UniLog.fail(LogTags.DOCK,"dock/engine","surface","dock","error",String.valueOf(e.getMessage()));
             UniLog.fail(LogTags.DOCK,"dock/attach","surface","dock","error",String.valueOf(e.getMessage()));
@@ -384,13 +738,134 @@ public final class GlobalDockService extends Service {
         runtime.addListener(this,this::onRuntimeChanged);update();
         main.post(externalHomeCheck);
     }
-    /** Each view retains its size for its entire lifetime. In particular a
-     * dialog never reallocates the dock's Flutter texture or changes its focus. */
+    /** Lightweight fixed-strip overlay (TYPE_NAVIGATION_BAR_PANEL, strictly [0, oemBarTop][1920, dockTop]
+     * above UNI Global Dock) that masks the protruding top strip of OEM CarNavigationBar (40px on car,
+     * 16px on emulator) without ever moving or resizing UNI Global Dock's own window bounds. */
+    private final class TopBarBridge {
+        private final android.widget.FrameLayout host;
+        private final View fillView;
+        private final android.graphics.Paint linePaint=new android.graphics.Paint();
+        private final WindowManager.LayoutParams bounds=new WindowManager.LayoutParams();
+        private boolean attached, shown;
+        private int lastColor;
+        TopBarBridge(){
+            host=new android.widget.FrameLayout(GlobalDockService.this);
+            host.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            host.setVisibility(View.GONE);
+            host.setOnApplyWindowInsetsListener((v,insets)->insets.consumeSystemWindowInsets().consumeStableInsets());
+            fillView=new View(GlobalDockService.this){
+                @Override protected void onDraw(android.graphics.Canvas canvas){
+                    super.onDraw(canvas);
+                    int bg=lastColor;
+                    canvas.drawColor(bg);
+                    int r=(bg>>16)&0xFF,g=(bg>>8)&0xFF,b=bg&0xFF;
+                    boolean dark=(r*299+g*587+b*114)<128000;
+                    linePaint.setColor(dark?0x24FFFFFF:0x1F000000);
+                    canvas.drawRect(0f,0f,getWidth(),1f,linePaint);
+                }
+            };
+            host.addView(fillView,new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+            bounds.type=ImmersiveEdgeGesture.preferredOverlayWindowType(GlobalDockService.this,nativeInsets);
+            bounds.format=PixelFormat.TRANSLUCENT;
+            bounds.gravity=Gravity.TOP|Gravity.LEFT;
+            bounds.setTitle("UNI System Bar Bridge");
+            bounds.flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                |WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                |WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                |WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                |WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+            bounds.width=1;bounds.height=0;bounds.x=0;bounds.y=0;
+            ImmersiveEdgeGesture.attachOverlayWindow(windows,host,bounds);
+            attached=true;
+        }
+        boolean isVisible(){return attached&&shown;}
+        void refreshTheme(){
+            if(!attached)return;
+            int color=LauncherRuntime.bootCanvasArgb(GlobalDockService.this);
+            if(color!=lastColor){
+                lastColor=color;
+                if(shown)fillView.invalidate();
+            }
+        }
+        void update(boolean show,int top,int bottom){
+            if(!attached)return;
+            DisplayMetrics real=new DisplayMetrics();windows.getDefaultDisplay().getRealMetrics(real);
+            int screenW=real.widthPixels;
+            int screenH=real.heightPixels;
+            int color=LauncherRuntime.bootCanvasArgb(GlobalDockService.this);
+            boolean colorChanged=color!=lastColor;
+            lastColor=color;
+            int clampedTop=Math.max(0,Math.min(top,screenH));
+            int clampedBottom=Math.max(clampedTop,Math.min(bottom,screenH));
+            int h=clampedBottom-clampedTop;
+            boolean effectiveShow=show&&h>0;
+            int nextY=effectiveShow?clampedTop:screenH;
+            int nextH=effectiveShow?h:0;
+            int nextW=effectiveShow?screenW:1;
+            int nextFlags=bounds.flags;
+            if(effectiveShow)nextFlags&=~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else nextFlags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            boolean layoutChanged=bounds.x!=0||bounds.y!=nextY||bounds.width!=nextW||bounds.height!=nextH||bounds.flags!=nextFlags;
+            bounds.x=0;bounds.y=nextY;bounds.width=nextW;bounds.height=nextH;bounds.flags=nextFlags;
+            shown=effectiveShow;
+            int vis=effectiveShow?View.VISIBLE:View.GONE;
+            if(host.getVisibility()!=vis)host.setVisibility(vis);
+            if(layoutChanged&&host.getParent()!=null){
+                try{windows.updateViewLayout(host,bounds);}catch(RuntimeException ignored){}
+            }
+            if(effectiveShow&&(colorChanged||layoutChanged))fillView.invalidate();
+        }
+        void close(){
+            if(!attached)return;
+            attached=false;shown=false;
+            if(host.getParent()!=null){
+                try{windows.removeViewImmediate(host);}
+                catch(Throwable ignored){try{windows.removeView(host);}catch(Throwable ignored2){}}
+            }
+        }
+    }
+    private int effectiveOemNavBarTop(int displayHeight){
+        int dockTop=physicalDockTop();
+        if(oemNavBarTop>0&&oemNavBarTop<displayHeight){
+            return Math.min(dockTop,oemNavBarTop);
+        }
+        int nativeBar=WorkspacePolicy.rawSystemBarHeight(this);
+        if(nativeBar>0&&nativeBar<displayHeight){
+            return Math.min(dockTop,displayHeight-nativeBar);
+        }
+        return dockTop;
+    }
+    /** Deterministic rule for the OEM top-strip bridge above UNI Global Dock:
+     * never depends on slow 750ms polling, stays off while a launch guard is waiting for
+     * an immersive app's first frame, and stays on across Home exit until CarNavigationBar
+     * is confirmed hidden. */
+    private boolean shouldCoverOemNavBar(){
+        if(dockWindow==null||runtime==null)return false;
+        if(cameraSuspended||externalHomeSuspended)return false;
+        if(!visible)return false;
+        if(!SystemNavigationPolicy.isEffectivelyHidden(this,runtime.prefs()))return false;
+        if(homeExitCoverActive)return true;
+        if(LauncherVisibility.visible())return false;
+        if(!pendingLaunchPackage.isEmpty()&&shieldGuard!=null&&shieldGuard.isArmed()){
+            return false;
+        }
+        if(immersive){
+            return oemNavBarVisible||immersiveSwipeCoverActive;
+        }
+        return oemNavBarVisible||!policyClearsNavigationInsets(this);
+    }
+
+    /** Dock window with immutable 96px physical bounds ([0, 984][1920, 1080]) so opening/closing
+     * apps NEVER triggers a WindowManager vertical jump, plus smooth slide+fade animations on
+     * animView when appearing/disappearing in immersive apps. */
     private final class OverlayWindow {
         final boolean isPanel;
         final FlutterEngine engine;
         final xyz.i4o.uni.launcher.audio.SpectrumBridge spectrumBridge;
         final FlutterView view;
+        final View rootView;
+        final View animView;
         final WindowManager.LayoutParams bounds=new WindowManager.LayoutParams();
         final MethodChannel methods;
         final EventChannel events;
@@ -403,6 +878,8 @@ public final class GlobalDockService extends Service {
         boolean attached;
         boolean requestedVisible;
         boolean parkedOffscreen;
+        boolean animatingHide;
+        boolean hasShownOnce;
         OverlayWindow(boolean isPanel){
             this.isPanel=isPanel;
             String surface=isPanel?"panel":"dock";
@@ -447,10 +924,25 @@ public final class GlobalDockService extends Service {
             view.setFocusableInTouchMode(isPanel);
             // 按键音开关：新窗口按当前 pref 落一次，之后由 applyUiSound 跟着切。
             view.setSoundEffectsEnabled(runtime.prefs().getBoolean("uiSoundEnabled",true));
-            view.setVisibility(View.INVISIBLE);view.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            view.setBackgroundColor(android.graphics.Color.TRANSPARENT);
             // OEM stable insets include both its hidden 136px bar and overscan.
             // Neither belongs inside these physically positioned windows.
             view.setOnApplyWindowInsetsListener((v,insets)->insets.consumeSystemWindowInsets().consumeStableInsets());
+            if(isPanel){
+                rootView=view;
+                animView=view;
+                rootView.setVisibility(View.INVISIBLE);
+            }else{
+                android.widget.FrameLayout host=new android.widget.FrameLayout(GlobalDockService.this);
+                host.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                host.setClipChildren(true);
+                host.setOnApplyWindowInsetsListener((v,insets)->insets.consumeSystemWindowInsets().consumeStableInsets());
+                host.setVisibility(View.INVISIBLE);
+                host.addView(view,new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+                rootView=host;
+                animView=view;
+            }
             // 平台通道要拿到 view 才能播点击音，所以挪到 view 建好之后再挂。
             installPlatformChannel(engine,isPanel,view);
             bounds.type=ImmersiveEdgeGesture.preferredOverlayWindowType(GlobalDockService.this,nativeInsets);
@@ -461,20 +953,32 @@ public final class GlobalDockService extends Service {
                 |WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
             if(!isPanel)bounds.flags|=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
             bounds.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
-            setBounds();ImmersiveEdgeGesture.attachOverlayWindow(windows,view,bounds);
+            syncSystemUiVisibility();
+            setBounds();ImmersiveEdgeGesture.attachOverlayWindow(windows,rootView,bounds);
             view.attachToFlutterEngine(engine);attached=true;
             UniLog.done(LogTags.DOCK,"dock/engine","surface",surface,"title",bounds.getTitle());
+        }
+        boolean isEffectivelyParked(){return !isPanel&&parkedOffscreen&&!requestedVisible&&!animatingHide;}
+        void syncSystemUiVisibility(){
+            if(!isPanel)return;
+            SharedPreferences p=runtime.prefs();
+            boolean sysHidden=SystemNavigationPolicy.isEffectivelyHidden(GlobalDockService.this,p);
+            boolean hide=p.getBoolean("hideNavigation",false)||sysHidden;
+            boolean suppress=SystemNavigationPolicy.shouldSuppressTransientNavigation(
+                sysHidden,statusBarGranted(),isReplacementDockActive(GlobalDockService.this,p));
+            int want=SystemNavigationPolicy.desiredWindowSystemUiVisibility(hide,suppress);
+            if(view.getSystemUiVisibility()!=want)view.setSystemUiVisibility(want);
         }
         private boolean setBounds(){
             DisplayMetrics real=new DisplayMetrics();windows.getDefaultDisplay().getRealMetrics(real);
             int bar=WorkspacePolicy.dockHeight(GlobalDockService.this,runtime.prefs());
-            boolean parked=!isPanel&&parkedOffscreen&&!requestedVisible;
+            boolean parked=!isPanel&&parkedOffscreen&&!requestedVisible&&!animatingHide;
             int y=isPanel?0:(parked?real.heightPixels:physicalDockTop());
             int h=isPanel?physicalDockTop():bar;
             float alpha=parked?0f:1f;
             int nextFlags=bounds.flags;
             if(!isPanel){
-                if(parked)nextFlags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                if(parked||animatingHide)nextFlags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                 else nextFlags&=~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             }
             boolean changed=bounds.width!=real.widthPixels||bounds.height!=h||bounds.x!=0||bounds.y!=y
@@ -482,41 +986,107 @@ public final class GlobalDockService extends Service {
             bounds.width=real.widthPixels;bounds.height=h;bounds.x=0;bounds.y=y;bounds.alpha=alpha;bounds.flags=nextFlags;
             return changed;
         }
-        void updateBounds(){if(setBounds()&&view.getParent()!=null){windows.updateViewLayout(view,bounds);relayouts++;}}
+        void updateBounds(){if(setBounds()&&rootView.getParent()!=null){windows.updateViewLayout(rootView,bounds);relayouts++;}}
         void updateVisibility(boolean show,boolean parkOffscreen){
             boolean nextParked=!isPanel&&!show&&parkOffscreen;
-            if(show&&!attached){ImmersiveEdgeGesture.attachOverlayWindow(windows,view,bounds);view.attachToFlutterEngine(engine);attached=true;}
+            if(show&&!attached){ImmersiveEdgeGesture.attachOverlayWindow(windows,rootView,bounds);view.attachToFlutterEngine(engine);attached=true;}
             if(!attached)return;
+            syncSystemUiVisibility();
+            boolean wasVisible=requestedVisible&&!animatingHide&&rootView.getVisibility()==View.VISIBLE;
             boolean stateChanged=requestedVisible!=show||parkedOffscreen!=nextParked;
-            requestedVisible=show;parkedOffscreen=nextParked;
+            if(!isPanel){
+                if(show){
+                    boolean shouldAnimate=!wasVisible&&hasShownOnce;
+                    animatingHide=false;
+                    requestedVisible=true;
+                    parkedOffscreen=false;
+                    updateBounds();
+                    animView.animate().cancel();
+                    if(rootView.getVisibility()!=View.VISIBLE)rootView.setVisibility(View.VISIBLE);
+                    engine.getLifecycleChannel().appIsResumed();
+                    if(shouldAnimate){
+                        float startY=Math.max(bounds.height,WorkspacePolicy.dockHeight(GlobalDockService.this,runtime.prefs()));
+                        animView.setTranslationY(startY);
+                        animView.setAlpha(0f);
+                        animView.animate()
+                            .translationY(0f)
+                            .alpha(1f)
+                            .setDuration(DOCK_SHOW_ANIM_MS)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                            .start();
+                    }else{
+                        animView.setTranslationY(0f);
+                        animView.setAlpha(1f);
+                    }
+                    hasShownOnce=true;
+                    return;
+                }
+                if(nextParked){
+                    requestedVisible=false;
+                    parkedOffscreen=true;
+                    if(wasVisible){
+                        animatingHide=true;
+                        updateBounds();
+                        animView.animate().cancel();
+                        float slideY=Math.max(bounds.height,WorkspacePolicy.dockHeight(GlobalDockService.this,runtime.prefs()));
+                        animView.animate()
+                            .translationY(slideY)
+                            .alpha(0f)
+                            .setDuration(DOCK_HIDE_ANIM_MS)
+                            .setInterpolator(new android.view.animation.AccelerateInterpolator(1.8f))
+                            .withEndAction(()->{
+                                if(!attached||requestedVisible||!parkedOffscreen)return;
+                                animatingHide=false;
+                                updateBounds();
+                                animView.setTranslationY(0f);
+                                animView.setAlpha(1f);
+                                engine.getLifecycleChannel().appIsPaused();
+                            }).start();
+                    }else if(!animatingHide){
+                        updateBounds();
+                        boolean wasHidden=rootView.getVisibility()!=View.VISIBLE;
+                        animView.setTranslationY(0f);
+                        animView.setAlpha(1f);
+                        if(wasHidden){
+                            rootView.setVisibility(View.VISIBLE);
+                            engine.getLifecycleChannel().appIsResumed();
+                            main.postDelayed(()->{
+                                if(attached&&!requestedVisible&&parkedOffscreen&&!animatingHide){
+                                    engine.getLifecycleChannel().appIsPaused();
+                                }
+                            },250);
+                        }else{
+                            engine.getLifecycleChannel().appIsPaused();
+                        }
+                    }
+                    return;
+                }
+                animatingHide=false;
+                requestedVisible=false;
+                parkedOffscreen=false;
+                updateBounds();
+                animView.animate().cancel();
+                rootView.setVisibility(View.INVISIBLE);
+                animView.setTranslationY(0f);
+                animView.setAlpha(1f);
+                engine.getLifecycleChannel().appIsPaused();
+                return;
+            }
+            requestedVisible=show;parkedOffscreen=false;
             updateBounds();
             if(!stateChanged)return;
-            view.animate().cancel();
+            rootView.animate().cancel();
             if(show){
-                view.setAlpha(1f);
-                if(view.getVisibility()!=View.VISIBLE)view.setVisibility(View.VISIBLE);
+                rootView.setAlpha(1f);
+                if(rootView.getVisibility()!=View.VISIBLE)rootView.setVisibility(View.VISIBLE);
                 engine.getLifecycleChannel().appIsResumed();
-                if(isPanel)view.requestFocus();
-            }else if(nextParked){
-                // Keep the Surface HAS_DRAWN offscreen so immersive swipe-up reveals in 1 frame
-                // before SystemGestures slides up the OEM navigation bar underneath.
-                boolean wasHidden=view.getVisibility()!=View.VISIBLE;
-                view.setAlpha(1f);
-                if(wasHidden){
-                    view.setVisibility(View.VISIBLE);
-                    engine.getLifecycleChannel().appIsResumed();
-                    main.postDelayed(()->{
-                        if(attached&&!requestedVisible&&parkedOffscreen)engine.getLifecycleChannel().appIsPaused();
-                    },250);
-                }else{
-                    engine.getLifecycleChannel().appIsPaused();
-                }
-            }else if(isPanel&&visible){
-                view.animate().alpha(0f).setDuration(140).withEndAction(()->{
-                    if(!requestedVisible&&attached){view.setVisibility(View.INVISIBLE);view.setAlpha(1f);engine.getLifecycleChannel().appIsPaused();}
+                view.requestFocus();
+            }else if(visible){
+                rootView.animate().alpha(0f).setDuration(140).withEndAction(()->{
+                    if(!requestedVisible&&attached){rootView.setVisibility(View.INVISIBLE);rootView.setAlpha(1f);engine.getLifecycleChannel().appIsPaused();}
                 }).start();
             }else{
-                view.setVisibility(View.INVISIBLE);view.setAlpha(1f);
+                rootView.setVisibility(View.INVISIBLE);rootView.setAlpha(1f);
                 engine.getLifecycleChannel().appIsPaused();
             }
         }
@@ -541,12 +1111,12 @@ public final class GlobalDockService extends Service {
         }
         void suspend(){
             if(!attached)return;
-            updateVisibility(false,false);view.detachFromFlutterEngine();windows.removeViewImmediate(view);attached=false;
+            updateVisibility(false,false);view.detachFromFlutterEngine();windows.removeViewImmediate(rootView);attached=false;
         }
         void close(){
             spectrumBridge.close();
             methods.setMethodCallHandler(null);sink=null;events.setStreamHandler(null);
-            if(attached){view.detachFromFlutterEngine();if(view.getParent()!=null)windows.removeViewImmediate(view);attached=false;}
+            if(attached){animView.animate().cancel();view.detachFromFlutterEngine();if(rootView.getParent()!=null)windows.removeViewImmediate(rootView);attached=false;}
             engine.destroy();
         }
     }
@@ -560,7 +1130,7 @@ public final class GlobalDockService extends Service {
             :runtime.dockSnapshot(cursor,runtime.hasDockShortcutApps());
         try{
             j.put("hostMode",isPanel?"global-panel":"global-dock").put("globalDock",snapshot(this))
-             .put("systemNavigationHidden",runtime.prefs().getBoolean("systemNavigationHidden",false))
+             .put("systemNavigationHidden",SystemNavigationPolicy.isEffectivelyHidden(this,runtime.prefs()))
              .put("systemNavigationGranted",SystemNavigationPolicy.granted(this));
             if(includeRecent)j.put("recentTasks","recents".equals(panel)?recentTaskItems:NO_RECENTS);
         }catch(Exception ignored){}return j;
@@ -582,6 +1152,7 @@ public final class GlobalDockService extends Service {
         // (UNI menu). Forcing the icon cursor open makes this publish carry the
         // real app icons, instead of reusing that projection for the picker.
         if(panelWindow!=null&&panelNeedsApps())panelWindow.cursor.icons=false;
+        disarmTransitionShieldNow();
         UniLog.enter(LogTags.DOCK,"dock/attach","surface","panel","panel",kind);
         try{if(panelWindow==null)panelWindow=new OverlayWindow(true);}
         catch(RuntimeException e){panel="";UniLog.fail(LogTags.DOCK,"dock/engine","surface","panel","error",String.valueOf(e.getMessage()));UniLog.fail(LogTags.DOCK,"dock/attach","surface","panel","error",String.valueOf(e.getMessage()));UniLog.e(LogTags.DOCK,"Cannot create panel",e,"tag","UniDock");toast(this,"面板暂不可用");}
@@ -603,7 +1174,7 @@ public final class GlobalDockService extends Service {
     private void dismissPanel(){
         if(panel.isEmpty())return;
         panel="";panelReady=false;panelBackdrop=null;panelRevision++;main.removeCallbacks(foregroundCheck);
-        if(immersive)revealImmersiveDock();else update();
+        if(immersive)extendImmersiveDockTimer();else update();
         // 同上：关面板这一步必须让桌面立刻收到 expanded=false，否则 TickerMode 一直关着，
         // 翻页不落位、卡片动画全停 —— 用户感受就是「弹窗关掉以后整个桌面卡住」。
         MainActivity.requestPublish();
@@ -786,6 +1357,7 @@ public final class GlobalDockService extends Service {
             update();
             return;
         }
+        if(topBarBridge!=null)topBarBridge.refreshTheme();
         publish();
     }
     private void update(){
@@ -798,8 +1370,20 @@ public final class GlobalDockService extends Service {
         boolean parkForImmersive=immersive&&!visible&&!cameraSuspended&&!externalHomeSuspended;
         if(immersiveEdge!=null)try{immersiveEdge.show(parkForImmersive);}
         catch(RuntimeException e){visible=!cameraSuspended&&!externalHomeSuspended;parkForImmersive=false;UniLog.w(LogTags.DOCK,"底部边缘手势窗口不可用，保留底栏",e);}
+        if(topBarBridge!=null){
+            DisplayMetrics real=new DisplayMetrics();windows.getDefaultDisplay().getRealMetrics(real);
+            int dockTop=physicalDockTop();
+            int bridgeTop=effectiveOemNavBarTop(real.heightPixels);
+            // Bottom swipe-up over an immersive app: the OEM transient bar appears in the same
+            // frames as the dock's slide-in, so the bridge (below the dock) covers the whole OEM bar
+            // area until CarNavigationBar is confirmed hidden; the dock still animates above it.
+            int bridgeBottom=immersive&&(immersiveSwipeCoverActive||oemNavBarVisible)
+                ?real.heightPixels:dockTop;
+            topBarBridge.update(shouldCoverOemNavBar(),bridgeTop,bridgeBottom);
+        }
         dockWindow.updateVisibility(visible,parkForImmersive);
         if(panelWindow!=null){panelWindow.updateVisibility(visible&&!panel.isEmpty(),false);}
+        syncHostNavigationChrome();
         publish();
     }
     private void publish(){if(panelWindow!=null&&!panel.isEmpty())panelWindow.publish();if(dockWindow!=null)dockWindow.publish();}
@@ -865,9 +1449,22 @@ public final class GlobalDockService extends Service {
         if(immersiveMonitor!=null)immersiveMonitor.close();
         if(immersiveEdge!=null)immersiveEdge.close();
         if(workspace!=null)workspace.stopAndRestore();
+        if(runtime!=null){
+            SharedPreferences p=runtime.prefs();
+            NavigationInsets.restore(this,p);
+            if(!p.getBoolean("systemNavigationHidden",false)){
+                SystemNavigationPolicy.clearOwnedPolicy(this,p);
+            }
+            if(OverscanPolicy.applied(this))OverscanPolicy.apply(this,p,false);
+        }
         if(panelWindow!=null){panelWindow.close();panelWindow=null;}
         if(dockWindow!=null){dockWindow.close();dockWindow=null;}
+        if(topBarBridge!=null){topBarBridge.close();topBarBridge=null;}
+        if(shieldGuard!=null){shieldGuard.detach();shieldGuard=null;}
         active=null;
+        if(runtime!=null)SystemNavigationPolicy.syncStatusBarService(this,runtime.prefs());
+        else SystemNavigationPolicy.releaseStatusBarService(this);
+        xyz.i4o.uni.launcher.integration.NavigationChrome.refreshActiveHost();
         if(runtime!=null)runtime.publish();super.onDestroy();
         UniLog.done(LogTags.DOCK,"dock/detach","surface","dock");
         UniLog.i(LogTags.DOCK,"底栏窗口已销毁");

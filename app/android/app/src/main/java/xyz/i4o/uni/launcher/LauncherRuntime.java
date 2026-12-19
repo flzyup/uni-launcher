@@ -477,7 +477,7 @@ public final class LauncherRuntime {
     /** Release the media subscription the cast feed started, when casting is switched off. */
     public void releaseMediaCast(){
         onMain(()->{
-            if(listeners.isEmpty()&&media.started())media.stop();
+            if(listeners.isEmpty()&&!shouldKeepMediaRunningInBackground()&&media.started())media.stop();
             return null;
         });
     }
@@ -912,7 +912,12 @@ public final class LauncherRuntime {
             media.setInstrumentEnabled(on);
             publish();return true;
         }
-        if("auto-play-music".equals(action)){prefs.edit().putBoolean("autoPlayMusic",request.optBoolean("enabled",false)).apply();publish();return true;}
+        if("auto-play-music".equals(action)){
+            boolean enabled=request.optBoolean("enabled",false);
+            prefs.edit().putBoolean("autoPlayMusic",enabled).apply();
+            if(!enabled)media.allowBootResume(false);
+            publish();return true;
+        }
         // 记忆配置：只记录偏好，真正写入由启动流程或用户点「立即应用」触发。
         if("memory-drive-mode-enabled".equals(action)){
             prefs.edit().putBoolean("memoryDriveModeEnabled",request.optBoolean("enabled",false)).apply();publish();return true;
@@ -1007,8 +1012,12 @@ public final class LauncherRuntime {
         if("wireless-adb-run".equals(action)){
             wirelessAdb.ensureNow();publish();return true;
         }
-        if("wireless-adb-install-bridge".equals(action)){
+        if("wireless-adb-install-bridge".equals(action)
+                || ("plugin-install".equals(action) && "wireless-adb".equals(value))){
             wirelessAdb.installBridge();publish();return true;
+        }
+        if("plugin-uninstall".equals(action) && "wireless-adb".equals(value)){
+            wirelessAdb.uninstallBridge();publish();return true;
         }
         // ---- 日夜联动 ----
         if("daynight-strategy".equals(action)){
@@ -1254,19 +1263,32 @@ public final class LauncherRuntime {
         return false;
     }
 
+    private boolean shouldKeepMediaRunningInBackground(){
+        return prefs.getBoolean("steeringKeysEnabled",true)||prefs.getBoolean("instrumentSyncEnabled",true);
+    }
+
     public void addListener(Object owner,Runnable listener){
         if(owner==null||listener==null)throw new IllegalArgumentException("Owner and listener required");
         onMain(()->{
             boolean first=listeners.isEmpty();
             listeners.put(owner,listener);
-            if(first){media.setSteeringEnabled(prefs.getBoolean("steeringKeysEnabled",true));media.setInstrumentEnabled(prefs.getBoolean("instrumentSyncEnabled",true));media.setDimClusterEnabled(false);media.setPreferredPackage(prefs.getString("mediaPackage","auto"));vehicle.start();weather.start();systemStatus.start();calendar.start();trafficLights.start();dayNight.start();}
+            if(first){
+                media.setSteeringEnabled(prefs.getBoolean("steeringKeysEnabled",true));
+                media.setInstrumentEnabled(prefs.getBoolean("instrumentSyncEnabled",true));
+                media.setDimClusterEnabled(false);
+                if(!media.started())media.setPreferredPackage(prefs.getString("mediaPackage","auto"));
+                vehicle.start();weather.start();systemStatus.start();calendar.start();trafficLights.start();dayNight.start();
+            }
             publish();return null;
         });
     }
 
     public void removeListener(Object owner){
         onMain(()->{
-            if(listeners.remove(owner)!=null&&listeners.isEmpty()){media.stop();vehicle.stop();weather.stop();systemStatus.stop();calendar.stop();trafficLights.stop();dayNight.stop();}
+            if(listeners.remove(owner)!=null&&listeners.isEmpty()){
+                if(!shouldKeepMediaRunningInBackground())media.stop();
+                vehicle.stop();weather.stop();systemStatus.stop();calendar.stop();trafficLights.stop();dayNight.stop();
+            }
             return null;
         });
     }
@@ -1435,7 +1457,7 @@ public final class LauncherRuntime {
         else vehicle.command(action,zone,value);
     }
 
-    /** 授权媒体适配器在开机窗口内续播已保存且上次在播放的在线会话。 */
+    /** 授权媒体适配器在开机窗口内续播上次在播放的在线或蓝牙音源。 */
     public void scheduleBootAutoPlay(){
         onMain(()->{
             if(bootAutoPlayScheduled||!prefs.getBoolean("autoPlayMusic",false))return null;

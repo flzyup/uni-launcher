@@ -62,6 +62,22 @@ void main() {
       expect(glyphFilledChars(fill), 3);
     });
 
+    test('stripped punctuation and full-width spaces do not shift token cursor', () {
+      const creditFill = LyricWordFill(
+        completed: '钟镇涛 - ',
+        currentWord: '你',
+        wordProgress01: .5,
+      );
+      expect(glyphFilledChars(creditFill), closeTo(3.5, 1e-9));
+
+      const punctFill = LyricWordFill(
+        completed: '如果，\u3000',
+        currentWord: '你也',
+        wordProgress01: .5,
+      );
+      expect(glyphFilledChars(punctFill), closeTo(3.0, 1e-9));
+    });
+
     test('bump peaks on the sung token and its slope is antisymmetric', () {
       expect(glyphWaveBump(0), 1);
       expect(glyphWaveSlope(0), closeTo(0, 1e-9));

@@ -84,6 +84,18 @@ public final class OfficialCarContract {
     public static final int PAC_CAMERA_NONE = 0;
     public static final int PAC_CAMERA_REARONLY = 587400449; // 0x23050081
     public static final int PAC_CAMERA_360AM = 587400450;    // 0x23050082
+    /** E03 / AdaptAPI 1.1.18.1 camera type function (IPAS.PAS_FUNC_PAC_CAMERA_TYPE). */
+    public static final int PAS_FUNC_PAC_CAMERA_TYPE = 0x23030500;
+    public static final int PAS_CAMERA_REARONLY = 0x23030501;
+    public static final int PAS_CAMERA_360CAM = 0x23030502;
+
+    /** Maps E03 PAS_FUNC_PAC_CAMERA_TYPE values onto the unified PAC_CAMERA_* constants. */
+    static int normalizeCameraCapability(int raw) {
+        if (raw == PAC_CAMERA_360AM || raw == PAS_CAMERA_360CAM) return PAC_CAMERA_360AM;
+        if (raw == PAC_CAMERA_REARONLY || raw == PAS_CAMERA_REARONLY) return PAC_CAMERA_REARONLY;
+        if (raw == PAC_CAMERA_NONE) return PAC_CAMERA_NONE;
+        return raw;
+    }
 
     // Command IDs are evidence for future implementation, never invoked here.
     public static final int CB_LEFT_TEMP = 0x21602106, CB_RIGHT_TEMP = 0x21602107;
@@ -230,5 +242,13 @@ public final class OfficialCarContract {
             case 7: return BLOWING + 8;
             default: return -1;
         }
+    }
+
+    /** Inverse of {@link #blowingSdkValue(int)}: SDK BLOWING+1..8 -> mode name. */
+    static String blowingModeFromSdk(int sdkValue) {
+        for (int raw = 0; raw < 8; raw++) {
+            if (blowingSdkValue(raw) == sdkValue) return blowingMode(raw);
+        }
+        return null;
     }
 }

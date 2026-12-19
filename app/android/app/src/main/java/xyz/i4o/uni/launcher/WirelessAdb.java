@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.provider.Settings;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -69,7 +70,16 @@ public final class WirelessAdb {
         prefs.edit().putBoolean(KEY_ENABLED, value).apply();
         put("enabled", value);
         if (value) {
-            schedule();
+            if (!bridgeInstalled()) {
+                put("bridge", false);
+                put("state", "missing");
+                put("reason", "未安装无线 ADB 插件，请到桌面插件中安装");
+                put("listening", false);
+                emit();
+                return;
+            }
+            // 开关打开后立刻让插件按 unified-adb 路径开启无线 ADB，不再空等车机端口。
+            ensureNow();
         } else {
             request(false);
             put("state", "off");
@@ -162,6 +172,13 @@ public final class WirelessAdb {
 
     /** 开机只排一次；开关打开、改完设置也会走这里。 */
     public void schedule() {
+        if (!bridgeInstalled()) {
+            put("bridge", false);
+            put("state", enabled() ? "missing" : "off");
+            put("reason", enabled() ? "未安装无线 ADB 插件，请到桌面插件中安装" : "");
+            emit();
+            return;
+        }
         if (scheduled) { ensureOnce(false); return; }
         scheduled = true;
         main.postDelayed(new Runnable() { public void run() { ensureOnce(false); } }, 3000);
@@ -169,6 +186,13 @@ public final class WirelessAdb {
 
     /** 设置页的「立即开启」。即使开机自启开关关闭，也执行一次尝试。 */
     public void ensureNow() {
+        if (!bridgeInstalled()) {
+            put("bridge", false);
+            put("state", "missing");
+            put("reason", "未安装无线 ADB 插件，请到桌面插件中安装");
+            emit();
+            return;
+        }
         running = false;
         main.post(new Runnable() { public void run() { ensureOnce(true); } });
     }
@@ -398,19 +422,9 @@ public final class WirelessAdb {
         JSONObject out = new JSONObject();
         int attempt = state.optInt("attempt", 0) + 1;
 
-        if (listening()) {
-            return fill(out, "ready", "", attempt,
-                    isBridgeInstalled(context) || android.os.Process.myUid() == android.os.Process.SYSTEM_UID,
-                    true);
-        }
-
-        if (tryDirectEnable()) {
-            return fill(out, "ready", "", attempt, true, true);
-        }
-
-        if (!ensureBridgeInstalled(context)) {
+        if (!isBridgeInstalled(context)) {
             return fill(out, "missing",
-                    "未安装无线 ADB 桥组件（UNI-AdbBridge），请点击「安装桥组件」完成安装",
+                    "未安装无线 ADB 插件，请到桌面插件中安装",
                     attempt, false, false);
         }
 
@@ -435,7 +449,7 @@ public final class WirelessAdb {
             reason = bridgeDetail;
         } else {
             stateValue = "pending";
-            reason = "已通知桥组件，但 " + PORT + " 端口还没有监听";
+            reason = "已通知无线 ADB 插件开启 " + PORT + " 端口";
         }
         return fill(out, stateValue, reason, attempt, true, listening);
     }
@@ -571,6 +585,76 @@ public final class WirelessAdb {
         if (publish != null) publish.run();
     }
 
+    /** 卸载无线 ADB 插件。先让插件关掉无线端口，再走系统卸载。 */
+    public void uninstallBridge() {
+        request(false);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                if (!isBridgeInstalled(context)) {
+                    main.post(new Runnable() {
+                        @Override public void run() { onPackagesChanged(); emit(); }
+                    });
+                    return;
+                }
+                boolean silent = context.checkSelfPermission("android.permission.DELETE_PACKAGES")
+                        == PackageManager.PERMISSION_GRANTED
+                        || context.checkSelfPermission("android.permission.INSTALL_PACKAGES")
+                        == PackageManager.PERMISSION_GRANTED;
+                if (silent) {
+                    try {
+                        android.content.pm.PackageInstaller installer =
+                                context.getPackageManager().getPackageInstaller();
+                        String action = context.getPackageName() + ".ADB_BRIDGE_UNINSTALLED";
+                        int piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            piFlags |= android.app.PendingIntent.FLAG_MUTABLE;
+                        }
+                        android.app.PendingIntent result = android.app.PendingIntent.getBroadcast(
+                                context, 755,
+                                new Intent(action).setPackage(context.getPackageName()),
+                                piFlags);
+                        installer.uninstall(BRIDGE_PACKAGE, result.getIntentSender());
+                    } catch (Exception ignored) {
+                        silent = false;
+                    }
+                }
+                if (!silent) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                context.startActivity(new Intent(Intent.ACTION_UNINSTALL_PACKAGE,
+                                        Uri.parse("package:" + BRIDGE_PACKAGE))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                                put("reason", "已拉起系统卸载器，请确认卸载无线 ADB 插件");
+                            } catch (Exception e) {
+                                put("reason", "无法卸载无线 ADB 插件：" + e.getClass().getSimpleName());
+                            }
+                            emit();
+                        }
+                    });
+                    return;
+                }
+                main.postDelayed(new Runnable() {
+                    @Override public void run() { onPackagesChanged(); emit(); }
+                }, 800);
+            }
+        }, "wireless-adb-uninstall").start();
+    }
+
+    public JSONArray plugins() {
+        JSONArray out = new JSONArray();
+        try {
+            JSONObject plugin = new JSONObject();
+            plugin.put("id", "wireless-adb")
+                    .put("name", "无线 ADB")
+                    .put("package", BRIDGE_PACKAGE)
+                    .put("installed", bridgeInstalled())
+                    .put("summary", "开启车机无线 ADB 调试端口，供电脑 adb connect 使用");
+            out.put(plugin);
+        } catch (Exception ignored) {}
+        return out;
+    }
+
     /** 给 Dart 的快照；字段固定，缺省也补齐。 */
     public JSONObject snapshot() {
         JSONObject out = new JSONObject();
@@ -586,7 +670,8 @@ public final class WirelessAdb {
                             bridge ? (enabled() ? "idle" : "off") : "missing"))
                     .put("reason", state.optString("reason", ""))
                     .put("attempt", state.optInt("attempt", 0))
-                    .put("updatedAtMs", state.optLong("updatedAtMs", 0));
+                    .put("updatedAtMs", state.optLong("updatedAtMs", 0))
+                    .put("plugins", plugins());
         } catch (Exception ignored) {}
         return out;
     }

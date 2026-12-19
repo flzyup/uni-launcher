@@ -155,6 +155,14 @@ class CompactWidgetCard extends StatelessWidget {
     final plate = GlassSurface(
       card: true,
       padding: EdgeInsets.zero,
+      tone: s.zeroEdge
+          ? const [
+              SurfaceTone.soft,
+              SurfaceTone.normal,
+              SurfaceTone.strong,
+              SurfaceTone.soft,
+            ][item.slot.clamp(0, 3)]
+          : SurfaceTone.normal,
       borderColor: editing ? s.accent.withValues(alpha: .55) : null,
       child: seeThrough ? const SizedBox.expand() : content,
     );
@@ -188,12 +196,16 @@ class _CompactMediaSources extends StatelessWidget {
       1 || 7 => 'usb',
       2 => 'bluetooth',
       3 || 4 => 'radio',
+      6 => 'online',
       _ when source == 'com.android.bluetooth' => 'bluetooth',
+      // 爱趣听 / 原车多媒体在线播放时，会话包名仍是容器本身；USB/蓝牙/收音机
+      // 已由上面的 carSourceType 接住，剩下的容器会话按在线音乐选中。
+      _ when source == 'com.tencent.wecarflow' ||
+          source == 'com.ecarx.multimedia' =>
+        'online',
       _ when source is String &&
           source.isNotEmpty &&
-          source != 'ecarx.xsf.mediacenter' &&
-          source != 'com.tencent.wecarflow' &&
-          source != 'com.ecarx.multimedia' =>
+          source != 'ecarx.xsf.mediacenter' =>
         'online',
       _ => '',
     };

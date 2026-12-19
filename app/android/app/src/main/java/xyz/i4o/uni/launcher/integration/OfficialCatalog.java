@@ -68,13 +68,19 @@ public final class OfficialCatalog {
         List<String> result = new ArrayList<String>();
         String normalized = normalize(type);
         if ("climate".equals(type)) result.add("com.ecarx.hvac");
-        else if ("vehicle".equals(type)) result.add("com.ecarx.xcvehicle");
+        else if ("vehicle".equals(type)) {
+            result.add("com.ecarx.xcvehicle");
+            result.add("com.ecarx.mycar");
+        }
         else if ("settings".equals(type)) {
             result.add("com.ecarx.settings");
             result.add("ecarx.settings");
         }
         else if ("phone".equals(type)) result.add("com.ecarx.btphone");
-        else if ("navigation".equals(normalized)) result.add("com.autonavi.amapauto");
+        else if ("navigation".equals(normalized)) {
+            result.add("com.autonavi.amapauto");
+            result.add("com.baidu.naviauto");
+        }
         for (ComponentName provider : providers(normalized)) {
             if (!result.contains(provider.getPackageName())) result.add(provider.getPackageName());
         }

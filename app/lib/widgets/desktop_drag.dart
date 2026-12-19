@@ -44,9 +44,11 @@ mixin _DesktopDrag on State<Desktop> {
       (_workspaceKey.currentContext!.findRenderObject()! as RenderBox)
           .globalToLocal(global);
 
-  Rect _cardRect(_CardGesture g, LauncherCard card) =>
-      (_local(g.gridOrigin) + Offset(card.x * g.unitX, card.y * g.unitY)) &
-      Size(card.w * g.unitX - 20, card.h * g.unitY - 20);
+  Rect _cardRect(_CardGesture g, LauncherCard card) {
+    final gap = SurfaceStyle.of(context).gridGap;
+    return (_local(g.gridOrigin) + Offset(card.x * g.unitX, card.y * g.unitY)) &
+        Size(card.w * g.unitX - gap, card.h * g.unitY - gap);
+  }
 
   void _pointerDown(PointerDownEvent e) {
     _pointers[e.pointer] = e.position;
@@ -242,22 +244,32 @@ mixin _DesktopDrag on State<Desktop> {
                     duration: const Duration(milliseconds: 120),
                     child: DecoratedBox(
                         decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(s.radius),
+                            borderRadius: s.zeroEdge
+                                ? BorderRadius.zero
+                                : BorderRadius.circular(s.radius),
+                            border: s.zeroEdge
+                                ? Border.all(color: s.accent, width: 2)
+                                : null,
                             boxShadow: [
                               // 暗夜画布近黑，黑投影几乎看不出来；补一圈极淡
                               // 的强调色外晕，卡片才是「抬起来」而不是「变糊了」。
+                              // 零界用 2px 强调色描边把卡片从贴死的网格里拎出来。
                               if (s.nocturne)
                                 BoxShadow(
                                     color: s.accent.withValues(alpha: .20),
                                     blurRadius: 30,
                                     spreadRadius: -4),
                               BoxShadow(
-                                  color: s.shadow.withValues(alpha: .35),
-                                  blurRadius: 26,
-                                  offset: const Offset(0, 12))
+                                  color: s.zeroEdge
+                                      ? const Color(0x7A000000)
+                                      : s.shadow.withValues(alpha: .35),
+                                  blurRadius: s.zeroEdge ? 42 : 26,
+                                  offset: Offset(0, s.zeroEdge ? 18 : 12))
                             ]),
                         child: ClipRRect(
-                            borderRadius: BorderRadius.circular(s.radius),
+                            borderRadius: s.zeroEdge
+                                ? BorderRadius.zero
+                                : BorderRadius.circular(s.radius),
                             child: _feedbackImage != null
                                 ? ColoredBox(
                                     // 快照是半透明的，必须垫一层不透明底，

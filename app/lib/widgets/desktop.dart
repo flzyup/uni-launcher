@@ -39,17 +39,28 @@ class Header extends StatelessWidget {
   const Header({super.key, required this.controller, this.position});
 
   @override
-  Widget build(BuildContext context) => WallpaperInk(
-      appearance: controller.appearance,
-      child: Builder(builder: _content));
+  Widget build(BuildContext context) {
+    // 零界顶栏自带底板色阶，不随壁纸明暗把整条顶栏反色成亮/暗条。
+    if (SurfaceStyle.of(context).zeroEdge) return _content(context);
+    return WallpaperInk(
+        appearance: controller.appearance,
+        child: Builder(builder: _content));
+  }
 
   Widget _content(BuildContext context) {
     final s = SurfaceStyle.of(context), c = controller;
-    return SizedBox(
-        height: Design.px(64),
-        child: Stack(alignment: Alignment.center, children: [
+    return DecoratedBox(
+        decoration: BoxDecoration(
+            color: s.zeroEdge ? s.soft : null,
+            border: s.zeroEdge && s.zeroEdgeHairline
+                ? Border(bottom: BorderSide(color: s.edge))
+                : null),
+        child: SizedBox(
+            height: Design.px(64),
+            child: Stack(alignment: Alignment.center, children: [
           Padding(
-              padding: EdgeInsets.symmetric(horizontal: Design.px(40)),
+              padding: EdgeInsets.symmetric(
+                  horizontal: s.headerHorizontalPadding),
               child: Row(children: [
                 const _HeaderClock(),
                 const SizedBox(width: 24),
@@ -139,7 +150,7 @@ class Header extends StatelessWidget {
                 // 页点数 = 可见页数（含负一屏）：临时尾页只在编辑态挂着。
                 visibleCount: c.visiblePageCount +
                     (c.editing && c.pageCount < 20 ? 1 : 0)),
-        ]));
+            ])));
   }
 }
 
@@ -502,7 +513,8 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
                                     ? grids[i]
                                     : Padding(
                                         padding: EdgeInsets.symmetric(
-                                            horizontal: Design.px(32)),
+                                            horizontal: SurfaceStyle.of(context)
+                                                .desktopHorizontalPadding),
                                         child: grids[i]));
                           })
                       ])),
@@ -542,9 +554,12 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
       c.focusedCard.value,
       _focus?.id,
       // 网格点阵、拖放预览用的都是主题色与圆角，换了皮肤必须重建。
+      // 零界的间距和分界线不在圆角里，单独进签名，切换时立刻重排。
       style.edge.toARGB32(),
       style.accent.toARGB32(),
       style.radius,
+      style.zeroEdge,
+      style.zeroEdgeHairline,
       MediaQuery.disableAnimationsOf(context),
     ]);
     final cached = _cachedGrids;
@@ -565,7 +580,7 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
   Widget _grid(BuildContext context, int page, {bool scratch = false}) {
     final c = controller;
     return LayoutBuilder(builder: (context, box) {
-      const gap = 20.0;
+      final gap = SurfaceStyle.of(context).gridGap;
       final unitX = (box.maxWidth + gap) / 12,
           unitY = (box.maxHeight + gap) / 6,
           preview = {
@@ -632,8 +647,10 @@ class _DesktopState extends State<Desktop> with _DesktopDrag {
                                       ? SurfaceStyle.of(context).accent
                                       : Theme.of(context).colorScheme.error)
                                   .withValues(alpha: .08),
-                              borderRadius: BorderRadius.circular(
-                                  SurfaceStyle.of(context).radius),
+                              borderRadius: SurfaceStyle.of(context).zeroEdge
+                                  ? BorderRadius.zero
+                                  : BorderRadius.circular(
+                                      SurfaceStyle.of(context).radius),
                               border: Border.all(
                                   width: 2,
                                   color: c.placementValid
@@ -962,8 +979,10 @@ class _DesktopStaticLayersState extends State<_DesktopStaticLayers> {
                 onHorizontalDragCancel: () =>
                     widget.pagerKey.currentState?.dragCancel(),
                 child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                        0, Design.px(16), 0, Design.px(24)),
+                    padding: SurfaceStyle.of(context).zeroEdge
+                        ? EdgeInsets.zero
+                        : EdgeInsets.fromLTRB(
+                            0, Design.px(16), 0, Design.px(24)),
                     child: DesktopPageStack(
                         key: widget.pagerKey,
                         page: c.stackIndexOf(c.page),

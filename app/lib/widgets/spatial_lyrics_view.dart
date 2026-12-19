@@ -33,6 +33,8 @@ class SpatialLyricsView extends StatefulWidget {
   final MinusOneLyricStyle style;
   final bool editing;
   final VoidCallback? onTapLyric;
+  @visibleForTesting
+  final int Function()? nowMs;
 
   const SpatialLyricsView({
     super.key,
@@ -40,6 +42,7 @@ class SpatialLyricsView extends StatefulWidget {
     required this.style,
     this.editing = false,
     this.onTapLyric,
+    this.nowMs,
   });
 
   @override
@@ -51,6 +54,8 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
   Timer? _timer;
   Duration? _timerPeriod;
   final ValueNotifier<int> _positionNotifier = ValueNotifier<int>(0);
+  final LyricPlaybackClock _playbackClock = LyricPlaybackClock();
+  String _suppressedLiveLine = '';
   late final AnimationController _transitionCtrl;
   late final AnimationController _shiftCtrl;
 
@@ -83,8 +88,6 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
   final Map<String, _GlyphLayout> _glyphLayoutCache = {};
   final Map<String, double> _sentenceFontCache = {};
   double _lastHeroFont = 0;
-
-  static final RegExp _glyphPunctPattern = RegExp(r'^[，。！？、；：,.!?;:·~—-]+$');
 
   bool get _isSentenceMode =>
       widget.style == MinusOneLyricStyle.standard ||
@@ -152,6 +155,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     super.didUpdateWidget(old);
     final trackChanged = widget.media['title'] != old.media['title'] ||
         widget.media['artist'] != old.media['artist'] ||
+        widget.media['source'] != old.media['source'] ||
         widget.style != old.style;
     if (trackChanged) {
       _hasParsedSource = false;
@@ -160,6 +164,8 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       _payload = '';
       _lyrics = const Lyrics([]);
       _timeline = LyricTimeline.empty;
+      _playbackClock.reset();
+      _suppressedLiveLine = '';
       _positionMs = 0;
       _positionNotifier.value = 0;
       _active = -1;
@@ -235,6 +241,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
         _lyrics = timeline.lines.isEmpty
             ? Lyrics.parse(raw)
             : Lyrics.fromTimeline(timeline);
+        _suppressedLiveLine = '';
         _active = -1;
         _retiringIdx = -1;
         _retiringText = '';
@@ -250,7 +257,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       _stopTimer();
       return;
     }
-    _updateLine(reset: changed || reset);
+    _updateLine(reset: reset, documentChanged: changed);
     final live = _lyrics.timed &&
         widget.media['playing'] == true &&
         widget.media['positionKnown'] == true;
@@ -274,41 +281,63 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     }
   }
 
-  void _updateLine({bool reset = false}) {
+  int _currentNowMs() =>
+      widget.nowMs?.call() ?? DateTime.now().millisecondsSinceEpoch;
+
+  void _updateLine({bool reset = false, bool documentChanged = false}) {
     final timeline = MediaTimeline.fromJson(widget.media);
-    final pos =
-        timeline.known ? timeline.at(DateTime.now().millisecondsSinceEpoch) : 0;
-    var next = timeline.known ? _lyrics.activeAt(pos) : -1;
+    final sample = _playbackClock.sample(
+      timeline,
+      nowMs: _currentNowMs(),
+      trackSignature: lyricTrackSignature(widget.media),
+      lyricSignature: _payload,
+      forceReset: reset,
+    );
+    final pos = sample.positionMs;
+    final effectiveReset = reset || documentChanged || sample.backwardSeek;
     final liveLine = widget.media['lyricLine']?.toString().trim() ?? '';
-    if (liveLine.isNotEmpty && _lyrics.lines.isNotEmpty) {
-      if (next < 0 ||
-          next >= _lyrics.lines.length ||
-          _lyrics.lines[next].text.trim() != liveLine) {
-        for (var i = 0; i < _lyrics.lines.length; i++) {
-          if (_lyrics.lines[i].text.trim() == liveLine) {
-            next = i;
-            break;
-          }
-        }
-      }
+    if (reset) {
+      _suppressedLiveLine = '';
+    } else if (sample.backwardSeek) {
+      _suppressedLiveLine = liveLine;
+    } else if (_suppressedLiveLine.isNotEmpty &&
+        liveLine != _suppressedLiveLine) {
+      _suppressedLiveLine = '';
     }
+    final next = resolveLyricActiveLine(
+      lyrics: _lyrics,
+      timelineKnown: timeline.known,
+      positionMs: pos,
+      liveLine: liveLine,
+      currentActive: _active,
+      allowBackward: effectiveReset,
+      hasWordTiming: _timeline.hasWordTiming,
+      suppressedLiveLine: _suppressedLiveLine,
+    );
     final lineChanged = next != _active;
     final continuousStyle = widget.style == MinusOneLyricStyle.glyphCloud3d ||
         widget.style == MinusOneLyricStyle.particleMorph;
     final needsContinuousTick = (_timeline.hasWordTiming || continuousStyle) &&
         (next >= 0 || widget.style == MinusOneLyricStyle.particleMorph) &&
         (pos != _positionMs || continuousStyle);
-    if (!lineChanged && !needsContinuousTick && !reset) return;
+    if (!lineChanged && !needsContinuousTick && !effectiveReset) return;
     if (!mounted) return;
 
-    if (!lineChanged && !reset && !continuousStyle) {
+    if (!lineChanged && !effectiveReset && !continuousStyle) {
       // spatial3d karaoke tick: only notify active SoftKaraokeLine.
       _positionMs = pos;
       _positionNotifier.value = pos;
       return;
     }
 
-    if (lineChanged &&
+    if (effectiveReset &&
+        (widget.style == MinusOneLyricStyle.glyphCloud3d ||
+            widget.style == MinusOneLyricStyle.particleMorph)) {
+      _retiringIdx = -1;
+      _retiringText = '';
+      _retireBaseU = 0.94;
+      _transitionCtrl.value = 1;
+    } else if (lineChanged &&
         _active >= 0 &&
         _active < _lyrics.lines.length &&
         (widget.style == MinusOneLyricStyle.glyphCloud3d ||
@@ -329,16 +358,9 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       } else {
         _transitionCtrl.value = 1;
       }
-    } else if (reset &&
-        (widget.style == MinusOneLyricStyle.glyphCloud3d ||
-            widget.style == MinusOneLyricStyle.particleMorph)) {
-      _retiringIdx = -1;
-      _retiringText = '';
-      _retireBaseU = 0.94;
-      _transitionCtrl.value = 1;
     }
     if (_isSentenceMode) {
-      _stepSentenceCorridor(next, reset: reset);
+      _stepSentenceCorridor(next, reset: effectiveReset);
     }
 
     setState(() {
@@ -750,19 +772,13 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     }
 
     for (final rune in body.trimRight().runes) {
-      final isWordRune = (rune >= 0x30 && rune <= 0x39) ||
-          (rune >= 0x41 && rune <= 0x5A) ||
-          (rune >= 0x61 && rune <= 0x7A) ||
-          (rune >= 0xC0 && rune <= 0x24F) ||
-          rune == 0x27;
-      if (isWordRune) {
+      if (_isGlyphWordRune(rune)) {
         if (word.isEmpty) wordStart = offset;
         word.writeCharCode(rune);
       } else {
         flushWord();
-        final ch = String.fromCharCode(rune);
-        if (rune > 0x20 && !_glyphPunctPattern.hasMatch(ch)) {
-          tokens.add(_GlyphToken(ch, offset));
+        if (_isGlyphStandaloneRune(rune)) {
+          tokens.add(_GlyphToken(String.fromCharCode(rune), offset));
         }
       }
       offset += rune > 0xFFFF ? 2 : 1;
@@ -1039,6 +1055,7 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
             );
           }
           children.add(Positioned(
+            key: ValueKey('glyph-whisper-slot-${activeIdx + 1}'),
             left: (w - maxW) / 2,
             top: whisperTop,
             width: maxW,
@@ -1640,15 +1657,38 @@ double glyphTokenCursor(List<int> tokenLengths, double filledChars) {
 }
 
 final RegExp _spacePattern = RegExp(r'\s');
+final RegExp _glyphPunctPattern = RegExp(r'^[，。！？、；：,.!?;:·~—-]+$');
 
-/// 时间轴里已经唱到的字数（不含空白），含正在唱的那个词内部的比例进度。
-int _nonspaceLength(String text) => text.replaceAll(_spacePattern, '').length;
+bool _isGlyphWordRune(int rune) =>
+    (rune >= 0x30 && rune <= 0x39) ||
+    (rune >= 0x41 && rune <= 0x5A) ||
+    (rune >= 0x61 && rune <= 0x7A) ||
+    (rune >= 0xC0 && rune <= 0x24F) ||
+    rune == 0x27;
+
+bool _isGlyphStandaloneRune(int rune) {
+  if (rune <= 0x20) return false;
+  final ch = String.fromCharCode(rune);
+  return !_spacePattern.hasMatch(ch) && !_glyphPunctPattern.hasMatch(ch);
+}
+
+/// 时间轴里已经唱到的可见词元字数（排除空白与不上屏标点，严格对齐 [_tokenizeGlyphs]），
+/// 含正在唱的那个词内部的比例进度。
+int _glyphVisibleCodeUnits(String text) {
+  var units = 0;
+  for (final rune in text.runes) {
+    if (_isGlyphWordRune(rune) || _isGlyphStandaloneRune(rune)) {
+      units += rune > 0xFFFF ? 2 : 1;
+    }
+  }
+  return units;
+}
 
 double glyphFilledChars(LyricWordFill fill) =>
-    _nonspaceLength(fill.completed) +
+    _glyphVisibleCodeUnits(fill.completed) +
     (fill.currentWord.isEmpty
         ? 0
-        : _nonspaceLength(fill.currentWord) * fill.wordProgress01);
+        : _glyphVisibleCodeUnits(fill.currentWord) * fill.wordProgress01);
 
 class _GlyphMetric {
   final String ch;

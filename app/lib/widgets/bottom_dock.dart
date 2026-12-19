@@ -202,7 +202,9 @@ class BottomDock extends StatelessWidget {
                     decoration: BoxDecoration(
                         color: s.material.capsule,
                         borderRadius: BorderRadius.circular(s.controlRadius),
-                        border: Border.all(color: s.material.capsuleEdge)),
+                        border: !s.zeroEdge || s.zeroEdgeHairline
+                            ? Border.all(color: s.material.capsuleEdge)
+                            : null),
                     child: Padding(
                         padding: EdgeInsets.symmetric(
                             horizontal: Design.px(_DockMetrics.groupPadding)),
@@ -1307,6 +1309,8 @@ Future<void> showUniDockMenu(BuildContext context, LauncherController c) async {
   } else if (selection == 'dock-shortcuts') {
     await showDockShortcutPicker(context, c);
   } else if (selection == 'settings') {
+    dismissAppsPanel(Navigator.of(context));
+    Navigator.of(context).popUntil((route) => route.isFirst);
     await c.openSettings();
   }
 }
