@@ -155,7 +155,7 @@ val buildAdbBridge by tasks.registering(Exec::class) {
         File("/data/tools/linkco-android/uni-debug.keystore"),
     ).first { it.isFile }
     commandLine(
-        "python3",
+        if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3",
         rootProject.file("../../tools/build_adb_bridge.py").absolutePath,
         "--ks",
         store.absolutePath,
