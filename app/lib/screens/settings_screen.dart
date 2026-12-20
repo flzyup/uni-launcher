@@ -16,6 +16,7 @@ import '../widgets/scene_background.dart';
 import '../widgets/uni_icon.dart';
 import '../widgets/launcher_dialog.dart';
 import '../widgets/system_settings.dart';
+import '../widgets/system_optimizer_panel.dart';
 import '../widgets/setting_block.dart';
 import '../widgets/dock_size_settings.dart';
 import '../widgets/integration_settings.dart';
@@ -82,6 +83,7 @@ class SettingsScreen extends StatelessWidget {
         'cluster' => const ClusterLyricsSettingsTab(),
         'memory' => VehicleMemorySettings(controller: c),
         'cleaner' => CleanerPanel(controller: c),
+        'optimize' => const SystemOptimizerPanel(),
         'system' => SystemSettingsPanel(controller: c),
         'about' => update == null
             ? const Center(child: Text('更新服务暂不可用'))
@@ -158,6 +160,7 @@ class _SettingsNav extends StatelessWidget {
       ('cluster', Icons.connected_tv_outlined, l10n('仪表投屏')),
       ('memory', Icons.tune_outlined, l10n('记忆配置')),
       ('cleaner', Icons.cleaning_services_outlined, l10n('垃圾清理')),
+      ('optimize', Icons.bolt_outlined, l10n('系统优化')),
       ('dock', Icons.dashboard_outlined, l10n('应用设置')),
       ('system', Icons.settings_suggest_outlined, l10n('系统调试')),
       ('about', Icons.info_outline, l10n('关于UNI桌面')),
