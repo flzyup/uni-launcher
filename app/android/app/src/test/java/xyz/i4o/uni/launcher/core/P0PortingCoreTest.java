@@ -172,4 +172,24 @@ public final class P0PortingCoreTest {
         p.onFrameArrived(100_000L);
         assertEquals(NavBlackHealPolicy.STAGE_NONE, p.stage());
     }
+
+    @Test
+    public void navFocusAndHijackUseStrictWhitelist() {
+        assertTrue(NavBlackHealPolicy.matchesEmbeddedMapPackage(
+                "com.autonavi.amapauto", "com.autonavi.amapauto"));
+        assertFalse(NavBlackHealPolicy.matchesEmbeddedMapPackage(
+                "com.ecarx.settings", "com.autonavi.amapauto"));
+        assertFalse(NavBlackHealPolicy.matchesEmbeddedMapPackage(
+                "xyz.i4o.uni.launcher", "com.autonavi.amapauto"));
+        assertFalse(NavBlackHealPolicy.matchesEmbeddedMapPackage(null, "com.autonavi.amapauto"));
+        assertFalse(NavBlackHealPolicy.matchesEmbeddedMapPackage("", ""));
+
+        // 仅当全局焦点明确等于我们自己的 VirtualDisplay ID 时才允许回收
+        assertTrue(NavBlackHealPolicy.shouldReclaimVirtualDisplayFocus(12, 12, 0));
+        assertFalse(NavBlackHealPolicy.shouldReclaimVirtualDisplayFocus(0, 12, 0));
+        assertFalse(NavBlackHealPolicy.shouldReclaimVirtualDisplayFocus(1, 12, 0));
+        assertFalse(NavBlackHealPolicy.shouldReclaimVirtualDisplayFocus(-1, 12, 0));
+        assertFalse(NavBlackHealPolicy.shouldReclaimVirtualDisplayFocus(0, 0, 0));
+        assertFalse(NavBlackHealPolicy.shouldReclaimVirtualDisplayFocus(-1, -1, 0));
+    }
 }

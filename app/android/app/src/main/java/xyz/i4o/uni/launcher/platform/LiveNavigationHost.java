@@ -34,13 +34,48 @@ import xyz.i4o.uni.launcher.core.NavBlackHealPolicy;
 import xyz.i4o.uni.launcher.integration.NavigationApps;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
+import xyz.i4o.uni.launcher.overlay.DisplayTasks;
 import xyz.i4o.uni.launcher.overlay.TransitionFocusGuard;
 
-/** Android 9 navigation rendered directly into Flutter's live texture.
+/** Android 9 / 10 navigation rendered directly into Flutter's live texture.
  * The display and producer Surface survive page/modal visibility changes.
  * No ActivityView/SurfaceView, screenshot, PixelCopy or Canvas buffer queue.
  */
 public final class LiveNavigationHost {
+    private static final int VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH = 1 << 6;
+    private static final int INJECT_INPUT_EVENT_MODE_ASYNC = 0;
+    private static final Class<?>[] EMPTY_PARAMS = new Class<?>[0];
+    private static final Class<?>[] ONE_INT = new Class<?>[]{int.class};
+    private static final Class<?>[] TWO_INTS = new Class<?>[]{int.class, int.class};
+    private static final Class<?>[] RESIZE_STACK_PARAMS = new Class<?>[]{
+            int.class, android.graphics.Rect.class, boolean.class, boolean.class, boolean.class, int.class};
+    private static final Class<?>[] FROM_RECENTS_PARAMS = new Class<?>[]{int.class, android.os.Bundle.class};
+
+    private static Object invokeStackMethod(String name, Class<?>[] paramTypes, Object... args) throws Exception {
+        Exception last = null;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            try {
+                Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+                if (atm != null) {
+                    java.lang.reflect.Method method = atm.getClass().getMethod(name, paramTypes);
+                    method.setAccessible(true);
+                    return method.invoke(atm, args);
+                }
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        try {
+            Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+            java.lang.reflect.Method method = am.getClass().getMethod(name, paramTypes);
+            method.setAccessible(true);
+            return method.invoke(am, args);
+        } catch (Exception e) {
+            if (last != null) e.addSuppressed(last);
+            throw e;
+        }
+    }
+
     private final Activity activity;
     private final BinaryMessenger messenger;
     private final TextureRegistry textures;
@@ -106,10 +141,11 @@ public final class LiveNavigationHost {
             else map.publish();
         }
     }
-    /** 高德冷启动跳板 Activity 抢占主屏拦回：若正处于嵌入冷启动保护窗内，返回 true 并调度迁回虚拟屏。 */
+    /** 高德冷启动跳板 Activity 抢占主屏拦回：严格白名单，仅当主屏顶层严格等于当前嵌入地图包名时拦回。 */
     public boolean interceptColdStartHijack(){
         LiveMap current=map;
         if(current==null||current.disposed||!current.requestedVisible)return false;
+        if(!NavBlackHealPolicy.matchesEmbeddedMapPackage(DisplayTasks.topPackage(activity),current.pkg))return false;
         if(!current.heal.shouldInterceptColdStartHijack(SystemClock.uptimeMillis()))return false;
         UniLog.event(LogTags.NAV,"拦回高德冷启动跳板","id",current.id,"package",current.pkg);
         main.postDelayed(()->{
@@ -119,8 +155,17 @@ public final class LiveNavigationHost {
         },260);
         return true;
     }
+    /** 主屏当前顶层可见包名是否严格等于当前嵌入地图包名。 */
+    public boolean isEmbeddedMapTopOnDefault(){
+        LiveMap current=map;
+        if(closed||current==null||current.disposed||!current.requestedVisible)return false;
+        return NavBlackHealPolicy.matchesEmbeddedMapPackage(DisplayTasks.topPackage(activity),current.pkg);
+    }
     public boolean hasActiveVisibleMap(){
         return !closed&&hostVisible&&map!=null&&!map.disposed&&map.requestedVisible;
+    }
+    public boolean hasLiveFrame(){
+        return map!=null&&!map.disposed&&map.ready&&!map.surfaceBlank;
     }
     /** Deliver an intent directly onto the active VirtualDisplay so singleTask maps
      *  stay inside the card without bouncing through Display 0 and leaking SurfaceViews. */
@@ -173,9 +218,8 @@ public final class LiveNavigationHost {
         if(targetDisplay==Display.DEFAULT_DISPLAY||pkg==null||pkg.isEmpty())
             return new DisplayProbe(false,false,-1,false);
         try{
-            Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-            java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
-            List<?> stacks=(List<?>)all.invoke(manager);
+            @SuppressWarnings("unchecked")
+            List<?> stacks=(List<?>)invokeStackMethod("getAllStackInfos",EMPTY_PARAMS);
             if(stacks!=null){
                 for(Object stack:stacks){
                     Class<?> type=stack.getClass();
@@ -204,17 +248,8 @@ public final class LiveNavigationHost {
     private static void focusStack(int stackId){
         if(stackId<0)return;
         try{
-            Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-            java.lang.reflect.Method focus=manager.getClass().getMethod("setFocusedStack",int.class);
-            focus.setAccessible(true);
-            focus.invoke(manager,stackId);
+            invokeStackMethod("setFocusedStack",ONE_INT,stackId);
         }catch(Throwable ignored){}
-    }
-
-    public void reclaimVirtualDisplayFocus(){
-        if(closed||!hostVisible)return;
-        restoreHostFocusAfter(0L);
-        restoreHostFocusAfter(60L);
     }
 
     private void restoreHostFocusAsync(){
@@ -232,20 +267,24 @@ public final class LiveNavigationHost {
 
     private void restoreHostFocusNow(int hostTaskId,String hostPrefix){
         if(closed||!hostVisible)return;
+        LiveMap current=map;
+        if(current==null||current.disposed||current.display==null||current.display.getDisplay()==null)return;
+        final int vdId=current.display.getDisplay().getDisplayId();
         try{
-            Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-            // Only reclaim focus when a secondary/virtual display currently holds global focus;
-            // never steal focus from another visible window on Display 0 (e.g. a permission dialog).
+            // Strict whitelist: only reclaim focus when global focus is provably stuck on
+            // our own embedded navigation VirtualDisplay; never interfere with Display 0
+            // transitions or OEM popups (e.g. DriveModeActivity) or other displays.
             try{
-                java.lang.reflect.Method focusedMethod=manager.getClass().getMethod("getFocusedStackInfo");
-                focusedMethod.setAccessible(true);
-                Object focused=focusedMethod.invoke(manager);
-                if(focused!=null&&focused.getClass().getField("displayId").getInt(focused)==Display.DEFAULT_DISPLAY){
+                Object focused=invokeStackMethod("getFocusedStackInfo",EMPTY_PARAMS);
+                if(focused==null)return;
+                int focusedDisplayId=focused.getClass().getField("displayId").getInt(focused);
+                if(!NavBlackHealPolicy.shouldReclaimVirtualDisplayFocus(focusedDisplayId,vdId,Display.DEFAULT_DISPLAY)){
                     return;
                 }
-            }catch(Throwable ignored){}
-            java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
-            List<?> stacks=(List<?>)all.invoke(manager);
+            }catch(Throwable ignored){
+                return;
+            }
+            List<?> stacks=(List<?>)invokeStackMethod("getAllStackInfos",EMPTY_PARAMS);
             if(stacks==null||stacks.isEmpty())return;
             for(Object stack:stacks){
                 Class<?> type=stack.getClass();
@@ -281,12 +320,15 @@ public final class LiveNavigationHost {
         TransitionFocusGuard navGuard;
         Object inputForwarder;
         java.lang.reflect.Method forwardEvent;
+        Object inputManager;
+        java.lang.reflect.Method injectInputEvent;
+        java.lang.reflect.Method setDisplayId;
         int width,height,activationCount,launchCount,taskMoves,resizeCount,placementAttempts,generation,lastTaskId=-1;
         volatile int lastStackId=-1;
         /** 纹理像素缩放：只降分辨率，密度同比降，保证导航 App 看到的 dp 尺寸不变。 */
         final float scale;
         boolean disposed,requestedVisible=true,ready,pointerDown,watchdogActive,
-                coldLaunch,surfaceBlank=true,sawTaskOnDisplay,recoveringLoss;
+                coldLaunch,surfaceBlank=true,sawTaskOnDisplay,recoveringLoss,restoreChrome;
         long downTime,activatedAtMs,coldBaselineFrames;
         String phase="loading",reason="正在载入实时地图";
         final Runnable watchdog=new Runnable(){
@@ -307,13 +349,21 @@ public final class LiveNavigationHost {
                 if(!disposed&&watchdogActive)main.postDelayed(this,WATCHDOG_INTERVAL_MS);
             }
         };
+        void dispatchInputEvent(MotionEvent event){
+            if(disposed||event==null)return;
+            try{
+                if(forwardEvent!=null&&inputForwarder!=null){
+                    forwardEvent.invoke(inputForwarder,event);
+                }else if(injectInputEvent!=null&&setDisplayId!=null&&inputManager!=null&&display!=null){
+                    setDisplayId.invoke(event,display.getDisplay().getDisplayId());
+                    injectInputEvent.invoke(inputManager,event,INJECT_INPUT_EVENT_MODE_ASYNC);
+                }
+            }catch(Exception ignored){}
+        }
         final Runnable drainMove=()->{
             MotionEvent move=pendingMove.getAndSet(null);
             if(move==null)return;
-            try{
-                if(!disposed&&forwardEvent!=null&&inputForwarder!=null)
-                    forwardEvent.invoke(inputForwarder,move);
-            }catch(Exception ignored){}finally{move.recycle();}
+            try{dispatchInputEvent(move);}finally{move.recycle();}
         };
         final Runnable timeout=new Runnable(){
             @Override public void run(){
@@ -378,7 +428,7 @@ public final class LiveNavigationHost {
                 }catch(Exception|LinkageError error){result.error("navigation_unavailable","地图操作暂不可用",null);}
             });
             try{createDisplay();}
-            catch(Exception|LinkageError error){UniLog.fail(LogTags.NAV,"nav/map","id",id,"package",pkg,"error",error.getClass().getSimpleName());close();throw error;}
+            catch(Exception|LinkageError error){UniLog.fail(LogTags.NAV,"nav/map","id",id,"package",pkg,"error",error.getClass().getSimpleName(),"message",String.valueOf(error.getMessage()));close();throw error;}
             UniLog.done(LogTags.NAV,"nav/map","id",id,"package",pkg,"displayId",display.getDisplay().getDisplayId());
         }
         void scheduleHealthWatch(){
@@ -421,17 +471,29 @@ public final class LiveNavigationHost {
             });
             surface=new Surface(texture.surfaceTexture());
             DisplayManager manager=(DisplayManager)activity.getSystemService(Context.DISPLAY_SERVICE);
-            display=manager.createVirtualDisplay("UNI Live Navigation "+id,width,height,textureDensity(),surface,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC|DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+            int baseFlags=DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC|DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
+            if(android.os.Build.VERSION.SDK_INT>=29){
+                try{
+                    display=manager.createVirtualDisplay("UNI Live Navigation "+id,width,height,textureDensity(),surface,
+                            baseFlags|VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH);
+                }catch(SecurityException ignored){
+                    display=manager.createVirtualDisplay("UNI Live Navigation "+id,width,height,textureDensity(),surface,baseFlags);
+                }
+            }else{
+                display=manager.createVirtualDisplay("UNI Live Navigation "+id,width,height,textureDensity(),surface,baseFlags);
+            }
             if(display==null)throw new IllegalStateException("Virtual display unavailable");
+            int displayId=display.getDisplay().getDisplayId();
             // Match ActivityView's Android 9 contract without its SurfaceView.
-            Object wm=Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
-            java.lang.reflect.Method override=wm.getClass().getMethod("dontOverrideDisplayInfo",int.class);override.setAccessible(true);
-            override.invoke(wm,display.getDisplay().getDisplayId());
-            Object input=Class.forName("android.hardware.input.InputManager").getMethod("getInstance").invoke(null);
-            java.lang.reflect.Method create=input.getClass().getMethod("createInputForwarder",int.class);create.setAccessible(true);
-            inputForwarder=create.invoke(input,display.getDisplay().getDisplayId());
-            forwardEvent=inputForwarder.getClass().getMethod("forwardEvent",InputEvent.class);forwardEvent.setAccessible(true);
+            // Android 10 (API 29) removed IWindowManager.dontOverrideDisplayInfo.
+            try{
+                Object wm=Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
+                java.lang.reflect.Method override=wm.getClass().getMethod("dontOverrideDisplayInfo",int.class);
+                override.setAccessible(true);
+                override.invoke(wm,displayId);
+            }catch(NoSuchMethodException|UnsupportedOperationException|java.lang.reflect.InvocationTargetException ignored){}
+            initInputForwarding(displayId);
+            SharedNavMirror.bindPrimary(display,surface,width,height);
             try{
                 Context vdContext=activity.createDisplayContext(display.getDisplay());
                 WindowManager vdWindows=(WindowManager)vdContext.getSystemService(Context.WINDOW_SERVICE);
@@ -441,6 +503,35 @@ public final class LiveNavigationHost {
                     navGuard.sync(useShield,useShield?GlobalDockService.desiredTransitionGuardVisibility(activity):0);
                 }
             }catch(Throwable ignored){}
+        }
+        private void initInputForwarding(int displayId)throws Exception{
+            inputForwarder=null;forwardEvent=null;
+            inputManager=null;injectInputEvent=null;setDisplayId=null;
+            Object input=Class.forName("android.hardware.input.InputManager").getMethod("getInstance").invoke(null);
+            // Android 9 path: InputForwarder.
+            try{
+                java.lang.reflect.Method create=input.getClass().getMethod("createInputForwarder",int.class);
+                create.setAccessible(true);
+                Object forwarder=create.invoke(input,displayId);
+                if(forwarder!=null){
+                    java.lang.reflect.Method forward=forwarder.getClass().getMethod("forwardEvent",InputEvent.class);
+                    forward.setAccessible(true);
+                    inputForwarder=forwarder;
+                    forwardEvent=forward;
+                    UniLog.i(LogTags.NAV,"地图输入通道已就绪","id",id,"displayId",displayId,"mode","inputForwarder");
+                    return;
+                }
+            }catch(NoSuchMethodException|UnsupportedOperationException ignored){}
+            // Android 10+ path: InputForwarder was removed; tag events with setDisplayId and inject asynchronously.
+            HiddenApiCompat.tryExempt();
+            java.lang.reflect.Method setId=InputEvent.class.getMethod("setDisplayId",int.class);
+            setId.setAccessible(true);
+            java.lang.reflect.Method inject=input.getClass().getMethod("injectInputEvent",InputEvent.class,int.class);
+            inject.setAccessible(true);
+            inputManager=input;
+            setDisplayId=setId;
+            injectInputEvent=inject;
+            UniLog.i(LogTags.NAV,"地图输入通道已就绪","id",id,"displayId",displayId,"mode","injectInputEvent");
         }
         void onCandidateFrame(int epoch,long initialFrame){
             if(disposed||epoch!=generation)return;
@@ -551,6 +642,7 @@ public final class LiveNavigationHost {
             cancelTouch();width=nextWidth;height=nextHeight;resizeCount++;
             texture.surfaceTexture().setDefaultBufferSize(width,height);
             display.resize(width,height,textureDensity());
+            SharedNavMirror.bindPrimary(display,surface,width,height);
             try{if(placeExistingTask()!=null)focusEmbeddedStackAsync();}catch(Exception|LinkageError ignored){}
             ready=false;awaitingFrame.set(true);phase="loading";reason="正在调整实时地图";publish();
             main.removeCallbacks(timeout);main.postDelayed(timeout,10000);
@@ -583,19 +675,21 @@ public final class LiveNavigationHost {
                     coldLaunch=false;
                     sawTaskOnDisplay=true;
                     if(movedFromOtherDisplay){
-                        // Returning from fullscreen can leave the SurfaceTexture buffer stale or blank
-                        // until the moved task draws a new frame on the virtual display.
-                        texture.surfaceTexture().setDefaultBufferSize(width,height);
-                        ready=false;surfaceBlank=true;awaitingFrame.set(true);
+                        // Warm return from fullscreen: keep showing the last live texture frame
+                        // (surfaceBlank=false) until the moved task renders its resized card
+                        // frame. setDefaultBufferSize() drops that last frame and flashes black.
+                        surfaceBlank=false;
+                        ready=false;awaitingFrame.set(true);
                         if(lastTaskId>=0){
                             try{
-                                Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
                                 ActivityOptions options=ActivityOptions.makeBasic();options.setLaunchDisplayId(display.getDisplay().getDisplayId());
-                                java.lang.reflect.Method fromRecents=manager.getClass().getMethod("startActivityFromRecents",int.class,android.os.Bundle.class);
-                                fromRecents.setAccessible(true);
-                                fromRecents.invoke(manager,lastTaskId,options.toBundle());
+                                invokeStackMethod("startActivityFromRecents",FROM_RECENTS_PARAMS,lastTaskId,options.toBundle());
                             }catch(Exception ignored){}
                         }
+                        // Do not inject a synthetic tap to wake AMap chrome.
+                        // Card chrome is already visible on warm return; the
+                        // tap lands on the map and opens POI / search panels.
+                        restoreChrome=false;
                     }
                     focusEmbeddedStackAsync();
                 }
@@ -604,7 +698,12 @@ public final class LiveNavigationHost {
                 activationCount++;placementAttempts=0;int epoch=++generation;
                 main.postDelayed(()->verifyPlacement(epoch),200);
                 main.postDelayed(()->verifyFrameProgress(epoch,baselineFrames,0),1800);
-                if(!ready){phase="loading";reason="正在载入实时地图";main.removeCallbacks(timeout);main.postDelayed(timeout,coldLaunch?15000:10000);}
+                if(!ready){
+                    // Warm fullscreen returns keep the last live frame; do not
+                    // publish a loading veil over that texture.
+                    if(coldLaunch||surfaceBlank){phase="loading";reason="正在载入实时地图";}
+                    main.removeCallbacks(timeout);main.postDelayed(timeout,coldLaunch?15000:10000);
+                }
                 publish();
                 scheduleHealthWatch();
             }catch(Exception|LinkageError error){surfaceBlank=true;phase="unavailable";reason="地图实时接入失败，请使用全屏入口";UniLog.w(LogTags.NAV,"Live display launch",error,"tag","UniMap");UniLog.fail(LogTags.NAV,"nav/map","id",id,"package",pkg,"reason","activate-failed");publish();}
@@ -626,9 +725,7 @@ public final class LiveNavigationHost {
             if(display==null||display.getDisplay()==null)return false;
             int ourDisplayId=display.getDisplay().getDisplayId();
             try{
-                Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-                java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
-                List<?> stacks=(List<?>)all.invoke(manager);
+                List<?> stacks=(List<?>)invokeStackMethod("getAllStackInfos",EMPTY_PARAMS);
                 if(stacks==null)return false;
                 boolean foundOnOurs=false,foundElsewhere=false;
                 for(Object stack:stacks){
@@ -653,10 +750,12 @@ public final class LiveNavigationHost {
             ready=false;awaitingFrame.set(true);phase="loading";reason="正在重建地图画布";
             int oldDisplayId=display!=null&&display.getDisplay()!=null?display.getDisplay().getDisplayId():Display.DEFAULT_DISPLAY;
             if(oldDisplayId!=Display.DEFAULT_DISPLAY)clearDisplayTasks(oldDisplayId);
+            SharedNavMirror.unbindPrimary(display);
             if(display!=null){try{display.release();}catch(Throwable ignored){}display=null;}
             if(surface!=null){try{surface.release();}catch(Throwable ignored){}surface=null;}
             if(texture!=null){try{texture.setOnFrameConsumedListener(null);texture.release();}catch(Throwable ignored){}texture=null;}
             inputForwarder=null;forwardEvent=null;
+            inputManager=null;injectInputEvent=null;setDisplayId=null;
             try{
                 createDisplay();
                 publish();
@@ -668,10 +767,9 @@ public final class LiveNavigationHost {
             }
         }
         ComponentName placeExistingTask()throws Exception{
-            Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-            java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
             int targetDisplay=display.getDisplay().getDisplayId();
-            List<?> stacks=(List<?>)all.invoke(manager);
+            List<?> stacks=(List<?>)invokeStackMethod("getAllStackInfos",EMPTY_PARAMS);
+            if(stacks==null)return null;
             for(Object stack:stacks){
                 Class<?> type=stack.getClass();
                 if(type.getField("displayId").getInt(stack)!=targetDisplay)continue;
@@ -686,9 +784,8 @@ public final class LiveNavigationHost {
                         if(taskIds!=null&&i<taskIds.length)lastTaskId=taskIds[i];
                         android.graphics.Rect bounds=(android.graphics.Rect)type.getField("bounds").get(stack);
                         if(bounds!=null&&(bounds.width()!=width||bounds.height()!=height)){
-                            java.lang.reflect.Method resizeStack=manager.getClass().getMethod("resizeStack",int.class,android.graphics.Rect.class,boolean.class,boolean.class,boolean.class,int.class);
-                            resizeStack.setAccessible(true);
-                            resizeStack.invoke(manager,stackId,new android.graphics.Rect(0,0,width,height),true,true,false,-1);
+                            invokeStackMethod("resizeStack",RESIZE_STACK_PARAMS,
+                                    stackId,new android.graphics.Rect(0,0,width,height),true,true,false,-1);
                         }
                         return ComponentName.unflattenFromString(name);
                     }
@@ -707,22 +804,18 @@ public final class LiveNavigationHost {
                 int[] taskIds=(int[])type.getField("taskIds").get(stack);
                 if(taskIds!=null&&matchIndex<taskIds.length)lastTaskId=taskIds[matchIndex];
                 if(names.length==1){
-                    java.lang.reflect.Method move=manager.getClass().getMethod("moveStackToDisplay",int.class,int.class);move.setAccessible(true);
-                    move.invoke(manager,stackId,targetDisplay);
+                    invokeStackMethod("moveStackToDisplay",TWO_INTS,stackId,targetDisplay);
                     taskMoves++;
                     // AMap keeps full-screen Activity bounds after moving back.
                     // Resize the stack before it draws, so the existing view tree
                     // relayouts without clearing the live texture.
-                    java.lang.reflect.Method resizeStack=manager.getClass().getMethod("resizeStack",int.class,android.graphics.Rect.class,boolean.class,boolean.class,boolean.class,int.class);
-                    resizeStack.setAccessible(true);
-                    resizeStack.invoke(manager,stackId,new android.graphics.Rect(0,0,width,height),true,true,false,-1);
+                    invokeStackMethod("resizeStack",RESIZE_STACK_PARAMS,
+                            stackId,new android.graphics.Rect(0,0,width,height),true,true,false,-1);
                     return ComponentName.unflattenFromString(names[matchIndex]);
                 }
                 if(taskIds!=null&&matchIndex<taskIds.length){
                     ActivityOptions options=ActivityOptions.makeBasic();options.setLaunchDisplayId(targetDisplay);
-                    java.lang.reflect.Method fromRecents=manager.getClass().getMethod("startActivityFromRecents",int.class,android.os.Bundle.class);
-                    fromRecents.setAccessible(true);
-                    fromRecents.invoke(manager,taskIds[matchIndex],options.toBundle());
+                    invokeStackMethod("startActivityFromRecents",FROM_RECENTS_PARAMS,taskIds[matchIndex],options.toBundle());
                     taskMoves++;
                     return ComponentName.unflattenFromString(names[matchIndex]);
                 }
@@ -743,11 +836,8 @@ public final class LiveNavigationHost {
                 if(placed!=null&&lastTaskId>=0){
                     // Wake a paused/stopped navigation Activity on the virtual display
                     // so its GL/SurfaceView resumes producing frames instead of staying black/white.
-                    Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
                     ActivityOptions options=ActivityOptions.makeBasic();options.setLaunchDisplayId(targetDisplay);
-                    java.lang.reflect.Method fromRecents=manager.getClass().getMethod("startActivityFromRecents",int.class,android.os.Bundle.class);
-                    fromRecents.setAccessible(true);
-                    fromRecents.invoke(manager,lastTaskId,options.toBundle());
+                    invokeStackMethod("startActivityFromRecents",FROM_RECENTS_PARAMS,lastTaskId,options.toBundle());
                     focusEmbeddedStackAsync();
                 }else if(placed==null){
                     handleTaskLost(epoch,false);
@@ -764,6 +854,39 @@ public final class LiveNavigationHost {
                 if(placeExistingTask()!=null){sawTaskOnDisplay=true;focusEmbeddedStackAsync();return;}
                 if(++placementAttempts<20)main.postDelayed(()->verifyPlacement(epoch),250);
             }catch(Exception|LinkageError error){UniLog.w(LogTags.NAV,"Live map placement",error,"tag","UniMap");}
+        }
+        /** After fullscreen the AMap chrome stays hidden until the map surface
+         *  receives a touch. A stationary tap on an unlabeled patch restores
+         *  search/zoom without going through the public resize loading veil. */
+        void restoreCardChrome(){
+            // Wait until the card texture is back; early taps land on a blank
+            // resized surface and do not restore search/zoom.
+            main.postDelayed(()->wakeCardUi(false),1400);
+            main.postDelayed(()->wakeCardUi(true),2100);
+        }
+        void wakeCardUi(boolean lastAttempt){
+            if(disposed||!restoreChrome||!hostVisible||!requestedVisible||display==null||pointerDown)return;
+            // Drive the same Flutter -> VirtualDisplay path as a real finger tap.
+            // Direct InputForwarder events did not restore AMap chrome on IP753.
+            main.post(()->{
+                if(disposed||!restoreChrome||!hostVisible||!requestedVisible||pointerDown)return;
+                android.view.View root=activity.getWindow().getDecorView();
+                float x=Math.max(8f,root.getWidth()*0.51f),y=Math.max(8f,root.getHeight()*0.40f);
+                long down=SystemClock.uptimeMillis();
+                MotionEvent downEvent=MotionEvent.obtain(down,down,MotionEvent.ACTION_DOWN,x,y,0);
+                MotionEvent upEvent=MotionEvent.obtain(down,down+32,MotionEvent.ACTION_UP,x,y,0);
+                downEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                upEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                try{
+                    activity.dispatchTouchEvent(downEvent);
+                    activity.dispatchTouchEvent(upEvent);
+                    UniLog.i(LogTags.NAV,"回卡后唤醒高德控件","id",id,"x",Math.round(x),"y",Math.round(y),"last",lastAttempt);
+                }finally{
+                    downEvent.recycle();
+                    upEvent.recycle();
+                }
+                if(lastAttempt)restoreChrome=false;
+            });
         }
         void touch(Object raw)throws Exception{
             if(disposed||!hostVisible||!requestedVisible||!(raw instanceof Map))return;
@@ -822,11 +945,7 @@ public final class LiveNavigationHost {
                             GlobalDockService.awaitTransitionShieldFocus(140L);
                         }
                     }
-                    try{
-                        if(!disposed&&forwardEvent!=null&&inputForwarder!=null){
-                            forwardEvent.invoke(inputForwarder,event);
-                        }
-                    }catch(Exception ignored){}finally{event.recycle();}
+                    try{dispatchInputEvent(event);}finally{event.recycle();}
                     if(reclaimFocus){
                         restoreHostFocusAfter(0L);
                         restoreHostFocusAfter(50L);
@@ -849,9 +968,8 @@ public final class LiveNavigationHost {
             inputHandler.post(()->{
                 MotionEvent stale=pendingMove.getAndSet(null);
                 if(stale!=null)stale.recycle();
-                if(forwardEvent==null||inputForwarder==null)return;
                 MotionEvent event=MotionEvent.obtain(cancelDownTime,now,MotionEvent.ACTION_CANCEL,0,0,0);event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-                try{forwardEvent.invoke(inputForwarder,event);}catch(Exception ignored){}finally{event.recycle();}
+                try{dispatchInputEvent(event);}finally{event.recycle();}
                 restoreHostFocusAfter(30L);
             });
         }
@@ -869,29 +987,27 @@ public final class LiveNavigationHost {
             int displayId=display!=null&&display.getDisplay()!=null?display.getDisplay().getDisplayId():Display.DEFAULT_DISPLAY;
             if(navGuard!=null){navGuard.detach();navGuard=null;}
             if(displayId!=Display.DEFAULT_DISPLAY)clearDisplayTasks(displayId);
+            SharedNavMirror.unbindPrimary(display);
             if(display!=null){try{display.release();}catch(Throwable ignored){}display=null;}
             if(surface!=null){try{surface.release();}catch(Throwable ignored){}surface=null;}
             if(texture!=null){try{texture.setOnFrameConsumedListener(null);texture.release();texture=null;}catch(Throwable ignored){}texture=null;}
             inputForwarder=null;forwardEvent=null;
+            inputManager=null;injectInputEvent=null;setDisplayId=null;
         }
     }
 
     private static void clearDisplayTasks(int displayId){
         if(displayId==Display.DEFAULT_DISPLAY)return;
         try{
-            Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-            java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
-            List<?> stacks=(List<?>)all.invoke(manager);
+            List<?> stacks=(List<?>)invokeStackMethod("getAllStackInfos",EMPTY_PARAMS);
             if(stacks==null)return;
-            java.lang.reflect.Method removeTask=Class.forName("android.app.IActivityManager").getMethod("removeTask",int.class);
-            removeTask.setAccessible(true);
             for(Object stack:stacks){
                 Class<?> type=stack.getClass();
                 if(type.getField("displayId").getInt(stack)!=displayId)continue;
                 int[] taskIds=(int[])type.getField("taskIds").get(stack);
                 if(taskIds!=null){
                     for(int taskId:taskIds){
-                        try{removeTask.invoke(manager,taskId);}catch(Throwable ignored){}
+                        try{invokeStackMethod("removeTask",ONE_INT,taskId);}catch(Throwable ignored){}
                     }
                 }
             }

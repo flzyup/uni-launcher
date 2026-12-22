@@ -31,9 +31,9 @@ class EmbeddedContentPolicy extends InheritedWidget {
 }
 
 /// 地图纹理尺寸相对卡片像素的缩放（「嵌入地图缩放」开关开启时生效）。
-/// 导航 App 的 CPU 基本正比于它要填充的像素数，降分辨率省下的 CPU 直接变成桌面翻页的余量。
-/// 0.875x 是「保持 dp 尺寸不变 + 不落入 ldpi 资源桶」的最大值：高德界面既不重排，
-/// 固定像素的按钮也几乎不会被放大，仅画面轻微变软（填充量降到 77%）。
+/// 注意：高德 `MainMapActivity` 的 `configChanges` 未声明 `CONFIG_DENSITY`，原生必须
+/// 锁死物理屏幕 DPI 以防切全屏重建；因此开启缩放后像素缩为 0.875× 时，高德看到的
+/// 逻辑 dp 面积也会同步缩水至约 77%，可能加重卡片内控件挤压/重叠。
 const double mapTextureScale = 0.875;
 
 class EmbeddedNavigationCard extends StatefulWidget {
@@ -45,7 +45,8 @@ class EmbeddedNavigationCard extends StatefulWidget {
   State<EmbeddedNavigationCard> createState() => _EmbeddedNavigationCardState();
 }
 
-class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
+class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard>
+    with WidgetsBindingObserver {
   static const host = MethodChannel('xyz.i4o.uni.launcher/navigation');
   MethodChannel? channel;
   int? nativeId, textureId;
@@ -62,6 +63,11 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
   Future<void> cleanup = Future<void>.value();
   /// 上一次见到的窗口 epoch（见 [LauncherController.hostEpoch]）。
   int _hostEpoch = -1;
+  /// Active press feedback key ('picker' | 'open') for the floating map pill.
+  /// Driven manually with GestureDetector instead of InkWell so a Material
+  /// ripple/highlight can never linger into the resume snapshot or after HOME.
+  String? _pressedAction;
+  bool _launchingFullscreen = false;
   String get package => '${widget.navigation['package'] ?? ''}';
 
   /// 设置「嵌入地图缩放」关闭时按 1:1 渲染，开启时用 [mapTextureScale] 降分辨率。
@@ -106,6 +112,12 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void didUpdateWidget(EmbeddedNavigationCard old) {
     super.didUpdateWidget(old);
     if ('${old.navigation['package'] ?? ''}' != package ||
@@ -115,7 +127,55 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    if (state == AppLifecycleState.resumed) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+    if (_pressedAction != null || _launchingFullscreen) {
+      setState(() {
+        _pressedAction = null;
+        _launchingFullscreen = false;
+      });
+    }
+  }
+
+  void _setPressedAction(String? action) {
+    if (_pressedAction == action || !mounted) return;
+    setState(() => _pressedAction = action);
+  }
+
+  void _afterFrames(int remaining, VoidCallback action) {
+    if (!mounted) return;
+    if (remaining <= 0) {
+      action();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _afterFrames(remaining - 1, action);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _launchFullscreen(LauncherController c) {
+    if (_launchingFullscreen) return;
+    _launchingFullscreen = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_pressedAction != null) {
+      setState(() => _pressedAction = null);
+    }
+    // Wait several frames so TextureView + SurfaceFlinger commit the cleared
+    // pill before native captures the resume snapshot for fullscreen return.
+    _afterFrames(4, () {
+      _launchingFullscreen = false;
+      if (!mounted) return;
+      c.command('launch-navigation');
+    });
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     releaseNative();
     super.dispose();
   }
@@ -129,8 +189,8 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
     });
   }
 
-  /// 逻辑尺寸原样下发，纹理缩放交给原生同时缩像素与密度——导航 App 看到的 dp
-  /// 尺寸不变，所以它自己的界面不会重排，只是我们把位图轻微放大。
+  /// 逻辑尺寸原样下发；原生端因高德未声明 CONFIG_DENSITY 保持物理 DPI，scale 只降
+  /// 像素（开启后会减小高德可用 dp 面积，排查控件重叠时建议关闭保持 1:1）。
   Map<String, dynamic> dimensions(Size size) => {
         'width': size.width.toInt(),
         'height': size.height.toInt(),
@@ -304,7 +364,120 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
     }
   }
 
-  Widget liveMap(BoxConstraints constraints) {
+  Widget _floatingPillButton({
+    required Key key,
+    required String actionId,
+    required String tooltip,
+    required IconData icon,
+    required double iconSize,
+    required BorderRadius borderRadius,
+    required VoidCallback onTap,
+  }) {
+    final pressed = _pressedAction == actionId;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: GestureDetector(
+          key: key,
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _setPressedAction(actionId),
+          onTapUp: (_) => _setPressedAction(null),
+          onTapCancel: () => _setPressedAction(null),
+          onTap: () {
+            _setPressedAction(null);
+            onTap();
+          },
+          child: Container(
+            width: Design.px(60),
+            height: Design.px(60),
+            decoration: BoxDecoration(
+              color: pressed ? const Color(0x2EFFFFFF) : Colors.transparent,
+              borderRadius: borderRadius,
+            ),
+            child: Center(
+              child: Icon(
+                icon,
+                size: iconSize,
+                color: pressed ? Colors.white70 : Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _floatingMapActions(BuildContext context, LauncherController c) {
+    final refreshing = status['ready'] != true && _hasRenderedFrame;
+    return Positioned(
+      left: Design.px(14),
+      bottom: Design.px(14),
+      child: Container(
+        key: const ValueKey('nav-floating-actions'),
+        height: Design.px(60),
+        decoration: BoxDecoration(
+          color: const Color(0xB312161E),
+          borderRadius: BorderRadius.circular(Design.px(30)),
+          border: Border.all(color: const Color(0x3DFFFFFF), width: 1),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x40000000),
+              blurRadius: 10,
+              offset: Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (refreshing)
+              Padding(
+                padding: EdgeInsets.only(left: Design.px(12)),
+                child: SizedBox(
+                  key: const ValueKey('nav-floating-spinner'),
+                  width: Design.px(16),
+                  height: Design.px(16),
+                  child: const CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+            _floatingPillButton(
+              key: const ValueKey('nav-floating-picker'),
+              actionId: 'picker',
+              tooltip: l10n('切换导航应用'),
+              icon: Icons.swap_horiz,
+              iconSize: Design.px(30),
+              borderRadius: BorderRadius.horizontal(
+                  left: Radius.circular(Design.px(30))),
+              onTap: () => showNavigationPicker(context, c),
+            ),
+            Container(
+              width: 1,
+              height: Design.px(28),
+              color: const Color(0x33FFFFFF),
+            ),
+            _floatingPillButton(
+              key: const ValueKey('nav-floating-open'),
+              actionId: 'open',
+              tooltip: l10n('全屏打开导航'),
+              icon: Icons.open_in_full,
+              iconSize: Design.px(28),
+              borderRadius: BorderRadius.horizontal(
+                  right: Radius.circular(Design.px(30))),
+              onTap: () => _launchFullscreen(c),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget liveMap(BoxConstraints constraints,
+      {required bool showFloatingControls}) {
     final size = constraints.biggest;
     final scale = View.of(context).physicalSize.width / Design.canvasWidth;
     if (size.isFinite && !size.isEmpty && scale > 0) {
@@ -312,68 +485,77 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
           (size.height * scale).round().clamp(1, 1080).toDouble());
       scheduleSync();
     }
-    return RawGestureDetector(
-      gestures: widget.controller.editing
-          ? <Type, GestureRecognizerFactory>{}
-          : <Type, GestureRecognizerFactory>{
-              EagerGestureRecognizer:
-                  GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
-                () => EagerGestureRecognizer(),
-                (instance) {},
-              ),
-            },
-      child: Listener(
-        key: const ValueKey('map-live-input'),
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (e) => touch(e, size, 0),
-        onPointerMove: (e) => touch(e, size, 2),
-        onPointerUp: (e) => touch(e, size, 1),
-        onPointerCancel: (e) => touch(e, size, 3),
-        child: Stack(fit: StackFit.expand, children: [
-          ColoredBox(
-              key: const ValueKey('map-opaque-backdrop'),
-              color: SurfaceStyle.of(context).snapshotBase),
-          if (textureId != null)
-            Texture(
-                key: const ValueKey('map-live-texture'), textureId: textureId!),
-          if (status['ready'] != true && !_hasRenderedFrame)
-            Positioned.fill(
-                child: IgnorePointer(
-                    child: DecoratedBox(
-                        key: const ValueKey('map-loading-veil'),
-                        decoration: BoxDecoration(
-                            color: SurfaceStyle.of(context).snapshotBase),
-                        child: Center(
-                            child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                              UniIcon('nav',
-                                  size: Design.px(44),
-                                  color: SurfaceStyle.of(context).accent),
-                              SizedBox(height: Design.px(14)),
-                              Text(l10n(status['reason']?.toString() ?? l10n('正在载入实时地图')),
-                                  style: TextStyle(
-                                      fontSize: Design.px(18),
-                                      color: SurfaceStyle.of(context).muted)),
-                              SizedBox(height: Design.px(14)),
-                              const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2)),
-                            ])))))
-          else if (status['ready'] != true)
-            const Positioned(
-                right: 12,
-                top: 12,
-                child: IgnorePointer(
-                    child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2)))),
-        ]),
+    final showPill = showFloatingControls && !widget.controller.editing;
+    return Stack(fit: StackFit.expand, children: [
+      RawGestureDetector(
+        gestures: widget.controller.editing
+            ? <Type, GestureRecognizerFactory>{}
+            : <Type, GestureRecognizerFactory>{
+                EagerGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+                  () => EagerGestureRecognizer(),
+                  (instance) {},
+                ),
+              },
+        child: Listener(
+          key: const ValueKey('map-live-input'),
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (e) => touch(e, size, 0),
+          onPointerMove: (e) => touch(e, size, 2),
+          onPointerUp: (e) => touch(e, size, 1),
+          onPointerCancel: (e) => touch(e, size, 3),
+          child: Stack(fit: StackFit.expand, children: [
+            ColoredBox(
+                key: const ValueKey('map-opaque-backdrop'),
+                color: SurfaceStyle.of(context).snapshotBase),
+            if (textureId != null)
+              Texture(
+                  key: const ValueKey('map-live-texture'),
+                  textureId: textureId!),
+            if (status['ready'] != true &&
+                !_hasRenderedFrame &&
+                (textureId == null || status['surfaceBlank'] == true))
+              Positioned.fill(
+                  child: IgnorePointer(
+                      child: DecoratedBox(
+                          key: const ValueKey('map-loading-veil'),
+                          decoration: BoxDecoration(
+                              color: SurfaceStyle.of(context).snapshotBase),
+                          child: Center(
+                              child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                UniIcon('nav',
+                                    size: Design.px(44),
+                                    color: SurfaceStyle.of(context).accent),
+                                SizedBox(height: Design.px(14)),
+                                Text(
+                                    l10n(status['reason']?.toString() ??
+                                        l10n('正在载入实时地图')),
+                                    style: TextStyle(
+                                        fontSize: Design.px(18),
+                                        color: SurfaceStyle.of(context).muted)),
+                                SizedBox(height: Design.px(14)),
+                                const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2)),
+                              ])))))
+            else if (!showPill && status['ready'] != true)
+              const Positioned(
+                  right: 12,
+                  top: 12,
+                  child: IgnorePointer(
+                      child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2)))),
+          ]),
+        ),
       ),
-    );
+      if (showPill) _floatingMapActions(context, widget.controller),
+    ]);
   }
 
   @override
@@ -437,7 +619,8 @@ class _EmbeddedNavigationCardState extends State<EmbeddedNavigationCard> {
       Expanded(
           child: canEmbed && !failed
               ? LayoutBuilder(
-                  builder: (context, constraints) => liveMap(constraints))
+                  builder: (context, constraints) =>
+                      liveMap(constraints, showFloatingControls: hideTitle))
               : Center(
                   child: Padding(
                       padding: EdgeInsets.all(Design.px(30)),

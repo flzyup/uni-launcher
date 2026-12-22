@@ -470,4 +470,117 @@ void main() {
     expect(options['com.autonavi.amapauto'], '高德地图 (车机版)');
     expect(options['com.autonavi.amapautp.yh'], '高德地图 (共存版)');
   });
+
+  testWidgets('floating pill opens fullscreen and picker without leaking touches',
+      (t) async {
+    final h = LiveMapHarness(t);
+    h.gateway.state['integrationPreferences'] = {
+      'navigationCardTitleHidden': true,
+    };
+    h.gateway.state['navigation'] = {
+      'package': 'test.map',
+      'preferredPackage': 'test.map',
+      'label': '高德地图',
+      'options': [
+        {'package': 'test.map', 'label': '高德地图'},
+        {'package': 'other.map', 'label': '百度地图'},
+      ],
+      'canEmbed': true,
+    };
+    await h.show();
+    expect(find.byKey(const ValueKey('nav-floating-actions')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-floating-spinner')), findsNothing);
+    final map = t.getRect(find.byKey(const ValueKey('map-live-input')));
+    final pill = t.getRect(find.byKey(const ValueKey('nav-floating-actions')));
+    expect(pill.left - map.left, lessThan(24),
+        reason: '悬浮按钮应落在地图卡片左下角，避免挡住右上角内容');
+    expect(map.bottom - pill.bottom, lessThan(24),
+        reason: '悬浮按钮应落在地图卡片左下角，避免挡住右上角内容');
+
+    await t.tap(find.byKey(const ValueKey('nav-floating-open')));
+    await h.flush();
+    expect(h.gateway.commands.last['action'], 'launch-navigation');
+    expect(h.touches, isEmpty);
+
+    // Warm return from fullscreen: ready=false with surfaceBlank=false keeps last frame
+    // visible and shows the compact spinner inside the floating pill.
+    h.nativeStatus = {
+      ...h.nativeStatus,
+      'phase': 'loading',
+      'ready': false,
+      'surfaceBlank': false,
+    };
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        LiveMapHarness.map.name,
+        const StandardMethodCodec()
+            .encodeMethodCall(MethodCall('status', h.nativeStatus)),
+        (_) {});
+    await h.flush();
+    expect(find.byKey(const ValueKey('map-loading-veil')), findsNothing);
+    expect(find.byKey(const ValueKey('nav-floating-spinner')), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('nav-floating-picker')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('选择导航应用'), findsOneWidget);
+    expect(h.touches, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('floating fullscreen button clears highlight before launching',
+      (t) async {
+    final h = LiveMapHarness(t);
+    h.gateway.state['integrationPreferences'] = {
+      'navigationCardTitleHidden': true,
+    };
+    h.gateway.state['navigation'] = {
+      'package': 'test.map',
+      'preferredPackage': 'test.map',
+      'label': '高德地图',
+      'options': [
+        {'package': 'test.map', 'label': '高德地图'},
+      ],
+      'canEmbed': true,
+    };
+    await h.show();
+
+    Color? openBg() {
+      final box = t.widget<Container>(find
+          .descendant(
+            of: find.byKey(const ValueKey('nav-floating-open')),
+            matching: find.byType(Container),
+          )
+          .first);
+      return (box.decoration as BoxDecoration?)?.color;
+    }
+
+    expect(openBg(), Colors.transparent);
+    final gesture = await t.startGesture(
+        t.getCenter(find.byKey(const ValueKey('nav-floating-open'))));
+    await t.pump(const Duration(milliseconds: 120));
+    expect(openBg(), const Color(0x2EFFFFFF));
+
+    // Release clears highlight before the deferred launch-navigation command fires.
+    await gesture.up();
+    await t.pump();
+    expect(openBg(), Colors.transparent);
+    expect(h.gateway.commands.where((c) => c['action'] == 'launch-navigation'),
+        isEmpty);
+    await h.flush();
+    expect(h.gateway.commands.last['action'], 'launch-navigation');
+    expect(openBg(), Colors.transparent);
+
+    // Going inactive/paused mid-press must clear the highlight and keep it clear on resume.
+    final held = await t.startGesture(
+        t.getCenter(find.byKey(const ValueKey('nav-floating-open'))));
+    await t.pump(const Duration(milliseconds: 120));
+    expect(openBg(), const Color(0x2EFFFFFF));
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await t.pump();
+    expect(openBg(), Colors.transparent);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await held.cancel();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump();
+    expect(openBg(), Colors.transparent);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

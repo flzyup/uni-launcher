@@ -268,18 +268,48 @@ public final class NavigationApps {
         UniLog.enter(LogTags.NAV,"nav/launch","package",pkg,"mode","fullscreen");
         xyz.i4o.uni.launcher.GlobalDockService.armLaunchTransitionShield(pkg);
         xyz.i4o.uni.launcher.MainActivity.hideEmbeddedNavigation();
-        try{moveOwnSingleTaskToDisplay(pkg);}
+        boolean restoredExisting=false;
+        try{restoredExisting=moveOwnSingleTaskToDisplay(pkg);}
         catch(Exception|LinkageError e){UniLog.w(LogTags.NAV,"No embedded navigation stack to restore",e,"package",pkg);}
+        if(restoredExisting){
+            UniLog.done(LogTags.NAV,"nav/launch","package",pkg,"mode","fullscreen","reused",true);
+            return true;
+        }
         try{
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            UniLog.done(LogTags.NAV,"nav/launch","package",pkg,"mode","fullscreen");
+            UniLog.done(LogTags.NAV,"nav/launch","package",pkg,"mode","fullscreen","reused",false);
             return true;
         }catch(Exception|LinkageError e){UniLog.w(LogTags.NAV,"Unable to open navigation full screen",e,"package",pkg);UniLog.fail(LogTags.NAV,"nav/launch","package",pkg,"mode","fullscreen","reason","启动失败");return false;}
     }
-    private void moveOwnSingleTaskToDisplay(String pkg)throws Exception{
-        Object manager=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-        java.lang.reflect.Method all=manager.getClass().getMethod("getAllStackInfos");all.setAccessible(true);
-        java.util.List<?> stacks=(java.util.List<?>)all.invoke(manager);
+    /** Embedded VirtualDisplay map container supports Android 9 (API 28) and Android 10 (API 29). */
+    public static boolean supportsEmbeddedDisplay(int sdkInt){
+        return sdkInt==28||sdkInt==29;
+    }
+    private static Object invokeStackMethod(String name,Class<?>[] paramTypes,Object... args)throws Exception{
+        Exception last=null;
+        if(Build.VERSION.SDK_INT>=29){
+            try{
+                Object atm=Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+                if(atm!=null){
+                    java.lang.reflect.Method m=atm.getClass().getMethod(name,paramTypes);
+                    m.setAccessible(true);
+                    return m.invoke(atm,args);
+                }
+            }catch(Exception e){last=e;}
+        }
+        try{
+            Object am=Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+            java.lang.reflect.Method m=am.getClass().getMethod(name,paramTypes);
+            m.setAccessible(true);
+            return m.invoke(am,args);
+        }catch(Exception e){
+            if(last!=null)e.addSuppressed(last);
+            throw e;
+        }
+    }
+    private boolean moveOwnSingleTaskToDisplay(String pkg)throws Exception{
+        java.util.List<?> stacks=(java.util.List<?>)invokeStackMethod("getAllStackInfos",new Class<?>[0]);
+        if(stacks==null)return false;
         for(Object stack:stacks){
             Class<?> type=stack.getClass();String[] names=(String[])type.getField("taskNames").get(stack);
             if(names==null)continue;
@@ -292,9 +322,10 @@ public final class NavigationApps {
             }
             if(!matched)continue;
             int id=type.getField("stackId").getInt(stack);
+            int[] taskIds=null;
+            try{taskIds=(int[])type.getField("taskIds").get(stack);}catch(Throwable ignored){}
             if(display!=0){
-                java.lang.reflect.Method move=manager.getClass().getMethod("moveStackToDisplay",int.class,int.class);move.setAccessible(true);
-                move.invoke(manager,id,0);
+                invokeStackMethod("moveStackToDisplay",new Class<?>[]{int.class,int.class},id,0);
                 UniLog.i(LogTags.NAV,"内嵌导航栈已切回物理屏幕","package",pkg,"stackId",id,"display",0);
             }
             // Moving the stack does not stretch its Activity bounds. Resize it
@@ -303,17 +334,24 @@ public final class NavigationApps {
             android.util.DisplayMetrics real=new android.util.DisplayMetrics();
             ((android.view.WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(real);
             int top=xyz.i4o.uni.launcher.overlay.WorkspacePolicy.dockTop(context,prefs);
-            java.lang.reflect.Method resizeStack=manager.getClass().getMethod("resizeStack",int.class,android.graphics.Rect.class,boolean.class,boolean.class,boolean.class,int.class);
-            resizeStack.setAccessible(true);
-            resizeStack.invoke(manager,id,new android.graphics.Rect(0,0,real.widthPixels,top),true,true,false,-1);
+            invokeStackMethod("resizeStack",
+                new Class<?>[]{int.class,android.graphics.Rect.class,boolean.class,boolean.class,boolean.class,int.class},
+                id,new android.graphics.Rect(0,0,real.widthPixels,top),true,true,false,-1);
+            boolean broughtToFront=false;
             try{
-                java.lang.reflect.Method focus=manager.getClass().getMethod("setFocusedStack",int.class);
-                focus.setAccessible(true);
-                focus.invoke(manager,id);
+                invokeStackMethod("setFocusedStack",new Class<?>[]{int.class},id);
+                broughtToFront=true;
             }catch(Exception ignored){}
-            UniLog.i(LogTags.NAV,"地图视图已铺满物理屏幕","package",pkg,"width",real.widthPixels,"height",top);
-            return;
+            if(!broughtToFront&&taskIds!=null&&taskIds.length>0){
+                try{
+                    android.app.ActivityManager am=(android.app.ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);
+                    if(am!=null){am.moveTaskToFront(taskIds[taskIds.length-1],0);broughtToFront=true;}
+                }catch(Exception ignored){}
+            }
+            UniLog.i(LogTags.NAV,"地图视图已铺满物理屏幕","package",pkg,"width",real.widthPixels,"height",top,"broughtToFront",broughtToFront);
+            return broughtToFront;
         }
+        return false;
     }
     public JSONObject snapshot(){
         JSONObject j=new JSONObject();try{
@@ -323,14 +361,14 @@ public final class NavigationApps {
             boolean permission=(perms&1)!=0;
             boolean stacks=(perms&2)!=0;
             boolean move=(perms&4)!=0;
-            boolean api=Build.VERSION.SDK_INT==28;
+            boolean api=supportsEmbeddedDisplay(Build.VERSION.SDK_INT);
             boolean enabled=prefs.getBoolean("embedNavigation",true);
             String label=selected.isEmpty()?"地图导航":queries.get(selected).label;
             j.put("label",label).put("package",selected).put("preferredPackage",prefs.getString("navigationPackage","auto"))
                 .put("installed",intent!=null).put("enabled",enabled).put("injectGranted",permission).put("activityStacksGranted",stacks).put("moveStackGranted",move)
                 .put("canEmbed",api&&permission&&stacks&&move&&intent!=null&&enabled)
                 .put("options",options(selected))
-                .put("reason",intent==null?"请安装或选择导航应用":!enabled?"地图嵌入已关闭":!api?"当前容器适用于 Android 9":!permission||!stacks||!move?"需要车机系统嵌入授权":"等待地图容器就绪");
+                .put("reason",intent==null?"请安装或选择导航应用":!enabled?"地图嵌入已关闭":!api?"当前容器适用于 Android 9 / 10":!permission||!stacks||!move?"需要车机系统嵌入授权":"等待地图容器就绪");
         }catch(Exception ignored){}return j;
     }
     // 权限位：checkSelfPermission 在 Android 9 上是一次 ActivityManager 往返，
