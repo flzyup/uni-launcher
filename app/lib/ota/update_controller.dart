@@ -462,7 +462,8 @@ class UpdateController extends ChangeNotifier with WidgetsBindingObserver {
         start = 0;
       }
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 15);
+        ..connectionTimeout = const Duration(seconds: 15)
+        ..autoUncompress = false;
       _downloadClient = client;
       try {
         if (start < size) {

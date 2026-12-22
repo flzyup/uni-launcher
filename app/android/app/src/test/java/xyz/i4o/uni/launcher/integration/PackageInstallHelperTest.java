@@ -44,4 +44,25 @@ public final class PackageInstallHelperTest {
         assertFalse(PackageInstallHelper.canRequestPackageInstalls(
                 28, false, false, false, AppOpsManager.MODE_IGNORED));
     }
+
+    @Test
+    public void otaProviderAllowsReadOnlyModesAndRejectsWriteModes() {
+        assertTrue(OtaFileProvider.isReadOnlyMode("r"));
+        assertTrue(OtaFileProvider.isReadOnlyMode("rt"));
+        assertFalse(OtaFileProvider.isReadOnlyMode(null));
+        assertFalse(OtaFileProvider.isReadOnlyMode(""));
+        assertFalse(OtaFileProvider.isReadOnlyMode("w"));
+        assertFalse(OtaFileProvider.isReadOnlyMode("wt"));
+        assertFalse(OtaFileProvider.isReadOnlyMode("rw"));
+        assertFalse(OtaFileProvider.isReadOnlyMode("rwt"));
+        assertFalse(OtaFileProvider.isReadOnlyMode("wa"));
+    }
+
+    @Test
+    public void embeddedNavigationSupportsAndroid9AndAndroid10Only() {
+        assertFalse(NavigationApps.supportsEmbeddedDisplay(27));
+        assertTrue(NavigationApps.supportsEmbeddedDisplay(28));
+        assertTrue(NavigationApps.supportsEmbeddedDisplay(29));
+        assertFalse(NavigationApps.supportsEmbeddedDisplay(30));
+    }
 }
