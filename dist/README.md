@@ -6,7 +6,7 @@
 
 | 文件 | 包名 | versionCode | versionName | 签名 | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| `UNI-Launcher-1.0.5-IP753-2119.apk` | `xyz.i4o.uni.launcher` | **2119** | `1.0.5` | AOSP 测试签名（testkey） | `e83e7faabf87e3eac38b051ab5fbe5b263832b1aadff86e1361f667e9e277a8c` |
+| `UNI-Launcher-1.0.6-IP753-2167.apk` | `xyz.i4o.uni.launcher` | **2167** | `1.0.6` | AOSP 测试签名（testkey） | `b2909533a34aa446a4f2a043352e2399d2a50554f82aee272451a80e210fa63b` |
 
 > 这是**唯一需要安装**的包。装到车机后重启桌面。
 
@@ -63,3 +63,48 @@
 | `UNI-Launcher-1.0.4-IP753-2117-OSN-E03-adaptive-test.apk` | 旧包，**不要装** |
 | `UNI-Launcher-1.0.4-IP753-2117.apk` | 旧包，**不要装** |
 | `UNI-Launcher-1.0.4-IP753-2118.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.5-IP753-2119.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.5-IP753-2120.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2121.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2122.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2123.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2124.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2125.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2126.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2127.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2128.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2129.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2130.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2131.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2132.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2133.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2134.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2135.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2136.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2137.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2138.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2139.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2140.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2141.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2142.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2143.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2144.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2145.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2146.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2147.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2148.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2149.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2150.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2151.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2152.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2153.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2154.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2155.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2156.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2157.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2158.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2159.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2160.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2161.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2162.apk` | 旧包，**不要装** |
+| `UNI-Launcher-1.0.6-IP753-2163.apk` | 旧包，**不要装** |
