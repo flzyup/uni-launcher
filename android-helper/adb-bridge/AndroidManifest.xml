@@ -42,6 +42,7 @@
             android:permission="xyz.i4o.uni.adb.BRIDGE">
             <intent-filter>
                 <action android:name="xyz.i4o.uni.adb.SET" />
+                <action android:name="xyz.i4o.uni.adb.SYSOPT" />
             </intent-filter>
         </receiver>
 

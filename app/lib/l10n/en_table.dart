@@ -474,6 +474,11 @@ const Map<String, String> kEnglish = {
   '在线音乐': 'Online Music',
   '地图导航': 'Map Nav',
   '垃圾清理': 'Cleanup',
+  '系统优化': 'System Optimizer',
+  '本机未装': 'Not installed',
+  '核心应用 ART AOT 预编译': 'Core app ART AOT compile',
+  '一次性编译 UNI 桌面、高德、空调与导航等核心包，重启不丢失，仅更新应用后再点一次':
+      'Compile UNI Launcher, Amap, climate and navigation once. The result survives reboot; run it again only after those apps update.',
   '城市公园': 'City Park',
   '城市大道': 'City Avenue',
   '基础亮度': 'Base Brightness',

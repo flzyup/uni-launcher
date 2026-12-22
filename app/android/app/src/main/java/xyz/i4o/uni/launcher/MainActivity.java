@@ -150,6 +150,7 @@ public final class MainActivity extends FlutterActivity {
     private EventChannel events;
     private MethodChannel channel;
     private MethodChannel otaEvents;
+    private MethodChannel systemOptimizerChannel;
     private MethodChannel.Result wallpaperResult;
     private WallpaperVideoPlayer wallpaperVideo;
     private static final int PICK_WALLPAPER=4206;
@@ -264,6 +265,34 @@ public final class MainActivity extends FlutterActivity {
                 new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "xyz.i4o.uni.launcher/wallpaper-video"));
         channel=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/platform");
         otaEvents=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/ota-events");
+        systemOptimizerChannel=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"xyz.i4o.uni.launcher/system-optimizer");
+        systemOptimizerChannel.setMethodCallHandler((call,result)->{
+            try{
+                if("status".equals(call.method)){
+                    result.success(SystemOptimizer.readStatus(getApplicationContext()));
+                }else if("toggle".equals(call.method)){
+                    String key=call.argument("key");
+                    boolean enable=Boolean.TRUE.equals(call.argument("enable"));
+                    result.success(SystemOptimizer.toggle(getApplicationContext(),key==null?"":key,enable));
+                }else if("restoreAll".equals(call.method)){
+                    result.success(SystemOptimizer.restoreAll(getApplicationContext()));
+                }else if("runAot".equals(call.method)){
+                    SystemOptimizer.runAotCompileAsync(getApplicationContext(),(okCount,failCount,total,message)->{
+                        Map<String,Object> res=new HashMap<>();
+                        res.put("okCount",okCount);
+                        res.put("failCount",failCount);
+                        res.put("total",total);
+                        res.put("message",message);
+                        res.put("status",SystemOptimizer.readStatus(getApplicationContext()));
+                        result.success(res);
+                    });
+                }else{
+                    result.notImplemented();
+                }
+            }catch(Throwable t){
+                result.error("sysopt",t.getMessage(),null);
+            }
+        });
         channel.setMethodCallHandler((call,result)->{
             try{
                 if("snapshot".equals(call.method)){
@@ -1643,6 +1672,7 @@ public final class MainActivity extends FlutterActivity {
         boolean releaseShared=!ownsEngine&&isFinishing()&&(current==null||current==this||current.ownsEngine);
         if(ownsEngine||releaseShared){
             if(channel!=null)channel.setMethodCallHandler(null);
+            if(systemOptimizerChannel!=null)systemOptimizerChannel.setMethodCallHandler(null);
             otaEvents=null;
             if(events!=null)events.setStreamHandler(null);
             engineState.reset();

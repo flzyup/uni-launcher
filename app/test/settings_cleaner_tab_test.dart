@@ -42,6 +42,7 @@ void main() {
       'cluster',
       'memory',
       'cleaner',
+      'optimize',
       'system',
       'plugins',
       'about',
