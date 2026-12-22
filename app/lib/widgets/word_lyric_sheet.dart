@@ -12,6 +12,7 @@ import 'lyric_karaoke.dart';
 import 'lyric_tuning_panel.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import '../l10n/uni_l10n.dart';
 
 /// 词级歌词 · 时间轴（eclipse 设计稿 f40）。
@@ -105,10 +106,11 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
               : ((now - line.timeMs) / line.durationMs).clamp(0.0, 1.0);
           // 弹层只给一个 Flexible 的高度：歌词行多、校准面板展开时这页会比
           // 一屏高，得自己滚，否则整块被裁掉（还会报 RenderFlex 溢出）。
-          return SingleChildScrollView(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+          return ScrollEdgeFade(
+              child: SingleChildScrollView(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                 _preview(s, media, line, next, progress, now, clock),
                 SizedBox(height: Design.px(14)),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -117,20 +119,23 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                   Expanded(flex: 9, child: _rules(s, line, progress)),
                 ]),
                 SizedBox(height: Design.px(10)),
-                Text(timeline.isEmpty
-                        ? l10n('当前没有歌词时间轴：media.lyricTimeline 为空，底栏与音乐卡会退回纯文本歌词。')
+                Text(
+                    timeline.isEmpty
+                        ? l10n(
+                            '当前没有歌词时间轴：media.lyricTimeline 为空，底栏与音乐卡会退回纯文本歌词。')
                         : l10n('共 ${timeline.lineCount} 行') +
                             (timeline.hasWordTiming
                                 ? l10n(' · 含逐字时间戳')
                                 : l10n(' · 无逐字时间戳')) +
                             (timeline.hasTranslation ? l10n(' · 含翻译行') : '') +
-                            l10n(' · 播放位置 ${_mmss(now)} / ${_mmss(clock.durationMs)}'),
+                            l10n(
+                                ' · 播放位置 ${_mmss(now)} / ${_mmss(clock.durationMs)}'),
                     style: TextStyle(fontSize: Design.px(16), color: s.muted)),
                 SizedBox(height: Design.px(18)),
                 // 偏移校准原本挂在导航与媒体页右栏；design 版式里那一页没有位置，
                 // 但「蓝牙/USB/车机延迟不同」必须能手调，挪进这条数据链路的弹层。
                 const LyricTuningPanel(),
-              ]));
+              ])));
         });
   }
 
@@ -234,7 +239,8 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                     fontWeight: FontWeight.w500,
                     color: s.text)),
             const Spacer(),
-            Text(l10n(words.isEmpty ? l10n('无逐字数据') : l10n('${words.length} 词')),
+            Text(
+                l10n(words.isEmpty ? l10n('无逐字数据') : l10n('${words.length} 词')),
                 style: TextStyle(fontSize: Design.px(15), color: s.muted)),
           ]),
           SizedBox(height: Design.px(8)),
@@ -303,9 +309,11 @@ class _WordLyricBodyState extends State<_WordLyricBody> {
                   backgroundColor: s.strong,
                   valueColor: AlwaysStoppedAnimation(s.accent))),
           SizedBox(height: Design.px(8)),
-          Text(l10n(line == null
+          Text(
+              l10n(line == null
                   ? l10n('当前没有活跃的行')
-                  : l10n('当前句 ${line.words.length} 词 · 填充 ${(progress * 100).round()}%')),
+                  : l10n(
+                      '当前句 ${line.words.length} 词 · 填充 ${(progress * 100).round()}%')),
               style: TextStyle(fontSize: Design.px(14), color: s.muted)),
           SizedBox(height: Design.px(12)),
           Wrap(spacing: Design.px(8), runSpacing: Design.px(8), children: [

@@ -24,6 +24,7 @@ void main() {
   /// 九页的 id，与 `_SettingsNav` 里那张表一一对应。
   const tabs = [
     'appearance',
+    'wallpaper',
     'motion',
     'ambient',
     'cluster',
@@ -162,7 +163,8 @@ void main() {
         }
         // 每次切页都清掉异常，避免某页溢出把后面的断言带偏。
         expect(t.takeException(), null, reason: '$skin · $tab 渲染异常');
-        expect(find.text('外观壁纸'), findsOneWidget);
+        expect(find.text('主题外观'), findsOneWidget);
+        expect(find.text('壁纸屏保'), findsOneWidget);
       }
     }
 

@@ -36,7 +36,7 @@ public final class SystemRecents {
                 ((android.view.WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(real);
                 android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
                 options.setLaunchBounds(new android.graphics.Rect(0,0,real.widthPixels,
-                    real.heightPixels-Math.round(real.widthPixels*96f/1920f)));
+                    real.heightPixels-WorkspacePolicy.dockHeight(context,context.getSharedPreferences("launcher",0))));
                 context.startActivity(oem,options.toBundle());
                 UniLog.done(LogTags.SYS,"recents/open","route","oem-panel");
                 return;
@@ -58,7 +58,7 @@ public final class SystemRecents {
             try{if(new ProcessBuilder("input","keyevent","187").start().waitFor()==0){UniLog.done(LogTags.SYS,"recents/open","route","keyevent");return;}}
             catch(Exception e){UniLog.w(LogTags.SYS,"App-switch key unavailable",e,"tag","UniRecents");}
             UniLog.fail(LogTags.SYS,"recents/open","route","keyevent");
-            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->Toast.makeText(context,"系统任务列表暂不可用",Toast.LENGTH_SHORT).show());
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->Toast.makeText(context,xyz.i4o.uni.launcher.UniCopy.t(context,"系统任务列表暂不可用"),Toast.LENGTH_SHORT).show());
         },"uni-recents").start();
     }
 }

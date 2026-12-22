@@ -9,6 +9,7 @@ import 'launcher_dialog.dart';
 import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import 'setting_block.dart';
 import 'choice_button.dart';
 import 'automation_settings.dart';
@@ -79,119 +80,119 @@ class VehicleMemorySettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => NativeSliceBuilder(
-          valueListenable: controller.native,
-          select: (native) {
-            final veh = native['vehicle'];
-            final vehMap = veh is Map ? veh : null;
-            final mem = native['vehicleMemory'];
-            final memMap = mem is Map ? mem : null;
-            final settings = vehMap?['settings'];
-            final setMap = settings is Map ? settings : null;
-            final drive = setMap?['driveMode'];
-            final driveMap = drive is Map ? drive : null;
-            final stop = setMap?['startStop'];
-            final stopMap = stop is Map ? stop : null;
-            final outcomes = vehMap?['memory'];
-            final outMap = outcomes is Map ? outcomes : null;
-            final prefs = native['integrationPreferences'];
-            final prefMap = prefs is Map ? prefs : null;
-            final boot = native['bootLaunch'];
-            final bootMap = boot is Map ? boot : null;
-            return [
-              native['demo'],
-              memMap?['driveModeEnabled'],
-              memMap?['driveMode'],
-              memMap?['startStopEnabled'],
-              memMap?['startStop'],
-              memMap?['driveModes'],
-              prefMap?['autoPlayOnBoot'],
-              vehMap?['connected'],
-              driveMap?['readable'],
-              driveMap?['current'],
-              driveMap?['supported'],
-              stopMap?['readable'],
-              stopMap?['current'],
-              outMap?['driveMode'],
-              outMap?['startStop'],
-              bootMap?['enabled'],
-              bootMap?['plans'],
-              bootMap?['status'],
-              native['apps'],
-              native['appNames'],
-            ];
-          },
-          builder: (context, native) {
-            final c = controller, s = SurfaceStyle.of(context);
-            Map<String, dynamic> map(Object? value) =>
-                value is Map ? Map<String, dynamic>.from(value) : {};
+      valueListenable: controller.native,
+      select: (native) {
+        final veh = native['vehicle'];
+        final vehMap = veh is Map ? veh : null;
+        final mem = native['vehicleMemory'];
+        final memMap = mem is Map ? mem : null;
+        final settings = vehMap?['settings'];
+        final setMap = settings is Map ? settings : null;
+        final drive = setMap?['driveMode'];
+        final driveMap = drive is Map ? drive : null;
+        final stop = setMap?['startStop'];
+        final stopMap = stop is Map ? stop : null;
+        final outcomes = vehMap?['memory'];
+        final outMap = outcomes is Map ? outcomes : null;
+        final prefs = native['integrationPreferences'];
+        final prefMap = prefs is Map ? prefs : null;
+        final boot = native['bootLaunch'];
+        final bootMap = boot is Map ? boot : null;
+        return [
+          native['demo'],
+          memMap?['driveModeEnabled'],
+          memMap?['driveMode'],
+          memMap?['startStopEnabled'],
+          memMap?['startStop'],
+          memMap?['driveModes'],
+          prefMap?['autoPlayOnBoot'],
+          vehMap?['connected'],
+          driveMap?['readable'],
+          driveMap?['current'],
+          driveMap?['supported'],
+          stopMap?['readable'],
+          stopMap?['current'],
+          outMap?['driveMode'],
+          outMap?['startStop'],
+          bootMap?['enabled'],
+          bootMap?['plans'],
+          bootMap?['status'],
+          native['apps'],
+          native['appNames'],
+        ];
+      },
+      builder: (context, native) {
+        final c = controller, s = SurfaceStyle.of(context);
+        Map<String, dynamic> map(Object? value) =>
+            value is Map ? Map<String, dynamic>.from(value) : {};
 
-            final memory = map(native['vehicleMemory']),
-                vehicle = map(native['vehicle']),
-                settings = map(vehicle['settings']),
-                drive = map(settings['driveMode']),
-                stop = map(settings['startStop']),
-                outcomes = map(vehicle['memory']),
-                driveOutcome = map(outcomes['driveMode']),
-                stopOutcome = map(outcomes['startStop']);
+        final memory = map(native['vehicleMemory']),
+            vehicle = map(native['vehicle']),
+            settings = map(vehicle['settings']),
+            drive = map(settings['driveMode']),
+            stop = map(settings['startStop']),
+            outcomes = map(vehicle['memory']),
+            driveOutcome = map(outcomes['driveMode']),
+            stopOutcome = map(outcomes['startStop']);
 
-            final boot = map(native['bootLaunch']),
-                bootEnabled = boot['enabled'] == true,
-                plans = <Map<String, dynamic>>[
-                  for (final raw in (boot['plans'] is List
-                      ? boot['plans'] as List
-                      : const []))
-                    if (raw is Map) Map<String, dynamic>.from(raw)
-                ],
-                appsById = <String, Map<String, dynamic>>{
-                  for (final raw in (native['apps'] is List
-                      ? native['apps'] as List
-                      : const []))
-                    if (raw is Map && raw['id'] is String)
-                      raw['id'] as String: Map<String, dynamic>.from(raw)
-                };
-
-            final live = drive['supported'] is List &&
-                    (drive['supported'] as List).isNotEmpty
-                ? drive['supported'] as List
-                : memory['driveModes'] is List
-                    ? memory['driveModes'] as List
-                    : const [];
-            final available = <String>{
-              for (final raw in live)
-                if (raw is String && raw.isNotEmpty) raw
+        final boot = map(native['bootLaunch']),
+            bootEnabled = boot['enabled'] == true,
+            plans = <Map<String, dynamic>>[
+              for (final raw
+                  in (boot['plans'] is List ? boot['plans'] as List : const []))
+                if (raw is Map) Map<String, dynamic>.from(raw)
+            ],
+            appsById = <String, Map<String, dynamic>>{
+              for (final raw in (native['apps'] is List
+                  ? native['apps'] as List
+                  : const []))
+                if (raw is Map && raw['id'] is String)
+                  raw['id'] as String: Map<String, dynamic>.from(raw)
             };
-            final target = '${memory['driveMode'] ?? ''}';
-            final modes = <String>[
-              for (final mode in _memoryModes)
-                if (available.contains(mode)) mode,
-            ];
-            if (modes.isEmpty) {
-              // 少见的车型一个主模式都没报：退回原车列表，同样只留三个。
-              modes.addAll(available.take(_memoryModeLimit));
-            } else if (modes.length > _memoryModeLimit) {
-              modes.removeRange(_memoryModeLimit, modes.length);
-            }
-            if (target.isNotEmpty && !modes.contains(target)) {
-              // 记忆值不在前三颗里也要露出来，否则选中态整个消失、看着像没设置成功。
-              if (modes.length >= _memoryModeLimit) modes.removeLast();
-              modes.add(target);
-            }
 
-            final driveEnabled = memory['driveModeEnabled'] == true,
-                stopEnabled = memory['startStopEnabled'] == true,
-                stopTarget = memory['startStop'] != false,
-                demo = native['demo'] == true,
-                connected = vehicle['connected'] == true;
+        final live = drive['supported'] is List &&
+                (drive['supported'] as List).isNotEmpty
+            ? drive['supported'] as List
+            : memory['driveModes'] is List
+                ? memory['driveModes'] as List
+                : const [];
+        final available = <String>{
+          for (final raw in live)
+            if (raw is String && raw.isNotEmpty) raw
+        };
+        final target = '${memory['driveMode'] ?? ''}';
+        final modes = <String>[
+          for (final mode in _memoryModes)
+            if (available.contains(mode)) mode,
+        ];
+        if (modes.isEmpty) {
+          // 少见的车型一个主模式都没报：退回原车列表，同样只留三个。
+          modes.addAll(available.take(_memoryModeLimit));
+        } else if (modes.length > _memoryModeLimit) {
+          modes.removeRange(_memoryModeLimit, modes.length);
+        }
+        if (target.isNotEmpty && !modes.contains(target)) {
+          // 记忆值不在前三颗里也要露出来，否则选中态整个消失、看着像没设置成功。
+          if (modes.length >= _memoryModeLimit) modes.removeLast();
+          modes.add(target);
+        }
 
-            final currentMode =
-                drive['readable'] == true ? '${drive['current']}' : null;
-            final currentStop =
-                stop['readable'] == true ? stop['current'] == true : null;
+        final driveEnabled = memory['driveModeEnabled'] == true,
+            stopEnabled = memory['startStopEnabled'] == true,
+            stopTarget = memory['startStop'] != false,
+            demo = native['demo'] == true,
+            connected = vehicle['connected'] == true;
 
-            // sim f37：两列网格。驾驶模式 / 自动启停 一行，开机自动播放 / 开机无线 adb
-            // 一行，开机自启动横跨两列。原来那句"记忆配置"总说明块在设计稿里不存在，
-            // 说明下放到各块副标题，省掉一整块高度。
-            return SingleChildScrollView(
+        final currentMode =
+            drive['readable'] == true ? '${drive['current']}' : null;
+        final currentStop =
+            stop['readable'] == true ? stop['current'] == true : null;
+
+        // sim f37：两列网格。驾驶模式 / 自动启停 一行，开机自动播放 / 开机无线 adb
+        // 一行，开机自启动横跨两列。原来那句"记忆配置"总说明块在设计稿里不存在，
+        // 说明下放到各块副标题，省掉一整块高度。
+        return ScrollEdgeFade(
+            child: SingleChildScrollView(
                 key: const PageStorageKey('vehicle-memory-scroll'),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -217,13 +218,13 @@ class VehicleMemorySettings extends StatelessWidget {
                                     current: currentStop)),
                           ]),
                       SizedBox(height: Design.dz(8)),
-                      _autoPlayCard(context, c, s,
-                          native['integrationPreferences']),
+                      _autoPlayCard(
+                          context, c, s, native['integrationPreferences']),
                       SizedBox(height: Design.dz(8)),
                       _bootBlock(context, c, s, bootEnabled, plans, appsById,
                           demo: demo, boot: boot),
-                    ]));
-          });
+                    ])));
+      });
 
   /// 驾驶模式卡片（与自动启停并排，左）。
   Widget _driveCard(BuildContext context, LauncherController c, SurfaceStyle s,
@@ -240,7 +241,8 @@ class VehicleMemorySettings extends StatelessWidget {
         dense: true,
         title: l10n('驾驶模式'),
         // sim f37：开关在标题行右端，说明在标题下方。
-        note: l10n(_note(outcome, current == null ? null : _label(current), l10n('当前：'))),
+        note: l10n(_note(
+            outcome, current == null ? null : _label(current), l10n('当前：'))),
         trailing: DesignSwitch(
             key: const ValueKey('memory-drive-mode-enabled'),
             value: enabled,
@@ -317,7 +319,8 @@ class VehicleMemorySettings extends StatelessWidget {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            for (final (index, option) in [(true, l10n('开启')), (false, l10n('关闭'))].indexed)
+            for (final (index, option)
+                in [(true, l10n('开启')), (false, l10n('关闭'))].indexed)
               Expanded(
                   child: Padding(
                       padding:
@@ -797,42 +800,43 @@ class _BootLaunchAppPickerState extends State<_BootLaunchAppPicker> {
                         child: Text(l10n('没有匹配的可启动应用'),
                             style: TextStyle(
                                 color: s.muted, fontSize: Design.px(19))))
-                    : ListView.builder(
-                        itemCount: apps.length,
-                        itemBuilder: (context, i) {
-                          final app = apps[i];
-                          return ListTile(
-                              key: ValueKey('boot-app-${app['id']}'),
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: Design.px(10),
-                                  vertical: Design.px(2)),
-                              leading: SizedBox(
-                                  width: Design.px(40),
-                                  height: Design.px(40),
-                                  child: app['iconBytes'] is Uint8List
-                                      ? Image.memory(
-                                          app['iconBytes'] as Uint8List,
-                                          cacheWidth: 80,
-                                          gaplessPlayback: true,
-                                          errorBuilder: (_, __, ___) => Icon(
-                                              Icons.apps_rounded,
+                    : ScrollEdgeFade(
+                        child: ListView.builder(
+                            itemCount: apps.length,
+                            itemBuilder: (context, i) {
+                              final app = apps[i];
+                              return ListTile(
+                                  key: ValueKey('boot-app-${app['id']}'),
+                                  contentPadding: EdgeInsets.symmetric(
+                                      horizontal: Design.px(10),
+                                      vertical: Design.px(2)),
+                                  leading: SizedBox(
+                                      width: Design.px(40),
+                                      height: Design.px(40),
+                                      child: app['iconBytes'] is Uint8List
+                                          ? Image.memory(
+                                              app['iconBytes'] as Uint8List,
+                                              cacheWidth: 80,
+                                              gaplessPlayback: true,
+                                              errorBuilder: (_, __, ___) =>
+                                                  Icon(Icons.apps_rounded,
+                                                      size: Design.px(30),
+                                                      color: s.muted))
+                                          : Icon(Icons.apps_rounded,
                                               size: Design.px(30),
-                                              color: s.muted))
-                                      : Icon(Icons.apps_rounded,
-                                          size: Design.px(30),
-                                          color: s.muted)),
-                              title: Text(l10n(c.appName(app)),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: Design.px(21), color: s.text)),
-                              subtitle: Text('${app['package'] ?? ''}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: Design.px(16), color: s.muted)),
-                              onTap: () => Navigator.pop(context, app['id']));
-                        })),
+                                              color: s.muted)),
+                                  title: Text(l10n(c.appName(app)),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: Design.px(21),
+                                          color: s.text)),
+                                  subtitle: Text('${app['package'] ?? ''}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: Design.px(16), color: s.muted)),
+                                  onTap: () => Navigator.pop(context, app['id']));
+                            }))),
           ]);
         });
   }
@@ -904,7 +908,8 @@ class _BootLaunchDelayPickerState extends State<_BootLaunchDelayPicker> {
                     suffixText: l10n('秒后启动')))),
       ]),
       SizedBox(height: Design.px(8)),
-      Text(l10n(valid
+      Text(
+          l10n(valid
               ? (VehicleMemorySettings.timing(_value))
               : l10n('请输入 0 到 ${widget.maxDelay} 之间的秒数')),
           style: TextStyle(

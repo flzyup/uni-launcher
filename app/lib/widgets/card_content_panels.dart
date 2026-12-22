@@ -22,8 +22,8 @@ void dismissAppsPanel(NavigatorState nav) {
 }
 
 Future<void> showAppsPanel(BuildContext context, LauncherController c) async {
-  // 设置打开后，残留点击或迟到的 open-panel 不能再把全部应用盖到设置上面。
-  if (c.settings || c.ignoreStaleAppsPanel) return;
+  // 设置刚打开的短暂窗口内，拦截残留点击或迟到的 open-panel；稳定后允许在设置页主动打开全部应用。
+  if (c.ignoreStaleAppsPanel) return;
   final nav = Navigator.of(context);
   final active = _activeAppsRoutes[nav];
   if (active != null && active.isActive) {
@@ -84,9 +84,26 @@ Future<void> showMusicPlayer(BuildContext context, LauncherController c,
 }
 
 /// 桌面头部和底栏之间的全局播放器。只在 [LauncherController.musicDialogOpen] 时挂上。
+/// 屏保模式下复用同一棵树，通过 [screensaverProgress]（0 → 1）平滑过渡到全屏屏保。
 class GlobalMusicPlayer extends StatefulWidget {
   final LauncherController controller;
-  const GlobalMusicPlayer({super.key, required this.controller});
+  final bool showCloseButton;
+  final bool fullScreenScreensaver;
+  /// UNI特色屏 keeps the player backdrop full-bleed and insets only the controls.
+  final bool clusterSafeContent;
+  final double screensaverProgress;
+  final double dimOpacity;
+  final VoidCallback? onDismiss;
+  const GlobalMusicPlayer({
+    super.key,
+    required this.controller,
+    this.showCloseButton = true,
+    this.fullScreenScreensaver = false,
+    this.clusterSafeContent = false,
+    this.screensaverProgress = 0,
+    this.dimOpacity = 0,
+    this.onDismiss,
+  });
 
   @override
   State<GlobalMusicPlayer> createState() => _GlobalMusicPlayerState();
@@ -117,24 +134,65 @@ class _GlobalMusicPlayerState extends State<GlobalMusicPlayer> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final dismiss = widget.onDismiss ?? controller.dismissMusicDialog;
+    final ss = widget.fullScreenScreensaver
+        ? 1.0
+        : widget.screensaverProgress.clamp(0.0, 1.0);
+    final s = SurfaceStyle.of(context);
+    final solidBg = s.dark ? const Color(0xFF0A0C10) : const Color(0xFFF2F6F6);
+    final stage = TickerMode(
+        enabled: _motionReady,
+        child: ClipRect(
+            child: _MusicCardFull(
+                controller: controller,
+                onClose: dismiss,
+                showCloseButton: widget.showCloseButton,
+                showToolbar: !widget.fullScreenScreensaver,
+                showSourceAppIcon: !widget.fullScreenScreensaver,
+                screensaverProgress: ss,
+                clusterSafeContent: widget.clusterSafeContent)));
+    if (widget.fullScreenScreensaver) {
+      return GestureDetector(
+          key: const ValueKey('music-player-screensaver'),
+          behavior: HitTestBehavior.opaque,
+          onTap: dismiss,
+          child: ColoredBox(color: solidBg, child: stage));
+    }
+    final pad = EdgeInsets.fromLTRB(
+        Design.px(32) * (1 - ss),
+        Design.px(16) * (1 - ss),
+        Design.px(32) * (1 - ss),
+        Design.px(24) * (1 - ss));
+    final radius = s.radius * (1 - ss);
+    final dimAlpha = (widget.dimOpacity * ss).clamp(0.0, 0.8);
     return GestureDetector(
         key: const ValueKey('music-player-global'),
         behavior: HitTestBehavior.opaque,
-        onTap: controller.dismissMusicDialog,
-        child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                Design.px(32), Design.px(16), Design.px(32), Design.px(24)),
-            child: GlassSurface(
-                padding: EdgeInsets.zero,
-                card: true,
-                sampleBackdrop: false,
-                glow: SurfaceStyle.of(context).cardGlow('music'),
-                child: TickerMode(
-                    enabled: _motionReady,
-                    child: ClipRect(
-                        child: _MusicCardFull(
-                            controller: controller,
-                            onClose: controller.dismissMusicDialog))))));
+        onTap: dismiss,
+        child: Stack(fit: StackFit.expand, children: [
+          if (ss > 0.001)
+            Positioned.fill(
+                child: IgnorePointer(
+                    child: ColoredBox(color: solidBg.withValues(alpha: ss)))),
+          Padding(
+              padding: pad,
+              child: GlassSurface(
+                  padding: EdgeInsets.zero,
+                  radius: radius,
+                  shadow: ss < 0.999,
+                  borderColor: ss > 0.001
+                      ? s.edge.withValues(alpha: s.edge.a * (1 - ss))
+                      : null,
+                  card: true,
+                  sampleBackdrop: false,
+                  glow: ss >= 0.999 ? null : s.cardGlow('music'),
+                  child: stage)),
+          if (dimAlpha > 0.001)
+            Positioned.fill(
+                child: IgnorePointer(
+                    child: ColoredBox(
+                        color: Colors.black.withValues(alpha: dimAlpha)))),
+        ]));
   }
 }
 
@@ -175,7 +233,9 @@ class _AppsPage extends StatelessWidget {
     // 暗夜同属玻璃一路：它也要看见桌面，只是靠自己那套近黑薄雾 + 高斯。
     final glassy = s.liquidGlass || s.nocturne;
     // 全局面板窗口本身就停在底栏上沿；主窗口这条路由要自己把底栏那一截让出来。
-    final dockHole = controller.isGlobalDock ? 0.0 : Design.px(96);
+    final dockHole = controller.isGlobalDock
+        ? 0.0
+        : Design.px(controller.appearance.dockHeightPx);
     final page = Scaffold(
         backgroundColor: glassy ? Colors.transparent : s.background,
         body: Padding(
@@ -188,7 +248,7 @@ class _AppsPage extends StatelessWidget {
                     sheet: s.liquidGlass,
                     page: s.nocturne,
                     padding: EdgeInsets.fromLTRB(Design.px(32), Design.px(20),
-                        Design.px(32), Design.px(20)),
+                        Design.px(32), Design.px(8)),
                     child: content)
                 : content));
     return CanvasScope(
@@ -248,26 +308,29 @@ class _AppPanelState extends State<AppPanel> {
                     if (box.maxWidth <= 1) return const SizedBox.shrink();
                     final columns =
                         (box.maxWidth / Design.px(200)).floor().clamp(4, 8);
-                    return GridView.builder(
-                        key: ValueKey(enabled
-                            ? 'apps-enabled-grid'
-                            : 'apps-disabled-grid'),
-                        padding: EdgeInsets.symmetric(vertical: Design.px(6)),
-                        itemCount: apps.length,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: columns,
-                            mainAxisSpacing: Design.px(26),
-                            crossAxisSpacing: Design.px(16),
-                            mainAxisExtent: Design.px(146)),
-                        itemBuilder: (_, i) {
-                          final raw = apps[i];
-                          return _AppTile(
-                              app: raw is Map<String, dynamic>
-                                  ? raw
-                                  : mapOf(raw),
-                              controller: widget.controller,
-                              index: i);
-                        });
+                    return ScrollEdgeFade(
+                        child: GridView.builder(
+                            key: ValueKey(enabled
+                                ? 'apps-enabled-grid'
+                                : 'apps-disabled-grid'),
+                            padding: EdgeInsets.fromLTRB(
+                                0, Design.px(6), 0, Design.dz(28)),
+                            itemCount: apps.length,
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: columns,
+                                    mainAxisSpacing: Design.px(26),
+                                    crossAxisSpacing: Design.px(16),
+                                    mainAxisExtent: Design.px(146)),
+                            itemBuilder: (_, i) {
+                              final raw = apps[i];
+                              return _AppTile(
+                                  app: raw is Map<String, dynamic>
+                                      ? raw
+                                      : mapOf(raw),
+                                  controller: widget.controller,
+                                  index: i);
+                            }));
                   }));
         final inner =
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

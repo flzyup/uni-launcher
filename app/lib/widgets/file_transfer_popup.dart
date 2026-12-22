@@ -13,6 +13,7 @@ import 'glass_surface.dart';
 import 'native_slice_builder.dart';
 import 'quark_panel.dart';
 import 'dock_window_scope.dart';
+import 'scroll_edge_fade.dart';
 import 'tap_feedback.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -562,7 +563,9 @@ class _TransferPanelState extends State<_TransferPanel> {
                                       style: TextStyle(
                                           fontSize: Design.dz(12),
                                           color: s.muted))))
-                          : ListView(padding: EdgeInsets.zero, children: rows)),
+                          : ScrollEdgeFade(
+                              child: ListView(
+                                  padding: EdgeInsets.zero, children: rows))),
               if (_tab == 0 && !widget.wallpaper)
                 Container(
                     padding: EdgeInsets.only(top: Design.dz(9)),

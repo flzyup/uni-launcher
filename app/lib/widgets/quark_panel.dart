@@ -6,6 +6,7 @@ import '../controller/launcher_controller.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import '../l10n/uni_l10n.dart';
 
 /// 夸克网盘：扫码登录 → 目录浏览 → 勾选后交给传文件队列。
@@ -60,13 +61,17 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
       widget.controller.command(action, value: value);
 
   Widget _button(String label,
-          {VoidCallback? onTap, bool filled = false, Key? key, double? width}) =>
+          {VoidCallback? onTap,
+          bool filled = false,
+          Key? key,
+          double? width}) =>
       SizedBox(
           width: width,
           child: TextButton(
               key: key,
               style: TextButton.styleFrom(
-                  minimumSize: Size(Design.px(width == null ? 64 : 40), Design.px(44)),
+                  minimumSize:
+                      Size(Design.px(width == null ? 64 : 40), Design.px(44)),
                   backgroundColor: filled
                       ? SurfaceStyle.of(context).accent.withValues(alpha: 0.16)
                       : null,
@@ -80,12 +85,15 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                           ? SurfaceStyle.of(context).muted
                           : null))));
 
-  Widget _status(String text, SurfaceStyle s, {Color? color, Key? key}) => Padding(
-      key: key,
-      padding: EdgeInsets.symmetric(vertical: Design.px(6)),
-      child: Text(l10n(text),
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: Design.px(17), color: color ?? s.muted)));
+  Widget _status(String text, SurfaceStyle s,
+          {Color? color, Key? key}) =>
+      Padding(
+          key: key,
+          padding: EdgeInsets.symmetric(vertical: Design.px(6)),
+          child: Text(l10n(text),
+              textAlign: TextAlign.center,
+              style:
+                  TextStyle(fontSize: Design.px(17), color: color ?? s.muted)));
 
   @override
   Widget build(BuildContext context) {
@@ -119,7 +127,8 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
             _pdir = pdir;
             _selected.clear();
           }
-          final entries = q['entries'] is List ? q['entries'] as List : const [];
+          final entries =
+              q['entries'] is List ? q['entries'] as List : const [];
           final crumbs = q['crumbs'] is List ? q['crumbs'] as List : const [];
           final total = (q['total'] as num?)?.toInt() ?? entries.length;
           // 登录态是原生侧静默恢复的，进面板时列表还是空的：替用户拉一次根目录。
@@ -140,8 +149,7 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                 Container(
                     color: Colors.white,
                     padding: EdgeInsets.all(Design.px(8)),
-                    child: Image.memory(
-                        qrBytes,
+                    child: Image.memory(qrBytes,
                         key: const ValueKey('quark-qr'),
                         width: Design.px(260),
                         height: Design.px(260),
@@ -173,12 +181,9 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
                     onTap: () => _command(
                         waiting ? 'quark-login-refresh' : 'quark-login')),
                 SizedBox(width: Design.px(10)),
-                _button(l10n('从手机上传'),
-                    width: 130,
-                    onTap: widget.onShowPhone),
+                _button(l10n('从手机上传'), width: 130, onTap: widget.onShowPhone),
               ]),
-              if (state == 'waiting')
-                _status(l10n('登录一次长期有效，失效时再来扫一次'), s),
+              if (state == 'waiting') _status(l10n('登录一次长期有效，失效时再来扫一次'), s),
             ])));
           }
 
@@ -186,144 +191,172 @@ class _QuarkBrowserState extends State<QuarkBrowser> {
           final memberType = '${q['memberType'] ?? ''}';
           final totalCap = (q['totalCapacity'] as num?)?.toDouble() ?? 0;
           final useCap = (q['useCapacity'] as num?)?.toDouble() ?? 0;
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Icon(Icons.cloud_done_outlined, size: Design.px(22), color: s.accent),
-              SizedBox(width: Design.px(8)),
-              Expanded(
-                  child: Text(l10n(nickname.isEmpty ? l10n('已登录夸克网盘') : nickname),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: Design.px(20)))),
-              if (totalCap > 0)
-                Text('${_size(useCap)} / ${_size(totalCap)}',
-                    style: TextStyle(fontSize: Design.px(15), color: s.muted)),
-              SizedBox(width: Design.px(8)),
-              Text(l10n(_member(memberType)),
-                  style: TextStyle(fontSize: Design.px(15), color: s.accent)),
-              SizedBox(width: Design.px(6)),
-              _button(l10n('退出'),
-                  key: const ValueKey('quark-logout'),
-                  onTap: () => _command('quark-logout')),
-            ]),
-            SizedBox(height: Design.px(6)),
-            SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                  for (var i = 0; i < crumbs.length; i++)
-                    Row(children: [
-                      if (i > 0)
-                        Padding(
-                            padding: EdgeInsets.symmetric(horizontal: Design.px(4)),
-                            child: Text('›',
-                                style: TextStyle(color: s.muted, fontSize: Design.px(16)))),
-                      _button(l10n('${_map(crumbs[i])['name'] ?? l10n('目录')}'),
-                          onTap: () => _command('quark-open',
-                              '${_map(crumbs[i])['fid'] ?? '0'}|')),
-                    ]),
-                  if (pdir != '0')
-                    _button(l10n('返回上级'), onTap: () => _command('quark-open', '..')),
-                ])),
-            if (errorText.isNotEmpty)
-              _status(errorText, s, color: s.accent,
-                  key: const ValueKey('quark-error')),
-            Expanded(
-                child: entries.isEmpty
-                    ? Center(
-                        child: Text(l10n('这个目录是空的'),
-                            style: TextStyle(fontSize: Design.px(18), color: s.muted)))
-                    : ListView.separated(
-                        itemCount: entries.length + (entries.length < total ? 1 : 0),
-                        separatorBuilder: (_, __) => SizedBox(height: Design.px(2)),
-                        itemBuilder: (context, i) {
-                          if (i >= entries.length) {
-                            return Center(
-                                child: _button(l10n('加载更多'),
-                                    key: const ValueKey('quark-more'),
-                                    onTap: () => _command('quark-more')));
-                          }
-                          final e = _map(entries[i]);
-                          final fid = '${e['fid'] ?? ''}';
-                          final isDir = e['dir'] == true;
-                          final name = '${e['name'] ?? ''}';
-                          final picked = _selected.contains(fid);
-                          return InkWell(
-                              key: ValueKey('quark-entry-$fid'),
-                              borderRadius: BorderRadius.circular(Design.px(8)),
-                              onTap: () {
-                                if (isDir) {
-                                  _command('quark-open', '$fid|$name');
-                                  return;
-                                }
-                                setState(() {
-                                  if (picked) {
-                                    _selected.remove(fid);
-                                  } else {
-                                    _selected.add(fid);
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  Icon(Icons.cloud_done_outlined,
+                      size: Design.px(22), color: s.accent),
+                  SizedBox(width: Design.px(8)),
+                  Expanded(
+                      child: Text(
+                          l10n(nickname.isEmpty ? l10n('已登录夸克网盘') : nickname),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: Design.px(20)))),
+                  if (totalCap > 0)
+                    Text('${_size(useCap)} / ${_size(totalCap)}',
+                        style:
+                            TextStyle(fontSize: Design.px(15), color: s.muted)),
+                  SizedBox(width: Design.px(8)),
+                  Text(l10n(_member(memberType)),
+                      style:
+                          TextStyle(fontSize: Design.px(15), color: s.accent)),
+                  SizedBox(width: Design.px(6)),
+                  _button(l10n('退出'),
+                      key: const ValueKey('quark-logout'),
+                      onTap: () => _command('quark-logout')),
+                ]),
+                SizedBox(height: Design.px(6)),
+                SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: [
+                      for (var i = 0; i < crumbs.length; i++)
+                        Row(children: [
+                          if (i > 0)
+                            Padding(
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: Design.px(4)),
+                                child: Text('›',
+                                    style: TextStyle(
+                                        color: s.muted,
+                                        fontSize: Design.px(16)))),
+                          _button(
+                              l10n('${_map(crumbs[i])['name'] ?? l10n('目录')}'),
+                              onTap: () => _command('quark-open',
+                                  '${_map(crumbs[i])['fid'] ?? '0'}|')),
+                        ]),
+                      if (pdir != '0')
+                        _button(l10n('返回上级'),
+                            onTap: () => _command('quark-open', '..')),
+                    ])),
+                if (errorText.isNotEmpty)
+                  _status(errorText, s,
+                      color: s.accent, key: const ValueKey('quark-error')),
+                Expanded(
+                    child: entries.isEmpty
+                        ? Center(
+                            child: Text(l10n('这个目录是空的'),
+                                style: TextStyle(
+                                    fontSize: Design.px(18), color: s.muted)))
+                        : ScrollEdgeFade(
+                            child: ListView.separated(
+                                itemCount: entries.length +
+                                    (entries.length < total ? 1 : 0),
+                                separatorBuilder: (_, __) =>
+                                    SizedBox(height: Design.px(2)),
+                                itemBuilder: (context, i) {
+                                  if (i >= entries.length) {
+                                    return Center(
+                                        child: _button(l10n('加载更多'),
+                                            key: const ValueKey('quark-more'),
+                                            onTap: () =>
+                                                _command('quark-more')));
                                   }
-                                });
-                              },
-                              child: Container(
-                                  padding: EdgeInsets.symmetric(
-                                      horizontal: Design.px(10),
-                                      vertical: Design.px(9)),
-                                  decoration: BoxDecoration(
-                                      color: picked ? s.soft : null,
+                                  final e = _map(entries[i]);
+                                  final fid = '${e['fid'] ?? ''}';
+                                  final isDir = e['dir'] == true;
+                                  final name = '${e['name'] ?? ''}';
+                                  final picked = _selected.contains(fid);
+                                  return InkWell(
+                                      key: ValueKey('quark-entry-$fid'),
                                       borderRadius:
-                                          BorderRadius.circular(Design.px(8))),
-                                  child: Row(children: [
-                                    Icon(
-                                        isDir
-                                            ? Icons.folder_outlined
-                                            : Icons.insert_drive_file_outlined,
-                                        size: Design.px(22),
-                                        color: isDir ? s.accent : s.muted),
-                                    SizedBox(width: Design.px(10)),
-                                    Expanded(
-                                        child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                          Text(l10n(name),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style:
-                                                  TextStyle(fontSize: Design.px(19))),
-                                          Text(l10n(isDir
-                                                  ? l10n('文件夹')
-                                                  : '${_size((e['size'] as num?) ?? 0)} · ${_time((e['updatedAt'] as num?) ?? 0)}'),
-                                              style: TextStyle(
-                                                  fontSize: Design.px(14),
-                                                  color: s.muted)),
-                                        ])),
-                                    if (!isDir)
-                                      _button(picked ? l10n('取消') : l10n('选择'),
-                                          onTap: () => setState(() {
-                                                if (picked) {
-                                                  _selected.remove(fid);
-                                                } else {
-                                                  _selected.add(fid);
-                                                }
-                                              })),
-                                  ])));
-                        })),
-            if (_selected.isNotEmpty)
-              Padding(
-                  padding: EdgeInsets.only(top: Design.px(6)),
-                  child: Row(children: [
-                    Expanded(
-                        child: Text(l10n('已选 ${_selected.length} 个文件'),
-                            style: TextStyle(fontSize: Design.px(17), color: s.muted))),
-                    _button(l10n('下载选中'),
-                        key: const ValueKey('quark-enqueue'),
-                        filled: true,
-                        width: 130,
-                        onTap: () {
+                                          BorderRadius.circular(Design.px(8)),
+                                      onTap: () {
+                                        if (isDir) {
+                                          _command('quark-open', '$fid|$name');
+                                          return;
+                                        }
+                                        setState(() {
+                                          if (picked) {
+                                            _selected.remove(fid);
+                                          } else {
+                                            _selected.add(fid);
+                                          }
+                                        });
+                                      },
+                                      child: Container(
+                                          padding: EdgeInsets.symmetric(
+                                              horizontal: Design.px(10),
+                                              vertical: Design.px(9)),
+                                          decoration: BoxDecoration(
+                                              color: picked ? s.soft : null,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      Design.px(8))),
+                                          child: Row(children: [
+                                            Icon(
+                                                isDir
+                                                    ? Icons.folder_outlined
+                                                    : Icons
+                                                        .insert_drive_file_outlined,
+                                                size: Design.px(22),
+                                                color:
+                                                    isDir ? s.accent : s.muted),
+                                            SizedBox(width: Design.px(10)),
+                                            Expanded(
+                                                child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                  Text(l10n(name),
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                          fontSize:
+                                                              Design.px(19))),
+                                                  Text(
+                                                      l10n(isDir
+                                                          ? l10n('文件夹')
+                                                          : '${_size((e['size'] as num?) ?? 0)} · ${_time((e['updatedAt'] as num?) ?? 0)}'),
+                                                      style: TextStyle(
+                                                          fontSize:
+                                                              Design.px(14),
+                                                          color: s.muted)),
+                                                ])),
+                                            if (!isDir)
+                                              _button(
+                                                  picked
+                                                      ? l10n('取消')
+                                                      : l10n('选择'),
+                                                  onTap: () => setState(() {
+                                                        if (picked) {
+                                                          _selected.remove(fid);
+                                                        } else {
+                                                          _selected.add(fid);
+                                                        }
+                                                      })),
+                                          ])));
+                                }))),
+                if (_selected.isNotEmpty)
+                  Padding(
+                      padding: EdgeInsets.only(top: Design.px(6)),
+                      child: Row(children: [
+                        Expanded(
+                            child: Text(l10n('已选 ${_selected.length} 个文件'),
+                                style: TextStyle(
+                                    fontSize: Design.px(17), color: s.muted))),
+                        _button(l10n('下载选中'),
+                            key: const ValueKey('quark-enqueue'),
+                            filled: true,
+                            width: 130, onTap: () {
                           _command('quark-enqueue', _selected.join(','));
                           setState(_selected.clear);
                         }),
-                  ])),
-          ]);
+                      ])),
+              ]);
         });
   }
 }

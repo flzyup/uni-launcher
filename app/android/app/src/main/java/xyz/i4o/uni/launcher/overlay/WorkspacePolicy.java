@@ -166,7 +166,21 @@ public final class WorkspacePolicy {
     }
     public static int dockHeight(Context c,SharedPreferences p){
         DisplayMetrics real=new DisplayMetrics();((WindowManager)c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(real);
-        return Math.round(real.widthPixels*96f/1920f);
+        float base=96f;
+        try{
+            if(p!=null){
+                String raw=p.getString("savedDesign","");
+                if(raw!=null&&!raw.isEmpty()){
+                    JSONObject prefs=new JSONObject(raw).optJSONObject("preferences");
+                    if(prefs!=null){
+                        String dh=prefs.optString("dockHeight","standard");
+                        if("tall".equals(dh))base=112f;
+                        else if("oem".equals(dh))base=136f;
+                    }
+                }
+            }
+        }catch(Exception ignored){}
+        return Math.round(real.widthPixels*base/1920f);
     }
     public static int dockTop(Context c,SharedPreferences p){
         DisplayMetrics real=new DisplayMetrics();((WindowManager)c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(real);
@@ -233,7 +247,7 @@ public final class WorkspacePolicy {
                 // map's virtual display, SystemUI window or unrelated small task.
                 if(bounds==null||bounds.left!=0||bounds.top!=0||bounds.width()!=real.widthPixels
                     ||(bounds.height()!=real.heightPixels&&!bounds.equals(target)
-                       &&bounds.height()!=real.heightPixels-Math.round(real.widthPixels*96f/1920f)
+                       &&bounds.height()!=real.heightPixels-dockHeight(context,prefs)
                        &&!originals.has(""+id)))continue;
                 String targetSig=target.flattenToString();
                 String topName=topActivityName(t,info,names);

@@ -57,9 +57,11 @@ class GlobalDockApp extends StatelessWidget {
                             (gd['displayWidth'] as num?)?.toDouble() ?? 1920.0;
                         final displayH =
                             (gd['displayHeight'] as num?)?.toDouble() ?? 1080.0;
+                        final fallbackDockH = displayW *
+                            controller.appearance.dockHeightPx /
+                            1920.0;
                         final rawDockH =
-                            (gd['height'] as num?)?.toDouble() ??
-                                (displayW * 96.0 / 1920.0);
+                            (gd['height'] as num?)?.toDouble() ?? fallbackDockH;
                         final rawDockY =
                             (gd['y'] as num?)?.toDouble() ??
                                 (displayH - rawDockH);
@@ -98,6 +100,11 @@ class GlobalDockApp extends StatelessWidget {
                                                             1920,
                                                         animateDynamicWallpaper:
                                                             false,
+                                                        animateOptics:
+                                                            hostCoversDock &&
+                                                                controller
+                                                                    .appearance
+                                                                    .dockBackground,
                                                         paintBackground:
                                                             !hostCoversDock,
                                                         retainBackground: true,

@@ -37,14 +37,14 @@ void main() {
     dockGateway.stream.add({...dockGateway.state, 'savedDesign': saved});
     expect(dock.appearance.radius, 0);
 
-    desktop.previewRadius(40);
+    desktop.previewRadius(48);
     desktop.finishRadiusChange();
     await tester.pump();
     await tester.pump();
-    expect(jsonDecode(desktopGateway.saved!)['preferences']['radius'], 40);
+    expect(jsonDecode(desktopGateway.saved!)['preferences']['radius'], 48);
     dockGateway.stream
         .add({...dockGateway.state, 'savedDesign': desktopGateway.saved});
-    expect(dock.appearance.radius, 40);
+    expect(dock.appearance.radius, 48);
   });
 
   for (final skin in ['classic', 'blueGlass', 'nocturne']) {

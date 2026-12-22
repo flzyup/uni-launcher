@@ -38,7 +38,7 @@ class LiquidPress extends StatefulWidget {
 }
 
 class _LiquidPressState extends State<LiquidPress>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   AnimationController? _motion;
   AnimationController get motion =>
       _motion ??= AnimationController.unbounded(vsync: this);
@@ -74,6 +74,23 @@ class _LiquidPressState extends State<LiquidPress>
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      pointer = null;
+      _motion?.stop();
+      _motion?.value = 0;
+    }
+  }
+
+  @override
   void didUpdateWidget(LiquidPress old) {
     super.didUpdateWidget(old);
     if (!widget.enabled) {
@@ -85,6 +102,7 @@ class _LiquidPressState extends State<LiquidPress>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     pointer = null;
     _motion?.dispose();
     super.dispose();

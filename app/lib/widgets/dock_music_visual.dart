@@ -4,6 +4,7 @@ import '../model/lyric_timeline.dart';
 import '../model/lyrics.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
+import 'marquee_text.dart';
 import 'audio_spectrum.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -74,8 +75,6 @@ class _DockInlineLyricState extends State<DockInlineLyric>
   bool _tickersEnabled = false;
   bool _resumed = true;
   int _activeIndex = -1;
-  String _measureKey = '';
-  bool _cachedFitsOneLine = true;
 
   @override
   void initState() {
@@ -218,60 +217,29 @@ class _DockInlineLyricState extends State<DockInlineLyric>
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final scale = widget.scale.clamp(0.95, 1.25);
 
+    final lyricStyle = TextStyle(
+      fontSize: Design.px(19.5 * scale),
+      fontWeight: FontWeight.w500,
+      height: 1.12,
+      color: hasLyric ? s.accent : s.text,
+    );
+
+    final lineWidget = SizedBox(
+      key: ValueKey('dock-lyric-line-$text'),
+      width: double.infinity,
+      child: MarqueeText(
+        data: l10n(text),
+        style: lyricStyle,
+        textAlign: TextAlign.left,
+      ),
+    );
+
     return SizedBox(
       width: double.infinity,
       child: ColoredBox(
         key: const ValueKey('dock-lyrics'),
         color: Colors.transparent,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-        final maxWidth = constraints.hasBoundedWidth
-            ? constraints.maxWidth
-            : Design.px(260);
-        final singleStyle = TextStyle(
-          fontSize: Design.px(15.5 * scale),
-          fontWeight: FontWeight.w500,
-          height: 1.15,
-          color: hasLyric ? s.accent : s.text,
-        );
-        final dir = Directionality.of(context);
-        final scaler = MediaQuery.textScalerOf(context);
-        final mKey = '$text|${maxWidth.round()}|$scale|${dir.index}|$scaler';
-        if (_measureKey != mKey) {
-          _measureKey = mKey;
-          final painter = TextPainter(
-            text: TextSpan(text: text, style: singleStyle),
-            textDirection: dir,
-            textScaler: scaler,
-            maxLines: 1,
-          )..layout(maxWidth: maxWidth);
-          _cachedFitsOneLine = !painter.didExceedMaxLines;
-          painter.dispose();
-        }
-        final fitsOneLine = _cachedFitsOneLine;
-
-        final displayStyle = fitsOneLine
-            ? singleStyle
-            : TextStyle(
-                fontSize: Design.px(12.5 * scale),
-                fontWeight: FontWeight.w500,
-                height: 1.12,
-                color: hasLyric ? s.accent : s.text,
-              );
-
-        final lineWidget = Align(
-          key: ValueKey('dock-lyric-line-$text'),
-          alignment: Alignment.centerLeft,
-          heightFactor: 1,
-          child: Text(l10n(text),
-            softWrap: true,
-            overflow: TextOverflow.clip,
-            textAlign: TextAlign.left,
-            style: displayStyle,
-          ),
-        );
-
-        return AnimatedSwitcher(
+        child: AnimatedSwitcher(
           duration: reducedMotion
               ? Duration.zero
               : const Duration(milliseconds: 220),
@@ -295,8 +263,6 @@ class _DockInlineLyricState extends State<DockInlineLyric>
             ),
           ),
           child: lineWidget,
-        );
-      },
         ),
       ),
     );

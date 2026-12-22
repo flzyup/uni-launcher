@@ -173,9 +173,9 @@ void main() {
     expect(fresh.wallpaperCarousel, isTrue);
     expect(fresh.effectiveCarouselSeconds, 30);
     expect(fresh.carouselWallpapers, Appearance.defaultDarkWallpapers);
-    expect(Appearance.fromJson({}).themeStyle, 'classic');
+    expect(Appearance.fromJson({}).themeStyle, 'blueGlass');
     expect(
-        Appearance.fromJson({'themeStyle': 'unknown'}).themeStyle, 'classic');
+        Appearance.fromJson({'themeStyle': 'unknown'}).themeStyle, 'blueGlass');
     const original = Appearance(
         themeStyle: 'classic',
         mode: 'smart',
@@ -366,6 +366,8 @@ void main() {
 
     for (final key in ['theme-style-blueGlass', 'mode-dark', 'palette-blue'])
       inspect(key);
+    c.tab('wallpaper');
+    await t.pumpAndSettle();
     final wallpaper = find.byKey(const ValueKey('wallpaper-setting-entry'));
     await t.ensureVisible(wallpaper);
     await t.pumpAndSettle();
@@ -468,6 +470,7 @@ void main() {
     await t.pumpAndSettle();
     final tabIds = [
       'appearance',
+      'wallpaper',
       'motion',
       'ambient',
       'cluster',

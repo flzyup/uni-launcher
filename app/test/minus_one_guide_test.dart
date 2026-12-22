@@ -177,7 +177,7 @@ void main() {
     // Hide overlays first, then replay from Settings -> restores overlays and launches full 6-step guide.
     c.setMinusOneOverlaysHidden(true);
     await t.pumpAndSettle();
-    await c.openSettings(tab: 'appearance');
+    await c.openSettings(tab: 'wallpaper');
     await t.pumpAndSettle();
     final replayBtn = find.byKey(const ValueKey('replay-minus-one-guide'));
     await t.ensureVisible(replayBtn);

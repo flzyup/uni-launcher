@@ -254,8 +254,8 @@ class VehicleStatusDiagram extends StatelessWidget {
             if (doors.frontRight == true)
               marker('front-right', l10n('右前门'), nearBody(.16, .16)),
             if (doors.rearRight == true)
-              marker(
-                  'rear-right', l10n('右后门'), above(.52, markerWidth, markerHeight)),
+              marker('rear-right', l10n('右后门'),
+                  above(.52, markerWidth, markerHeight)),
             if (doors.frontLeft == true)
               marker('front-left', l10n('左前门'), nearBody(.66, .88)),
             if (doors.rearLeft == true)
@@ -381,7 +381,7 @@ class _DoorMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-      label: '$label开启',
+      label: l10n('$label开启'),
       child: Container(
           padding: EdgeInsets.symmetric(
               horizontal: Design.px(compact ? 5 : 7),
@@ -461,7 +461,7 @@ class TireDiagram extends StatelessWidget {
               child: node(label, field));
 
       return Semantics(
-          label: '领克05胎压示意，${doors.statusLabel}',
+          label: l10n('领克05胎压示意，${doors.statusLabel}'),
           child: Stack(fit: StackFit.expand, children: [
             Positioned(
                 left: carLeft,
@@ -490,7 +490,7 @@ class TireDiagram extends StatelessWidget {
                           border: Border.all(
                               color: const Color(0xffffb45c)
                                   .withValues(alpha: .65))),
-                      child: Text('车门开启',
+                      child: Text(l10n('车门开启'),
                           style: TextStyle(
                               fontSize: Design.px(compact ? 12 : 14),
                               color: const Color(0xffffb45c))))),
@@ -604,7 +604,7 @@ class _Lynk05TopView extends StatelessWidget {
       gaplessPlayback: true,
       color: style.accent.withValues(alpha: style.dark ? .86 : .76),
       colorBlendMode: BlendMode.srcIn,
-      semanticLabel: '领克05原图等比俯视线稿，车头向右',
+      semanticLabel: l10n('领克05原图等比俯视线稿，车头向右'),
     );
     return Stack(fit: StackFit.expand, children: [
       trace,
@@ -746,17 +746,18 @@ class _RingPainter extends CustomPainter {
         arc.color = color;
       } else {
         arc.shader = SweepGradient(
-                startAngle: _start,
-                endAngle: _start + _sweep,
-                colors: [color, colorEnd])
-            .createShader(rect);
+            startAngle: _start,
+            endAngle: _start + _sweep,
+            colors: [color, colorEnd]).createShader(rect);
       }
       canvas.drawArc(rect, _start, _sweep * fraction, false, arc);
     }
 
     // 一圈细点：稿子是压在同一半径上的独立圆点，叠在彩色弧上像刻度亮点。
     final dotRadius = side * (1.2 / 172);
-    final dotPaint = Paint()..color = dot..isAntiAlias = true;
+    final dotPaint = Paint()
+      ..color = dot
+      ..isAntiAlias = true;
     final count = (2 * math.pi * radius / (side * _dotPeriod)).round();
     for (var i = 0; i < count; i++) {
       final angle = 2 * math.pi * i / count;

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../controller/launcher_controller.dart';
 import '../model/card_layout.dart';
+import '../model/cluster_layout.dart';
 import '../model/music_card_spec.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
@@ -24,6 +25,7 @@ import 'lyrics_view.dart';
 import 'media_progress.dart';
 import 'embedded_navigation.dart';
 import 'recent_tasks_panel.dart';
+import 'scroll_edge_fade.dart';
 import 'media_artwork.dart';
 import 'artwork_backdrop.dart';
 import 'artwork_palette.dart';
@@ -245,65 +247,65 @@ class CardContent extends StatelessWidget {
       }
     }
     return NativeSliceBuilder(
-        valueListenable: controller.native,
-        select: (native) => _selectForCard(card.type, native),
-        builder: (context, native) => switch (card.type) {
-          'trafficLight' => TrafficLightCard(
-              snapshot: TrafficLightSnapshot.fromNative(native),
-              title: l10n(card.title),
-              editing: controller.editing,
-              sourceLabel: controller.appName({
-                'package': mapOf(native['navigation'])['package'],
-                'label': mapOf(native['navigation'])['label'] ?? '地图导航',
-              }),
-              onOpenMap: mapOf(native['navigation'])['installed'] == true
-                  ? () => controller.command('launch-navigation')
-                  : null),
-          'nav' => native['navigation'] is Map
-              ? EmbeddedNavigationCard(
-                  key: EmbeddedContentPolicy.allowed(context)
-                      ? _navCardKey(controller, card.id)
-                      : null,
-                  controller: controller,
-                  navigation: mapOf(native['navigation']))
-              : native['demo'] == true
-                  ? const _NavigationDemo()
-                  : _NavigationWaiting(card: card, controller: controller),
-          'music' =>
-            _MusicCard(card: card, controller: controller, state: native),
-          'weather' => _WeatherCard(
-              card: card,
-              controller: controller,
-              demo: native['demo'] == true,
-              native: native,
-              editing: controller.editing),
-          'calendar' => OfficialCardEntry(
-              type: 'calendar',
-              label: '日历',
-              controller: controller,
-              child: _OemCard(
-                  card: card,
-                  controller: controller,
-                  demo: native['demo'] == true)),
-          'clock' => ClockCard(title: l10n(card.title)),
-          'clockWeather' => _ClockWeatherCardEntry(
-              card: card, controller: controller, native: native),
-          'battery' => BatteryCard(native: native, title: l10n(card.title)),
-          'fuel' => FuelCard(native: native, title: l10n(card.title)),
-          'air' => AirQualityCard(
-              native: native,
-              title: l10n(card.title == '空气质量' ? '车内空气' : card.title)),
-          'vehicle' => DrivingInfoCard(
-              native: native,
-              title: l10n(const ['车辆信息', '行驶信息'].contains(card.title)
-                  ? '行车信息'
-                  : card.title)),
-          'body' => _BodyCard(card: card, native: native),
-          'shortcuts' => _ShortcutCard(card: card, controller: controller),
-          _ => _OemCard(
-              card: card, controller: controller, demo: native['demo'] == true),
-        },
-      );
+      valueListenable: controller.native,
+      select: (native) => _selectForCard(card.type, native),
+      builder: (context, native) => switch (card.type) {
+        'trafficLight' => TrafficLightCard(
+            snapshot: TrafficLightSnapshot.fromNative(native),
+            title: l10n(card.title),
+            editing: controller.editing,
+            sourceLabel: controller.appName({
+              'package': mapOf(native['navigation'])['package'],
+              'label': mapOf(native['navigation'])['label'] ?? '地图导航',
+            }),
+            onOpenMap: mapOf(native['navigation'])['installed'] == true
+                ? () => controller.command('launch-navigation')
+                : null),
+        'nav' => native['navigation'] is Map
+            ? EmbeddedNavigationCard(
+                key: EmbeddedContentPolicy.allowed(context)
+                    ? _navCardKey(controller, card.id)
+                    : null,
+                controller: controller,
+                navigation: mapOf(native['navigation']))
+            : native['demo'] == true
+                ? const _NavigationDemo()
+                : _NavigationWaiting(card: card, controller: controller),
+        'music' =>
+          _MusicCard(card: card, controller: controller, state: native),
+        'weather' => _WeatherCard(
+            card: card,
+            controller: controller,
+            demo: native['demo'] == true,
+            native: native,
+            editing: controller.editing),
+        'calendar' => OfficialCardEntry(
+            type: 'calendar',
+            label: '日历',
+            controller: controller,
+            child: _OemCard(
+                card: card,
+                controller: controller,
+                demo: native['demo'] == true)),
+        'clock' => ClockCard(title: l10n(card.title)),
+        'clockWeather' => _ClockWeatherCardEntry(
+            card: card, controller: controller, native: native),
+        'battery' => BatteryCard(native: native, title: l10n(card.title)),
+        'fuel' => FuelCard(native: native, title: l10n(card.title)),
+        'air' => AirQualityCard(
+            native: native,
+            title: l10n(card.title == '空气质量' ? '车内空气' : card.title)),
+        'vehicle' => DrivingInfoCard(
+            native: native,
+            title: l10n(const ['车辆信息', '行驶信息'].contains(card.title)
+                ? '行车信息'
+                : card.title)),
+        'body' => _BodyCard(card: card, native: native),
+        'shortcuts' => _ShortcutCard(card: card, controller: controller),
+        _ => _OemCard(
+            card: card, controller: controller, demo: native['demo'] == true),
+      },
+    );
   }
 }
 
@@ -401,7 +403,8 @@ class _OpenCardButton extends StatelessWidget {
         onPressed: onTap,
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Flexible(
-              child: Text(l10n(label), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              child: Text(l10n(label),
+                  maxLines: 1, overflow: TextOverflow.ellipsis)),
           SizedBox(width: Design.px(10)),
           arrow,
         ]));

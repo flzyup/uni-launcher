@@ -17,6 +17,7 @@ import 'file_transfer_popup.dart';
 import 'video_wallpaper.dart';
 import 'launcher_dialog.dart';
 import 'scene_background.dart';
+import 'scroll_edge_fade.dart';
 import 'uni_icon.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -101,8 +102,8 @@ class _LibraryHeaderState extends State<_LibraryHeader> {
         .name;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(l10n('壁纸库'),
-          style: TextStyle(
-              fontSize: Design.px(34), fontWeight: FontWeight.w500)),
+          style:
+              TextStyle(fontSize: Design.px(34), fontWeight: FontWeight.w500)),
       SizedBox(height: Design.px(12)),
       Text(l10n('当前「$name」'),
           style: TextStyle(fontSize: Design.px(20), color: s.muted)),
@@ -325,7 +326,8 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
           mode: a.dualWallpaper ? a.mode : 'smart'));
     }
     setState(() {
-      _filter = isVideoWallpaper(entry.path) ? _Category.video : _Category.local;
+      _filter =
+          isVideoWallpaper(entry.path) ? _Category.video : _Category.local;
       _catalog = {..._catalog, entry.path: entry};
     });
     unawaited(_refreshCatalog());
@@ -337,43 +339,42 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
     final a = _appearance;
     final all = _buildItems(a, _catalog);
     final items = _itemsFor(all, _filter).toList();
-    return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _importActions(s),
-          SizedBox(height: Design.px(16)),
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _dualAndCarouselRow(s),
-                  SizedBox(height: Design.px(16)),
-                  _tabs(s, all),
-                  SizedBox(height: Design.px(20)),
-                  if (items.isEmpty)
-                    _emptyState(s)
-                  else
-                    LayoutBuilder(builder: (context, box) {
-                      // 四列等宽：容器宽度减三档间距再除以四，跟着弹层实际宽度走。
-                      final width =
-                          (box.maxWidth - Design.px(14) * 3) / 4;
-                      return Wrap(
-                          spacing: Design.px(14),
-                          runSpacing: Design.px(14),
-                          children: [
-                            for (final item in items)
-                              SizedBox(
-                                  key: ValueKey('wallpaper-cell-${item.id}'),
-                                  width: width,
-                                  child: _tile(item, s))
-                          ]);
-                    }),
-                ],
-              ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _importActions(s),
+      SizedBox(height: Design.px(16)),
+      Expanded(
+        child: ScrollEdgeFade(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _dualAndCarouselRow(s),
+                SizedBox(height: Design.px(16)),
+                _tabs(s, all),
+                SizedBox(height: Design.px(20)),
+                if (items.isEmpty)
+                  _emptyState(s)
+                else
+                  LayoutBuilder(builder: (context, box) {
+                    // 四列等宽：容器宽度减三档间距再除以四，跟着弹层实际宽度走。
+                    final width = (box.maxWidth - Design.px(14) * 3) / 4;
+                    return Wrap(
+                        spacing: Design.px(14),
+                        runSpacing: Design.px(14),
+                        children: [
+                          for (final item in items)
+                            SizedBox(
+                                key: ValueKey('wallpaper-cell-${item.id}'),
+                                width: width,
+                                child: _tile(item, s))
+                        ]);
+                  }),
+              ],
             ),
           ),
-        ]);
+        ),
+      ),
+    ]);
   }
 
   Widget _dualAndCarouselRow(SurfaceStyle s) {
@@ -508,7 +509,7 @@ class _WallpaperLibraryState extends State<_WallpaperLibrary> {
                   selected: a.wallpaperTransition == id,
                   onPressed: () => c.setWallpaperTransition(id),
                   child: Text(
-                    Appearance.wallpaperTransitionLabels[id] ?? id,
+                    l10n(Appearance.wallpaperTransitionLabels[id] ?? id),
                     style: TextStyle(fontSize: Design.px(14)),
                   ),
                 ),

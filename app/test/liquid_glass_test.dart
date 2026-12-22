@@ -313,4 +313,112 @@ void main() {
     await t.pump();
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+      'liquid glass dock shares the same ambientPhase and DecorationClock tick as cards in floating and full modes',
+      (t) async {
+    final prev = DynamicWallpaper.animateInWidgetTests;
+    DynamicWallpaper.animateInWidgetTests = true;
+    addTearDown(() => DynamicWallpaper.animateInWidgetTests = prev);
+
+    final pagePos = ValueNotifier<double>(0.0);
+    addTearDown(pagePos.dispose);
+
+    Widget buildScene(Appearance a, {required bool floating}) => MaterialApp(
+        home: Scaffold(
+            body: Theme(
+                data: launcherTheme(SurfaceStyle.from(a, true)),
+                child: SceneBackground(
+                    appearance: a,
+                    pagePosition: pagePos,
+                    child: Column(children: [
+                      const Expanded(
+                          child: Center(
+                              child: GlassSurface(
+                                  key: ValueKey('test-card'),
+                                  card: true,
+                                  child: SizedBox(width: 240, height: 120)))),
+                      GlassSurface(
+                          key: const ValueKey('test-dock'),
+                          dock: true,
+                          dockFramed: floating,
+                          dockBackground: true,
+                          radius: floating ? 20 : 0,
+                          shadow: floating,
+                          child: const SizedBox(width: 800, height: 80)),
+                    ])))));
+
+    LiquidOpticsPainter painterInside(Key key) => t
+        .widgetList<CustomPaint>(find.descendant(
+            of: find.byKey(key), matching: find.byType(CustomPaint)))
+        .map((w) => w.painter)
+        .whereType<LiquidOpticsPainter>()
+        .single;
+
+    final beforeClients = DecorationClock.shared.clientCount;
+    const onAppearance = Appearance(
+        themeStyle: 'blueGlass',
+        mode: 'dark',
+        glass: true,
+        liquidOpticsMotion: true,
+        dockBackground: true,
+        wallpaper: 'live_starrails');
+
+    // Floating dock shares the exact same ambientPhase & clock listener (no extra tick).
+    await t.pumpWidget(buildScene(onAppearance, floating: true));
+    await t.pump(const Duration(milliseconds: 80));
+    expect(DecorationClock.shared.clientCount, beforeClients + 2);
+    final cardP = painterInside(const ValueKey('test-card'));
+    final dockFloatP = painterInside(const ValueKey('test-dock'));
+    expect(dockFloatP.fullBleed, isFalse);
+    expect(dockFloatP.ambientPhase, isNotNull);
+    expect(identical(dockFloatP.ambientPhase, cardP.ambientPhase), isTrue);
+    expect(identical(dockFloatP.pagePosition, cardP.pagePosition), isTrue);
+
+    // Full-bleed dock also shares the exact same ambientPhase & clock listener.
+    await t.pumpWidget(buildScene(onAppearance, floating: false));
+    await t.pump(const Duration(milliseconds: 80));
+    expect(DecorationClock.shared.clientCount, beforeClients + 2);
+    final dockFullP = painterInside(const ValueKey('test-dock'));
+    expect(dockFullP.fullBleed, isTrue);
+    expect(dockFullP.ambientPhase, isNotNull);
+    expect(identical(dockFullP.ambientPhase, cardP.ambientPhase), isTrue);
+    expect(identical(dockFullP.pagePosition, cardP.pagePosition), isTrue);
+
+    // With dynamic highlight OFF, dock detaches optics phase just like cards.
+    await t.pumpWidget(buildScene(
+        onAppearance.copyWith(liquidOpticsMotion: false),
+        floating: false));
+    await t.pump(const Duration(milliseconds: 80));
+    expect(DecorationClock.shared.clientCount, beforeClients + 1);
+    expect(painterInside(const ValueKey('test-dock')).ambientPhase, isNull);
+    expect(painterInside(const ValueKey('test-dock')).pagePosition, isNull);
+
+    // Separate-engine GlobalDock mode (animateDynamicWallpaper: false, animateOptics: true)
+    // animates optics via DecorationClock without spinning up a DynamicWallpaper clock.
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Theme(
+                data: launcherTheme(SurfaceStyle.from(onAppearance, true)),
+                child: const SceneBackground(
+                    appearance: onAppearance,
+                    animateDynamicWallpaper: false,
+                    animateOptics: true,
+                    paintBackground: false,
+                    child: GlassSurface(
+                        key: ValueKey('global-test-dock'),
+                        dock: true,
+                        dockFramed: true,
+                        dockBackground: true,
+                        radius: 20,
+                        child: SizedBox(width: 1200, height: 86)))))));
+    await t.pump(const Duration(milliseconds: 80));
+    expect(DecorationClock.shared.clientCount, beforeClients + 1);
+    final globalDockP = painterInside(const ValueKey('global-test-dock'));
+    expect(globalDockP.ambientPhase, isNotNull);
+
+    await t.pumpWidget(const SizedBox());
+    await t.pump();
+    expect(t.takeException(), isNull);
+  });
 }

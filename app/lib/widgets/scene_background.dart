@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import '../model/appearance.dart';
@@ -22,6 +23,12 @@ class SceneBackground extends StatefulWidget {
   final bool forceOverlay;
   final bool animateWallpaper;
   final bool? animateDynamicWallpaper;
+  /// Overrides whether [LiquidOpticsScope.ambientPhase] ticks with
+  /// [DecorationClock.shared]. Defaults to [animateDynamicWallpaper] or
+  /// [animateWallpaper]. Used by [GlobalDockApp] to animate its liquid dock
+  /// specular crest in phase with the desktop without spinning up a second
+  /// dynamic-wallpaper shader pass.
+  final bool? animateOptics;
   final bool measureBrightness;
   final bool paintBackground;
   /// Decode the wallpaper even while [paintBackground] is false, so a later
@@ -38,6 +45,7 @@ class SceneBackground extends StatefulWidget {
       this.forceOverlay = false,
       this.animateWallpaper = true,
       this.animateDynamicWallpaper,
+      this.animateOptics,
       this.measureBrightness = true,
       this.paintBackground = true,
       this.retainBackground = false,
@@ -103,11 +111,14 @@ class _SceneBackgroundState extends State<SceneBackground>
   DecorationRate _opticsRate = DecorationRate.eco;
   bool _foreground = true;
 
+  static double _sharedOpticsPhase() {
+    const double periodSec = 2 * math.pi / 0.95;
+    final sec = DateTime.now().microsecondsSinceEpoch / 1000000.0;
+    return sec % periodSec;
+  }
+
   late final void Function(Duration played, Duration dt) _onOpticsClock =
-      (_, dt) {
-    final step = (dt.inMicroseconds / 1000000.0).clamp(0.0, 0.1);
-    if (step > 0) _opticsPhase.value += step;
-  };
+      (_, __) => _opticsPhase.value = _sharedOpticsPhase();
 
   @override
   void initState() {
@@ -144,8 +155,9 @@ class _SceneBackgroundState extends State<SceneBackground>
     final s = SurfaceStyle.of(context);
     final preset = widget.appearance?.effectiveWallpaperPreset(s.dark);
     final isDynamic = preset?.dynamic == true;
-    final animateDyn =
-        widget.animateDynamicWallpaper ?? widget.animateWallpaper;
+    final animateOptics = widget.animateOptics ??
+        widget.animateDynamicWallpaper ??
+        widget.animateWallpaper;
     final holdInTest = !DynamicWallpaper.animateInWidgetTests &&
         WidgetsBinding.instance.runtimeType
             .toString()
@@ -153,7 +165,7 @@ class _SceneBackgroundState extends State<SceneBackground>
     final active = s.liquidGlass &&
         s.liquidOpticsMotion &&
         isDynamic &&
-        animateDyn &&
+        animateOptics &&
         _foreground &&
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context) &&
@@ -161,6 +173,7 @@ class _SceneBackgroundState extends State<SceneBackground>
     _opticsRate = s.lowPower ? DecorationRate.calm : DecorationRate.eco;
     if (_opticsActive != active) {
       _opticsActive = active;
+      if (active) _opticsPhase.value = _sharedOpticsPhase();
       if (notify) setState(() {});
     }
     _updateOpticsRegistration();

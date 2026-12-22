@@ -644,4 +644,89 @@ void main() {
     expect(find.byKey(const ValueKey('music-player-global')), findsOneWidget);
     expect(calls.where((method) => method == 'permission').length, 1);
   });
+
+  testWidgets('方案B来源图标：播控栏右侧纯图标、无文字无角标、按实际播放源跳转', (t) async {
+    t.view.physicalSize = const Size(1600, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    final g = FakeGateway();
+    g.state['demo'] = false;
+    g.state['integrationPreferences'] = {
+      'mediaPackage': 'com.tencent.qqmusiccar',
+    };
+    g.state['apps'] = [
+      {
+        'package': 'com.netease.cloudmusic.iot',
+        'label': '网易云音乐',
+        'enabled': true,
+        'isMusic': true,
+      },
+      {
+        'package': 'com.tencent.qqmusiccar',
+        'label': 'QQ音乐',
+        'enabled': true,
+        'isMusic': true,
+      },
+    ];
+    g.state['media'] = {
+      ...(g.state['media'] as Map<String, dynamic>),
+      'source': 'com.netease.cloudmusic.iot',
+    };
+    final c = LauncherController(g);
+    await c.initialize();
+    addTearDown(() async {
+      c.dispose();
+      await g.dispose();
+    });
+    await t.pumpWidget(host(c));
+    await t.pump(const Duration(milliseconds: 120));
+
+    final btn = find.byKey(const ValueKey('music-player-source-app'));
+    expect(btn, findsOneWidget);
+    // 无文字、无箭头角标
+    expect(find.descendant(of: btn, matching: find.byType(Text)), findsNothing);
+    expect(
+        find.descendant(
+            of: btn, matching: find.byIcon(Icons.open_in_new_rounded)),
+        findsNothing);
+    expect(
+        find.descendant(
+            of: btn, matching: find.byIcon(Icons.north_east_rounded)),
+        findsNothing);
+    // 与播放键同轴居中且位于最右侧
+    final btnCenter = t.getCenter(btn);
+    final playCenter = t.getCenter(find.byKey(const ValueKey('music-player-toggle')));
+    expect((btnCenter.dy - playCenter.dy).abs(), lessThan(1));
+    expect(btnCenter.dx, greaterThan(playCenter.dx));
+
+    // 点击优先跳转实际活跃播放源，而不是 prefs['mediaPackage']
+    await t.tap(btn);
+    await t.pump();
+    expect(g.commands.last['action'], 'launch-app');
+    expect(g.commands.last['value'], 'com.netease.cloudmusic.iot');
+
+    // 原车蓝牙音源走 open-native-media-source
+    g.state['media'] = {
+      ...(g.state['media'] as Map<String, dynamic>),
+      'carSourceType': 2,
+      'source': 'com.android.bluetooth',
+    };
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    await t.tap(btn);
+    await t.pump();
+    expect(g.commands.last['action'], 'open-native-media-source');
+    expect(g.commands.last['value'], 'bluetooth');
+
+    // 演示态隐藏来源图标
+    g.state['demo'] = true;
+    g.stream.add(Map.of(g.state));
+    await t.pump();
+    expect(btn, findsNothing);
+
+    await t.pumpWidget(const SizedBox());
+  });
 }

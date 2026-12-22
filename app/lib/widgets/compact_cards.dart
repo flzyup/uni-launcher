@@ -22,6 +22,7 @@ import 'marquee_text.dart';
 import 'media_artwork.dart';
 import 'music_app_picker.dart';
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import 'shortcut_grid_picker.dart';
 import 'traffic_light_card.dart';
 import 'uni_icon.dart';
@@ -146,8 +147,8 @@ class CompactWidgetCard extends StatelessWidget {
                 item: item, controller: controller, native: native),
             'tpms' => _CompactTpms(native: native),
             'doors' => _CompactDoors(native: native),
-            'clockWeather' => _CompactClockWeather(
-                controller: controller, native: native),
+            'clockWeather' =>
+              _CompactClockWeather(controller: controller, native: native),
             'vehicle' => _CompactVehicle(native: native),
             _ => const SizedBox.shrink(),
           },
@@ -200,12 +201,14 @@ class _CompactMediaSources extends StatelessWidget {
       _ when source == 'com.android.bluetooth' => 'bluetooth',
       // 爱趣听 / 原车多媒体在线播放时，会话包名仍是容器本身；USB/蓝牙/收音机
       // 已由上面的 carSourceType 接住，剩下的容器会话按在线音乐选中。
-      _ when source == 'com.tencent.wecarflow' ||
-          source == 'com.ecarx.multimedia' =>
+      _
+          when source == 'com.tencent.wecarflow' ||
+              source == 'com.ecarx.multimedia' =>
         'online',
-      _ when source is String &&
-          source.isNotEmpty &&
-          source != 'ecarx.xsf.mediacenter' =>
+      _
+          when source is String &&
+              source.isNotEmpty &&
+              source != 'ecarx.xsf.mediacenter' =>
         'online',
       _ => '',
     };
@@ -291,12 +294,14 @@ class _CompactMediaSources extends StatelessWidget {
                             borderRadius: badgeRadius,
                           ),
                           alignment: Alignment.center,
-                          child: Icon(icon, size: Design.px(20), color: iconColor),
+                          child:
+                              Icon(icon, size: Design.px(20), color: iconColor),
                         ),
                         SizedBox(height: Design.px(7)),
                         FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text(l10n(label),
+                          child: Text(
+                            l10n(label),
                             maxLines: 1,
                             softWrap: false,
                             style: TextStyle(
@@ -387,9 +392,10 @@ class _CompactMusic extends StatelessWidget {
     final rawTitle = media['title']?.toString().trim() ?? '';
     final rawArtist = media['artist']?.toString().trim() ?? '';
     final title =
-        rawTitle.isNotEmpty ? rawTitle : (demo ? '夜航星 · 领克精选' : '等待媒体播放');
-    final artist =
-        rawArtist.isNotEmpty ? rawArtist : (demo ? '不才 / 三体宇宙' : '点击打开音乐播放器');
+        rawTitle.isNotEmpty ? rawTitle : l10n(demo ? '夜航星 · 领克精选' : '等待媒体播放');
+    final artist = rawArtist.isNotEmpty
+        ? rawArtist
+        : l10n(demo ? '不才 / 三体宇宙' : '点击打开音乐播放器');
     return Material(
       type: MaterialType.transparency,
       borderRadius: BorderRadius.circular(s.radius),
@@ -673,9 +679,8 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
         final id = raw['id'];
         if (id is! String || !selectedSet.contains(id)) continue;
         if (raw['enabled'] == false || raw['launchable'] == false) continue;
-        byId[id] = raw is Map<String, dynamic>
-            ? raw
-            : Map<String, dynamic>.from(raw);
+        byId[id] =
+            raw is Map<String, dynamic> ? raw : Map<String, dynamic>.from(raw);
         if (byId.length == selectedSet.length) break;
       }
     }
@@ -688,10 +693,10 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
     Widget buildPage(int pageIndex) {
       final start = pageIndex * _perPage;
       final end = math.min(start + _perPage, selected.length);
-      final pageIds =
-          start < selected.length ? selected.sublist(start, end) : const <String>[];
-      final showAdd =
-          pageIndex == pageCount - 1 && pageIds.length < _perPage;
+      final pageIds = start < selected.length
+          ? selected.sublist(start, end)
+          : const <String>[];
+      final showAdd = pageIndex == pageCount - 1 && pageIds.length < _perPage;
       final tiles = <Widget>[
         for (final id in pageIds)
           _CompactAppTile(
@@ -719,9 +724,8 @@ class _CompactShortcutsState extends State<_CompactShortcuts> {
             for (var col = 0; col < _perPage; col++) ...[
               if (col > 0) SizedBox(width: Design.px(10)),
               Expanded(
-                child: col < tiles.length
-                    ? tiles[col]
-                    : const SizedBox.shrink(),
+                child:
+                    col < tiles.length ? tiles[col] : const SizedBox.shrink(),
               ),
             ],
           ],
@@ -848,7 +852,7 @@ class _CompactAddTile extends StatelessWidget {
                 ),
                 SizedBox(height: Design.px(7)),
                 Text(
-                  '添加',
+                  l10n('添加'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -921,14 +925,14 @@ class _CompactAppTile extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: Design.px(7)),
-                Text(l10n(label),
+                Text(
+                  l10n(label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: Design.px(12.5),
-                    color: app == null
-                        ? s.muted
-                        : s.text.withValues(alpha: .85),
+                    color:
+                        app == null ? s.muted : s.text.withValues(alpha: .85),
                   ),
                 ),
               ],
@@ -967,9 +971,7 @@ class _CompactTpms extends StatelessWidget {
     // 四角只保留气压读数（数值 + bar），不做底座，也不显示轮位文字。
     Widget cell(VehicleField field, String label) {
       final isWarn = warn(field);
-      final valueColor = isWarn
-          ? warnColor
-          : (field.valid ? s.text : s.muted);
+      final valueColor = isWarn ? warnColor : (field.valid ? s.text : s.muted);
       return Row(
         key: ValueKey('compact-tpms-cell-$label'),
         mainAxisSize: MainAxisSize.min,
@@ -1055,9 +1057,7 @@ class _CompactDoors extends StatelessWidget {
     final hasData = doors.hasData;
     // 浅色模式深色字才够对比：次要文字统一用实色，不靠透明度。
     final secondary = s.dark ? s.muted : s.text;
-    final accent = doors.anyOpen
-        ? warnColor
-        : (hasData ? s.accent : s.muted);
+    final accent = doors.anyOpen ? warnColor : (hasData ? s.accent : s.muted);
     return Padding(
       key: const ValueKey('compact-doors-horizontal'),
       padding: EdgeInsets.symmetric(
@@ -1116,7 +1116,8 @@ class _CompactDoors extends StatelessWidget {
                     ),
                     SizedBox(width: Design.px(10)),
                     Expanded(
-                      child: Text(l10n(doors.statusLabel),
+                      child: Text(
+                        l10n(doors.statusLabel),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1133,7 +1134,8 @@ class _CompactDoors extends StatelessWidget {
                 // 副标题与主标题文字（状态点右侧）左对齐，形成统一一条文字基线。
                 Padding(
                   padding: EdgeInsets.only(left: Design.px(20)),
-                  child: Text(l10n(doors.hasData
+                  child: Text(
+                    l10n(doors.hasData
                         ? (doors.tailgate == true
                             ? '尾门已开启'
                             : (doors.hood == true ? '机舱盖已开启' : '尾门与机舱盖正常'))
@@ -1170,8 +1172,7 @@ class _DoorOpenOverlayPainter extends CustomPainter {
     final h = size.height;
 
     void mark(double left, double top, double width, double height) {
-      final rect = Rect.fromLTWH(
-          w * left, h * top, w * width, h * height);
+      final rect = Rect.fromLTWH(w * left, h * top, w * width, h * height);
       final r = RRect.fromRectAndRadius(
         rect,
         Radius.circular(math.min(rect.width, rect.height) * .32),
@@ -1265,10 +1266,9 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
     if (!_tickersEnabled || !_foreground) return;
     final now = DateTime.now();
     _lastMinuteKey = now.hour * 60 + now.minute;
-    final msUntilNextMinute =
-        (60 - now.second) * 1000 - now.millisecond + 50;
-    _timer = Timer(Duration(milliseconds: msUntilNextMinute.clamp(50, 60100)),
-        () {
+    final msUntilNextMinute = (60 - now.second) * 1000 - now.millisecond + 50;
+    _timer =
+        Timer(Duration(milliseconds: msUntilNextMinute.clamp(50, 60100)), () {
       if (!mounted) return;
       _checkMinute();
       _syncTimer();
@@ -1313,7 +1313,8 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(l10n(time),
+                  Text(
+                    l10n(time),
                     maxLines: 1,
                     style: TextStyle(
                       fontSize: Design.px(44),
@@ -1324,7 +1325,8 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
                     ),
                   ),
                   SizedBox(height: Design.px(10)),
-                  Text(l10n(date),
+                  Text(
+                    l10n(date),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1356,7 +1358,9 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
                         size: Design.px(42),
                         color: s.accent),
                     SizedBox(width: Design.px(8)),
-                    Text(l10n(weather.available ? '${weather.temperature}°' : '—°'),
+                    Text(
+                      l10n(
+                          weather.available ? '${weather.temperature}°' : '—°'),
                       maxLines: 1,
                       style: TextStyle(
                         fontSize: Design.px(38),
@@ -1368,9 +1372,10 @@ class _CompactClockWeatherState extends State<_CompactClockWeather>
                     ),
                   ]),
                   SizedBox(height: Design.px(10)),
-                  Text(l10n(weather.available
-                        ? '${weather.city} · ${weather.description}'
-                        : '天气暂未更新'),
+                  Text(
+                    weather.available
+                        ? '${l10n(weather.city)} · ${l10n(weather.description)}'
+                        : l10n('天气暂未更新'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
@@ -1426,8 +1431,7 @@ class _CompactVehicle extends StatelessWidget {
 
     final double? batteryPct =
         battery.available ? battery.value : (demo ? 76.0 : null);
-    final double? fuelPct =
-        fuel.available ? fuel.value : (demo ? 56.0 : null);
+    final double? fuelPct = fuel.available ? fuel.value : (demo ? 56.0 : null);
 
     final String evValueText = evRangeKm != null
         ? '${evRangeKm.round()} km'
@@ -1630,11 +1634,13 @@ class _CompactVehicle extends StatelessWidget {
 /// TPMS and Door cards to maximize horizontal card real estate.
 /// Modal library for adding compact cards to the Negative-One bottom strip.
 Future<void> showCompactWidgetLibrary(
-        BuildContext context, LauncherController c, {int? targetSlot}) =>
+        BuildContext context, LauncherController c,
+        {int? targetSlot}) =>
     showLauncherSheet<void>(
       context,
       title: '添加负一屏紧凑卡片',
-      subtitle: '四等分底部栏 · 已选 ${c.minusOne.items.length} / ${MinusOneConfig.maxItems} 张',
+      subtitle:
+          '四等分底部栏 · 已选 ${c.minusOne.items.length} / ${MinusOneConfig.maxItems} 张',
       closeLabel: '关闭紧凑卡片库',
       width: Design.dz(920),
       height: Design.dz(620),
@@ -1645,40 +1651,43 @@ Future<void> showCompactWidgetLibrary(
           final remainingSlots =
               math.max(0, MinusOneConfig.maxItems - c.minusOne.items.length);
           final s = SurfaceStyle.of(context);
-          return SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(l10n(remainingSlots > 0
-                      ? '四等分工整排布，还可添加 $remainingSlots 张紧凑卡片'
-                      : '底部 4 个位置已满，请先移除一张卡片后再添加'),
-                  style: TextStyle(fontSize: Design.dz(14), color: s.muted),
-                ),
-                SizedBox(height: Design.dz(18)),
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: Design.dz(14),
-                  crossAxisSpacing: Design.dz(14),
-                  childAspectRatio: 3.1,
-                  children: [
-                    for (final spec in compactWidgetSpecs)
-                      _CompactLibraryTile(
-                        spec: spec,
-                        enabled: remainingSlots > 0,
-                        onTap: () {
-                          if (c.addCompactWidget(spec.type,
-                              targetSlot: targetSlot)) {
-                            Navigator.pop(context);
-                          } else {
-                            showLauncherToast(context, '底部 4 个位置已满，请先移除一张卡片');
-                          }
-                        },
-                      ),
-                  ],
-                ),
-              ],
+          return ScrollEdgeFade(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n(remainingSlots > 0
+                        ? '四等分工整排布，还可添加 $remainingSlots 张紧凑卡片'
+                        : '底部 4 个位置已满，请先移除一张卡片后再添加'),
+                    style: TextStyle(fontSize: Design.dz(14), color: s.muted),
+                  ),
+                  SizedBox(height: Design.dz(18)),
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: Design.dz(14),
+                    crossAxisSpacing: Design.dz(14),
+                    childAspectRatio: 3.1,
+                    children: [
+                      for (final spec in compactWidgetSpecs)
+                        _CompactLibraryTile(
+                          spec: spec,
+                          enabled: remainingSlots > 0,
+                          onTap: () {
+                            if (c.addCompactWidget(spec.type,
+                                targetSlot: targetSlot)) {
+                              Navigator.pop(context);
+                            } else {
+                              showLauncherToast(context, '底部 4 个位置已满，请先移除一张卡片');
+                            }
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -1707,7 +1716,8 @@ class _CompactLibraryTile extends StatelessWidget {
         borderRadius: radius,
         side: s.liquidGlass
             ? BorderSide.none
-            : BorderSide(color: enabled ? s.edge : s.edge.withValues(alpha: .35)),
+            : BorderSide(
+                color: enabled ? s.edge : s.edge.withValues(alpha: .35)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1737,7 +1747,8 @@ class _CompactLibraryTile extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(l10n(spec.label),
+                    Text(
+                      l10n(spec.label),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1747,18 +1758,19 @@ class _CompactLibraryTile extends StatelessWidget {
                       ),
                     ),
                     SizedBox(height: Design.dz(4)),
-                    Text(l10n(spec.description),
+                    Text(
+                      l10n(spec.description),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: Design.dz(12.5), color: s.muted),
+                      style:
+                          TextStyle(fontSize: Design.dz(12.5), color: s.muted),
                     ),
                   ],
                 ),
               ),
               SizedBox(width: Design.dz(10)),
               UniIcon('plus',
-                  size: Design.dz(22),
-                  color: enabled ? s.accent : s.muted),
+                  size: Design.dz(22), color: enabled ? s.accent : s.muted),
             ]),
           ),
         ),

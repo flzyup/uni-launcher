@@ -143,6 +143,12 @@ class BottomDock extends StatelessWidget {
         final c = controller,
             s = SurfaceStyle.of(context),
             dockScale = _dockContentScale(c.appearance.dockSize),
+            dockBarH = Design.px(c.appearance.dockHeightPx),
+            capsuleH = Design.px(switch (c.appearance.dockHeight) {
+              'tall' => 84.0,
+              'oem' => 100.0,
+              _ => 72.0,
+            }),
             showMusicLyrics = c.appearance.dockMusicLyrics,
             showMusicVisual = c.appearance.dockMusicVisual,
             shortcutIds = c.dockShortcutApps,
@@ -186,7 +192,7 @@ class BottomDock extends StatelessWidget {
                 soft: soft);
         Widget climateGroup(Widget child) => s.technicalFrame || s.liquidGlass
             ? SizedBox(
-                height: Design.px(72),
+                height: capsuleH,
                 child: GlassSurface(
                     key: const ValueKey('dock-climate-frame'),
                     radius: s.controlRadius,
@@ -196,7 +202,7 @@ class BottomDock extends StatelessWidget {
                         horizontal: Design.px(_DockMetrics.groupPadding)),
                     child: child))
             : SizedBox(
-                height: Design.px(72),
+                height: capsuleH,
                 child: DecoratedBox(
                     key: const ValueKey('dock-climate-capsule'),
                     decoration: BoxDecoration(
@@ -222,7 +228,7 @@ class BottomDock extends StatelessWidget {
                         enabled: onTap != null,
                         child: SizedBox(
                             key: ValueKey(key),
-                            height: Design.px(72),
+                            height: capsuleH,
                             child: Material(
                                 color: Colors.transparent,
                                 child: InkWell(
@@ -248,7 +254,7 @@ class BottomDock extends StatelessWidget {
         // The reserved strip stays the same height in both modes.
         return SizedBox(
             key: const ValueKey('bottom-dock'),
-            height: Design.px(96),
+            height: dockBarH,
             child: Padding(
                 padding: floating
                     ? EdgeInsets.symmetric(
@@ -524,7 +530,7 @@ class BottomDock extends StatelessWidget {
                                 mediaDemo || media['canToggle'] == true;
                             final playing = media['playing'] == true;
                             final songArtistLabel = title.isEmpty
-                                ? '等待媒体会话'
+                                ? l10n('等待媒体会话')
                                 : (artist.isEmpty ? title : '$title - $artist');
                             final Widget trackMetadata = Column(
                                 key: const ValueKey('dock-track-title'),
@@ -538,25 +544,26 @@ class BottomDock extends StatelessWidget {
                                                 media: media,
                                                 scale: dockScale,
                                                 fallbackText: title.isEmpty
-                                                    ? '暂无播放'
+                                                    ? l10n('暂无播放')
                                                     : title)),
-                                        SizedBox(height: Design.px(4)),
+                                        SizedBox(height: Design.px(2)),
                                         MarqueeText(
                                             key: const ValueKey(
                                                 'dock-track-marquee'),
                                             data: songArtistLabel,
                                             style: TextStyle(
                                                 fontSize:
-                                                    Design.px(13 * dockScale),
-                                                height: 1.15,
-                                                color: s.muted)),
+                                                    Design.px(11.5 * dockScale),
+                                                height: 1.12,
+                                                color: s.muted
+                                                    .withValues(alpha: .85))),
                                       ]
                                     : [
                                         MarqueeText(
                                             key: const ValueKey(
                                                 'dock-track-marquee'),
                                             data: title.isEmpty
-                                                ? '暂无播放'
+                                                ? l10n('暂无播放')
                                                 : title,
                                             style: TextStyle(
                                                 fontSize: Design.px(
@@ -568,7 +575,7 @@ class BottomDock extends StatelessWidget {
                                             key: const ValueKey(
                                                 'dock-artist-marquee'),
                                             data: artist.isEmpty
-                                                ? '等待媒体会话'
+                                                ? l10n('等待媒体会话')
                                                 : artist,
                                             style: TextStyle(
                                                 fontSize:
@@ -577,7 +584,7 @@ class BottomDock extends StatelessWidget {
                                       ]);
                             const musicBtn = 64.0;
                             const musicIcon = 36.0;
-                            final coverW = Design.px(72);
+                            final coverW = capsuleH;
                             const coverInset = 2.0;
                             final controlGap =
                                 Design.px(_DockMetrics.spacing);
@@ -722,7 +729,7 @@ class BottomDock extends StatelessWidget {
 
                             return Center(
                                 child: SizedBox(
-                                    height: Design.px(72),
+                                    height: capsuleH,
                                     width: double.infinity,
                                     child: GlassSurface(
                                         key: const ValueKey('dock-music-frame'),

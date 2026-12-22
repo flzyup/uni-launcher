@@ -7,6 +7,7 @@ import 'card_content.dart' show mapOf;
 import 'choice_button.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import 'setting_block.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -28,10 +29,12 @@ Future<void> showAutomationCarControlSheet(
           native['apps'],
           native['appNames'],
         ],
-        builder: (context, native) => SingleChildScrollView(
-          child: AutomationAndCarControlSection(
-            controller: controller,
-            native: native,
+        builder: (context, native) => ScrollEdgeFade(
+          child: SingleChildScrollView(
+            child: AutomationAndCarControlSection(
+              controller: controller,
+              native: native,
+            ),
           ),
         ),
       ),
@@ -177,7 +180,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
                 height: Design.controlHeight,
                 selected: false,
                 onPressed: () => controller.command('window-close-all'),
-                child: Text('一键关窗',
+                child: Text(l10n('一键关窗'),
                     style: TextStyle(fontSize: Design.dz(14))),
               ),
             ),
@@ -188,7 +191,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
                 height: Design.controlHeight,
                 selected: false,
                 onPressed: () => controller.command('window-vent-all'),
-                child: Text('一键通风 (20%)',
+                child: Text(l10n('一键通风 (20%)'),
                     style: TextStyle(fontSize: Design.dz(14))),
               ),
             ),
@@ -315,8 +318,7 @@ class AutomationAndCarControlSection extends StatelessWidget {
                         horizontal: Design.dz(12), vertical: Design.dz(9)),
                     decoration: BoxDecoration(
                       color: s.soft,
-                      borderRadius:
-                          BorderRadius.circular(s.controlRadius * .7),
+                      borderRadius: BorderRadius.circular(s.controlRadius * .7),
                       border: Border.all(color: s.edge),
                     ),
                     child: Row(
@@ -406,135 +408,142 @@ class AutomationAndCarControlSection extends StatelessWidget {
             'speed_gt' => const [20, 40, 60, 80],
             _ => const <int>[],
           };
-          return SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(l10n('1. 触发条件'),
-                    style: TextStyle(fontSize: Design.dz(14), color: s.muted)),
-                SizedBox(height: Design.dz(8)),
-                Wrap(
-                  spacing: Design.dz(8),
-                  runSpacing: Design.dz(8),
-                  children: [
-                    for (final entry in conditionLabels.entries)
-                      ChoiceButton(
-                        kind: ChoiceKind.filled,
-                        height: 38,
-                        shrink: true,
-                        selected: cond == entry.key,
-                        onPressed: () => setState(() {
-                          cond = entry.key;
-                          if (cond == 'temp_lt') threshold = 10;
-                          if (cond == 'temp_gt') threshold = 28;
-                          if (cond == 'aqi_gt') threshold = 100;
-                          if (cond == 'aqi_lt') threshold = 50;
-                          if (cond == 'pm25_gt') threshold = 75;
-                          if (cond == 'speed_gt') threshold = 40;
-                        }),
-                        child: Text(l10n(entry.value),
-                            style: TextStyle(fontSize: Design.dz(13))),
-                      ),
+          return ScrollEdgeFade(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(l10n('1. 触发条件'),
+                      style:
+                          TextStyle(fontSize: Design.dz(14), color: s.muted)),
+                  SizedBox(height: Design.dz(8)),
+                  Wrap(
+                    spacing: Design.dz(8),
+                    runSpacing: Design.dz(8),
+                    children: [
+                      for (final entry in conditionLabels.entries)
+                        ChoiceButton(
+                          kind: ChoiceKind.filled,
+                          height: 38,
+                          shrink: true,
+                          selected: cond == entry.key,
+                          onPressed: () => setState(() {
+                            cond = entry.key;
+                            if (cond == 'temp_lt') threshold = 10;
+                            if (cond == 'temp_gt') threshold = 28;
+                            if (cond == 'aqi_gt') threshold = 100;
+                            if (cond == 'aqi_lt') threshold = 50;
+                            if (cond == 'pm25_gt') threshold = 75;
+                            if (cond == 'speed_gt') threshold = 40;
+                          }),
+                          child: Text(l10n(entry.value),
+                              style: TextStyle(fontSize: Design.dz(13))),
+                        ),
+                    ],
+                  ),
+                  if (needTh && presets.isNotEmpty) ...[
+                    SizedBox(height: Design.dz(12)),
+                    Text(l10n('触发阈值（$threshold${thresholdUnit(cond)}）'),
+                        style:
+                            TextStyle(fontSize: Design.dz(14), color: s.muted)),
+                    SizedBox(height: Design.dz(8)),
+                    Wrap(
+                      spacing: Design.dz(8),
+                      children: [
+                        for (final p in presets)
+                          ChoiceButton(
+                            kind: ChoiceKind.filled,
+                            height: 36,
+                            shrink: true,
+                            selected: threshold == p,
+                            onPressed: () => setState(() => threshold = p),
+                            child: Text('$p${thresholdUnit(cond)}',
+                                style: TextStyle(fontSize: Design.dz(13))),
+                          ),
+                      ],
+                    ),
                   ],
-                ),
-                if (needTh && presets.isNotEmpty) ...[
-                  SizedBox(height: Design.dz(12)),
-                  Text(l10n('触发阈值（$threshold${thresholdUnit(cond)}）'),
+                  SizedBox(height: Design.dz(14)),
+                  Text(l10n('2. 执行动作'),
+                      style:
+                          TextStyle(fontSize: Design.dz(14), color: s.muted)),
+                  SizedBox(height: Design.dz(8)),
+                  Wrap(
+                    spacing: Design.dz(8),
+                    runSpacing: Design.dz(8),
+                    children: [
+                      for (final entry in actionLabels.entries)
+                        if (entry.key != 'launch_app')
+                          ChoiceButton(
+                            kind: ChoiceKind.filled,
+                            height: 38,
+                            shrink: true,
+                            selected: action == entry.key,
+                            onPressed: () => setState(() => action = entry.key),
+                            child: Text(l10n(entry.value),
+                                style: TextStyle(fontSize: Design.dz(13))),
+                          ),
+                    ],
+                  ),
+                  SizedBox(height: Design.dz(14)),
+                  Text(l10n('3. 延迟执行（$delaySec 秒）'),
                       style:
                           TextStyle(fontSize: Design.dz(14), color: s.muted)),
                   SizedBox(height: Design.dz(8)),
                   Wrap(
                     spacing: Design.dz(8),
                     children: [
-                      for (final p in presets)
+                      for (final d in const [0, 2, 5, 10, 30])
                         ChoiceButton(
                           kind: ChoiceKind.filled,
                           height: 36,
                           shrink: true,
-                          selected: threshold == p,
-                          onPressed: () => setState(() => threshold = p),
-                          child: Text('$p${thresholdUnit(cond)}',
+                          selected: delaySec == d,
+                          onPressed: () => setState(() => delaySec = d),
+                          child: Text(d == 0 ? l10n('立即') : '${d}s',
                               style: TextStyle(fontSize: Design.dz(13))),
                         ),
                     ],
                   ),
-                ],
-                SizedBox(height: Design.dz(14)),
-                Text(l10n('2. 执行动作'),
-                    style: TextStyle(fontSize: Design.dz(14), color: s.muted)),
-                SizedBox(height: Design.dz(8)),
-                Wrap(
-                  spacing: Design.dz(8),
-                  runSpacing: Design.dz(8),
-                  children: [
-                    for (final entry in actionLabels.entries)
-                      if (entry.key != 'launch_app')
-                        ChoiceButton(
-                          kind: ChoiceKind.filled,
-                          height: 38,
-                          shrink: true,
-                          selected: action == entry.key,
-                          onPressed: () => setState(() => action = entry.key),
-                          child: Text(l10n(entry.value),
-                              style: TextStyle(fontSize: Design.dz(13))),
-                        ),
-                  ],
-                ),
-                SizedBox(height: Design.dz(14)),
-                Text(l10n('3. 延迟执行（$delaySec 秒）'),
-                    style: TextStyle(fontSize: Design.dz(14), color: s.muted)),
-                SizedBox(height: Design.dz(8)),
-                Wrap(
-                  spacing: Design.dz(8),
-                  children: [
-                    for (final d in const [0, 2, 5, 10, 30])
-                      ChoiceButton(
-                        kind: ChoiceKind.filled,
-                        height: 36,
-                        shrink: true,
-                        selected: delaySec == d,
-                        onPressed: () => setState(() => delaySec = d),
-                        child: Text(d == 0 ? l10n('立即') : '${d}s',
-                            style: TextStyle(fontSize: Design.dz(13))),
+                  SizedBox(height: Design.dz(18)),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: ChoiceButton(
+                      key: const ValueKey('automation-save-rule-btn'),
+                      height: 44,
+                      shrink: true,
+                      selected: true,
+                      onPressed: () {
+                        final id =
+                            'rule-${DateTime.now().millisecondsSinceEpoch}';
+                        final name =
+                            '${conditionLabels[cond] ?? cond} → ${actionLabels[action] ?? action}';
+                        final payload = jsonEncode({
+                          'id': id,
+                          'name': name,
+                          'enabled': true,
+                          'condition': cond,
+                          'threshold': threshold,
+                          'action': action,
+                          'target': action.startsWith('seat_')
+                              ? '2'
+                              : (action == 'drive_mode' ? 'COMFORT' : ''),
+                          'delaySeconds': delaySec,
+                          'cooldownSeconds': 120,
+                        });
+                        controller.command('automation-save', value: payload);
+                        Navigator.of(ctx).pop();
+                      },
+                      child: Padding(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: Design.dz(16)),
+                        child: Text(l10n('保存规则'),
+                            style: TextStyle(fontSize: Design.dz(15))),
                       ),
-                  ],
-                ),
-                SizedBox(height: Design.dz(18)),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: ChoiceButton(
-                    key: const ValueKey('automation-save-rule-btn'),
-                    height: 44,
-                    shrink: true,
-                    selected: true,
-                    onPressed: () {
-                      final id = 'rule-${DateTime.now().millisecondsSinceEpoch}';
-                      final name =
-                          '${conditionLabels[cond] ?? cond} → ${actionLabels[action] ?? action}';
-                      final payload = jsonEncode({
-                        'id': id,
-                        'name': name,
-                        'enabled': true,
-                        'condition': cond,
-                        'threshold': threshold,
-                        'action': action,
-                        'target': action.startsWith('seat_')
-                            ? '2'
-                            : (action == 'drive_mode' ? 'COMFORT' : ''),
-                        'delaySeconds': delaySec,
-                        'cooldownSeconds': 120,
-                      });
-                      controller.command('automation-save', value: payload);
-                      Navigator.of(ctx).pop();
-                    },
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: Design.dz(16)),
-                      child: Text(l10n('保存规则'),
-                          style: TextStyle(fontSize: Design.dz(15))),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },

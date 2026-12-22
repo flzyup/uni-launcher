@@ -103,7 +103,7 @@ class _MarqueeTextState extends State<MarqueeText> {
     super.dispose();
   }
 
-  TextPainter _resolvePainter(BuildContext context) {
+  TextPainter _resolvePainter(BuildContext context, String shown) {
     final effectiveStyle = DefaultTextStyle.of(context).style.merge(widget.style);
     final align = widget.textAlign ?? TextAlign.start;
     final direction = Directionality.of(context);
@@ -111,7 +111,7 @@ class _MarqueeTextState extends State<MarqueeText> {
         MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
     final existing = _cachedPainter;
     if (existing != null &&
-        _cachedData == widget.data &&
+        _cachedData == shown &&
         _cachedStyle == effectiveStyle &&
         _cachedAlign == align &&
         _cachedDirection == direction &&
@@ -119,13 +119,13 @@ class _MarqueeTextState extends State<MarqueeText> {
       return existing;
     }
     existing?.dispose();
-    _cachedData = widget.data;
+    _cachedData = shown;
     _cachedStyle = effectiveStyle;
     _cachedAlign = align;
     _cachedDirection = direction;
     _cachedScaler = scaler;
     final painter = TextPainter(
-      text: TextSpan(text: widget.data, style: effectiveStyle),
+      text: TextSpan(text: shown, style: effectiveStyle),
       textAlign: align,
       textDirection: direction,
       textScaler: scaler,
@@ -138,6 +138,7 @@ class _MarqueeTextState extends State<MarqueeText> {
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
+    final shown = l10n(widget.data);
     return RepaintBoundary(
         child: LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
@@ -147,14 +148,14 @@ class _MarqueeTextState extends State<MarqueeText> {
           _offset.value = 0;
           _syncClock();
         }
-        return Text(l10n(widget.data),
+        return Text(shown,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: widget.style,
             textAlign: widget.textAlign);
       }
 
-      final text = _resolvePainter(context);
+      final text = _resolvePainter(context, shown);
 
       if (text.width <= width + 1) {
         if (_overflows) {
@@ -162,7 +163,7 @@ class _MarqueeTextState extends State<MarqueeText> {
           _offset.value = 0;
           _syncClock();
         }
-        return Text(l10n(widget.data),
+        return Text(shown,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: widget.style,

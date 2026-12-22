@@ -7,6 +7,7 @@ import 'card_content.dart' show mapOf;
 import 'choice_button.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import 'uni_icon.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -122,7 +123,8 @@ class _SteeringKeyBody extends StatelessWidget {
   /// `seen` 是 {键码字符串: 次数}，由 SteeringKeyBridge 在每次回调时累加。
   Map<String, dynamic> get _seen => mapOf(keys['seen']);
 
-  static String _number(Object? value) => value is num ? '${value.toInt()}' : '—';
+  static String _number(Object? value) =>
+      value is num ? '${value.toInt()}' : '—';
 
   Widget _status(SurfaceStyle s) {
     if (!enabled) {
@@ -134,134 +136,142 @@ class _SteeringKeyBody extends StatelessWidget {
     final mode = keys['mode'];
     final reason = keys['reason'];
     final text = installed && accepted is num
-        ? (l10n('已接管 ${accepted.toInt()} 个键') + l10n('${mode is String && mode.isNotEmpty ? l10n(' · 接入方式 $mode') : ''}'))
+        ? (l10n('已接管 ${accepted.toInt()} 个键') +
+            l10n(
+                '${mode is String && mode.isNotEmpty ? l10n(' · 接入方式 $mode') : ''}'))
         : reason is String && reason.isNotEmpty
             ? l10n('未接入：$reason')
             : l10n('已接管：播放/暂停、上一首、下一首；音量与语音键留给原车');
     return Text(l10n(text),
         style: TextStyle(
-            fontSize: Design.px(20),
-            color: installed ? s.accent : s.muted));
+            fontSize: Design.px(20), color: installed ? s.accent : s.muted));
   }
 
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context);
-    return SingleChildScrollView(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Text(l10n('方向盘媒体键接管'),
-            style: TextStyle(fontSize: Design.px(26), color: s.text)),
-        SizedBox(width: Design.px(12)),
-        DesignSwitch(
-            key: const ValueKey('steering-keys-switch'),
-            value: enabled,
-            onChanged: onToggle),
-        SizedBox(width: Design.px(12)),
-        Expanded(child: _status(s)),
-      ]),
-      SizedBox(height: Design.px(18)),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-            width: Design.px(560),
-            child: Container(
-                padding: EdgeInsets.symmetric(vertical: Design.px(16)),
-                decoration: BoxDecoration(
-                    color: s.soft,
-                    borderRadius: BorderRadius.circular(s.controlRadius * .8)),
-                child: Column(children: [
-                  SizedBox(
-                      height: Design.px(460),
-                      child: CustomPaint(
-                          painter: _WheelPainter(
-                              line: s.edge,
-                              accent: s.accent,
-                              muted: s.muted,
-                              surface: s.strong),
-                          child: const SizedBox.expand())),
-                  SizedBox(height: Design.px(10)),
-                  Text(l10n('左侧媒体键接管 · 右侧音量与语音留给原车'),
-                      style:
-                          TextStyle(fontSize: Design.px(18), color: s.muted)),
-                ]))),
-        SizedBox(width: Design.px(18)),
-        Expanded(
+    return ScrollEdgeFade(
+        child: SingleChildScrollView(
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-              Row(children: [
-                Text(l10n('按键映射'),
-                    style: TextStyle(
-                        fontSize: Design.px(26),
-                        fontWeight: FontWeight.w500,
-                        color: s.text)),
-                const Spacer(),
-                Text(l10n('折叠组：媒体 / 音量'),
-                    style:
-                        TextStyle(fontSize: Design.px(18), color: s.muted)),
-              ]),
-              SizedBox(height: Design.px(10)),
-              for (final (label, code, icon, taken) in _mapping)
-                _keyRow(s, label, code, icon, taken),
-              SizedBox(height: Design.px(14)),
-              Row(children: [
-                Expanded(
-                    child: _stat(
-                        s,
-                        l10n('按键注入'),
-                        _number(inject['injected']),
-                        l10n('次'),
-                        live: inject['injected'] != null)),
-                SizedBox(width: Design.px(10)),
-                Expanded(
-                    child: _stat(s, l10n('注入失败'), _number(inject['failed']), l10n('次'),
-                        live: inject['failed'] != null)),
-                SizedBox(width: Design.px(10)),
-                Expanded(
-                    child: _stat(s, l10n('收到按键'), _number(keys['events']), l10n('次'),
-                        live: keys['events'] != null)),
-                SizedBox(width: Design.px(10)),
-                // 原生没有任何计时，不编数字。
-                Expanded(child: _stat(s, l10n('响应延迟'), '—', l10n('待接入'), live: false)),
-              ]),
-              if (_seen.isNotEmpty) ...[
-                SizedBox(height: Design.px(12)),
-                Text(l10n('按键诊断 · 实车按下过的键码'),
-                    style: TextStyle(fontSize: Design.px(16), color: s.muted)),
-                SizedBox(height: Design.px(8)),
-                Wrap(
-                    spacing: Design.px(8),
-                    runSpacing: Design.px(8),
+          Row(children: [
+            Text(l10n('方向盘媒体键接管'),
+                style: TextStyle(fontSize: Design.px(26), color: s.text)),
+            SizedBox(width: Design.px(12)),
+            DesignSwitch(
+                key: const ValueKey('steering-keys-switch'),
+                value: enabled,
+                onChanged: onToggle),
+            SizedBox(width: Design.px(12)),
+            Expanded(child: _status(s)),
+          ]),
+          SizedBox(height: Design.px(18)),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(
+                width: Design.px(560),
+                child: Container(
+                    padding: EdgeInsets.symmetric(vertical: Design.px(16)),
+                    decoration: BoxDecoration(
+                        color: s.soft,
+                        borderRadius:
+                            BorderRadius.circular(s.controlRadius * .8)),
+                    child: Column(children: [
+                      SizedBox(
+                          height: Design.px(460),
+                          child: CustomPaint(
+                              painter: _WheelPainter(
+                                  line: s.edge,
+                                  accent: s.accent,
+                                  muted: s.muted,
+                                  surface: s.strong),
+                              child: const SizedBox.expand())),
+                      SizedBox(height: Design.px(10)),
+                      Text(l10n('左侧媒体键接管 · 右侧音量与语音留给原车'),
+                          style: TextStyle(
+                              fontSize: Design.px(18), color: s.muted)),
+                    ]))),
+            SizedBox(width: Design.px(18)),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final entry in _seen.entries)
-                        _chip(s, '${entry.key} × ${entry.value}')
-                    ]),
-              ],
-              if (!_hasDiagnostics) ...[
-                SizedBox(height: Design.px(12)),
-                Text(
-                    l10n('当前没有诊断数据：演示模式或原车方控未接入时 media.steeringKeys 为空。'),
-                    style: TextStyle(fontSize: Design.px(15), color: s.muted)),
-              ],
-              SizedBox(height: Design.px(14)),
-              Text(
-                  (l10n('原车 requestKeysInterception 只登记回调、不改路由，所以一次按键会从两条通道回来；') + l10n('注入时记下动作分组，250ms 内同组回调直接丢弃，避免「一按跳两首」。')),
-                  style: TextStyle(
-                      fontSize: Design.px(16),
-                      color: s.muted,
-                      height: 1.65)),
-            ])),
-      ]),
-      SizedBox(height: Design.px(16)),
-      Wrap(spacing: Design.px(10), runSpacing: Design.px(10), children: [
-        _chip(s, l10n('传输控制 TransportControls')),
-        _chip(s, l10n('酷狗广播旁路')),
-        _chip(s, l10n('按键注入 injectInputEvent')),
-        _chip(s, l10n('回环抑制 250ms')),
-      ]),
-      SizedBox(height: Design.px(22)),
-      _keyEnhancementSection(s),
-    ]));
+                  Row(children: [
+                    Text(l10n('按键映射'),
+                        style: TextStyle(
+                            fontSize: Design.px(26),
+                            fontWeight: FontWeight.w500,
+                            color: s.text)),
+                    const Spacer(),
+                    Text(l10n('折叠组：媒体 / 音量'),
+                        style:
+                            TextStyle(fontSize: Design.px(18), color: s.muted)),
+                  ]),
+                  SizedBox(height: Design.px(10)),
+                  for (final (label, code, icon, taken) in _mapping)
+                    _keyRow(s, label, code, icon, taken),
+                  SizedBox(height: Design.px(14)),
+                  Row(children: [
+                    Expanded(
+                        child: _stat(s, l10n('按键注入'),
+                            _number(inject['injected']), l10n('次'),
+                            live: inject['injected'] != null)),
+                    SizedBox(width: Design.px(10)),
+                    Expanded(
+                        child: _stat(s, l10n('注入失败'), _number(inject['failed']),
+                            l10n('次'),
+                            live: inject['failed'] != null)),
+                    SizedBox(width: Design.px(10)),
+                    Expanded(
+                        child: _stat(
+                            s, l10n('收到按键'), _number(keys['events']), l10n('次'),
+                            live: keys['events'] != null)),
+                    SizedBox(width: Design.px(10)),
+                    // 原生没有任何计时，不编数字。
+                    Expanded(
+                        child: _stat(s, l10n('响应延迟'), '—', l10n('待接入'),
+                            live: false)),
+                  ]),
+                  if (_seen.isNotEmpty) ...[
+                    SizedBox(height: Design.px(12)),
+                    Text(l10n('按键诊断 · 实车按下过的键码'),
+                        style:
+                            TextStyle(fontSize: Design.px(16), color: s.muted)),
+                    SizedBox(height: Design.px(8)),
+                    Wrap(
+                        spacing: Design.px(8),
+                        runSpacing: Design.px(8),
+                        children: [
+                          for (final entry in _seen.entries)
+                            _chip(s, '${entry.key} × ${entry.value}')
+                        ]),
+                  ],
+                  if (!_hasDiagnostics) ...[
+                    SizedBox(height: Design.px(12)),
+                    Text(l10n('当前没有诊断数据：演示模式或原车方控未接入时 media.steeringKeys 为空。'),
+                        style:
+                            TextStyle(fontSize: Design.px(15), color: s.muted)),
+                  ],
+                  SizedBox(height: Design.px(14)),
+                  Text(
+                      (l10n('原车 requestKeysInterception 只登记回调、不改路由，所以一次按键会从两条通道回来；') +
+                          l10n('注入时记下动作分组，250ms 内同组回调直接丢弃，避免「一按跳两首」。')),
+                      style: TextStyle(
+                          fontSize: Design.px(16),
+                          color: s.muted,
+                          height: 1.65)),
+                ])),
+          ]),
+          SizedBox(height: Design.px(16)),
+          Wrap(spacing: Design.px(10), runSpacing: Design.px(10), children: [
+            _chip(s, l10n('传输控制 TransportControls')),
+            _chip(s, l10n('酷狗广播旁路')),
+            _chip(s, l10n('按键注入 injectInputEvent')),
+            _chip(s, l10n('回环抑制 250ms')),
+          ]),
+          SizedBox(height: Design.px(22)),
+          _keyEnhancementSection(s),
+        ])));
   }
 
   Widget _keyEnhancementSection(SurfaceStyle s) {
@@ -296,17 +306,20 @@ class _SteeringKeyBody extends StatelessWidget {
             SizedBox(width: Design.px(14)),
             Expanded(
               child: Text(
-                l10n('最近按键：$lastKey${lastResult.isNotEmpty ? ' → $lastResult' : ''}'),
+                l10n(
+                    '最近按键：$lastKey${lastResult.isNotEmpty ? ' → $lastResult' : ''}'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: Design.px(18), height: 1.2, color: s.muted),
+                style: TextStyle(
+                    fontSize: Design.px(18), height: 1.2, color: s.muted),
               ),
             ),
           ]),
           SizedBox(height: Design.px(6)),
           Text(
             l10n('桌面不在前台也能通过车机有序广播捕获语音键与自定义键；未配置的槽位严格放行车机原厂功能。'),
-            style: TextStyle(fontSize: Design.px(18), height: 1.35, color: s.muted),
+            style: TextStyle(
+                fontSize: Design.px(18), height: 1.35, color: s.muted),
           ),
           SizedBox(height: Design.px(16)),
           for (final (slotId, slotLabel) in _enhSlots) ...[
@@ -334,8 +347,7 @@ class _SteeringKeyBody extends StatelessWidget {
                             kind: ChoiceKind.filled,
                             height: 52,
                             shrink: true,
-                            selected:
-                                '${slots[slotId] ?? 'none'}' == actId,
+                            selected: '${slots[slotId] ?? 'none'}' == actId,
                             onPressed: enhEnabled
                                 ? () => controller.command('key-enh-map',
                                     zone: slotId, value: actId)
@@ -366,8 +378,8 @@ class _SteeringKeyBody extends StatelessWidget {
     );
   }
 
-  Widget _keyRow(SurfaceStyle s, String label, String code, String icon,
-          bool taken) =>
+  Widget _keyRow(
+          SurfaceStyle s, String label, String code, String icon, bool taken) =>
       Container(
           margin: EdgeInsets.only(bottom: Design.px(10)),
           padding: EdgeInsets.symmetric(
@@ -377,8 +389,7 @@ class _SteeringKeyBody extends StatelessWidget {
               borderRadius: BorderRadius.circular(s.controlRadius * .7)),
           child: Row(children: [
             UniIcon(icon,
-                size: Design.px(30),
-                color: taken ? s.accent : s.muted),
+                size: Design.px(30), color: taken ? s.accent : s.muted),
             SizedBox(width: Design.px(14)),
             Expanded(
                 child: Column(
@@ -394,7 +405,9 @@ class _SteeringKeyBody extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: Design.px(16), height: 1.15, color: s.muted)),
+                          fontSize: Design.px(16),
+                          height: 1.15,
+                          color: s.muted)),
                 ])),
             Text(taken ? l10n('已接管') : l10n('不接管'),
                 style: TextStyle(
@@ -410,7 +423,8 @@ class _SteeringKeyBody extends StatelessWidget {
           decoration: BoxDecoration(
               color: s.soft,
               borderRadius: BorderRadius.circular(s.controlRadius * .6)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(l10n(label),
                 style: TextStyle(fontSize: Design.px(14), color: s.muted)),
             SizedBox(height: Design.px(4)),
@@ -437,7 +451,8 @@ class _SteeringKeyBody extends StatelessWidget {
           color: s.soft,
           borderRadius: BorderRadius.circular(s.controlRadius * .5),
           border: Border.all(color: s.edge)),
-      child: Text(l10n(text), style: TextStyle(fontSize: Design.px(15), color: s.text)));
+      child: Text(l10n(text),
+          style: TextStyle(fontSize: Design.px(15), color: s.text)));
 }
 
 /// 方向盘示意：外圈 + 两个按键面 + 四个功能位。只做示意，不承担交互。
@@ -494,7 +509,8 @@ class _WheelPainter extends CustomPainter {
       final g = r * .05;
       switch (kind) {
         case 0: // 上一首
-          canvas.drawLine(at + Offset(-g * .9, -g), at + Offset(-g * .9, g), glyph);
+          canvas.drawLine(
+              at + Offset(-g * .9, -g), at + Offset(-g * .9, g), glyph);
           canvas.drawPath(
               Path()
                 ..moveTo(at.dx + g, at.dy - g)
@@ -503,11 +519,14 @@ class _WheelPainter extends CustomPainter {
               glyph);
           break;
         case 1: // 播放暂停
-          canvas.drawLine(at + Offset(-g * .45, -g), at + Offset(-g * .45, g), glyph);
-          canvas.drawLine(at + Offset(g * .45, -g), at + Offset(g * .45, g), glyph);
+          canvas.drawLine(
+              at + Offset(-g * .45, -g), at + Offset(-g * .45, g), glyph);
+          canvas.drawLine(
+              at + Offset(g * .45, -g), at + Offset(g * .45, g), glyph);
           break;
         case 2: // 下一首
-          canvas.drawLine(at + Offset(g * .9, -g), at + Offset(g * .9, g), glyph);
+          canvas.drawLine(
+              at + Offset(g * .9, -g), at + Offset(g * .9, g), glyph);
           canvas.drawPath(
               Path()
                 ..moveTo(at.dx - g, at.dy - g)

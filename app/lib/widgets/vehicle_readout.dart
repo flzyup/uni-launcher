@@ -5,6 +5,7 @@ import '../model/vehicle_card_data.dart';
 import '../model/vehicle_data.dart';
 import '../platform/uni_log.dart';
 import '../theme/design_tokens.dart';
+import 'scroll_edge_fade.dart';
 import 'tap_feedback.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -177,115 +178,127 @@ class _VehicleReadoutState extends State<VehicleReadout> {
             },
           ),
           const ColoredBox(color: Color(0x33000000)),
-          SingleChildScrollView(
-            key: const ValueKey('vehicle-readout-scroll'),
-            controller: _scroll,
-            child: Column(children: [
-              SizedBox(
-                height: h,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      horizontal, Design.dz(76), horizontal, Design.dz(20)),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: _GlassBand(
-                      child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                                flex: 6,
-                                child: _Section(
-                                    title: l10n('车辆信息'),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                            child: Column(children: [
-                                          _DataRow(
-                                              l10n('左前胎压'),
-                                              reading('pressureFrontLeft',
-                                                  decimals: 2, unit: 'bar')),
-                                          _DataRow(
-                                              l10n('左后胎压'),
-                                              reading('pressureRearLeft',
-                                                  decimals: 2, unit: 'bar')),
-                                          _DataRow(l10n('最高胎压'), extreme(true)),
-                                        ])),
-                                        SizedBox(width: Design.dz(24)),
-                                        Expanded(
-                                            child: Column(children: [
-                                          _DataRow(
-                                              l10n('右前胎压'),
-                                              reading('pressureFrontRight',
-                                                  decimals: 2, unit: 'bar')),
-                                          _DataRow(
-                                              l10n('右后胎压'),
-                                              reading('pressureRearRight',
-                                                  decimals: 2, unit: 'bar')),
-                                          _DataRow(l10n('最低胎压'), extreme(false)),
-                                        ])),
-                                        SizedBox(width: Design.dz(24)),
-                                        Expanded(
-                                            child: Column(children: [
-                                          if (powertrain != PowertrainType.ice)
+          ScrollEdgeFade(
+            child: SingleChildScrollView(
+              key: const ValueKey('vehicle-readout-scroll'),
+              controller: _scroll,
+              child: Column(children: [
+                SizedBox(
+                  height: h,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        horizontal, Design.dz(76), horizontal, Design.dz(20)),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: _GlassBand(
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                  flex: 6,
+                                  child: _Section(
+                                      title: l10n('车辆信息'),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                              child: Column(children: [
                                             _DataRow(
-                                                l10n('电量'), sensor('batteryPercent')),
-                                          if (powertrain != PowertrainType.ev)
+                                                l10n('左前胎压'),
+                                                reading('pressureFrontLeft',
+                                                    decimals: 2, unit: 'bar')),
                                             _DataRow(
-                                                l10n('油量'), sensor('fuelPercent')),
-                                          _DataRow(l10n('剩余续航'), sensor('range')),
-                                        ])),
-                                      ],
-                                    ))),
-                            SizedBox(width: Design.dz(32)),
-                            Expanded(
-                                flex: 4,
-                                child: _Section(
-                                    title: l10n('行驶信息'),
-                                    child: Column(children: [
-                                      _DataRow(l10n('车速'), sensor('speed')),
-                                      _DataRow(l10n('总里程'), sensor('odometer')),
-                                      _DataRow(l10n('小计里程'),
-                                          reading('tripDistance', decimals: 1)),
-                                      _DataRow(
-                                          l10n('平均能耗'),
-                                          reading('avgConsumption',
-                                              decimals: 1)),
-                                      _DataRow(
-                                          l10n('驾驶模式'),
-                                          {l10n('未连接'), l10n('待同步'), l10n('等待更新')}
-                                                  .contains(driveMode)
-                                              ? '—'
-                                              : driveMode),
-                                    ]))),
-                          ]),
+                                                l10n('左后胎压'),
+                                                reading('pressureRearLeft',
+                                                    decimals: 2, unit: 'bar')),
+                                            _DataRow(
+                                                l10n('最高胎压'), extreme(true)),
+                                          ])),
+                                          SizedBox(width: Design.dz(24)),
+                                          Expanded(
+                                              child: Column(children: [
+                                            _DataRow(
+                                                l10n('右前胎压'),
+                                                reading('pressureFrontRight',
+                                                    decimals: 2, unit: 'bar')),
+                                            _DataRow(
+                                                l10n('右后胎压'),
+                                                reading('pressureRearRight',
+                                                    decimals: 2, unit: 'bar')),
+                                            _DataRow(
+                                                l10n('最低胎压'), extreme(false)),
+                                          ])),
+                                          SizedBox(width: Design.dz(24)),
+                                          Expanded(
+                                              child: Column(children: [
+                                            if (powertrain !=
+                                                PowertrainType.ice)
+                                              _DataRow(l10n('电量'),
+                                                  sensor('batteryPercent')),
+                                            if (powertrain != PowertrainType.ev)
+                                              _DataRow(l10n('油量'),
+                                                  sensor('fuelPercent')),
+                                            _DataRow(
+                                                l10n('剩余续航'), sensor('range')),
+                                          ])),
+                                        ],
+                                      ))),
+                              SizedBox(width: Design.dz(32)),
+                              Expanded(
+                                  flex: 4,
+                                  child: _Section(
+                                      title: l10n('行驶信息'),
+                                      child: Column(children: [
+                                        _DataRow(l10n('车速'), sensor('speed')),
+                                        _DataRow(
+                                            l10n('总里程'), sensor('odometer')),
+                                        _DataRow(
+                                            l10n('小计里程'),
+                                            reading('tripDistance',
+                                                decimals: 1)),
+                                        _DataRow(
+                                            l10n('平均能耗'),
+                                            reading('avgConsumption',
+                                                decimals: 1)),
+                                        _DataRow(
+                                            l10n('驾驶模式'),
+                                            {
+                                              l10n('未连接'),
+                                              l10n('待同步'),
+                                              l10n('等待更新')
+                                            }.contains(driveMode)
+                                                ? '—'
+                                                : driveMode),
+                                      ]))),
+                            ]),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                    horizontal, Design.dz(76), horizontal, Design.dz(40)),
-                child: _GlassBand(
-                    child: _Section(
-                        title: l10n('座椅信息'),
-                        child: Row(children: [
-                          Expanded(
-                              child: _DataRow(
-                                  l10n('主驾通风强度'), reading('driverVent', unit: l10n('档')))),
-                          SizedBox(width: Design.dz(32)),
-                          Expanded(
-                              child: _DataRow(l10n('副驾通风强度'),
-                                  reading('passengerVent', unit: l10n('档')))),
-                          SizedBox(width: Design.dz(32)),
-                          Expanded(
-                              child: _DataRow(
-                                  l10n('主驾加热强度'), reading('driverHeat', unit: l10n('档')))),
-                        ]))),
-              ),
-              SizedBox(height: h * .30),
-            ]),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      horizontal, Design.dz(76), horizontal, Design.dz(40)),
+                  child: _GlassBand(
+                      child: _Section(
+                          title: l10n('座椅信息'),
+                          child: Row(children: [
+                            Expanded(
+                                child: _DataRow(l10n('主驾通风强度'),
+                                    reading('driverVent', unit: l10n('档')))),
+                            SizedBox(width: Design.dz(32)),
+                            Expanded(
+                                child: _DataRow(l10n('副驾通风强度'),
+                                    reading('passengerVent', unit: l10n('档')))),
+                            SizedBox(width: Design.dz(32)),
+                            Expanded(
+                                child: _DataRow(l10n('主驾加热强度'),
+                                    reading('driverHeat', unit: l10n('档')))),
+                          ]))),
+                ),
+                SizedBox(height: h * .30),
+              ]),
+            ),
           ),
           Positioned(
             top: Design.dz(18),

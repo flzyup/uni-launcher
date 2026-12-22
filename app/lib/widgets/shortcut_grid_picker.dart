@@ -7,6 +7,7 @@ import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
 import 'launcher_dialog.dart';
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import '../l10n/uni_l10n.dart';
 
 /// Opens the unified shortcut-app grid picker shared by both normal desktop
@@ -57,8 +58,7 @@ Future<void> showDockShortcutPicker(
       dock is Map &&
       dock['running'] == true &&
       dock['panel'] != 'dock-shortcuts-picker') {
-    await controller.command('show-dock-panel',
-        value: 'dock-shortcuts-picker');
+    await controller.command('show-dock-panel', value: 'dock-shortcuts-picker');
     return;
   }
   if (await controller.presentGlobalPanel('dock-shortcuts-picker') ||
@@ -112,9 +112,8 @@ class DashedBorderPainter extends CustomPainter {
     for (final metric in path.computeMetrics()) {
       var distance = 0.0;
       while (distance < metric.length) {
-        final end = distance + dash < metric.length
-            ? distance + dash
-            : metric.length;
+        final end =
+            distance + dash < metric.length ? distance + dash : metric.length;
         canvas.drawPath(metric.extractPath(distance, end), paint);
         distance += dash + 4;
       }
@@ -272,152 +271,158 @@ class _ShortcutGridPickerState extends State<ShortcutGridPicker> {
                     style: TextStyle(fontSize: Design.px(18), color: s.muted),
                   ),
                 )
-              : GridView.builder(
-                  key: const ValueKey('shortcut-picker-grid'),
-                  padding: EdgeInsets.zero,
-                  itemCount: launchableApps.length,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 5,
-                    mainAxisSpacing: Design.px(12),
-                    crossAxisSpacing: Design.px(12),
-                    mainAxisExtent: Design.px(116),
-                  ),
-                  itemBuilder: (context, index) {
-                    final app = launchableApps[index];
-                    final id = app['id'] as String;
-                    final order = selected.indexOf(id);
-                    final chosen = order >= 0;
-                    final canTap = chosen || selected.length < widget.capacity;
-                    final bytes = _iconBytes(app);
-                    final name = widget.controller.appName(app);
-                    final radius = BorderRadius.circular(s.controlRadius);
-                    final dimAlpha = canTap ? 1.0 : 0.42;
-                    return Material(
-                      color: (chosen
-                              ? s.accent.withValues(alpha: s.dark ? .16 : .12)
-                              : s.text.withValues(alpha: s.dark ? .045 : .04))
-                          .withValues(
-                              alpha: (chosen
-                                      ? (s.dark ? .16 : .12)
-                                      : (s.dark ? .045 : .04)) *
-                                  dimAlpha),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: radius,
-                        side: BorderSide(
-                          color: (chosen
-                                  ? s.accent
-                                  : s.edge.withValues(alpha: .72))
-                              .withValues(
-                                  alpha: (chosen ? 1.0 : .72) * dimAlpha),
-                          width: chosen ? 1.5 : 1,
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: ValueKey('${widget.optionKeyPrefix}$id'),
-                        onTap: canTap ? () => _toggle(id) : null,
-                        child: Stack(children: [
-                          Center(
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                Design.px(8),
-                                Design.px(12),
-                                Design.px(8),
-                                Design.px(10),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  ClipRRect(
-                                    borderRadius:
-                                        BorderRadius.circular(Design.px(12)),
-                                    child: SizedBox.square(
-                                      dimension: Design.px(48),
-                                      child: bytes is Uint8List
-                                          ? Image.memory(
-                                              bytes,
-                                              cacheWidth: 96,
-                                              gaplessPlayback: true,
-                                              opacity: canTap
-                                                  ? null
-                                                  : const AlwaysStoppedAnimation(
-                                                      0.42),
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (_, __, ___) =>
-                                                  Icon(Icons.apps,
-                                                      size: Design.px(28),
-                                                      color: s.muted.withValues(
-                                                          alpha: s.muted.a *
-                                                              dimAlpha)),
-                                            )
-                                          : Icon(Icons.apps,
-                                              size: Design.px(28),
-                                              color: s.muted.withValues(
-                                                  alpha:
-                                                      s.muted.a * dimAlpha)),
-                                    ),
-                                  ),
-                                  SizedBox(height: Design.px(8)),
-                                  Text(l10n(name),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: Design.px(13.5),
-                                      fontWeight: chosen
-                                          ? FontWeight.w500
-                                          : FontWeight.w400,
-                                      color: (chosen ? s.text : s.muted)
-                                          .withValues(
-                                              alpha: (chosen
-                                                      ? s.text.a
-                                                      : s.muted.a) *
-                                                  dimAlpha),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+              : ScrollEdgeFade(
+                  child: GridView.builder(
+                    key: const ValueKey('shortcut-picker-grid'),
+                    padding: EdgeInsets.zero,
+                    itemCount: launchableApps.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 5,
+                      mainAxisSpacing: Design.px(12),
+                      crossAxisSpacing: Design.px(12),
+                      mainAxisExtent: Design.px(116),
+                    ),
+                    itemBuilder: (context, index) {
+                      final app = launchableApps[index];
+                      final id = app['id'] as String;
+                      final order = selected.indexOf(id);
+                      final chosen = order >= 0;
+                      final canTap =
+                          chosen || selected.length < widget.capacity;
+                      final bytes = _iconBytes(app);
+                      final name = widget.controller.appName(app);
+                      final radius = BorderRadius.circular(s.controlRadius);
+                      final dimAlpha = canTap ? 1.0 : 0.42;
+                      return Material(
+                        color: (chosen
+                                ? s.accent.withValues(alpha: s.dark ? .16 : .12)
+                                : s.text.withValues(alpha: s.dark ? .045 : .04))
+                            .withValues(
+                                alpha: (chosen
+                                        ? (s.dark ? .16 : .12)
+                                        : (s.dark ? .045 : .04)) *
+                                    dimAlpha),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: radius,
+                          side: BorderSide(
+                            color: (chosen
+                                    ? s.accent
+                                    : s.edge.withValues(alpha: .72))
+                                .withValues(
+                                    alpha: (chosen ? 1.0 : .72) * dimAlpha),
+                            width: chosen ? 1.5 : 1,
                           ),
-                          Positioned(
-                            top: Design.px(7),
-                            right: Design.px(7),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 140),
-                              width: Design.px(22),
-                              height: Design.px(22),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: chosen ? s.accent : Colors.transparent,
-                                border: Border.all(
-                                  color: (chosen
-                                          ? s.accent
-                                          : s.edge.withValues(alpha: .9))
-                                      .withValues(
-                                          alpha:
-                                              (chosen ? 1.0 : .9) * dimAlpha),
-                                  width: 1.2,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: ValueKey('${widget.optionKeyPrefix}$id'),
+                          onTap: canTap ? () => _toggle(id) : null,
+                          child: Stack(children: [
+                            Center(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  Design.px(8),
+                                  Design.px(12),
+                                  Design.px(8),
+                                  Design.px(10),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius:
+                                          BorderRadius.circular(Design.px(12)),
+                                      child: SizedBox.square(
+                                        dimension: Design.px(48),
+                                        child: bytes is Uint8List
+                                            ? Image.memory(
+                                                bytes,
+                                                cacheWidth: 96,
+                                                gaplessPlayback: true,
+                                                opacity: canTap
+                                                    ? null
+                                                    : const AlwaysStoppedAnimation(
+                                                        0.42),
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, __, ___) =>
+                                                    Icon(Icons.apps,
+                                                        size: Design.px(28),
+                                                        color: s.muted
+                                                            .withValues(
+                                                                alpha: s.muted
+                                                                        .a *
+                                                                    dimAlpha)),
+                                              )
+                                            : Icon(Icons.apps,
+                                                size: Design.px(28),
+                                                color: s.muted.withValues(
+                                                    alpha:
+                                                        s.muted.a * dimAlpha)),
+                                      ),
+                                    ),
+                                    SizedBox(height: Design.px(8)),
+                                    Text(
+                                      l10n(name),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: Design.px(13.5),
+                                        fontWeight: chosen
+                                            ? FontWeight.w500
+                                            : FontWeight.w400,
+                                        color: (chosen ? s.text : s.muted)
+                                            .withValues(
+                                                alpha: (chosen
+                                                        ? s.text.a
+                                                        : s.muted.a) *
+                                                    dimAlpha),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              child: chosen
-                                  ? Center(
-                                      child: Text(
-                                        '${order + 1}',
-                                        style: TextStyle(
-                                          fontSize: Design.px(11.5),
-                                          fontWeight: FontWeight.w700,
-                                          color: s.accentText,
-                                          height: 1,
-                                        ),
-                                      ),
-                                    )
-                                  : null,
                             ),
-                          ),
-                        ]),
-                      ),
-                    );
-                  },
+                            Positioned(
+                              top: Design.px(7),
+                              right: Design.px(7),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 140),
+                                width: Design.px(22),
+                                height: Design.px(22),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: chosen ? s.accent : Colors.transparent,
+                                  border: Border.all(
+                                    color: (chosen
+                                            ? s.accent
+                                            : s.edge.withValues(alpha: .9))
+                                        .withValues(
+                                            alpha:
+                                                (chosen ? 1.0 : .9) * dimAlpha),
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: chosen
+                                    ? Center(
+                                        child: Text(
+                                          '${order + 1}',
+                                          style: TextStyle(
+                                            fontSize: Design.px(11.5),
+                                            fontWeight: FontWeight.w700,
+                                            color: s.accentText,
+                                            height: 1,
+                                          ),
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                            ),
+                          ]),
+                        ),
+                      );
+                    },
+                  ),
                 ),
         ),
         SizedBox(height: Design.px(12)),

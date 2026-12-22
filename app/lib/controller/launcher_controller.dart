@@ -95,6 +95,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// 日历），写死 2 会让首启的页点少一个、尾部草稿页错位。
   static int pagesOf(List<LauncherCard> list) =>
       list.fold<int>(1, (n, c) => max(n, c.page + 1)).clamp(1, 20);
+
   /// 负一屏位于逻辑页码 -1。3D 车模是负一屏中心模式，不再单独占一页。
   int page = -1, pageCount = pagesOf(defaultCards());
   final pageChanged = ValueNotifier<int>(-1);
@@ -143,6 +144,11 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 演示模式下的模拟 D 档行驶状态（true = D 档起步/行驶中，false = 静止停稳）。
   final demoDriving = ValueNotifier<bool>(false);
+
+  /// 设置页「立即预览」屏保回调，由 [LauncherShell] 绑定。
+  VoidCallback? onPreviewScreenSaverRequested;
+
+  void requestScreenSaverPreview() => onPreviewScreenSaverRequested?.call();
 
   /// 演示模式：模拟 D 档起步。
   void simulateDriveStart() {
@@ -256,6 +262,14 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   bool get isGlobalDock =>
       {'global-dock', 'global-panel'}.contains(native.value['hostMode']);
 
+  /// Overlay engines that paint from the desktop's saved design, including
+  /// UNI特色屏. They must reload appearance when the desktop persists changes.
+  bool get followsSavedDesign => {
+        'global-dock',
+        'global-panel',
+        'feature-screen'
+      }.contains(native.value['hostMode']);
+
   bool _preferLocalPanels = false;
 
   /// Route card and dock entry points to the same physical panel window.
@@ -286,6 +300,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String settingsTab = 'appearance', message = '';
+
   /// 桌面插件列表要高亮的插件 id；从无线 ADB 开关跳过来时写成 `wireless-adb`。
   String focusedPlugin = '';
   DateTime? settingsOpenedAt;
@@ -341,7 +356,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   /// The persistent global-dock and global-panel engines render from the shared
   /// savedDesign snapshot; letting them run an independent timer races with
   /// Desktop and keeps advancing dock wallpaper while Desktop is paused.
-  bool get drivesWallpaperCarousel => !isGlobalDock;
+  bool get drivesWallpaperCarousel => !followsSavedDesign;
 
   void _syncWallpaperCarousel() {
     _carouselTimer?.cancel();
@@ -394,8 +409,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     if (night) {
       setAppearance(appearance.copyWith(
         nightWallpaper: nextId,
-        nightWallpaperPath:
-            isPreset ? appearance.nightWallpaperPath : nextPath,
+        nightWallpaperPath: isPreset ? appearance.nightWallpaperPath : nextPath,
         wallpaperOverlay: clearOverlay ? false : null,
       ));
     } else {
@@ -490,9 +504,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
         ? appearance.effectiveWallpaperPath(dark)
         : appearance.effectiveWallpaper(dark);
     final idx = pool.indexOf(currentKey);
-    final nextEntry = pool.length == 1
-        ? pool.first
-        : pool[(idx + 1) % pool.length];
+    final nextEntry =
+        pool.length == 1 ? pool.first : pool[(idx + 1) % pool.length];
     if (nextEntry == currentKey) return;
     final isPreset = Appearance.presetById(nextEntry) != null;
     final nextId = isPreset ? nextEntry : 'custom';
@@ -508,6 +521,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
           wallpaperPath: isPreset ? appearance.wallpaperPath : nextPath));
     }
   }
+
   LauncherController(
     this.gateway, {
     this.overlaySurface = false,
@@ -644,9 +658,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
           Map<String, dynamic>.from(data['preferences'] ?? {}));
       // bootstrap 可能带着跳过引导之前的那份设计。内存里已经看过，不能被旧包清掉。
       final restoredSeen = keptGuideSeen && !loaded.minusOneGuideSeen;
-      appearance = restoredSeen
-          ? loaded.copyWith(minusOneGuideSeen: true)
-          : loaded;
+      appearance =
+          restoredSeen ? loaded.copyWith(minusOneGuideSeen: true) : loaded;
       if (appearance.minusOneGuideSeen && minusOneGuideVisible) {
         minusOneGuideVisible = false;
         minusOneGuideStep = 0;
@@ -702,10 +715,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void _finishDesignApply({bool startCarousel = true}) {
     if (_restoreShowroomMode && !_legacyShowroomAbsorbed) {
       _legacyShowroomAbsorbed = true;
-      if (hasMinusOne &&
-          minusOne.centerMode != MinusOneCenterMode.showroom) {
-        minusOne =
-            minusOne.copyWith(centerMode: MinusOneCenterMode.showroom);
+      if (hasMinusOne && minusOne.centerMode != MinusOneCenterMode.showroom) {
+        minusOne = minusOne.copyWith(centerMode: MinusOneCenterMode.showroom);
       }
     }
     _restoreShowroomMode = false;
@@ -754,7 +765,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     final normalized = Appearance.normalizeDefaultHomePage(target);
     final next = appearance.copyWith(
       defaultHomePage: normalized,
-      minusOneEnabled: normalized == 'minusOne' ? true : appearance.minusOneEnabled,
+      minusOneEnabled:
+          normalized == 'minusOne' ? true : appearance.minusOneEnabled,
     );
     appearance = next;
     notifyListeners();
@@ -762,9 +774,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 将指定逻辑页设为默认主屏（供编辑态一键切换任意屏为默认主屏）。
-  Future<void> setDefaultPage(int logicalPage) =>
-      setDefaultHomePage(Appearance.defaultHomePageId(
-          logicalPage.clamp(minPage, pageCount - 1)));
+  Future<void> setDefaultPage(int logicalPage) => setDefaultHomePage(
+      Appearance.defaultHomePageId(logicalPage.clamp(minPage, pageCount - 1)));
 
   /// 开关负一屏（壁纸专属屏）。关闭时若当前正停在负一屏，平滑退回主屏 0。
   Future<void> setMinusOneEnabled(bool enabled) async {
@@ -786,7 +797,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     await persist();
   }
 
-  void setMinusOneCenterMode(MinusOneCenterMode mode, {bool persistNow = false}) {
+  void setMinusOneCenterMode(MinusOneCenterMode mode,
+      {bool persistNow = false}) {
     if (minusOne.centerMode == mode) return;
     minusOne = minusOne.copyWith(centerMode: mode);
     notifyListeners();
@@ -917,7 +929,11 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   void maybeAutoShowMinusOneGuide({bool force = false}) {
     if (!force && !autoShowMinusOneGuide) return;
     if (!force && appearance.minusOneGuideSeen) return;
-    if (minusOneGuideVisible || editing || settings || !hasMinusOne || page != -1) {
+    if (minusOneGuideVisible ||
+        editing ||
+        settings ||
+        !hasMinusOne ||
+        page != -1) {
       return;
     }
     startMinusOneGuide(fromStep: 0);
@@ -1092,7 +1108,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     // Bookkeeping only for payloads this packet actually carries; running it on
     // a packet that omits them would evict images that are still on screen.
     final keepIcons = !(partial && !incoming.containsKey('apps'));
-    final keepRecents = !dockOnly && !(partial && !incoming.containsKey('recentTasks'));
+    final keepRecents =
+        !dockOnly && !(partial && !incoming.containsKey('recentTasks'));
     if (keepIcons) _icons.begin(previous['apps'], const ['icon']);
     if (keepRecents) {
       _recentImages.begin(previous['recentTasks'], const ['icon', 'snapshot']);
@@ -1118,10 +1135,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
         ...state,
         'apps': [
           for (final app in apps)
-            if (app is Map)
-              _decodeAppIcon(app, previousIcons)
-            else
-              app,
+            if (app is Map) _decodeAppIcon(app, previousIcons) else app,
         ]
       };
     }
@@ -1151,20 +1165,26 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     if (keepIcons) _icons.finish();
     if (keepRecents) _recentImages.finish();
     bool overlayThemeChanged = false;
-    if ({'global-dock', 'global-panel'}.contains(state['hostMode']) &&
+    if ({'global-dock', 'global-panel', 'feature-screen'}
+            .contains(state['hostMode']) &&
         _pendingOverlaySaves == 0 &&
         state['savedDesign'] is String &&
         state['savedDesign'] != _overlayDesign) {
       _overlayDesign = state['savedDesign'];
       try {
-        appearance = Appearance.fromJson(Map<String, dynamic>.from(
-            jsonDecode(_overlayDesign)['preferences']));
+        final design = jsonDecode(_overlayDesign) as Map<String, dynamic>;
+        appearance = Appearance.fromJson(
+            Map<String, dynamic>.from(design['preferences'] ?? {}));
+        if (state['hostMode'] == 'feature-screen') {
+          minusOne = MinusOneConfig.fromJson(design['minusOne']);
+        }
         if (state['appNames'] is! Map) {
-          appNames = _decodeAppNames(jsonDecode(_overlayDesign)['appNames']);
+          appNames = _decodeAppNames(design['appNames']);
         }
         overlayThemeChanged = true;
       } catch (_) {}
-    } else if (!{'global-dock', 'global-panel'}.contains(state['hostMode']) &&
+    } else if (!{'global-dock', 'global-panel', 'feature-screen'}
+            .contains(state['hostMode']) &&
         _pendingOverlaySaves == 0 &&
         state['savedDesign'] is String &&
         state['savedDesign'] != _lastSyncedDesign) {
@@ -1177,10 +1197,9 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
             final parsed =
                 Appearance.fromJson(Map<String, dynamic>.from(prefs));
             var synced = appearance;
-            if (!listEquals(
-                parsed.dockShortcutApps, synced.dockShortcutApps)) {
-              synced = synced.copyWith(
-                  dockShortcutApps: parsed.dockShortcutApps);
+            if (!listEquals(parsed.dockShortcutApps, synced.dockShortcutApps)) {
+              synced =
+                  synced.copyWith(dockShortcutApps: parsed.dockShortcutApps);
             }
             if (parsed.wallpaper != synced.wallpaper ||
                 parsed.wallpaperPath != synced.wallpaperPath ||
@@ -1364,7 +1383,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       }
       await gateway.action(action, value: value, zone: zone, enabled: enabled);
     } catch (e) {
-      message = '操作暂不可用';
+      message = l10n('操作暂不可用');
       UniLog.w(UniLogTags.ui, '命令下发失败',
           fields: {'action': action, 'error': '$e'});
       notifyListeners();
@@ -1420,7 +1439,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await gateway.action('rename-app', zone: package, value: normalized);
     } catch (_) {
-      message = '应用名称保存失败，请重试';
+      message = l10n('应用名称保存失败，请重试');
       notifyListeners();
     }
     await persist();
@@ -1433,7 +1452,7 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
         .catchError((_) {})
         .then((_) => gateway.save(payload))
         .catchError((Object e) {
-      message = '保存失败，请重试';
+      message = l10n('保存失败，请重试');
       notifyListeners();
     }).whenComplete(() {
       if (_pendingOverlaySaves > 0) _pendingOverlaySaves--;
@@ -1446,10 +1465,9 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setAppearance(Appearance next, {bool save = true}) {
-    final carouselChanged =
-        next.wallpaperCarousel != appearance.wallpaperCarousel ||
-            next.effectiveCarouselSeconds !=
-                appearance.effectiveCarouselSeconds;
+    final carouselChanged = next.wallpaperCarousel !=
+            appearance.wallpaperCarousel ||
+        next.effectiveCarouselSeconds != appearance.effectiveCarouselSeconds;
     appearance = next;
     if (carouselChanged) _syncWallpaperCarousel();
     notifyListeners();
@@ -1546,8 +1564,14 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     // 所以它和紧接着的平台通道日志之间的差值，就是「原生主线程还在忙」的时长。
     // 排查返回桌面耗时只看这一对时间戳。
     debugPrint('[UNI-RESUME] home ${DateTime.now().millisecondsSinceEpoch}');
-    UniLog.event(UniLogTags.ui, '返回桌面',
-        fields: {'from': settingsTab, 'resetPage': resetPage});
+    UniLog.event(UniLogTags.ui, '返回桌面', fields: {
+      'from': settingsTab,
+      'resetPage': resetPage,
+      'page': page,
+      'target': resetPage ? defaultPageIndex : page,
+      'defaultHomePage': appearance.defaultHomePage,
+      'minusOne': hasMinusOne,
+    });
     if (isGlobalDock) {
       command('show-home');
       return;
@@ -1567,7 +1591,15 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
       // 底栏面板窗口一并收起（底栏没在跑时这条是空操作）。
       popToLauncherRoot();
       unawaited(command('dismiss-dock-panel'));
-      _setPage(defaultPageIndex);
+      // Commit the default page immediately. Waiting for the native
+      // desktopPage round-trip left HOME on the previous page when the
+      // activity paused, and a resume snapshot of that page then covered
+      // the desktop until the hold timeout.
+      final target = defaultPageIndex;
+      if (target != page) {
+        _setPage(target);
+      }
+      unawaited(gateway.setDesktopPage(target).catchError((Object _) {}));
     } else {
       // 保留用户离开时那一页，但**必须取消在途的切页请求**：延迟返回的平台
       // 回复不允许在回桌面之后再改一次页码。只递增请求号，不额外下发
@@ -1654,7 +1686,8 @@ class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
     if (!settings) return false;
     final opened = settingsOpenedAt;
     if (opened == null) return true;
-    return DateTime.now().difference(opened) < const Duration(milliseconds: 700);
+    return DateTime.now().difference(opened) <
+        const Duration(milliseconds: 700);
   }
 
   Future<void> switchPage(int value) async {

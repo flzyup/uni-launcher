@@ -4,7 +4,7 @@ import 'package:uni_launcher/controller/launcher_controller.dart';
 import 'package:uni_launcher/launcher_app.dart';
 import 'fake_gateway.dart';
 
-/// 计划书 §2.4：设置页左导航 6 → 10 分类。垃圾清理必须是一级分类，
+/// 计划书 §2.4：设置页左导航含主题外观、壁纸屏保等一级分类。垃圾清理必须是一级分类，
 /// 不能只藏在右下角 UNI 菜单里；进页即触发一次扫描（与面板入口同一条链路）。
 void main() {
   Future<(LauncherController, FakeGateway)> open(WidgetTester t,
@@ -31,10 +31,11 @@ void main() {
     return (c, g);
   }
 
-  testWidgets('settings nav carries all nine categories', (t) async {
+  testWidgets('settings nav carries all primary categories', (t) async {
     final (_, g) = await open(t, tab: 'appearance');
     for (final id in [
       'appearance',
+      'wallpaper',
       'dock',
       'motion',
       'ambient',

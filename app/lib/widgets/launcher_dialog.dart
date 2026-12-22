@@ -56,7 +56,7 @@ Future<T?> showLauncherSheet<T>(
     final dismissed = showGeneralDialog<T>(
         context: context,
         barrierDismissible: true,
-        barrierLabel: closeLabel,
+        barrierLabel: l10n(closeLabel),
         barrierColor: Colors.transparent,
         transitionDuration: const Duration(milliseconds: 140),
         transitionBuilder: (context, animation, _, child) => FadeTransition(

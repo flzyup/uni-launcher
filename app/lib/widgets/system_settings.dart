@@ -8,6 +8,7 @@ import 'liquid_material.dart';
 import 'liquid_press.dart';
 import 'native_slice_builder.dart';
 import 'setting_block.dart';
+import 'scroll_edge_fade.dart';
 import 'simulation_settings.dart';
 import 'wireless_adb_settings.dart';
 import '../l10n/uni_l10n.dart';
@@ -66,19 +67,23 @@ class SystemSettingsPanel extends StatelessWidget {
                 Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Expanded(
                       flex: 10,
-                      child: SingleChildScrollView(
-                          key: const PageStorageKey('diagnostics-scroll'),
-                          child: ConstrainedBox(
-                              constraints:
-                                  BoxConstraints(minHeight: box.maxHeight),
-                              child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    SimulationSettings(controller: controller),
-                                    WirelessAdbSettings(controller: controller),
-                                    DiagnosticsSettings(controller: controller),
-                                  ])))),
+                      child: ScrollEdgeFade(
+                          child: SingleChildScrollView(
+                              key: const PageStorageKey('diagnostics-scroll'),
+                              child: ConstrainedBox(
+                                  constraints:
+                                      BoxConstraints(minHeight: box.maxHeight),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        SimulationSettings(
+                                            controller: controller),
+                                        WirelessAdbSettings(
+                                            controller: controller),
+                                        DiagnosticsSettings(
+                                            controller: controller),
+                                      ]))))),
                   SizedBox(width: Design.dz(11.67)),
                   Expanded(
                       flex: 10,
@@ -90,111 +95,120 @@ class SystemSettingsPanel extends StatelessWidget {
                               chevron: false,
                               onPressed: () => controller
                                   .command('refresh-system-settings')),
-                          child: ListView.builder(
-                              key: const PageStorageKey(
-                                  'system-settings-scroll'),
-                              padding: EdgeInsets.zero,
-                              itemCount: rows.length,
-                              itemBuilder: (context, index) {
-                                final item = rows[index];
-                                if (item == '__root__') {
-                                  final radius =
-                                      BorderRadius.circular(s.controlRadius);
-                                  final fg = s.tintedText;
-                                  final row = SizedBox(
-                                      height: Design.dz(52),
-                                      child: Padding(
-                                          padding: EdgeInsets.symmetric(
-                                              horizontal: Design.dz(14)),
-                                          child: Row(children: [
-                                            Icon(Icons.settings_outlined,
-                                                size: Design.dz(20), color: fg),
-                                            SizedBox(width: Design.dz(11)),
-                                            Text(l10n('原车系统设置'),
-                                                style: TextStyle(
-                                                    fontSize: Design.dz(15.5),
-                                                    color: fg)),
-                                            const Spacer(),
-                                            Icon(Icons.chevron_right,
-                                                size: Design.dz(18),
-                                                color: fg.withValues(alpha: .7))
-                                          ])));
-                                  final ink = Material(
-                                      color: s.liquidGlass
-                                          ? s.accent.withValues(
-                                              alpha:
-                                                  s.selectionTintOpacity * .6)
-                                          : Colors.transparent,
-                                      child: InkWell(
-                                          key: const ValueKey(
-                                              'system-setting-official-root'),
-                                          onTap: () => controller.command(
-                                              'open-official',
-                                              value: 'settings'),
-                                          borderRadius: radius,
-                                          child: row));
-                                  return Padding(
-                                      padding: EdgeInsets.only(
-                                          bottom: Design.dz(10)),
-                                      child: LiquidPress(
-                                          child: s.liquidGlass
-                                              ? LiquidMaterial(
-                                                  radius: radius,
-                                                  shadow: false,
-                                                  child: ink)
-                                              : DecoratedBox(
-                                                  decoration: BoxDecoration(
-                                                      color: s.accent
-                                                          .withValues(
-                                                              alpha: .07),
-                                                      borderRadius: radius,
-                                                      border: Border.all(
+                          child: ScrollEdgeFade(
+                              child: ListView.builder(
+                                  key: const PageStorageKey(
+                                      'system-settings-scroll'),
+                                  padding: EdgeInsets.zero,
+                                  itemCount: rows.length,
+                                  itemBuilder: (context, index) {
+                                    final item = rows[index];
+                                    if (item == '__root__') {
+                                      final radius = BorderRadius.circular(
+                                          s.controlRadius);
+                                      final fg = s.tintedText;
+                                      final row = SizedBox(
+                                          height: Design.dz(52),
+                                          child: Padding(
+                                              padding: EdgeInsets.symmetric(
+                                                  horizontal: Design.dz(14)),
+                                              child: Row(children: [
+                                                Icon(Icons.settings_outlined,
+                                                    size: Design.dz(20),
+                                                    color: fg),
+                                                SizedBox(width: Design.dz(11)),
+                                                Text(l10n('原车系统设置'),
+                                                    style: TextStyle(
+                                                        fontSize:
+                                                            Design.dz(15.5),
+                                                        color: fg)),
+                                                const Spacer(),
+                                                Icon(Icons.chevron_right,
+                                                    size: Design.dz(18),
+                                                    color: fg.withValues(
+                                                        alpha: .7))
+                                              ])));
+                                      final ink = Material(
+                                          color: s.liquidGlass
+                                              ? s.accent.withValues(
+                                                  alpha:
+                                                      s.selectionTintOpacity *
+                                                          .6)
+                                              : Colors.transparent,
+                                          child: InkWell(
+                                              key: const ValueKey(
+                                                  'system-setting-official-root'),
+                                              onTap: () => controller.command(
+                                                  'open-official',
+                                                  value: 'settings'),
+                                              borderRadius: radius,
+                                              child: row));
+                                      return Padding(
+                                          padding: EdgeInsets.only(
+                                              bottom: Design.dz(10)),
+                                          child: LiquidPress(
+                                              child: s.liquidGlass
+                                                  ? LiquidMaterial(
+                                                      radius: radius,
+                                                      shadow: false,
+                                                      child: ink)
+                                                  : DecoratedBox(
+                                                      decoration: BoxDecoration(
                                                           color: s.accent
                                                               .withValues(
-                                                                  alpha: .26))),
-                                                  child: ink)));
-                                }
-                                if (item == '__empty__') {
-                                  return Padding(
-                                      padding: EdgeInsets.symmetric(
-                                          vertical: Design.dz(16)),
-                                      child: Text(l10n('未找到可直接打开的系统设置入口'),
-                                          style: TextStyle(
-                                              fontSize: Design.dz(12.5),
-                                              color: s.muted)));
-                                }
-                                if (item == '__footer__') {
-                                  return Padding(
-                                      padding:
-                                          EdgeInsets.only(top: Design.dz(8)),
-                                      child: Text(
-                                          l10n('系统应用提供的入口不会随时都在，缺失时「重新检索」。'),
-                                          style: TextStyle(
-                                              fontSize: Design.dz(12.5),
-                                              color: s.muted)));
-                                }
-                                if (item is String) {
-                                  return Padding(
-                                      padding: EdgeInsets.only(
-                                          top: Design.dz(8),
-                                          bottom: Design.dz(4)),
-                                      child: DesignFieldLabel(item));
-                                }
-                                final entry = item as Map<String, dynamic>;
-                                return SettingRow(
-                                    key: ValueKey(
-                                        'system-setting-${entry['id']}'),
-                                    tile: true,
-                                    height: 52,
-                                    label: '${entry['label']}',
-                                    leading: Icon(Icons.tune_outlined,
-                                        size: Design.dz(18), color: s.muted),
-                                    trailing: Icon(Icons.chevron_right,
-                                        size: Design.dz(16), color: s.muted),
-                                    onTap: () => controller.command(
-                                        'open-system-setting',
-                                        value: '${entry['id']}'));
-                              }))),
+                                                                  alpha: .07),
+                                                          borderRadius: radius,
+                                                          border: Border.all(
+                                                              color: s.accent
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          .26))),
+                                                      child: ink)));
+                                    }
+                                    if (item == '__empty__') {
+                                      return Padding(
+                                          padding: EdgeInsets.symmetric(
+                                              vertical: Design.dz(16)),
+                                          child: Text(l10n('未找到可直接打开的系统设置入口'),
+                                              style: TextStyle(
+                                                  fontSize: Design.dz(12.5),
+                                                  color: s.muted)));
+                                    }
+                                    if (item == '__footer__') {
+                                      return Padding(
+                                          padding: EdgeInsets.only(
+                                              top: Design.dz(8)),
+                                          child: Text(
+                                              l10n(
+                                                  '系统应用提供的入口不会随时都在，缺失时「重新检索」。'),
+                                              style: TextStyle(
+                                                  fontSize: Design.dz(12.5),
+                                                  color: s.muted)));
+                                    }
+                                    if (item is String) {
+                                      return Padding(
+                                          padding: EdgeInsets.only(
+                                              top: Design.dz(8),
+                                              bottom: Design.dz(4)),
+                                          child: DesignFieldLabel(item));
+                                    }
+                                    final entry = item as Map<String, dynamic>;
+                                    return SettingRow(
+                                        key: ValueKey(
+                                            'system-setting-${entry['id']}'),
+                                        tile: true,
+                                        height: 52,
+                                        label: '${entry['label']}',
+                                        leading: Icon(Icons.tune_outlined,
+                                            size: Design.dz(18),
+                                            color: s.muted),
+                                        trailing: Icon(Icons.chevron_right,
+                                            size: Design.dz(16),
+                                            color: s.muted),
+                                        onTap: () => controller.command(
+                                            'open-system-setting',
+                                            value: '${entry['id']}'));
+                                  })))),
                 ]));
       });
 }

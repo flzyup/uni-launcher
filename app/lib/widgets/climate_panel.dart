@@ -16,6 +16,7 @@ import 'launcher_dialog.dart';
 import 'seat_controls.dart';
 import 'card_content.dart' show mapOf;
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import '../l10n/uni_l10n.dart';
 
 /// 设计稿 `#f7`（`theme-styles/eclipse/simulator.html`）：
@@ -140,10 +141,11 @@ Future<void> showClimatePanel(
                           ]))));
             }
 
-            return SingleChildScrollView(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+            return ScrollEdgeFade(
+                child: SingleChildScrollView(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                   // 头部：标题 21 / 副标题 12.5 / 右上 36 圆形关闭。
                   Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Column(
@@ -303,7 +305,7 @@ Future<void> showClimatePanel(
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontSize: Design.dz(12), color: s.muted))),
-                ]));
+                ])));
           }));
 }
 

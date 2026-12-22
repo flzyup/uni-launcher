@@ -11,6 +11,8 @@ import android.view.ViewOutlineProvider;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import xyz.i4o.uni.launcher.UniCopy;
+
 /**
  * Small view factory helpers shared by the picker screens.
  *
@@ -23,7 +25,7 @@ final class WallpaperPickerUi {
 
     static TextView text(Context context, CharSequence value, float sizePx, int color, boolean medium) {
         TextView view = new TextView(context);
-        view.setText(value);
+        view.setText(value instanceof String ? UniCopy.t(context, (String) value) : value);
         view.setTextColor(color);
         view.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx);
         view.setTypeface(Typeface.create(medium ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));

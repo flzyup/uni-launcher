@@ -1099,17 +1099,17 @@ public final class WallpaperPickerActivity extends Activity {
         emptyState.setVisibility(items.isEmpty() && !loading ? View.VISIBLE : View.GONE);
         if (items.isEmpty()) {
             if (blocked && source == SOURCE_LOCAL) {
-                emptyTitle.setText("无法读取本机文件");
-                emptyBody.setText(blockReason + "，\n授权后会重新扫描。");
+                emptyTitle.setText(tr("无法读取本机文件"));
+                emptyBody.setText(tr(blockReason) + tr("，\n授权后会重新扫描。"));
             } else if (loading) {
-                emptyTitle.setText("正在扫描…");
+                emptyTitle.setText(tr("正在扫描…"));
                 emptyBody.setText("");
             } else {
-                emptyTitle.setText(source == SOURCE_TRANSFERRED && transferredItems.isEmpty()
-                        ? "还没有传过文件" : "没有符合筛选的文件");
-                emptyBody.setText(source == SOURCE_TRANSFERRED
+                emptyTitle.setText(tr(source == SOURCE_TRANSFERRED && transferredItems.isEmpty()
+                        ? "还没有传过文件" : "没有符合筛选的文件"));
+                emptyBody.setText(tr(source == SOURCE_TRANSFERRED
                         ? "切换图片或视频筛选，也可以扫码传文件。"
-                        : "换个筛选条件试试，或者用手机扫码把文件传到车机。");
+                        : "换个筛选条件试试，或者用手机扫码把文件传到车机。"));
             }
         }
 
@@ -1137,7 +1137,7 @@ public final class WallpaperPickerActivity extends Activity {
             }
             grid.addView(row);
         }
-        crumbCount.setText(items.size() + " 项");
+        crumbCount.setText(tr(items.size() + " 项"));
     }
 
     private void onCardPressed(WallpaperPickerMedia.Item item) {
@@ -1222,15 +1222,15 @@ public final class WallpaperPickerActivity extends Activity {
         }
 
         if (crumbRoot != null) {
-            crumbRoot.setText(source == SOURCE_TRANSFERRED ? "车机文件" : "本机存储");
+            crumbRoot.setText(tr(source == SOURCE_TRANSFERRED ? "车机文件" : "本机存储"));
         }
         if (crumbSep != null) {
             crumbSep.setVisibility(source == SOURCE_TRANSFERRED ? View.GONE : View.VISIBLE);
         }
         if (crumbLeaf != null) {
-            crumbLeaf.setText(source == SOURCE_TRANSFERRED
+            crumbLeaf.setText(tr(source == SOURCE_TRANSFERRED
                     ? "已传文件"
-                    : (filter == FILTER_IMAGE ? "图片" : (filter == FILTER_VIDEO ? "视频" : "全部文件")));
+                    : (filter == FILTER_IMAGE ? "图片" : (filter == FILTER_VIDEO ? "视频" : "全部文件"))));
         }
     }
 
@@ -1258,7 +1258,7 @@ public final class WallpaperPickerActivity extends Activity {
 
         WallpaperPickerMedia.inspect(item);
         infoName.setText(item.name);
-        heroTag.setText(item.video ? "视频预览 · 静音" : "图片预览");
+        heroTag.setText(tr(item.video ? "视频预览 · 静音" : "图片预览"));
         heroPlay.setVisibility(item.video ? View.VISIBLE : View.GONE);
         heroMeta.setVisibility(item.video ? View.VISIBLE : View.GONE);
         heroProgress.setProgress(0);
@@ -1269,40 +1269,40 @@ public final class WallpaperPickerActivity extends Activity {
         if (item.video) {
             infoSub.setText(item.resolutionLabel() + " · " + fpsLabel(item.fps) + " · "
                     + item.codec + " · " + Formatter.formatShortFileSize(this, item.bytes));
-            specAName.setText("分辨率");
+            specAName.setText(tr("分辨率"));
             specAValue.setText(item.width > 0 ? item.width + "×" + item.height : "—");
-            specBName.setText("帧率");
+            specBName.setText(tr("帧率"));
             specBValue.setText(fpsLabel(item.fps));
-            specCName.setText("编码");
+            specCName.setText(tr("编码"));
             specCValue.setText(TextUtils.isEmpty(item.codec) ? "—" : item.codec);
         } else {
             infoSub.setText(item.resolutionLabel() + " · " + item.format + " · "
                     + Formatter.formatShortFileSize(this, item.bytes));
-            specAName.setText("分辨率");
+            specAName.setText(tr("分辨率"));
             specAValue.setText(item.width > 0 ? item.width + "×" + item.height : "—");
-            specBName.setText("格式");
+            specBName.setText(tr("格式"));
             specBValue.setText(TextUtils.isEmpty(item.format) ? "—" : item.format);
-            specCName.setText("比例");
+            specCName.setText(tr("比例"));
             specCValue.setText(item.ratioLabel());
         }
 
         boolean compliant = item.compliant();
         specStateIcon.setColor(compliant ? theme.accent : theme.danger);
         specStateIcon.invalidate();
-        specState.setText(compliant
+        specState.setText(tr(compliant
                 ? (item.video ? "符合播放要求" : "符合导入要求")
-                : item.problem);
+                : item.problem));
         specState.setTextColor(compliant ? theme.accent : theme.danger);
 
         detailLoc.setText(source == SOURCE_TRANSFERRED
-                ? "已传文件"
-                : locationLabel(item.path));
+                ? tr("已传文件")
+                : tr(locationLabel(item.path)));
         detailTime.setText(timeLabel(item.modified));
-        noteText.setText(item.video
+        noteText.setText(tr(item.video
                 ? "静音循环播放。进入设置或打开其他应用时自动暂停，返回桌面继续播放。"
-                : "作为桌面壁纸。系统会按 16 : 9 自动铺满裁切，切换壁纸后随时可换回。");
+                : "作为桌面壁纸。系统会按 16 : 9 自动铺满裁切，切换壁纸后随时可换回。"));
 
-        applyLabel.setText(item.video ? "设为视频壁纸" : "设为当前壁纸");
+        applyLabel.setText(tr(item.video ? "设为视频壁纸" : "设为当前壁纸"));
         applyButton.setBackground(compliant
                 ? WallpaperPickerUi.background(theme.accent, 0, 0, px(17))
                 : WallpaperPickerUi.background(theme.surface2, theme.line,
@@ -1374,7 +1374,7 @@ public final class WallpaperPickerActivity extends Activity {
         WallpaperPickerMedia.Item item = selected;
         WallpaperPickerMedia.inspect(item);
         if (!item.compliant()) {
-            Toast.makeText(this, item.problem, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr(item.problem), Toast.LENGTH_SHORT).show();
             return;
         }
         previewItem = item;
@@ -1448,7 +1448,7 @@ public final class WallpaperPickerActivity extends Activity {
         if (item == null) return;
         WallpaperPickerMedia.inspect(item);
         if (!item.compliant()) {
-            Toast.makeText(this, item.problem, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr(item.problem), Toast.LENGTH_SHORT).show();
             return;
         }
         if (item.fromStore) {
@@ -1522,7 +1522,13 @@ public final class WallpaperPickerActivity extends Activity {
         stamp.setTimeInMillis(millis);
         boolean sameDay = now.get(Calendar.YEAR) == stamp.get(Calendar.YEAR)
                 && now.get(Calendar.DAY_OF_YEAR) == stamp.get(Calendar.DAY_OF_YEAR);
-        SimpleDateFormat format = new SimpleDateFormat(sameDay ? "今天 HH:mm" : "MM-dd HH:mm", Locale.ROOT);
+        boolean english = "en".equalsIgnoreCase(Locale.getDefault().getLanguage());
+        SimpleDateFormat format = new SimpleDateFormat(
+                sameDay ? (english ? "Today HH:mm" : "今天 HH:mm") : "MM-dd HH:mm", Locale.ROOT);
         return format.format(new Date(millis));
+    }
+
+    private String tr(String source) {
+        return UniCopy.t(this, source);
     }
 }

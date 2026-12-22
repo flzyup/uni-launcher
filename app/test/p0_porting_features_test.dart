@@ -208,7 +208,7 @@ void main() {
     });
 
     // Open Settings -> Appearance -> tap collapsed wallpaper entry to open WallpaperLibrary
-    await controller.openSettings(tab: 'appearance');
+    await controller.openSettings(tab: 'wallpaper');
     await tester.pumpAndSettle();
     final wallpaperEntry = find.byKey(const ValueKey('wallpaper-setting-entry'));
     await tester.ensureVisible(wallpaperEntry);

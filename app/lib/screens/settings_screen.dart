@@ -17,7 +17,6 @@ import '../widgets/uni_icon.dart';
 import '../widgets/launcher_dialog.dart';
 import '../widgets/system_settings.dart';
 import '../widgets/setting_block.dart';
-import '../widgets/dock_size_settings.dart';
 import '../widgets/integration_settings.dart';
 import '../widgets/vehicle_memory_settings.dart';
 import '../widgets/spectrum_painter.dart';
@@ -33,7 +32,9 @@ import '../widgets/storage_cleaner_panel.dart';
 import '../widgets/color_picker.dart';
 import '../widgets/native_slice_builder.dart';
 import '../widgets/wallpaper_library_sheet.dart';
+import '../widgets/screen_saver_settings.dart';
 import '../widgets/plugin_settings.dart';
+import '../widgets/scroll_edge_fade.dart';
 import '../widgets/shortcut_grid_picker.dart';
 import '../platform/ambient_light.dart';
 import '../l10n/uni_l10n.dart';
@@ -77,6 +78,7 @@ class SettingsScreen extends StatelessWidget {
   static Widget _page(LauncherController c, UpdateController? update) =>
       switch (c.settingsTab) {
         'appearance' => AppearanceSettings(controller: c),
+        'wallpaper' => WallpaperScreensaverSettings(controller: c),
         'dock' || 'connections' => DockSettings(controller: c),
         'motion' => PageMotionSettings(controller: c),
         'ambient' => AmbientLightSettingsTab(controller: c),
@@ -86,7 +88,7 @@ class SettingsScreen extends StatelessWidget {
         'system' => SystemSettingsPanel(controller: c),
         'plugins' => PluginSettings(controller: c),
         'about' => update == null
-            ? const Center(child: Text('更新服务暂不可用'))
+            ? Center(child: Text(l10n('更新服务暂不可用')))
             : AboutPanel(
                 update: update,
                 vehicleLabel: vehicleHeaderTitle(c.native.value)),
@@ -154,7 +156,8 @@ class _SettingsNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = SettingsControllerScope.of(context), s = SurfaceStyle.of(context);
     final tabs = [
-      ('appearance', Icons.palette_outlined, l10n('外观壁纸')),
+      ('appearance', Icons.palette_outlined, l10n('主题外观')),
+      ('wallpaper', Icons.wallpaper_outlined, l10n('壁纸屏保')),
       ('motion', Icons.animation_outlined, l10n('动画频谱')),
       ('ambient', Icons.light_outlined, l10n('氛围灯')),
       ('cluster', Icons.connected_tv_outlined, l10n('仪表投屏')),
@@ -165,49 +168,52 @@ class _SettingsNav extends StatelessWidget {
       ('plugins', Icons.extension_outlined, l10n('桌面插件')),
       ('about', Icons.info_outline, l10n('关于UNI桌面')),
     ];
-    final list = SingleChildScrollView(
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      // 左导航在 `SettingsScreen` 里是 `const SizedBox(child: _SettingsNav())`：
-      // 那块 SizedBox 是编译期常量，父级重建时 element 直接命中「同一个
-      // widget」的短路，整棵子树根本不进 build。而 Scope 的
-      // updateShouldNotify 只比 controller 引用，永远不会变——结果就是
-      // 点别的分类时正文换了、左边高亮一直钉在第一项上。
-      // 这里自己订阅一次 controller，重建与父级是否短路无关。
-      ListenableBuilder(
-          listenable: c,
-          builder: (context, _) =>
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                for (final (index, tab) in tabs.indexed) ...[
-                  if (index != 0) SizedBox(height: Design.dz(8.33)),
-                  ChoiceButton(
-                      key: ValueKey('tab-${tab.$1}'),
-                      kind: ChoiceKind.nav,
-                      height: 49,
-                      radius: 14,
-                      selected: c.settingsTab == tab.$1,
-                      padding:
-                          EdgeInsets.symmetric(horizontal: Design.dz(14)),
-                      alignment: Alignment.centerLeft,
-                      onPressed: () => c.tab(tab.$1),
-                      child: Row(children: [
-                        DesignIcon(tab.$2, size: Design.dz(23)),
-                        SizedBox(width: Design.dz(13)),
-                        Expanded(
-                            child: Text(l10n(tab.$3),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                // 颜色取自 ChoiceButton 的同一套规则，不再各写一份。
-                                style: TextStyle(
-                                    fontSize: Design.dz(18),
-                                    color: ChoiceButton.foregroundOf(
-                                        s,
-                                        ChoiceKind.nav,
-                                        c.settingsTab == tab.$1))))
+    final list = ScrollEdgeFade(
+        child: SingleChildScrollView(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+          // 左导航在 `SettingsScreen` 里是 `const SizedBox(child: _SettingsNav())`：
+          // 那块 SizedBox 是编译期常量，父级重建时 element 直接命中「同一个
+          // widget」的短路，整棵子树根本不进 build。而 Scope 的
+          // updateShouldNotify 只比 controller 引用，永远不会变——结果就是
+          // 点别的分类时正文换了、左边高亮一直钉在第一项上。
+          // 这里自己订阅一次 controller，重建与父级是否短路无关。
+          ListenableBuilder(
+              listenable: c,
+              builder: (context, _) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (index, tab) in tabs.indexed) ...[
+                          if (index != 0) SizedBox(height: Design.dz(8.33)),
+                          ChoiceButton(
+                              key: ValueKey('tab-${tab.$1}'),
+                              kind: ChoiceKind.nav,
+                              height: 49,
+                              radius: 14,
+                              selected: c.settingsTab == tab.$1,
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: Design.dz(14)),
+                              alignment: Alignment.centerLeft,
+                              onPressed: () => c.tab(tab.$1),
+                              child: Row(children: [
+                                DesignIcon(tab.$2, size: Design.dz(23)),
+                                SizedBox(width: Design.dz(13)),
+                                Expanded(
+                                    child: Text(l10n(tab.$3),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        // 颜色取自 ChoiceButton 的同一套规则，不再各写一份。
+                                        style: TextStyle(
+                                            fontSize: Design.dz(18),
+                                            color: ChoiceButton.foregroundOf(
+                                                s,
+                                                ChoiceKind.nav,
+                                                c.settingsTab == tab.$1))))
+                              ]))
+                        ]
                       ]))
-                ]
-              ]))
-    ]));
+        ])));
     final pad = EdgeInsets.all(Design.dz(11.67));
     if (!s.nocturne) {
       return GlassSurface(padding: pad, child: list);
@@ -279,25 +285,27 @@ class DockSettings extends StatelessWidget {
         Expanded(child: SystemDefaultHomeBlock(controller: c)),
       ],
     );
-    final rightColumn = SizedBox.expand(child: BootAndHomeSettings(controller: c));
-    return SingleChildScrollView(
-        key: const PageStorageKey('dock-settings-scroll'),
-        padding: EdgeInsets.zero,
-        child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const ConnectionSettings(scrollable: false),
-              SizedBox(height: Design.dz(11.67)),
-              IntrinsicHeight(
-                child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: leftColumn),
-                      SizedBox(width: Design.dz(11.67)),
-                      Expanded(child: rightColumn),
-                    ]),
-              ),
-            ]));
+    final rightColumn =
+        SizedBox.expand(child: BootAndHomeSettings(controller: c));
+    return ScrollEdgeFade(
+        child: SingleChildScrollView(
+            key: const PageStorageKey('dock-settings-scroll'),
+            padding: EdgeInsets.zero,
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const ConnectionSettings(scrollable: false),
+                  SizedBox(height: Design.dz(11.67)),
+                  IntrinsicHeight(
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: leftColumn),
+                          SizedBox(width: Design.dz(11.67)),
+                          Expanded(child: rightColumn),
+                        ]),
+                  ),
+                ])));
   }
 }
 
@@ -339,6 +347,8 @@ class _GlobalDockBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final a = controller.appearance;
+    final s = SurfaceStyle.of(context);
     return ValueListenableBuilder<Map<String, dynamic>>(
         valueListenable: controller.native,
         builder: (context, native, _) {
@@ -363,15 +373,13 @@ class _GlobalDockBlock extends StatelessWidget {
                             key: const ValueKey('global-dock'),
                             semanticLabel: l10n('全局底栏'),
                             value: dock['enabled'] == true,
-                            onChanged: (value) => controller.command(
-                                'global-dock',
-                                enabled: value))),
+                            onChanged: (value) => controller
+                                .command('global-dock', enabled: value))),
                     SettingRow(
                         label: l10n('隐藏系统原有导航栏'),
                         note: l10n(navGranted
                             ? l10n('关闭后恢复原有显示；独立于全局底栏设置')
                             : l10n('需要系统授予导航栏管理权限')),
-                        divider: false,
                         height: Design.dz(52),
                         trailing: DesignSwitch(
                             key: const ValueKey('system-navigation-hidden'),
@@ -382,70 +390,111 @@ class _GlobalDockBlock extends StatelessWidget {
                                     'system-navigation-hidden',
                                     enabled: value)
                                 : null)),
+                    SizedBox(
+                      key: const ValueKey('dock-background-row'),
+                      height: Design.dz(42),
+                      child: Row(children: [
+                        Expanded(
+                            child: Text(l10n('底栏背景'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: Design.dz(14.5),
+                                    fontWeight: FontWeight.w500,
+                                    color: s.text))),
+                        SizedBox(width: Design.dz(12)),
+                        DesignSwitch(
+                            key: const ValueKey('dock-background-switch'),
+                            value: a.dockBackground,
+                            semanticLabel: l10n('底栏背景'),
+                            onChanged: (v) => controller.setAppearance(
+                                a.copyWith(dockBackground: v))),
+                      ]),
+                    ),
+                    const SettingsDivider(),
+                    SizedBox(height: Design.dz(8)),
+                    Row(children: [
+                      SizedBox(
+                        width: Design.dz(96),
+                        child: Text(l10n('底栏样式'),
+                            style: TextStyle(
+                                fontSize: Design.dz(13.5), color: s.muted)),
+                      ),
+                      for (final (index, layout) in [
+                        ('floating', l10n('悬浮')),
+                        ('full', l10n('铺满'))
+                      ].indexed) ...[
+                        if (index > 0) SizedBox(width: Design.dz(8)),
+                        Expanded(
+                            child: ChoiceButton(
+                                key: ValueKey('dock-layout-${layout.$1}'),
+                                kind: ChoiceKind.filled,
+                                height: Design.compactControlHeight,
+                                selected: a.dockLayout == layout.$1,
+                                onPressed: () => controller.setAppearance(
+                                    a.copyWith(dockLayout: layout.$1)),
+                                child: Text(l10n(layout.$2),
+                                    style:
+                                        TextStyle(fontSize: Design.dz(13.5)))))
+                      ]
+                    ]),
+                    SizedBox(height: Design.dz(8)),
+                    Row(children: [
+                      SizedBox(
+                        width: Design.dz(96),
+                        child: Text(l10n('底栏图标大小'),
+                            style: TextStyle(
+                                fontSize: Design.dz(13.5), color: s.muted)),
+                      ),
+                      for (final (index, item) in [
+                        ('small', l10n('小')),
+                        ('medium', l10n('中')),
+                        ('large', l10n('大')),
+                        ('extraLarge', l10n('超大')),
+                      ].indexed) ...[
+                        if (index > 0) SizedBox(width: Design.dz(8)),
+                        Expanded(
+                            child: ChoiceButton(
+                                key: ValueKey('dock-size-${item.$1}'),
+                                kind: ChoiceKind.filled,
+                                height: Design.compactControlHeight,
+                                selected: a.dockSize == item.$1,
+                                onPressed: () => controller.setAppearance(
+                                    a.copyWith(dockSize: item.$1)),
+                                child: Text(l10n(item.$2),
+                                    style:
+                                        TextStyle(fontSize: Design.dz(13.5))))),
+                      ],
+                    ]),
+                    SizedBox(height: Design.dz(8)),
+                    Row(children: [
+                      SizedBox(
+                        width: Design.dz(96),
+                        child: Text(l10n('底栏高度'),
+                            style: TextStyle(
+                                fontSize: Design.dz(13.5), color: s.muted)),
+                      ),
+                      for (final (index, item) in [
+                        ('standard', l10n('标准 (96px)')),
+                        ('tall', l10n('加高 (112px)')),
+                        ('oem', l10n('原车 (136px)')),
+                      ].indexed) ...[
+                        if (index > 0) SizedBox(width: Design.dz(8)),
+                        Expanded(
+                            child: ChoiceButton(
+                                key: ValueKey('dock-height-${item.$1}'),
+                                kind: ChoiceKind.filled,
+                                height: Design.compactControlHeight,
+                                selected: a.dockHeight == item.$1,
+                                onPressed: () => controller.setAppearance(
+                                    a.copyWith(dockHeight: item.$1)),
+                                child: Text(item.$2,
+                                    style:
+                                        TextStyle(fontSize: Design.dz(12.5))))),
+                      ],
+                    ]),
                   ]));
         });
-  }
-}
-
-class _DockLayoutBlock extends StatelessWidget {
-  final LauncherController controller;
-  const _DockLayoutBlock({required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    final a = controller.appearance;
-    final s = SurfaceStyle.of(context);
-    return SettingBlock(
-        title: l10n('底栏样式'),
-        dense: true,
-        padding: AppearanceSettings.blockPadding(),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Align(
-              alignment: Alignment.centerLeft,
-              child: SizedBox(
-                  width: Design.dz(420),
-                  child: Row(children: [
-                    for (final (index, layout) in [
-                      ('floating', l10n('悬浮')),
-                      ('full', l10n('铺满'))
-                    ].indexed) ...[
-                      if (index > 0) SizedBox(width: Design.dz(11.67)),
-                      Expanded(
-                          child: ChoiceButton(
-                              key: ValueKey('dock-layout-${layout.$1}'),
-                              height: Design.controlHeight,
-                              selected: a.dockLayout == layout.$1,
-                              onPressed: () => controller.setAppearance(
-                                  a.copyWith(dockLayout: layout.$1)),
-                              child: Text(l10n(layout.$2),
-                                  style: TextStyle(fontSize: Design.dz(16)))))
-                    ]
-                  ]))),
-          SizedBox(height: Design.dz(8)),
-          const SettingsDivider(),
-          SizedBox(
-            key: const ValueKey('dock-background-row'),
-            height: Design.dz(42),
-            child: Row(children: [
-              Expanded(
-                  child: Text(l10n('底栏背景'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: Design.dz(14.5),
-                          fontWeight: FontWeight.w500,
-                          color: s.text))),
-              SizedBox(width: Design.dz(12)),
-              DesignSwitch(
-                  key: const ValueKey('dock-background-switch'),
-                  value: a.dockBackground,
-                  semanticLabel: l10n('底栏背景'),
-                  onChanged: (v) =>
-                      controller.setAppearance(a.copyWith(dockBackground: v))),
-            ]),
-          ),
-        ]));
   }
 }
 
@@ -565,8 +614,7 @@ class DockMusicToolbarBlock extends StatelessWidget {
                 else
                   Text(
                     l10n('主题默认'),
-                    style:
-                        TextStyle(fontSize: Design.dz(12.5), color: s.muted),
+                    style: TextStyle(fontSize: Design.dz(12.5), color: s.muted),
                   ),
               ]),
             ),
@@ -576,15 +624,16 @@ class DockMusicToolbarBlock extends StatelessWidget {
                 if (idx > 0) SizedBox(width: Design.dz(6)),
                 Expanded(
                   child: ChoiceButton(
-                    key:
-                        ValueKey('dock-music-progress-style-${options[idx].$1}'),
+                    key: ValueKey(
+                        'dock-music-progress-style-${options[idx].$1}'),
                     height: Design.dz(34),
                     selected: effectiveStyle == options[idx].$1,
                     onPressed: () => c.setAppearance(a.copyWith(
                       dockMusicProgressStyle: options[idx].$1,
                       dockMusicFluid: options[idx].$1 == 'fluid',
                     )),
-                    child: Text(l10n(options[idx].$2),
+                    child: Text(
+                      l10n(options[idx].$2),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: Design.dz(13)),
@@ -716,8 +765,8 @@ class DockShortcutsBlock extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.all(Design.dz(6)),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular((corner - Design.dz(3))
-                    .clamp(0.0, corner)),
+                borderRadius: BorderRadius.circular(
+                    (corner - Design.dz(3)).clamp(0.0, corner)),
                 child: bytes is Uint8List && bytes.isNotEmpty
                     ? Image.memory(
                         bytes,
@@ -843,7 +892,11 @@ class BootAndHomeSettings extends StatelessWidget {
                                             'boot-page-minus-1'
                                           ),
                                         for (var i = 0; i < c.pageCount; i++)
-                                          (l10n('第 ${i + 1} 页'), i, 'boot-page-$i'),
+                                          (
+                                            l10n('第 ${i + 1} 页'),
+                                            i,
+                                            'boot-page-$i'
+                                          ),
                                       ])
                                         ChoiceButton(
                                             key: ValueKey(keyName),
@@ -953,7 +1006,7 @@ class SpectrumSettings extends StatelessWidget {
         title: l10n('音乐频谱'),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // 每行四张，多出来的样式换行，避免八张挤在一行里把小样压扁。
+          // 每行四张，多出来的样式换行，避免多张挤在一行里把小样压扁。
           for (final row in _spectrumStyleRows())
             Padding(
               padding: EdgeInsets.only(bottom: Design.dz(10)),
@@ -974,6 +1027,10 @@ class SpectrumSettings extends StatelessWidget {
                         ),
                       ),
                     ],
+                    for (var i = row.length; i < 4; i++) ...[
+                      SizedBox(width: Design.dz(11.67)),
+                      const Expanded(child: SizedBox.shrink()),
+                    ],
                   ],
                 ),
               ),
@@ -985,8 +1042,8 @@ class SpectrumSettings extends StatelessWidget {
               trailing: DesignSwitch(
                   key: const ValueKey('artwork-backdrop-switch'),
                   value: c.appearance.artworkBackdrop,
-                  onChanged: (value) => c.setAppearance(c.appearance
-                      .copyWith(artworkBackdrop: value))))
+                  onChanged: (value) => c.setAppearance(
+                      c.appearance.copyWith(artworkBackdrop: value))))
         ]));
   }
 }
@@ -1011,10 +1068,11 @@ class _AmbientLightSettingsTabState extends State<AmbientLightSettingsTab> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    return ListView(
-        key: const PageStorageKey('ambient-settings-scroll'),
-        padding: EdgeInsets.zero,
-        children: [
+    return ScrollEdgeFade(
+        child: ListView(
+            key: const PageStorageKey('ambient-settings-scroll'),
+            padding: EdgeInsets.zero,
+            children: [
           // 面板自己出 f13 的三块（音乐律动氛围灯 / 两列滑杆 / 分区编排），
           // 仅权限与状态诊断订阅 AmbientLightService，避免 1Hz 轮询重建 18 个滑杆。
           AmbientLightSettingsPanel(
@@ -1023,12 +1081,12 @@ class _AmbientLightSettingsTabState extends State<AmbientLightSettingsTab> {
               onChanged: c.setAmbientLight,
               onPreview: c.previewAmbientLight,
               onChangeEnd: c.finishAmbientLightChange),
-        ]);
+        ]));
   }
 }
 
-/// sim f9：左栏五组（主题样式 / 主题风格 / 主题配色 / 桌面壁纸 / 卡片圆角），
-/// 右栏 516.67 宽的实时预览。`#f9 .blk` 把块内边距收到 8/16/9、块间距 7。
+/// 主题外观：左栏主题样式 / 主题风格 / 主题配色 / 卡片圆角，右栏底栏。
+/// `#f9 .blk` 把块内边距收到 8/16/9、块间距 7。
 class AppearanceSettings extends StatefulWidget {
   final LauncherController controller;
   const AppearanceSettings({super.key, required this.controller});
@@ -1078,53 +1136,51 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     return LayoutBuilder(builder: (context, box) {
-      return NotificationListener<ScrollMetricsNotification>(
-          onNotification: (_) {
-            _syncBar();
-            return false;
-          },
-          child: Scrollbar(
-              controller: _scroll,
-              thumbVisibility: _overflowing,
-              thickness: Design.dz(4),
-              radius: Radius.circular(Design.dz(2)),
-              child: SingleChildScrollView(
+      return ScrollEdgeFade(
+          child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                _syncBar();
+                return false;
+              },
+              child: Scrollbar(
                   controller: _scroll,
-                  key: const PageStorageKey('appearance-settings-scroll'),
-                  padding: EdgeInsets.only(right: Design.dz(10)),
-                  child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: box.maxHeight),
-                      child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                                flex: 10,
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    spacing: Design.dz(10),
-                                    children: [
-                                      _ThemeStyleBlock(controller: c),
-                                      _ThemeModeBlock(controller: c),
-                                      _PaletteBlock(controller: c),
-                                      WallpaperSetting(controller: c),
-                                      RadiusSetting(controller: c),
-                                    ])),
-                            SizedBox(width: Design.dz(20)),
-                            Expanded(
-                                flex: 11,
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    spacing: Design.dz(10),
-                                    children: [
-                                      _GlobalDockBlock(controller: c),
-                                      _DockLayoutBlock(controller: c),
-                                      DockSizeSettings(controller: c),
-                                      DockMusicToolbarBlock(controller: c),
-                                      DockShortcutsBlock(controller: c),
-                                    ])),
-                          ])))));
+                  thumbVisibility: _overflowing,
+                  thickness: Design.dz(4),
+                  radius: Radius.circular(Design.dz(2)),
+                  child: SingleChildScrollView(
+                      controller: _scroll,
+                      key: const PageStorageKey('appearance-settings-scroll'),
+                      padding: EdgeInsets.only(right: Design.dz(10)),
+                      child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: box.maxHeight),
+                          child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                    flex: 10,
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        spacing: Design.dz(10),
+                                        children: [
+                                          _ThemeStyleBlock(controller: c),
+                                          _ThemeModeBlock(controller: c),
+                                          _PaletteBlock(controller: c),
+                                          RadiusSetting(controller: c),
+                                        ])),
+                                SizedBox(width: Design.dz(20)),
+                                Expanded(
+                                    flex: 11,
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        spacing: Design.dz(10),
+                                        children: [
+                                          _GlobalDockBlock(controller: c),
+                                          DockMusicToolbarBlock(controller: c),
+                                          DockShortcutsBlock(controller: c),
+                                        ])),
+                              ]))))));
     });
   }
 }
@@ -1154,58 +1210,56 @@ class _ThemeStyleBlock extends StatelessWidget {
         title: l10n('主题样式'),
         dense: true,
         padding: AppearanceSettings.blockPadding(),
-        child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(children: [
-                for (final (index, style) in styles.indexed) ...[
-                  if (index > 0) SizedBox(width: Design.dz(9)),
-                  Expanded(
-                      child: ChoiceButton(
-                          key: ValueKey('theme-style-${style.$1}'),
-                          height: 36,
-                          padding:
-                              EdgeInsets.symmetric(horizontal: Design.dz(13)),
-                          selected: a.themeStyle == style.$1,
-                          onPressed: () {
-                            final next = a.withThemeStyle(style.$1);
-                            c.setAppearance(next.copyWith(
-                                glass: style.$1 == 'blueGlass' ? true : a.glass,
-                                radius: style.$1 == 'nocturne' && a.radius == 0
-                                    ? Nocturne.defaultRadius
-                                    : a.radius));
-                          },
-                          child: Text(l10n(style.$2),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            for (final (index, style) in styles.indexed) ...[
+              if (index > 0) SizedBox(width: Design.dz(9)),
+              Expanded(
+                  child: ChoiceButton(
+                      key: ValueKey('theme-style-${style.$1}'),
+                      height: 36,
+                      padding: EdgeInsets.symmetric(horizontal: Design.dz(13)),
+                      selected: a.themeStyle == style.$1,
+                      onPressed: () {
+                        final next = a.withThemeStyle(style.$1);
+                        c.setAppearance(next.copyWith(
+                            glass: style.$1 == 'blueGlass' ? true : a.glass,
+                            radius: style.$1 == 'nocturne' && a.radius == 0
+                                ? Nocturne.defaultRadius
+                                : a.radius));
+                      },
+                      child: Text(l10n(style.$2),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: Design.dz(14)))))
+            ],
+          ]),
+          if (hasSubSwitch) ...[
+            SizedBox(height: Design.dz(8)),
+            const SettingsDivider(),
+            SizedBox(
+              key: const ValueKey('capability-switch-row'),
+              height: Design.dz(42),
+              child: a.themeStyle == 'zeroEdge'
+                  ? Row(children: [
+                      Expanded(
+                          child: Text(l10n('1px 分界线'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: Design.dz(14)))))
-                ],
-              ]),
-              if (hasSubSwitch) ...[
-                SizedBox(height: Design.dz(8)),
-                const SettingsDivider(),
-                SizedBox(
-                  key: const ValueKey('capability-switch-row'),
-                  height: Design.dz(42),
-                  child: a.themeStyle == 'zeroEdge'
+                              style: TextStyle(
+                                  fontSize: Design.dz(14.5),
+                                  fontWeight: FontWeight.w500,
+                                  color: s.text))),
+                      SizedBox(width: Design.dz(12)),
+                      DesignSwitch(
+                          key: const ValueKey('zero-edge-hairline-switch'),
+                          value: a.zeroEdgeHairline,
+                          onChanged: (v) =>
+                              c.setAppearance(a.copyWith(zeroEdgeHairline: v))),
+                    ])
+                  : a.themeStyle == 'nocturne'
                       ? Row(children: [
-                          Expanded(
-                              child: Text(l10n('1px 分界线'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: Design.dz(14.5),
-                                      fontWeight: FontWeight.w500,
-                                      color: s.text))),
-                          SizedBox(width: Design.dz(12)),
-                          DesignSwitch(
-                              key: const ValueKey('zero-edge-hairline-switch'),
-                              value: a.zeroEdgeHairline,
-                              onChanged: (v) => c.setAppearance(
-                                  a.copyWith(zeroEdgeHairline: v))),
-                        ])
-                      : a.themeStyle == 'nocturne'
-                          ? Row(children: [
                           Expanded(
                               child: Text(l10n('流光边缘'),
                                   maxLines: 1,
@@ -1261,9 +1315,9 @@ class _ThemeStyleBlock extends StatelessWidget {
                             ]),
                           ),
                         ]),
-                ),
-              ],
-            ]));
+            ),
+          ],
+        ]));
   }
 }
 
@@ -1314,7 +1368,8 @@ class _ThemeModeBlock extends StatelessWidget {
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       DesignIcon(mode.$2, size: Design.dz(19)),
                       SizedBox(width: Design.dz(9)),
-                      Text(l10n(mode.$3), style: TextStyle(fontSize: Design.dz(16)))
+                      Text(l10n(mode.$3),
+                          style: TextStyle(fontSize: Design.dz(16)))
                     ])))
           ]
         ]));
@@ -1328,8 +1383,7 @@ class _PaletteBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = SurfaceStyle.of(context), c = controller, a = c.appearance;
-    Color swatchAccent(String id) =>
-        a.copyWith(palette: id).accent(s.dark);
+    Color swatchAccent(String id) => a.copyWith(palette: id).accent(s.dark);
 
     final items = <(String, String, Color)>[
       for (final p in accentPresets) (p.id, p.name, swatchAccent(p.id)),
@@ -1405,6 +1459,76 @@ class _PaletteDot extends StatelessWidget {
   }
 }
 
+/// 壁纸屏保：左栏桌面壁纸，右栏屏保模式。
+class WallpaperScreensaverSettings extends StatefulWidget {
+  final LauncherController controller;
+  const WallpaperScreensaverSettings({super.key, required this.controller});
+
+  @override
+  State<WallpaperScreensaverSettings> createState() =>
+      _WallpaperScreensaverSettingsState();
+}
+
+class _WallpaperScreensaverSettingsState
+    extends State<WallpaperScreensaverSettings> {
+  final _scroll = ScrollController();
+  bool _overflowing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncBar());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _syncBar() {
+    if (!mounted || !_scroll.hasClients) return;
+    final over = _scroll.position.maxScrollExtent > 0;
+    if (over != _overflowing) setState(() => _overflowing = over);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    return LayoutBuilder(builder: (context, box) {
+      return ScrollEdgeFade(
+          child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                _syncBar();
+                return false;
+              },
+              child: Scrollbar(
+                  controller: _scroll,
+                  thumbVisibility: _overflowing,
+                  thickness: Design.dz(4),
+                  radius: Radius.circular(Design.dz(2)),
+                  child: SingleChildScrollView(
+                      controller: _scroll,
+                      key: const PageStorageKey('wallpaper-settings-scroll'),
+                      padding: EdgeInsets.only(right: Design.dz(10)),
+                      child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: box.maxHeight),
+                          child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                    flex: 10,
+                                    child: WallpaperSetting(controller: c)),
+                                SizedBox(width: Design.dz(20)),
+                                Expanded(
+                                    flex: 11,
+                                    child: ScreenSaverSettingsBlock(
+                                        controller: c)),
+                              ]))))));
+    });
+  }
+}
+
 /// 桌面壁纸：收拢为点击打开壁纸库弹窗编辑，仅展示当前已选壁纸（单张、日夜双槽或轮播池）的缩略折叠列表。
 class WallpaperSetting extends StatelessWidget {
   final LauncherController controller;
@@ -1438,7 +1562,8 @@ class WallpaperSetting extends StatelessWidget {
           Appearance.presetById(entry) != null
               ? _SelectedWallpaperThumb(
                   id: entry,
-                  appearance: a.copyWith(dualWallpaper: false, wallpaper: entry),
+                  appearance:
+                      a.copyWith(dualWallpaper: false, wallpaper: entry),
                 )
               : _SelectedWallpaperThumb(
                   id: 'custom',
@@ -1492,10 +1617,11 @@ class WallpaperSetting extends StatelessWidget {
       summaryTitle = a.carouselWallpapers.isNotEmpty
           ? '壁纸轮播 · 已选 ${a.carouselWallpapers.length} 张'
           : '壁纸轮播 · 全部 ${thumbs.length} 张';
-      final anim = Appearance.wallpaperTransitionLabels[a.wallpaperTransition] ??
-          a.wallpaperTransition;
+      final anim =
+          Appearance.wallpaperTransitionLabels[a.wallpaperTransition] ??
+              a.wallpaperTransition;
       summaryMeta =
-          '$anim · ${Appearance.formatCarouselDuration(a.effectiveCarouselSeconds)}';
+          '${l10n(anim)} · ${l10n(Appearance.formatCarouselDuration(a.effectiveCarouselSeconds))}';
     } else if (a.dualWallpaper) {
       summaryTitle =
           '${_labelOf(a.wallpaper, a.wallpaperPath)} / ${_labelOf(a.nightWallpaper, a.nightWallpaperPath)}';
@@ -1521,8 +1647,7 @@ class WallpaperSetting extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
-          side: BorderSide(
-              color: s.nocturne ? s.controlBorder : s.edge),
+          side: BorderSide(color: s.nocturne ? s.controlBorder : s.edge),
         ),
         child: InkWell(
           key: const ValueKey('wallpaper-setting-entry'),
@@ -1544,7 +1669,8 @@ class WallpaperSetting extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(l10n(summaryTitle),
+                      Text(
+                        l10n(summaryTitle),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1555,7 +1681,8 @@ class WallpaperSetting extends StatelessWidget {
                       ),
                       if (summaryMeta != null) ...[
                         SizedBox(height: Design.dz(4)),
-                        Text(l10n(summaryMeta),
+                        Text(
+                          l10n(summaryMeta),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1569,7 +1696,7 @@ class WallpaperSetting extends StatelessWidget {
                 ),
                 SizedBox(width: Design.dz(8)),
                 Text(
-                  '壁纸库',
+                  l10n('壁纸库'),
                   style: TextStyle(
                     fontSize: Design.dz(13),
                     color: s.tintedText,
@@ -1654,8 +1781,7 @@ class _CollapsedWallpaperStack extends StatelessWidget {
                         SceneBackground(
                           key: i == 0
                               ? ValueKey('wallpaper-preview-${shown[i].id}')
-                              : ValueKey(
-                                  'wallpaper-stack-${shown[i].id}-$i'),
+                              : ValueKey('wallpaper-stack-${shown[i].id}-$i'),
                           wallpaperCacheWidth: 360,
                           animateWallpaper: false,
                           measureBrightness: false,
@@ -1724,7 +1850,7 @@ class _CollapsedWallpaperStack extends StatelessWidget {
   }
 }
 
-/// 卡片圆角：`.sld` 细轨 + 15×26 的竖胶囊滑块，两端 0 / 40 标尺。
+/// 卡片圆角：`.sld` 细轨 + 15×26 的竖胶囊滑块，两端 0 / 48 标尺。
 class RadiusSetting extends StatelessWidget {
   final LauncherController controller;
   const RadiusSetting({super.key, required this.controller});
@@ -1754,13 +1880,13 @@ class RadiusSetting extends StatelessWidget {
                       key: const ValueKey('radius-slider'),
                       value: locked ? 0 : a.radius,
                       min: 0,
-                      max: 40,
-                      divisions: 40,
+                      max: 48,
+                      divisions: 48,
                       onChanged: locked ? null : c.previewRadius,
                       onChangeEnd:
                           locked ? null : (_) => c.finishRadiusChange()))),
           SizedBox(width: Design.dz(12)),
-          Text('40',
+          Text('48',
               style: TextStyle(fontSize: Design.dz(13.5), color: s.muted)),
           SizedBox(width: Design.dz(16)),
           // 设计稿只有滑杆；数字输入是本项目原有能力，收成右下角 15 号的
@@ -1773,35 +1899,36 @@ class RadiusSetting extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.right,
-                    style:
-                        TextStyle(fontSize: Design.dz(13), color: s.muted)))
+                    style: TextStyle(fontSize: Design.dz(13), color: s.muted)))
           else
             SizedBox(
-              width: Design.dz(56),
-              child: TextFormField(
-                  key: ValueKey('radius-number-${a.radius.round()}'),
-                  initialValue: '${a.radius.round()}',
-                  keyboardType: TextInputType.number,
-                  textAlign: TextAlign.right,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(3)
-                  ],
-                  style: TextStyle(fontSize: Design.dz(15), color: s.tintedText),
-                  decoration: const InputDecoration(
-                      isDense: true,
-                      // 全局 InputDecorationTheme 是 filled + s.soft：在暗夜深色
-                      // 有壁纸时 s.soft 是 70% 近黑，这个 40×30 的小字段就带了
-                      // 一块比面板更深的黑底（用户 2026-11-19 截图指出）。
-                      // 这一格设计上就是无框小数字，直接关掉填充。
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      suffixText: 'px',
-                      contentPadding: EdgeInsets.zero),
-                  onFieldSubmitted: (v) => c.setAppearance(a.copyWith(
-                      radius: (double.tryParse(v) ?? a.radius).clamp(0, 40)))))
+                width: Design.dz(56),
+                child: TextFormField(
+                    key: ValueKey('radius-number-${a.radius.round()}'),
+                    initialValue: '${a.radius.round()}',
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.right,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(3)
+                    ],
+                    style:
+                        TextStyle(fontSize: Design.dz(15), color: s.tintedText),
+                    decoration: const InputDecoration(
+                        isDense: true,
+                        // 全局 InputDecorationTheme 是 filled + s.soft：在暗夜深色
+                        // 有壁纸时 s.soft 是 70% 近黑，这个 40×30 的小字段就带了
+                        // 一块比面板更深的黑底（用户 2026-11-19 截图指出）。
+                        // 这一格设计上就是无框小数字，直接关掉填充。
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        suffixText: 'px',
+                        contentPadding: EdgeInsets.zero),
+                    onFieldSubmitted: (v) => c.setAppearance(a.copyWith(
+                        radius:
+                            (double.tryParse(v) ?? a.radius).clamp(0, 48)))))
         ]));
   }
 }
@@ -1865,9 +1992,9 @@ class _CustomColorRowState extends State<CustomColorRow> {
       Expanded(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('自定义颜色', style: TextStyle(fontSize: Design.px(22))),
+        Text(l10n('自定义颜色'), style: TextStyle(fontSize: Design.px(22))),
         SizedBox(height: Design.px(10)),
-        Text('从取色器选择，或输入 HEX 色值',
+        Text(l10n('从取色器选择，或输入 HEX 色值'),
             style: TextStyle(fontSize: Design.px(17), color: s.muted))
       ])),
       InkWell(
@@ -1930,33 +2057,37 @@ class PageMotionSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    return SingleChildScrollView(
-        key: const PageStorageKey('motion-settings-scroll'),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // sim f12 · 桌面翻屏：五张 fxcard 一行排开（flex:1，等高）。
-          SettingBlock(
-              title: '桌面翻屏',
-              child: IntrinsicHeight(
-                  child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                    for (final (index, option) in pageEffects.indexed) ...[
-                      if (index > 0) SizedBox(width: Design.dz(11.67)),
-                      Expanded(
-                          child: SettingsChoiceCard(
-                              key: ValueKey('transition-${option.id}'),
-                              title: l10n(option.name),
-                              detail: option.detail,
-                              selected:
-                                  c.appearance.pageTransition == option.id,
-                              onTap: () => c.setAppearance(c.appearance
-                                  .copyWith(pageTransition: option.id)),
-                              preview: PageEffectPreview(effect: option.id)))
-                    ]
-                  ]))),
-          SizedBox(height: Design.dz(11.67)),
-          SpectrumSettings(controller: c),
-        ]));
+    return ScrollEdgeFade(
+        child: SingleChildScrollView(
+            key: const PageStorageKey('motion-settings-scroll'),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // sim f12 · 桌面翻屏：五张 fxcard 一行排开（flex:1，等高）。
+                  SettingBlock(
+                      title: '桌面翻屏',
+                      child: IntrinsicHeight(
+                          child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                            for (final (index, option)
+                                in pageEffects.indexed) ...[
+                              if (index > 0) SizedBox(width: Design.dz(11.67)),
+                              Expanded(
+                                  child: SettingsChoiceCard(
+                                      key: ValueKey('transition-${option.id}'),
+                                      title: l10n(option.name),
+                                      detail: option.detail,
+                                      selected: c.appearance.pageTransition ==
+                                          option.id,
+                                      onTap: () => c.setAppearance(c.appearance
+                                          .copyWith(pageTransition: option.id)),
+                                      preview:
+                                          PageEffectPreview(effect: option.id)))
+                            ]
+                          ]))),
+                  SizedBox(height: Design.dz(11.67)),
+                  SpectrumSettings(controller: c),
+                ])));
   }
 }

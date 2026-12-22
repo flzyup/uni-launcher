@@ -522,29 +522,6 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
     final keyPrefix = corridor ? 'spatial' : 'standard';
 
     final children = <Widget>[];
-    // 焦平面上的一层柔光：把视线收到当前句，也让歌词和壁纸隔开。
-    children.add(Positioned(
-      left: (w - boxW) / 2,
-      top: centerY - baseFont * 1.8,
-      width: boxW,
-      height: baseFont * 3.6,
-      child: IgnorePointer(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              radius: .62,
-              colors: [
-                s.accent.withValues(alpha: s.dark ? .15 : .09),
-                s.accent.withValues(alpha: s.dark ? .05 : .03),
-                Colors.transparent,
-              ],
-              stops: const [0, .5, 1],
-            ),
-          ),
-        ),
-      ),
-    ));
-
     final span = corridor ? 2.8 : 3.9;
     final first = math.max(0, (a - span).ceil());
     final last = math.min(lines.length - 1, (a + span).floor());
@@ -585,7 +562,6 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
       final alpha = opacity * _edgeFade(rowTop, rowTop + rowH, topPad, h);
       if (alpha <= .004) continue;
       final isFocus = z.abs() < .5;
-      final glow = _lyricClamp01(1 - z.abs() * 2.2);
       final baseStyle = family.merge(TextStyle(
         fontSize: fontPx,
         height: 1.18,
@@ -598,14 +574,6 @@ class _SpatialLyricsViewState extends State<SpatialLyricsView>
             blurRadius: 16,
             offset: const Offset(0, 2),
           ),
-          if (glow > .01) ...[
-            Shadow(
-                color: s.accent.withValues(alpha: .34 * glow * alpha),
-                blurRadius: 26),
-            Shadow(
-                color: s.accent.withValues(alpha: .12 * glow * alpha),
-                blurRadius: 7),
-          ],
         ],
       ));
 

@@ -10,6 +10,7 @@ const spectrumStyleLabels = {
   'dots': '圆点矩阵',
   'ribbon': '双线飘带',
   'wave': '中轴波形',
+  'capsules': '圆角音柱',
 };
 
 /// 原生侧固定只报 24 个 FFT 频带；柱数取 24 时一根柱对一段，取别的值就按
@@ -20,8 +21,7 @@ const int spectrumBandCount = 24;
 ///
 /// 卡片从 3 格宽到 11 格宽差三倍多，写死 24 根时窄卡挤成一排细线、
 /// 宽卡又稀得像刻度。底栏和铺满档不传柱数，仍是 24。
-int spectrumBarCountFor(double width) =>
-    (width / 11).clamp(12, 36).round();
+int spectrumBarCountFor(double width) => (width / 11).clamp(12, 36).round();
 
 /// Monotone cubic Hermite contour. A shared tangent at each band makes the
 /// joins smooth; zero tangent at peaks/troughs avoids ringing or overshoot.
@@ -34,10 +34,8 @@ Path buildSpectrumContour(Size size, List<double> levels, {int count = 24}) {
   final points = <Offset>[
     Offset(0, base),
     for (var i = 0; i < count_; i++)
-      Offset(
-          (i + .5) * size.width / count_,
-          base -
-              (_bandLevel(levels, i, count_) * height)),
+      Offset((i + .5) * size.width / count_,
+          base - (_bandLevel(levels, i, count_) * height)),
     Offset(size.width, base),
   ];
   final slopes = List<double>.filled(points.length, 0);
@@ -130,7 +128,8 @@ void paintSpectrum(Canvas canvas, Size size,
     bool ambientHero = false,
     double opacity = 1,
     double fadeTop = 0,
-    double fadeX = 0}) {
+    double fadeX = 0,
+    double maxBarWidth = 9}) {
   if (size.isEmpty || size.height < 2) return;
   final alpha = opacity.clamp(0.0, 1.0);
   if (alpha <= 0.001) return;
@@ -143,7 +142,126 @@ void paintSpectrum(Canvas canvas, Size size,
       ambientHero: ambientHero,
       opacity: alpha,
       fadeTop: fadeTop.clamp(0.0, 0.9),
-      fadeX: fadeX.clamp(0.0, 0.45));
+      fadeX: fadeX.clamp(0.0, 0.45),
+      maxBarWidth: maxBarWidth.clamp(1.0, 96.0));
+}
+
+/// Height from the bottom of [size] to the visual peak of band [index].
+double spectrumPeakHeight(
+  Size size,
+  List<double> levels, {
+  required String style,
+  required int index,
+  int count = spectrumBandCount,
+  double maxBarWidth = 9,
+  bool ambientHero = false,
+  bool continuous = false,
+}) {
+  if (size.isEmpty || size.height < 2) return 0;
+  final n = count.clamp(4, 64);
+  final i = index.clamp(0, n - 1);
+  final level = _bandLevel(levels, i, n);
+  if (ambientHero) {
+    return _ambientPeakHeight(
+      size,
+      style: style,
+      index: i,
+      count: n,
+      level: level,
+      maxBarWidth: maxBarWidth,
+      continuous: continuous,
+    );
+  }
+  switch (style) {
+    case 'mirror':
+      final h = (level * (size.height - 2)).clamp(1.0, size.height);
+      return (size.height + h) / 2;
+    case 'wave':
+      final center = size.height / 2;
+      final amp = math.max(4.0, center - 3);
+      return center + level * amp;
+    case 'outline':
+    case 'ribbon':
+      return 1 + level * math.max(0.0, size.height - 3);
+    case 'segments':
+      final segments = (size.height / 5).floor().clamp(3, 12);
+      final lit = (level * segments).ceil().clamp(0, segments);
+      return lit * (size.height / segments);
+    case 'dots':
+      final step = size.width / n;
+      final rows = (size.height / math.max(7.0, step * .9)).floor().clamp(3, 8);
+      final litRows = (level * rows).ceil().clamp(0, rows);
+      return litRows * (size.height / rows);
+    case 'needles':
+      if (level <= .02) return 2.5;
+      return (level * math.max(0.0, size.height - 2)).clamp(3.0, size.height);
+    case 'capsules':
+      final step = size.width / n;
+      final width =
+          (step * .72).clamp(2.0, math.max(2.0, maxBarWidth * 1.6)).toDouble();
+      return math.max(width, level * (size.height - 2));
+    default:
+      return (level * (size.height - 2)).clamp(1.0, size.height);
+  }
+}
+
+double _ambientPeakHeight(
+  Size size, {
+  required String style,
+  required int index,
+  required int count,
+  required double level,
+  required double maxBarWidth,
+  bool continuous = false,
+}) {
+  final mirror = style == 'mirror';
+  final baseline = mirror ? size.height / 2 : size.height * .72;
+  final upMax = math.max(1.0, baseline - 4);
+  final norm = (index + .5) / count;
+  final edgeTaper = math.sin(norm * math.pi).clamp(0.25, 1.0);
+  final value = level * (0.45 + 0.55 * edgeTaper);
+  final floor = size.height - baseline;
+  switch (style) {
+    case 'wave':
+      final center = size.height / 2;
+      final amp = math.max(4.0, center - 3);
+      return center + level * amp;
+    case 'ribbon':
+      return floor + value * upMax;
+    case 'outline':
+      final base = baseline - 1;
+      final height = math.max(0.0, baseline - 3);
+      return size.height - (base - level * height);
+    case 'mirror':
+      final h = (value * (size.height - 8)).clamp(4.0, size.height - 8);
+      return (size.height + h) / 2;
+    case 'segments':
+      if (continuous) return floor + value * upMax;
+      final segments = (upMax / 9.0).floor().clamp(6, 14);
+      final lit =
+          value > .012 ? (value * segments).ceil().clamp(1, segments) : 0;
+      return floor + lit * (upMax / segments);
+    case 'dots':
+      if (continuous) return floor + value * upMax;
+      final step = size.width / count;
+      final rows = (upMax / math.max(7.0, step * .9)).floor().clamp(3, 8);
+      final litRows = (value * rows).ceil().clamp(0, rows);
+      return floor + litRows * (upMax / rows);
+    case 'needles':
+      if (value <= .02) return floor + 2.5;
+      return floor + (value * upMax).clamp(3.0, upMax);
+    case 'capsules':
+      final step = size.width / count;
+      final capMax = maxBarWidth > 9 ? math.max(14.0, maxBarWidth * .7) : 14.0;
+      final capW = (step * .68).clamp(3.5, capMax);
+      final h = value <= .012
+          ? capW
+          : math.max(capW, (value * upMax).clamp(capW, upMax));
+      return floor + h;
+    default:
+      final h = (value * upMax).clamp(3.0, upMax);
+      return floor + h;
+  }
 }
 
 void _paintSpectrum(Canvas canvas, Size size,
@@ -155,7 +273,8 @@ void _paintSpectrum(Canvas canvas, Size size,
     bool ambientHero = false,
     double opacity = 1.0,
     double fadeTop = 0.0,
-    double fadeX = 0.0}) {
+    double fadeX = 0.0,
+    double maxBarWidth = 9.0}) {
   if (size.isEmpty || size.height < 2) return;
   final n = count.clamp(4, 64);
   if (ambientHero) {
@@ -166,11 +285,12 @@ void _paintSpectrum(Canvas canvas, Size size,
         count: n,
         opacity: opacity,
         fadeTop: fadeTop,
-        fadeX: fadeX);
+        fadeX: fadeX,
+        maxBarWidth: maxBarWidth);
     return;
   }
   final step = size.width / n;
-  final width = (step * .56).clamp(1.0, 9.0);
+  final width = (step * .56).clamp(1.0, maxBarWidth);
   final trackBaseAlpha = .5 * opacity;
   final track = Paint()..color = edge.withValues(alpha: trackBaseAlpha);
   final topColor = Color.lerp(accent, Colors.white, .25)!;
@@ -180,20 +300,24 @@ void _paintSpectrum(Canvas canvas, Size size,
             ? LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: [0.0, fadeTop.clamp(0.02, 0.85), 1.0],
+                stops: [
+                    0.0,
+                    fadeTop.clamp(0.02, 0.85),
+                    1.0
+                  ],
                 colors: [
-                  topColor.withValues(alpha: 0.0),
-                  accent.withValues(alpha: opacity),
-                  accent.withValues(alpha: .35 * opacity),
-                ])
+                    topColor.withValues(alpha: 0.0),
+                    accent.withValues(alpha: opacity),
+                    accent.withValues(alpha: .35 * opacity),
+                  ])
             : LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  topColor.withValues(alpha: opacity),
-                  accent.withValues(alpha: opacity),
-                  accent.withValues(alpha: .35 * opacity),
-                ]))
+                    topColor.withValues(alpha: opacity),
+                    accent.withValues(alpha: opacity),
+                    accent.withValues(alpha: .35 * opacity),
+                  ]))
         .createShader(bounds);
   double level(int i) => _bandLevel(levels, i, n);
   if (style == 'outline') {
@@ -292,8 +416,12 @@ void _paintSpectrum(Canvas canvas, Size size,
     return;
   }
   if (style == 'wave') {
-    _paintWave(canvas, size, levels, n, accent,
-        opacity: opacity, fadeX: fadeX);
+    _paintWave(canvas, size, levels, n, accent, opacity: opacity, fadeX: fadeX);
+    return;
+  }
+  if (style == 'capsules') {
+    _paintCapsules(canvas, size, level, n, step, accent, edge,
+        opacity: opacity, fadeX: fadeX, maxBarWidth: maxBarWidth);
     return;
   }
   final mirror = style == 'mirror';
@@ -320,8 +448,8 @@ void _paintSpectrum(Canvas canvas, Size size,
     final h = (value * (size.height - 2)).clamp(1.0, size.height);
     final rect = Rect.fromLTWH(
         x, mirror ? (size.height - h) / 2 : size.height - h, width, h);
-    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(1)),
-        ink);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(1)), ink);
   }
 }
 
@@ -335,10 +463,12 @@ void _paintAmbientHeroSpectrum(Canvas canvas, Size size,
     required int count,
     double opacity = 1.0,
     double fadeTop = 0.0,
-    double fadeX = 0.0}) {
+    double fadeX = 0.0,
+    double maxBarWidth = 9.0}) {
   final mirror = style == 'mirror';
   final step = size.width / count;
-  final width = (step * .42).clamp(2.0, 7.5);
+  final barCap = maxBarWidth > 9 ? math.max(7.5, maxBarWidth * .45) : 7.5;
+  final width = (step * .42).clamp(2.0, barCap);
   final baseline = mirror ? size.height / 2 : size.height * .72;
   final upMax = baseline - 4;
   final reflectMax = size.height - baseline - 4;
@@ -430,6 +560,40 @@ void _paintAmbientHeroSpectrum(Canvas canvas, Size size,
         ambient: true, baseline: baseline, reach: upMax, fadeX: fadeX);
     canvas.drawLine(
         Offset(0, baseline), Offset(size.width, baseline), horizonPaint);
+    return;
+  }
+  if (style == 'capsules') {
+    canvas.drawLine(
+        Offset(0, baseline), Offset(size.width, baseline), horizonPaint);
+    final capCap = maxBarWidth > 9 ? math.max(14.0, maxBarWidth * .7) : 14.0;
+    final capW = (step * .68).clamp(3.5, capCap);
+    final radius = Radius.circular(capW / 2);
+    for (var i = 0; i < count; i++) {
+      final raw = _bandLevel(levels, i, count);
+      final norm = (i + .5) / count;
+      final edgeTaper = math.sin(norm * math.pi).clamp(0.25, 1.0);
+      final value = raw * (0.45 + 0.55 * edgeTaper);
+      final ef = _edgeFadeFactor(norm, fadeX);
+      if (ef <= 0.01) continue;
+      final x = (i + .5) * step - capW / 2;
+      if (fadeX > 0) upPaint.color = Colors.white.withValues(alpha: ef);
+      final h = value <= .012
+          ? capW
+          : math.max(capW, (value * upMax).clamp(capW, upMax));
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, baseline - h, capW, h), radius),
+        value <= .012 ? reflectPaint : upPaint,
+      );
+      if (value > .012) {
+        final rh = (h * .42).clamp(capW * .7, reflectMax);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, baseline + 3, capW, rh), radius),
+          reflectPaint,
+        );
+      }
+    }
     return;
   }
 
@@ -591,8 +755,7 @@ void _paintAmbientHeroSpectrum(Canvas canvas, Size size,
     final h = (value * upMax).clamp(3.0, upMax);
     heights[i] = h;
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, baseline - h, width, h), radius),
+      RRect.fromRectAndRadius(Rect.fromLTWH(x, baseline - h, width, h), radius),
       upPaint,
     );
   }
@@ -611,6 +774,54 @@ void _paintAmbientHeroSpectrum(Canvas canvas, Size size,
         reflectPaint,
       );
     }
+  }
+}
+
+void _paintCapsules(
+  Canvas canvas,
+  Size size,
+  double Function(int i) level,
+  int count,
+  double step,
+  Color accent,
+  Color edge, {
+  required double opacity,
+  required double fadeX,
+  required double maxBarWidth,
+}) {
+  final width =
+      (step * .72).clamp(2.0, math.max(2.0, maxBarWidth * 1.6)).toDouble();
+  final radius = Radius.circular(width / 2);
+  final track = Paint()..color = edge.withValues(alpha: .42 * opacity);
+  final topColor = Color.lerp(accent, Colors.white, .55)!;
+  for (var i = 0; i < count; i++) {
+    final ef = _edgeFadeFactor((i + .5) / count, fadeX);
+    if (ef <= 0.01) continue;
+    final value = level(i);
+    final h = math
+        .max(width, (value * (size.height - 2)).clamp(width, size.height))
+        .toDouble();
+    final x = (i + .5) * step - width / 2;
+    final rect = Rect.fromLTWH(x, size.height - h, width, h);
+    final rrect = RRect.fromRectAndRadius(rect, radius);
+    if (value <= .02) {
+      if (fadeX > 0) {
+        track.color = edge.withValues(alpha: .42 * opacity * ef);
+      }
+      canvas.drawRRect(rrect, track);
+      continue;
+    }
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [
+          accent.withValues(alpha: .28 * opacity * ef),
+          accent.withValues(alpha: .92 * opacity * ef),
+          topColor.withValues(alpha: .88 * opacity * ef),
+        ],
+      ).createShader(rect);
+    canvas.drawRRect(rrect, paint);
   }
 }
 
@@ -709,8 +920,7 @@ void _paintDots(
     } else if (litRows > 0) {
       final ghosts = math.min(2, litRows);
       for (var j = 0; j < ghosts; j++) {
-        canvas.drawCircle(
-            Offset(x, floor + (j + .7) * cell), radius * .8, dim);
+        canvas.drawCircle(Offset(x, floor + (j + .7) * cell), radius * .8, dim);
       }
     }
   }
@@ -824,8 +1034,7 @@ void _paintWave(
 }) {
   final center = size.height / 2;
   final amp = math.max(4.0, center - 3);
-  final upper = _bandPoints(size, levels, count,
-      baseline: center, reach: amp);
+  final upper = _bandPoints(size, levels, count, baseline: center, reach: amp);
   final lower = [
     for (final point in upper) Offset(point.dx, center + (center - point.dy)),
   ];

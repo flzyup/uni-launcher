@@ -451,9 +451,9 @@ class _WeatherFace extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.px(19), color: s.text)),
               SizedBox(height: Design.px(4)),
-              Text(l10n(rangeText != null
-                      ? '${weather.city} · $rangeText'
-                      : weather.city),
+              Text(rangeText != null
+                      ? '${l10n(weather.city)} · ${l10n(rangeText)}'
+                      : l10n(weather.city),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Design.px(15), color: s.muted)),

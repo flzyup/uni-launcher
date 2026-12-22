@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'page_motion.dart';
+import 'screen_saver.dart';
 
 class AccentPreset {
   final String id, name;
@@ -79,10 +80,8 @@ const wallpaperPresets = <WallpaperPreset>[
       'terrain', '数字地形', 'assets/wallpapers/digital-terrain.jpg', true),
   WallpaperPreset(
       'aurora', '极光雪原', 'assets/wallpapers/aurora-arctic.jpg', true),
-  WallpaperPreset(
-      'cyber', '赛博星港', 'assets/wallpapers/cyber-skyline.jpg', true),
-  WallpaperPreset(
-      'nebula', '深空星云', 'assets/wallpapers/deep-nebula.jpg', true),
+  WallpaperPreset('cyber', '赛博星港', 'assets/wallpapers/cyber-skyline.jpg', true),
+  WallpaperPreset('nebula', '深空星云', 'assets/wallpapers/deep-nebula.jpg', true),
   WallpaperPreset(
       'alpine', '雪山晴岚', 'assets/wallpapers/alpine-sunlight.jpg', false),
   WallpaperPreset('gradient', '主题渐变'),
@@ -99,6 +98,7 @@ class Appearance {
     'dots',
     'ribbon',
     'wave',
+    'capsules',
   ];
   static const wallpaperTransitions = ['fade', 'zoom', 'slide', 'reveal'];
   static const wallpaperTransitionLabels = <String, String>{
@@ -113,6 +113,7 @@ class Appearance {
   }
 
   static const dockSizes = ['small', 'medium', 'large', 'extraLarge'];
+  static const dockHeights = ['standard', 'tall', 'oem'];
   static const dockLayouts = ['full', 'floating'];
 
   /// 出厂轮播池。第一张跟随液态玻璃的默认壁纸（沿途海岸）；
@@ -169,7 +170,13 @@ class Appearance {
       nightWallpaper,
       nightWallpaperPath;
   final String dockSize;
+  final String dockHeight;
   final String dockLayout;
+  double get dockHeightPx => switch (dockHeight) {
+        'tall' => 112.0,
+        'oem' => 136.0,
+        _ => 96.0,
+      };
   final bool dockBackground;
   final double radius;
   final double? wallpaperLuminance;
@@ -233,7 +240,8 @@ class Appearance {
         _ => 'gradient',
       };
 
-  static String dockMusicProgressStyleLabel(String styleId, {bool short = false}) {
+  static String dockMusicProgressStyleLabel(String styleId,
+      {bool short = false}) {
     for (final (id, shortLabel, fullLabel) in dockMusicProgressStyleOptions) {
       if (id == styleId) return short ? shortLabel : fullLabel;
     }
@@ -271,6 +279,9 @@ class Appearance {
 
   /// 是否已完成或跳过负一屏首次操作引导蒙版教程。
   final bool minusOneGuideSeen;
+
+  /// 空闲自动屏保配置（默认开启、负一屏纯净、1 分钟超时、3-2-1 动效倒计时）。
+  final ScreenSaverConfig screenSaver;
   const Appearance(
       {this.desktopName = defaultDesktopName,
       this.mode = 'system',
@@ -296,6 +307,7 @@ class Appearance {
       this.minusOneEnabled = true,
       this.defaultHomePage = 'minusOne',
       this.minusOneGuideSeen = false,
+      this.screenSaver = const ScreenSaverConfig(),
       this.pageTransition = 'slide',
       this.spectrumStyle = 'segments',
       this.wallpaper = 'along_coast',
@@ -310,6 +322,7 @@ class Appearance {
       this.wallpaperTransition = 'zoom',
       this.carouselWallpapers = defaultDarkWallpapers,
       this.dockSize = 'large',
+      this.dockHeight = 'standard',
       this.dockLayout = 'floating',
       this.dockBackground = false,
       this.wallpaperLuminance});
@@ -359,7 +372,7 @@ class Appearance {
         desktopName: normalizeDesktopName(json['desktopName']),
         themeStyle: themeStyles.contains(json['themeStyle'])
             ? json['themeStyle']
-            : 'classic',
+            : 'blueGlass',
         mode: ['smart', 'system', 'light', 'dark'].contains(json['mode'])
             ? json['mode']
             : 'system',
@@ -371,7 +384,7 @@ class Appearance {
             ? json['custom']
             : '#38A4A0',
         radius: json['radius'] is num
-            ? (json['radius'] as num).toDouble().clamp(0, 40)
+            ? (json['radius'] as num).toDouble().clamp(0, 48)
             : 28,
         glass: json['glass'] == true,
         zeroEdgeHairline: json['zeroEdgeHairline'] is bool
@@ -457,6 +470,9 @@ class Appearance {
             : const [],
         dockSize:
             dockSizes.contains(json['dockSize']) ? json['dockSize'] : 'large',
+        dockHeight: dockHeights.contains(json['dockHeight'])
+            ? json['dockHeight']
+            : 'standard',
         dockLayout: dockLayouts.contains(json['dockLayout'])
             ? json['dockLayout'] as String
             : 'floating',
@@ -464,6 +480,7 @@ class Appearance {
         wallpaperLuminance: json['wallpaperLuminance'] is num
             ? (json['wallpaperLuminance'] as num).toDouble().clamp(0, 1)
             : null,
+        screenSaver: ScreenSaverConfig.fromJson(json['screenSaver']),
       );
   Appearance copyWith(
           {String? desktopName,
@@ -498,12 +515,14 @@ class Appearance {
           String? wallpaperTransition,
           List<String>? carouselWallpapers,
           String? dockSize,
+          String? dockHeight,
           String? dockLayout,
           bool? dockBackground,
           int? bootPage,
           bool? minusOneEnabled,
           String? defaultHomePage,
           bool? minusOneGuideSeen,
+          ScreenSaverConfig? screenSaver,
           double? wallpaperLuminance}) =>
       Appearance(
           desktopName: normalizeDesktopName(desktopName ?? this.desktopName),
@@ -511,7 +530,7 @@ class Appearance {
           mode: mode ?? this.mode,
           palette: palette ?? this.palette,
           custom: custom ?? this.custom,
-          radius: (radius ?? this.radius).clamp(0, 40),
+          radius: (radius ?? this.radius).clamp(0, 48),
           glass: glass ?? this.glass,
           zeroEdgeHairline: zeroEdgeHairline ?? this.zeroEdgeHairline,
           liquidOpticsMotion: liquidOpticsMotion ?? this.liquidOpticsMotion,
@@ -536,6 +555,7 @@ class Appearance {
               ? normalizeDefaultHomePage(defaultHomePage)
               : this.defaultHomePage,
           minusOneGuideSeen: minusOneGuideSeen ?? this.minusOneGuideSeen,
+          screenSaver: screenSaver ?? this.screenSaver,
           pageTransition: pageTransition ?? this.pageTransition,
           spectrumStyle: spectrumStyles.contains(spectrumStyle)
               ? spectrumStyle!
@@ -561,6 +581,9 @@ class Appearance {
               : this.wallpaperTransition,
           carouselWallpapers: carouselWallpapers ?? this.carouselWallpapers,
           dockSize: dockSizes.contains(dockSize) ? dockSize! : this.dockSize,
+          dockHeight: dockHeights.contains(dockHeight)
+              ? dockHeight!
+              : this.dockHeight,
           dockLayout:
               dockLayouts.contains(dockLayout) ? dockLayout! : this.dockLayout,
           dockBackground: dockBackground ?? this.dockBackground,
@@ -593,6 +616,7 @@ class Appearance {
         'spectrumStyle': spectrumStyle,
         'wallpaper': wallpaper,
         'dockSize': dockSize,
+        'dockHeight': dockHeight,
         'dockLayout': dockLayout,
         if (dockBackground) 'dockBackground': true,
         if (wallpaperPath.isNotEmpty) 'wallpaperPath': wallpaperPath,
@@ -613,6 +637,8 @@ class Appearance {
           'wallpaperTransition': wallpaperTransition,
         if (carouselWallpapers.isNotEmpty)
           'carouselWallpapers': carouselWallpapers,
+        if (screenSaver != const ScreenSaverConfig())
+          'screenSaver': screenSaver.toJson(),
       };
 
   /// 切换主题样式。当前壁纸（以及夜间槽、出厂轮播池的首张）若仍是某一套

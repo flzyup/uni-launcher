@@ -16,6 +16,7 @@ import 'package:uni_launcher/widgets/glass_surface.dart';
 import 'package:uni_launcher/widgets/launcher_dialog.dart';
 import 'package:uni_launcher/widgets/seat_controls.dart';
 import 'package:uni_launcher/widgets/scene_background.dart';
+import 'package:uni_launcher/widgets/screen_saver_settings.dart';
 import 'package:uni_launcher/widgets/setting_block.dart';
 import 'fake_gateway.dart';
 
@@ -37,15 +38,15 @@ void main() {
     return (c, g);
   }
 
-  testWidgets('外观与壁纸移除实时预览、负一屏配置、返回桌面查看与更多按钮，子开关归属对应主题',
-      (t) async {
+  testWidgets('外观与壁纸移除实时预览、负一屏配置、返回桌面查看与更多按钮，子开关归属对应主题', (t) async {
     final (c, _) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('live-preview')), findsNothing);
     expect(find.byKey(const ValueKey('back-to-desktop')), findsNothing);
-    expect(find.byKey(const ValueKey('minus-one-enabled-switch')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('minus-one-enabled-switch')), findsNothing);
     expect(find.text('更多'), findsNothing);
     expect(find.text('实时预览'), findsNothing);
     expect(find.text('返回桌面查看'), findsNothing);
@@ -66,8 +67,7 @@ void main() {
         Appearance.fromJson(c.appearance.toJson()).liquidOpticsMotion, isFalse);
 
     // 暗夜：显示「流光边缘」，不显示「实时玻璃效果」或「动态高光」。
-    c.setAppearance(c.appearance.copyWith(themeStyle: 'nocturne'),
-        save: false);
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'nocturne'), save: false);
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('border-beam-switch')), findsOneWidget);
     expect(find.byKey(const ValueKey('glass-switch')), findsNothing);
@@ -75,8 +75,7 @@ void main() {
         findsNothing);
 
     // 经典：无子开关。
-    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic'),
-        save: false);
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'classic'), save: false);
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('glass-switch')), findsNothing);
     expect(find.byKey(const ValueKey('liquid-optics-motion-switch')),
@@ -220,9 +219,10 @@ void main() {
     final (c, _) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
-    int accentOf() => SurfaceStyle.of(t.element(find.byType(AppearanceSettings)))
-        .accent
-        .toARGB32();
+    int accentOf() =>
+        SurfaceStyle.of(t.element(find.byType(AppearanceSettings)))
+            .accent
+            .toARGB32();
     final before = accentOf();
     c.setAppearance(c.appearance.copyWith(palette: 'rose'));
     await t.pumpAndSettle();
@@ -232,6 +232,8 @@ void main() {
   testWidgets('wallpaper presets update the persisted appearance', (t) async {
     final (c, g) = await launch(t);
     c.openSettings();
+    await t.pumpAndSettle();
+    c.tab('wallpaper');
     await t.pumpAndSettle();
     expect(find.text('更改自动保存'), findsNothing);
     // Settings wallpaper section collapses into a clickable stacked-thumbnail entry
@@ -251,19 +253,20 @@ void main() {
     await t.ensureVisible(dawn);
     await t.tap(dawn);
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('library-wallpaper-neon')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('library-wallpaper-neon')), findsOneWidget);
     expect(find.byKey(const ValueKey('library-wallpaper-precision')),
         findsOneWidget);
+    expect(find.byKey(const ValueKey('library-wallpaper-terrain')),
+        findsOneWidget);
     expect(
-        find.byKey(const ValueKey('library-wallpaper-terrain')), findsOneWidget);
-    expect(find.byKey(const ValueKey('library-wallpaper-aurora')),
-        findsOneWidget);
-    expect(find.byKey(const ValueKey('library-wallpaper-cyber')),
-        findsOneWidget);
-    expect(find.byKey(const ValueKey('library-wallpaper-nebula')),
-        findsOneWidget);
-    expect(find.byKey(const ValueKey('library-wallpaper-alpine')),
-        findsOneWidget);
+        find.byKey(const ValueKey('library-wallpaper-aurora')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('library-wallpaper-cyber')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('library-wallpaper-nebula')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('library-wallpaper-alpine')), findsOneWidget);
     expect(c.appearance.wallpaper, 'dawn');
     expect(c.appearance.mode, 'smart');
     expect(c.appearance.wallpaperOverlay, isFalse);
@@ -310,6 +313,7 @@ void main() {
         false);
     expect(SurfaceStyle.of(t.element(find.byType(Desktop))).dark, true);
     c.openSettings();
+    c.tab('wallpaper');
     g.wallpaper = const PickedWallpaper('/tmp/dark-wallpaper.jpg', .16);
     await t.pumpAndSettle();
     final entry = find.byKey(const ValueKey('wallpaper-setting-entry'));
@@ -449,7 +453,7 @@ void main() {
     final (c, _) = await launch(t);
     c.openSettings();
     await t.pumpAndSettle();
-    // 底栏相关全部位于「外观壁纸」右侧，左侧为桌面外观；顺序与文案对齐要求。
+    // 底栏相关全部位于「主题外观」右侧，左侧为桌面外观；顺序与文案对齐要求。
     expect(find.text('底栏样式'), findsOneWidget);
     expect(find.text('底栏背景'), findsOneWidget);
     expect(c.appearance.dockBackground, isFalse);
@@ -471,12 +475,12 @@ void main() {
     expect(find.text('动效样式'), findsOneWidget);
     expect(find.text('音乐进度动态背景'), findsNothing);
     expect(find.text('进度条样式'), findsNothing);
-    expect(find.byKey(const ValueKey('dock-shortcuts-add-slot')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('dock-shortcuts-add-slot')), findsOneWidget);
     for (final (a, b) in [
       ('主题样式', '主题风格'),
       ('主题风格', '主题配色'),
-      ('主题配色', '桌面壁纸'),
-      ('桌面壁纸', '卡片圆角'),
+      ('主题配色', '卡片圆角'),
       ('底栏样式', '底栏图标大小'),
       ('底栏图标大小', '底栏音乐控件'),
       ('底栏音乐控件', '底栏快捷应用'),
@@ -486,7 +490,9 @@ void main() {
     }
     expect(find.byKey(const ValueKey('dock-music-progress-preview')),
         findsNothing);
-    final ids = [for (final o in Appearance.dockMusicProgressStyleOptions) o.$1];
+    final ids = [
+      for (final o in Appearance.dockMusicProgressStyleOptions) o.$1
+    ];
     expect(ids, [
       'meniscusLens',
       'causticSilk',
@@ -497,8 +503,7 @@ void main() {
     ]);
     for (final option in Appearance.dockMusicProgressStyleOptions) {
       expect(option.$2.contains(RegExp(r'^[ABCD]\b')), isFalse);
-      expect(
-          find.byKey(ValueKey('dock-music-progress-style-${option.$1}')),
+      expect(find.byKey(ValueKey('dock-music-progress-style-${option.$1}')),
           findsOneWidget);
     }
     expect(c.appearance.effectiveDockMusicProgressStyle, 'meniscusLens');
@@ -567,7 +572,16 @@ void main() {
     expect(leftLastBlock.bottom, lessThanOrEqualTo(view.bottom + .5));
     expect(rightLastBlock.bottom, lessThanOrEqualTo(view.bottom + .5));
     expect(find.text('卡片圆角'), findsOneWidget);
+    expect(find.byType(WallpaperSetting), findsNothing);
+    expect(find.text('主题外观'), findsOneWidget);
+    expect(find.text('壁纸屏保'), findsOneWidget);
+
+    c.tab('wallpaper');
+    await t.pumpAndSettle();
     expect(find.byType(WallpaperSetting), findsOneWidget);
+    expect(find.byType(ScreenSaverSettingsBlock), findsOneWidget);
+    expect(find.text('桌面壁纸'), findsOneWidget);
+    expect(find.text('屏保模式'), findsOneWidget);
 
     c.tab('cluster');
     await t.pumpAndSettle();
@@ -575,8 +589,8 @@ void main() {
       expect(scrollByKey(t, PageStorageKey(column)).maxScrollExtent, 0,
           reason: '$column 需要滚动');
     }
-    expect(find.text('实现方式'), findsOneWidget);
-    expect(find.text('字形配色'), findsOneWidget);
+    expect(find.text('显示内容'), findsOneWidget);
+    expect(find.text('材质与动效'), findsOneWidget);
     expect(t.takeException(), null);
   });
 
@@ -647,9 +661,10 @@ void main() {
     final base = blocks();
     final baseMode = t.getRect(find.byKey(const ValueKey('mode-system')));
     final basePalette = t.getRect(find.byKey(const ValueKey('palette-mint')));
-    expect(base.length, 9);
+    expect(base.length, 7);
 
-    c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass'), save: false);
+    c.setAppearance(c.appearance.copyWith(themeStyle: 'blueGlass'),
+        save: false);
     await t.pumpAndSettle();
     final glassBlocks = blocks();
     expect(glassBlocks.length, base.length);
@@ -667,8 +682,7 @@ void main() {
   });
 
   /// 「主题配色」六颗色块：五套预设 + 自定义，不再叠多余勾号；选中态由卡片高亮与文字强调表达。
-  testWidgets(
-      'palette block shows six dots without redundant check icons',
+  testWidgets('palette block shows six dots without redundant check icons',
       (t) async {
     final (c, _) = await launch(t);
     c.openSettings();

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'launcher_dialog.dart';
+import 'scroll_edge_fade.dart';
 import '../l10n/uni_l10n.dart';
 
 const standardPickerColors = <Color>[
@@ -57,11 +58,12 @@ Future<String?> showCustomColorPicker(
               });
             }
 
-            return SingleChildScrollView(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+            return ScrollEdgeFade(
+                child: SingleChildScrollView(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                   Text(l10n('常用颜色'),
                       style:
                           TextStyle(fontSize: Design.px(20), color: s.muted)),
@@ -123,7 +125,7 @@ Future<String?> showCustomColorPicker(
                         onPressed: () => Navigator.pop(context, hex),
                         child: Text(l10n('应用颜色')))
                   ])
-                ]));
+                ])));
           }));
   await Future<void>.delayed(const Duration(milliseconds: 220));
   input.dispose();

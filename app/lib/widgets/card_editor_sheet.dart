@@ -35,48 +35,52 @@ Future<void> showCardLibrary(BuildContext context, LauncherController c) =>
         closeLabel: l10n('关闭卡片库'),
         width: Design.dz(1120),
         height: Design.dz(694),
-        glowType: 'shortcuts',
-        builder: (context) {
+        glowType: 'shortcuts', builder: (context) {
       final groups = [
         (l10n('原车卡片'), false, l10n('来自原车服务 · 共 ${_libraryCount(false)} 张')),
         (l10n('桌面扩展'), true, l10n('系统级卡片 · 共 ${_libraryCount(true)} 张')),
       ];
-      return SingleChildScrollView(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (var i = 0; i < groups.length; i++) ...[
-          if (i > 0) SizedBox(height: Design.dz(26)),
-          _LibraryGroupHeader(
-              label: l10n(groups[i].$1), note: l10n(groups[i].$3)),
-          SizedBox(height: Design.dz(14)),
-          GridView.count(
-              crossAxisCount: 4,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              padding: EdgeInsets.zero,
-              mainAxisSpacing: Design.dz(14),
-              crossAxisSpacing: Design.dz(14),
-              // 稿子 tile 是自适应高度；Grid 里只能给比例。按「预览 64 + 两行字 +
-              // padding 20×2」实测，1.5 才不会挤（1.62 会溢出 1.9px）。
-              childAspectRatio: 1.5,
-              children: [
-                for (final spec in librarySpecs.where((spec) =>
-                    _desktopTypes.contains(spec.type) == groups[i].$2))
-                  _LibraryTile(
-                      spec: spec,
-                      onTap: () {
-                        if (c.add(spec.type)) {
-                          Navigator.pop(context);
-                        } else {
-                          showLauncherToast(context, l10n('桌面页已满，请先移除一张卡片'));
-                        }
-                      }),
-              ]),
-        ],
-      ]));
+      return ScrollEdgeFade(
+          child: SingleChildScrollView(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+            for (var i = 0; i < groups.length; i++) ...[
+              if (i > 0) SizedBox(height: Design.dz(26)),
+              _LibraryGroupHeader(
+                  label: l10n(groups[i].$1), note: l10n(groups[i].$3)),
+              SizedBox(height: Design.dz(14)),
+              GridView.count(
+                  crossAxisCount: 4,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: EdgeInsets.zero,
+                  mainAxisSpacing: Design.dz(14),
+                  crossAxisSpacing: Design.dz(14),
+                  // 稿子 tile 是自适应高度；Grid 里只能给比例。按「预览 64 + 两行字 +
+                  // padding 20×2」实测，1.5 才不会挤（1.62 会溢出 1.9px）。
+                  childAspectRatio: 1.5,
+                  children: [
+                    for (final spec in librarySpecs.where((spec) =>
+                        _desktopTypes.contains(spec.type) == groups[i].$2))
+                      _LibraryTile(
+                          spec: spec,
+                          onTap: () {
+                            if (c.add(spec.type)) {
+                              Navigator.pop(context);
+                            } else {
+                              showLauncherToast(
+                                  context, l10n('桌面页已满，请先移除一张卡片'));
+                            }
+                          }),
+                  ]),
+            ],
+          ])));
     });
 
-int _libraryCount(bool desktop) =>
-    librarySpecs.where((spec) => _desktopTypes.contains(spec.type) == desktop).length;
+int _libraryCount(bool desktop) => librarySpecs
+    .where((spec) => _desktopTypes.contains(spec.type) == desktop)
+    .length;
 
 /// 稿子 `.k-label` + 一条 10% 墨色渐隐到透明的细线 + 右侧小字计数。
 class _LibraryGroupHeader extends StatelessWidget {
@@ -139,7 +143,8 @@ class _LibraryTile extends StatelessWidget {
             side: s.liquidGlass
                 ? BorderSide.none
                 : BorderSide(
-                    color: s.nocturne ? s.text.withValues(alpha: .08) : s.edge)),
+                    color:
+                        s.nocturne ? s.text.withValues(alpha: .08) : s.edge)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
             key: ValueKey('add-${spec.type}'),
@@ -152,9 +157,11 @@ class _LibraryTile extends StatelessWidget {
                       Container(
                           height: Design.dz(64),
                           padding: EdgeInsets.symmetric(
-                              horizontal: Design.dz(14), vertical: Design.dz(12)),
+                              horizontal: Design.dz(14),
+                              vertical: Design.dz(12)),
                           decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(Design.dz(12)),
+                              borderRadius:
+                                  BorderRadius.circular(Design.dz(12)),
                               color: tint.withValues(alpha: .06)),
                           child: Row(children: [
                             Container(
@@ -187,27 +194,33 @@ class _LibraryTile extends StatelessWidget {
                                 ]),
                           ])),
                       SizedBox(height: Design.dz(12)),
-                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Expanded(
-                            child: Row(children: [
-                          Flexible(
-                              child: Text(l10n(spec.type == 'member' ? l10n('账号') : spec.label),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: Design.dz(15),
-                                      color: s.text.withValues(alpha: .86)))),
-                          if (spec.type == 'air') ...[
-                            SizedBox(width: Design.dz(8)),
-                            Text(l10n('按车型'),
-                                style: TextStyle(
-                                    fontSize: Design.dz(11), color: s.muted)),
-                          ],
-                        ])),
-                        UniIcon('plus',
-                            size: Design.dz(24),
-                            color: s.accent),
-                      ]),
+                      Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                                child: Row(children: [
+                              Flexible(
+                                  child: Text(
+                                      l10n(spec.type == 'member'
+                                          ? l10n('账号')
+                                          : spec.label),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: Design.dz(15),
+                                          color:
+                                              s.text.withValues(alpha: .86)))),
+                              if (spec.type == 'air') ...[
+                                SizedBox(width: Design.dz(8)),
+                                Text(l10n('按车型'),
+                                    style: TextStyle(
+                                        fontSize: Design.dz(11),
+                                        color: s.muted)),
+                              ],
+                            ])),
+                            UniIcon('plus',
+                                size: Design.dz(24), color: s.accent),
+                          ]),
                       SizedBox(height: Design.dz(4)),
                       Text(l10n(_libraryDescriptions[spec.type] ?? spec.source),
                           maxLines: 1,
@@ -301,102 +314,109 @@ class _CardEditorState extends State<_CardEditor> {
                       ),
                     (spec.minW > 8 ? spec.minW : 8, 6),
                   ].toSet().toList();
-    return SingleChildScrollView(
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(height: Design.px(10)),
-      Text(previewCity ? l10n('预览城市（示例）') : l10n('卡片名称'),
-          style: TextStyle(fontSize: Design.px(22), color: s.muted)),
-      SizedBox(height: Design.px(14)),
-      TextField(
-          key: const ValueKey('card-title'),
-          controller: input,
-          maxLength: 20,
-          style: TextStyle(fontSize: Design.px(25)),
-          decoration: InputDecoration(
-              counterText: '',
-              contentPadding: EdgeInsets.symmetric(
-                  horizontal: Design.px(20), vertical: Design.px(16)))),
-      if (draft.type == 'clockWeather') ...[
-        SizedBox(height: Design.px(30)),
-        Text(l10n('卡片布局'), style: TextStyle(fontSize: Design.px(22), color: s.muted)),
-        SizedBox(height: Design.px(18)),
-        Wrap(spacing: Design.px(14), runSpacing: Design.px(14), children: [
-          for (final option in clockWeatherLayouts)
-            SizedBox(
-                width: Design.px(162),
-                height: Design.px(58),
-                // 选中态跟设置页同一套实心渐变（`.opt.on`），不再自写一份
-                // 「描边 + 主题色字」——那样同一台车机上会出现两种选中态。
-                child: ChoiceButton(
-                    key: ValueKey('clock-weather-layout-${option.id}'),
-                    kind: ChoiceKind.filled,
-                    height: null,
-                    radius: 11,
-                    selected:
-                        clockWeatherLayoutId(draft.layout) == option.id,
-                    onPressed: () => setState(
-                        () => draft = draft.copyWith(layout: option.id)),
-                    child: Text(l10n(option.label),
-                        style: TextStyle(fontSize: Design.px(19)))))
-        ]),
-      ],
-      SizedBox(height: Design.px(30)),
-      Text(l10n('卡片尺寸'), style: TextStyle(fontSize: Design.px(22), color: s.muted)),
-      SizedBox(height: Design.px(18)),
-      Row(children: [
-        for (int i = 0; i < sizes.length; i++) ...[
-          if (i > 0) SizedBox(width: Design.px(18)),
-          Expanded(
-              child: _SizeOption(
-                  size: sizes[i],
-                  selected: draft.w == sizes[i].$1 && draft.h == sizes[i].$2,
-                  onTap: () => setState(() {
-                        final next = place(
-                            draft.copyWith(w: sizes[i].$1, h: sizes[i].$2));
-                        if (next == null) {
-                          error = l10n('此页空间不足，请先缩小或移动其他卡片');
-                        } else {
-                          draft = next;
-                          error = null;
-                        }
-                      }))),
-        ]
-      ]),
-      SizedBox(height: Design.px(30)),
-      Row(children: [
-        Text(l10n('信息来源'), style: TextStyle(fontSize: Design.px(22), color: s.muted)),
-        const Spacer(),
-        Flexible(
-            child: Text(l10n(spec.source),
-                style: TextStyle(fontSize: Design.px(22)),
-                textAlign: TextAlign.end))
-      ]),
-      if (error != null) ...[
-        SizedBox(height: Design.px(18)),
-        Text(l10n(error!),
-            style: TextStyle(fontSize: Design.px(18), color: s.accent)),
-      ],
-      SizedBox(height: Design.px(36)),
-      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-        TextButton(
-            onPressed: () => Navigator.pop(context), child: Text(l10n('取消'))),
-        SizedBox(width: Design.px(20)),
-        FilledButton(
-            onPressed: () {
-              final next = place(draft.copyWith(
-                  title: l10n(input.text.trim().isEmpty
-                      ? spec.label
-                      : input.text.trim())));
-              if (next != null && widget.controller.transform(next)) {
-                Navigator.pop(context);
-              } else {
-                setState(() => error = l10n('此页空间不足，请先缩小或移动其他卡片'));
-              }
-            },
-            child: Text(l10n('保存卡片'))),
-      ]),
-    ]));
+    return ScrollEdgeFade(
+        child: SingleChildScrollView(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+          SizedBox(height: Design.px(10)),
+          Text(previewCity ? l10n('预览城市（示例）') : l10n('卡片名称'),
+              style: TextStyle(fontSize: Design.px(22), color: s.muted)),
+          SizedBox(height: Design.px(14)),
+          TextField(
+              key: const ValueKey('card-title'),
+              controller: input,
+              maxLength: 20,
+              style: TextStyle(fontSize: Design.px(25)),
+              decoration: InputDecoration(
+                  counterText: '',
+                  contentPadding: EdgeInsets.symmetric(
+                      horizontal: Design.px(20), vertical: Design.px(16)))),
+          if (draft.type == 'clockWeather') ...[
+            SizedBox(height: Design.px(30)),
+            Text(l10n('卡片布局'),
+                style: TextStyle(fontSize: Design.px(22), color: s.muted)),
+            SizedBox(height: Design.px(18)),
+            Wrap(spacing: Design.px(14), runSpacing: Design.px(14), children: [
+              for (final option in clockWeatherLayouts)
+                SizedBox(
+                    width: Design.px(162),
+                    height: Design.px(58),
+                    // 选中态跟设置页同一套实心渐变（`.opt.on`），不再自写一份
+                    // 「描边 + 主题色字」——那样同一台车机上会出现两种选中态。
+                    child: ChoiceButton(
+                        key: ValueKey('clock-weather-layout-${option.id}'),
+                        kind: ChoiceKind.filled,
+                        height: null,
+                        radius: 11,
+                        selected:
+                            clockWeatherLayoutId(draft.layout) == option.id,
+                        onPressed: () => setState(
+                            () => draft = draft.copyWith(layout: option.id)),
+                        child: Text(l10n(option.label),
+                            style: TextStyle(fontSize: Design.px(19)))))
+            ]),
+          ],
+          SizedBox(height: Design.px(30)),
+          Text(l10n('卡片尺寸'),
+              style: TextStyle(fontSize: Design.px(22), color: s.muted)),
+          SizedBox(height: Design.px(18)),
+          Row(children: [
+            for (int i = 0; i < sizes.length; i++) ...[
+              if (i > 0) SizedBox(width: Design.px(18)),
+              Expanded(
+                  child: _SizeOption(
+                      size: sizes[i],
+                      selected:
+                          draft.w == sizes[i].$1 && draft.h == sizes[i].$2,
+                      onTap: () => setState(() {
+                            final next = place(
+                                draft.copyWith(w: sizes[i].$1, h: sizes[i].$2));
+                            if (next == null) {
+                              error = l10n('此页空间不足，请先缩小或移动其他卡片');
+                            } else {
+                              draft = next;
+                              error = null;
+                            }
+                          }))),
+            ]
+          ]),
+          SizedBox(height: Design.px(30)),
+          Row(children: [
+            Text(l10n('信息来源'),
+                style: TextStyle(fontSize: Design.px(22), color: s.muted)),
+            const Spacer(),
+            Flexible(
+                child: Text(l10n(spec.source),
+                    style: TextStyle(fontSize: Design.px(22)),
+                    textAlign: TextAlign.end))
+          ]),
+          if (error != null) ...[
+            SizedBox(height: Design.px(18)),
+            Text(l10n(error!),
+                style: TextStyle(fontSize: Design.px(18), color: s.accent)),
+          ],
+          SizedBox(height: Design.px(36)),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(l10n('取消'))),
+            SizedBox(width: Design.px(20)),
+            FilledButton(
+                onPressed: () {
+                  final next = place(draft.copyWith(
+                      title: l10n(input.text.trim().isEmpty
+                          ? spec.label
+                          : input.text.trim())));
+                  if (next != null && widget.controller.transform(next)) {
+                    Navigator.pop(context);
+                  } else {
+                    setState(() => error = l10n('此页空间不足，请先缩小或移动其他卡片'));
+                  }
+                },
+                child: Text(l10n('保存卡片'))),
+          ]),
+        ])));
   }
 }
 

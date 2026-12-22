@@ -21,8 +21,20 @@ class _MusicCardFull extends StatelessWidget {
   /// 也不该在卡里换音源，所以由调用方套一层 `FittedBox` 等比缩放居中。
   final bool stageOnly;
   final VoidCallback? onClose;
+  final bool showCloseButton;
+  final bool showToolbar;
+  final bool showSourceAppIcon;
+  final double screensaverProgress;
+  final bool clusterSafeContent;
   const _MusicCardFull(
-      {required this.controller, this.stageOnly = false, this.onClose});
+      {required this.controller,
+      this.stageOnly = false,
+      this.onClose,
+      this.showCloseButton = true,
+      this.showToolbar = true,
+      this.showSourceAppIcon = true,
+      this.screensaverProgress = 0,
+      this.clusterSafeContent = false});
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +63,7 @@ class _MusicCardFull extends StatelessWidget {
           final demo = mediaIsDemo(state);
           // 光色跟封面走：取色算好之前先不出这两层（不闪一下粉），
           // 算不出来（示例模式 / 无封面）才用设计稿的粉。
-          final content = ArtworkTintBuilder(
+          final page = ArtworkTintBuilder(
               media: media,
               demo: demo,
               // 卡里复用时长宽由外面的 `FittedBox` 决定，所以这里不能套
@@ -59,6 +71,29 @@ class _MusicCardFull extends StatelessWidget {
               builder: (context, tint) => stageOnly
                   ? _page(context, state, tint)
                   : CanvasScope(child: _page(context, state, tint)));
+          // Backdrop stays full-bleed on UNI特色屏; only the player chrome
+          // sits inside the cluster top/bottom toolbar safe band. The 1920×720
+          // cluster is shorter than the desktop player, so scale the chrome
+          // down to the remaining safe height instead of overflowing.
+          final content = clusterSafeContent
+              ? ClusterLayout.insetFeatureContent(
+                  LayoutBuilder(builder: (context, box) {
+                    final width =
+                        box.maxWidth.isFinite ? box.maxWidth : Design.canvasWidth;
+                    final height = math.max(
+                        box.maxHeight.isFinite ? box.maxHeight : 0.0,
+                        Design.px(720));
+                    return FittedBox(
+                      fit: BoxFit.contain,
+                      child: SizedBox(
+                        width: width,
+                        height: height,
+                        child: page,
+                      ),
+                    );
+                  }),
+                )
+              : page;
           if (stageOnly) return content;
           return AnimatedBuilder(
               animation: controller,
@@ -127,6 +162,13 @@ class _MusicCardFull extends StatelessWidget {
     final wash = tint ?? ArtworkPalette.fallback;
     final wash2 = ArtworkTintBuilder.shift(wash, 38);
     final playing = mediaSpectrumPlaying(media, demo: demo);
+    final ss = screensaverProgress.clamp(0.0, 1.0);
+    final chromeOpacity = (1.0 - ss).clamp(0.0, 1.0);
+    final showTopChrome = showToolbar && chromeOpacity > 0.001;
+    final showSourceEntry = showSourceAppIcon && chromeOpacity > 0.001;
+    final topChromeReserve = showToolbar
+        ? Design.px(52) + (Design.px(8) - Design.px(52)) * ss
+        : Design.px(8);
     return Stack(children: [
       if (s.nocturne && s.dark) ...[
         Positioned.fill(
@@ -152,10 +194,18 @@ class _MusicCardFull extends StatelessWidget {
               wash2.withValues(alpha: 0)
             ]))))),
       ],
-      Positioned(
-          top: Design.px(12),
-          right: Design.px(16),
-          child: _PlayerToolbar(controller: controller, onClose: onClose)),
+      if (showTopChrome)
+        Positioned(
+            top: Design.px(12),
+            right: Design.px(16),
+            child: IgnorePointer(
+                ignoring: ss > 0.05,
+                child: Opacity(
+                    opacity: chromeOpacity,
+                    child: _PlayerToolbar(
+                        controller: controller,
+                        onClose: onClose,
+                        showCloseButton: showCloseButton)))),
       Padding(
           padding: EdgeInsets.fromLTRB(
               Design.px(64), Design.px(14), Design.px(28), Design.px(10)),
@@ -163,7 +213,7 @@ class _MusicCardFull extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // 右上角按钮是叠在这一行之上的，高度留给它们，内容不跟它们挤。
-                SizedBox(height: Design.px(52)),
+                SizedBox(height: topChromeReserve),
                 Expanded(
                     child: LayoutBuilder(builder: (context, constraints) {
                   final contentInset = Design.px(128);
@@ -228,7 +278,23 @@ class _MusicCardFull extends StatelessWidget {
                                 onSeek: (value) => controller.command('seek',
                                     value: '$value'))),
                         SizedBox(height: Design.px(18)),
-                        _transport(context, media, demo: demo),
+                        SizedBox(
+                            height: Design.px(72),
+                            child: Stack(
+                                alignment: Alignment.center,
+                                clipBehavior: Clip.none,
+                                children: [
+                                  _transport(context, media, demo: demo),
+                                  if (showSourceEntry)
+                                    Positioned(
+                                        right: Design.px(0),
+                                        child: IgnorePointer(
+                                            ignoring: ss > 0.05,
+                                            child: Opacity(
+                                                opacity: chromeOpacity,
+                                                child: _SourceAppButton(
+                                                    controller: controller)))),
+                                ])),
                       ]);
                 })),
               ])),
@@ -432,15 +498,19 @@ Widget _spectrumBand(
 class _PlayerToolbar extends StatelessWidget {
   final LauncherController controller;
   final VoidCallback? onClose;
-  const _PlayerToolbar({required this.controller, this.onClose});
+  final bool showCloseButton;
+  const _PlayerToolbar(
+      {required this.controller, this.onClose, this.showCloseButton = true});
   @override
   Widget build(BuildContext context) {
     final height = Design.px(52);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       _SourcePill(controller: controller, height: height),
-      SizedBox(width: Design.px(10)),
-      _CollapseButton(
-          controller: controller, height: height, onClose: onClose),
+      if (showCloseButton) ...[
+        SizedBox(width: Design.px(10)),
+        _CollapseButton(
+            controller: controller, height: height, onClose: onClose),
+      ],
     ]);
   }
 }
@@ -1163,6 +1233,182 @@ class _SourcePill extends StatelessWidget {
                     Icon(Icons.keyboard_arrow_down_rounded,
                         size: Design.px(18), color: s.muted),
                   ])));
+        });
+  }
+}
+
+/// 方案 B：播控栏右侧的来源音乐 App 纯图标入口（无文字、无箭头角标）。
+/// 优先打开当前实际播放会话 `media['source']`，原车音源走 `open-native-media-source`。
+class _SourceAppButton extends StatelessWidget {
+  final LauncherController controller;
+  const _SourceAppButton({required this.controller});
+
+  static ({
+    String? packageName,
+    String? nativeSource,
+    Uint8List? iconBytes,
+    IconData fallback,
+    String label,
+  })? _resolve(Map<String, dynamic> state) {
+    if (mediaIsDemo(state)) return null;
+    final media = mapOf(state['media']);
+    final carSource = media['carSourceType'];
+    final nativeSource = switch (carSource) {
+      1 || 7 => 'usb',
+      2 => 'bluetooth',
+      3 || 4 => 'radio',
+      _ => null,
+    };
+    if (nativeSource != null) {
+      final (fallback, label) = switch (nativeSource) {
+        'usb' => (Icons.usb_rounded, 'USB 音乐'),
+        'bluetooth' => (Icons.bluetooth_rounded, '蓝牙音乐'),
+        _ => (Icons.radio_rounded, '收音机'),
+      };
+      return (
+        packageName: null,
+        nativeSource: nativeSource,
+        iconBytes: null,
+        fallback: fallback,
+        label: label,
+      );
+    }
+
+    final preferred = mapOf(state['integrationPreferences'])['mediaPackage'];
+    final rawSource = media['source']?.toString().trim() ?? '';
+    final pkg = rawSource.isNotEmpty
+        ? rawSource
+        : (preferred is String &&
+                preferred.trim().isNotEmpty &&
+                preferred.trim() != 'auto'
+            ? preferred.trim()
+            : '');
+    if (pkg.isEmpty) return null;
+
+    Uint8List? iconBytes;
+    String? appLabel;
+    final apps = state['apps'];
+    if (apps is List) {
+      for (final raw in apps) {
+        final app = mapOf(raw);
+        if (app['package'] == pkg) {
+          final bytes = app['iconBytes'];
+          if (bytes is Uint8List) iconBytes = bytes;
+          final name = app['label']?.toString().trim();
+          if (name != null && name.isNotEmpty) appLabel = name;
+          break;
+        }
+      }
+    }
+    return (
+      packageName: pkg,
+      nativeSource: null,
+      iconBytes: iconBytes,
+      fallback: Icons.music_note_rounded,
+      label: appLabel ?? mediaSourceLabel(state),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = SurfaceStyle.of(context);
+    return NativeSliceBuilder(
+        valueListenable: controller.native,
+        select: (state) {
+          final media = mapOf(state['media']);
+          final prefs = mapOf(state['integrationPreferences']);
+          return [
+            mediaIsDemo(state),
+            media['source'],
+            media['carSourceType'],
+            media['sourceLabel'],
+            prefs['mediaPackage'],
+            state['apps'],
+          ];
+        },
+        builder: (context, state) {
+          final target = _resolve(state);
+          if (target == null) return const SizedBox.shrink();
+
+          final visualSize = Design.px(54);
+          final hitSize = Design.px(68);
+          final iconSide = Design.px(36);
+          final radius = s.zeroEdge
+              ? BorderRadius.zero
+              : BorderRadius.circular(visualSize / 2);
+          final iconRadius = s.zeroEdge
+              ? BorderRadius.zero
+              : BorderRadius.circular(Design.px(10));
+
+          final iconWidget = target.iconBytes != null
+              ? ClipRRect(
+                  borderRadius: iconRadius,
+                  child: Image.memory(
+                    target.iconBytes!,
+                    width: iconSide,
+                    height: iconSide,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, __, ___) => Icon(
+                      target.fallback,
+                      size: Design.px(26),
+                      color: s.nocturne
+                          ? s.text.withValues(alpha: .86)
+                          : s.text,
+                    ),
+                  ),
+                )
+              : Icon(
+                  target.fallback,
+                  size: Design.px(26),
+                  color: s.nocturne ? s.text.withValues(alpha: .86) : s.text,
+                );
+
+          final visual = s.liquidGlass
+              ? LiquidMaterial(
+                  radius: radius,
+                  shadow: false,
+                  child: SizedBox(
+                      width: visualSize,
+                      height: visualSize,
+                      child: Center(child: iconWidget)))
+              : Container(
+                  width: visualSize,
+                  height: visualSize,
+                  decoration: BoxDecoration(
+                      color: s.nocturne
+                          ? s.text.withValues(alpha: .06)
+                          : s.soft,
+                      borderRadius: radius,
+                      border: Border.all(
+                          color: s.nocturne
+                              ? s.text.withValues(alpha: .12)
+                              : s.edge)),
+                  child: Center(child: iconWidget));
+
+          final onTap = target.nativeSource != null
+              ? () => controller.command('open-native-media-source',
+                  value: target.nativeSource)
+              : () => controller.command('launch-app',
+                  value: target.packageName);
+
+          return Semantics(
+              label: l10n('打开${target.label}'),
+              button: true,
+              child: LiquidPress(
+                  borderRadius: radius,
+                  child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                          key: const ValueKey('music-player-source-app'),
+                          onTap: onTap,
+                          customBorder: s.zeroEdge
+                              ? const RoundedRectangleBorder()
+                              : const CircleBorder(),
+                          child: SizedBox(
+                              width: hitSize,
+                              height: hitSize,
+                              child: Center(child: visual))))));
         });
   }
 }

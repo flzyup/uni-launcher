@@ -40,7 +40,7 @@ public final class GlobalDockService extends Service {
     public static boolean isReplacementDockActive(Context c,SharedPreferences p){
         if(p==null||!p.getBoolean("globalDockEnabled",false))return false;
         GlobalDockService s=active;
-        return s!=null&&s.dockWindow!=null&&!s.cameraSuspended&&!s.externalHomeSuspended;
+        return s!=null&&s.dockWindow!=null&&!s.cameraSuspended&&!s.externalHomeSuspended&&!s.screenSaverSuspended;
     }
     /** 按键点击音总开关，与主窗口同一份 pref。
      *
@@ -242,7 +242,21 @@ public final class GlobalDockService extends Service {
     private JSONArray recentTaskItems=new JSONArray();
     private boolean recentTasksReady, hostRecents;
     private int recentTasksRevision;
-    private boolean visible, cameraSuspended, externalHomeSuspended, nativeInsets;
+    private boolean visible, cameraSuspended, externalHomeSuspended, screenSaverSuspended, nativeInsets;
+
+    /** Temporarily hides the global dock overlay while UNI Launcher shows its fullscreen screensaver. */
+    public static void setScreenSaverSuspended(boolean suspended){
+        GlobalDockService s=active;
+        if(s==null)return;
+        Runnable task=()->{
+            if(active!=s||s.screenSaverSuspended==suspended)return;
+            s.screenSaverSuspended=suspended;
+            if(suspended)s.dismissPanel();
+            s.update();
+        };
+        if(Looper.getMainLooper().isCurrentThread())task.run();
+        else s.main.post(task);
+    }
     private ImmersiveWindowMonitor immersiveMonitor;
     private ImmersiveEdgeGesture immersiveEdge;
     private boolean immersive, dockTouching;
@@ -372,6 +386,7 @@ public final class GlobalDockService extends Service {
             s.oemNavBarVisible=false;
             s.disarmTransitionShieldNow();
             s.dismissPanel();
+            s.screenSaverSuspended=false;
             s.externalHomeSuspended=true;
             s.visible=false;
             if(s.topBarBridge!=null){
@@ -401,6 +416,15 @@ public final class GlobalDockService extends Service {
             s.update();
         }
     }
+    public static void refreshLayout(){
+        GlobalDockService s=active;
+        if(s==null)return;
+        s.main.post(()->{
+            if(active!=s)return;
+            s.update();
+            if(s.workspace!=null)s.workspace.poke();
+        });
+    }
     public static void onHostVisibilityChanged(){
         GlobalDockService s=active;
         if(s!=null){
@@ -417,6 +441,7 @@ public final class GlobalDockService extends Service {
                     }
                     s.update();
                 }else{
+                    s.screenSaverSuspended=false;
                     s.clearHomeExitCoverNow();
                     if(s.immersiveMonitor!=null){
                         String top=s.topTaskPackage();
@@ -630,6 +655,7 @@ public final class GlobalDockService extends Service {
                 active.armTransitionShieldNow(650L);
                 active.update();
             }
+            xyz.i4o.uni.launcher.MainActivity.showResumeSnapshotNow();
             c.startActivity(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 .putExtra("uniSettings","show-desktop-settings".equals(a))
                 .putExtra("uniSettingsTab",r.optString("value","")));return true;
@@ -683,7 +709,7 @@ public final class GlobalDockService extends Service {
         GlobalDockService s=active;
         if(s!=null&&s.cameraSuspended){s.cameraSuspended=false;s.update();}
     }
-    private static void toast(Context c,String text){android.widget.Toast.makeText(c,text,android.widget.Toast.LENGTH_SHORT).show();}
+    private static void toast(Context c,String text){android.widget.Toast.makeText(c,UniCopy.t(c,text),android.widget.Toast.LENGTH_SHORT).show();}
     @Override public void onCreate(){
         super.onCreate();active=this;runtime=LauncherRuntime.get(this);runtime.scheduleBootAutoPlay();runtime.scheduleBootLaunch();runtime.scheduleWirelessAdb();recentTasks=new RecentTasksRepository(this);
         if(!Settings.canDrawOverlays(this)||!runtime.prefs().getBoolean("globalDockEnabled",false)){stopSelf();return;}
@@ -1366,10 +1392,10 @@ public final class GlobalDockService extends Service {
         if(isExternalHomeVisible()){
             externalHomeSuspended=true;
         }
-        visible=!cameraSuspended&&!externalHomeSuspended&&(!immersive||transientDockVisible());
-        boolean parkForImmersive=immersive&&!visible&&!cameraSuspended&&!externalHomeSuspended;
+        visible=!cameraSuspended&&!externalHomeSuspended&&!screenSaverSuspended&&(!immersive||transientDockVisible());
+        boolean parkForImmersive=immersive&&!visible&&!cameraSuspended&&!externalHomeSuspended&&!screenSaverSuspended;
         if(immersiveEdge!=null)try{immersiveEdge.show(parkForImmersive);}
-        catch(RuntimeException e){visible=!cameraSuspended&&!externalHomeSuspended;parkForImmersive=false;UniLog.w(LogTags.DOCK,"底部边缘手势窗口不可用，保留底栏",e);}
+        catch(RuntimeException e){visible=!cameraSuspended&&!externalHomeSuspended&&!screenSaverSuspended;parkForImmersive=false;UniLog.w(LogTags.DOCK,"底部边缘手势窗口不可用，保留底栏",e);}
         if(topBarBridge!=null){
             DisplayMetrics real=new DisplayMetrics();windows.getDefaultDisplay().getRealMetrics(real);
             int dockTop=physicalDockTop();
@@ -1381,8 +1407,9 @@ public final class GlobalDockService extends Service {
                 ?real.heightPixels:dockTop;
             topBarBridge.update(shouldCoverOemNavBar(),bridgeTop,bridgeBottom);
         }
+        dockWindow.updateBounds();
         dockWindow.updateVisibility(visible,parkForImmersive);
-        if(panelWindow!=null){panelWindow.updateVisibility(visible&&!panel.isEmpty(),false);}
+        if(panelWindow!=null){panelWindow.updateBounds();panelWindow.updateVisibility(visible&&!panel.isEmpty(),false);}
         syncHostNavigationChrome();
         publish();
     }

@@ -1,11 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uni_launcher/model/cluster_layout.dart';
 
-/// The placement maths the preview and the native panel share.
-///
-/// These numbers are pinned on both sides: `ClusterPanelGeometryTest` in the Android source
-/// set asserts the same values, so a change that only lands here fails the Java test and
-/// vice versa. That is the only thing keeping "drag it where I want it" honest.
+/// Placement maths mirrored by `ClusterPanelGeometryTest`.
 void main() {
   test('width clamps to the floor and the display itself', () {
     expect(ClusterLayout.widthRatio(0.01), ClusterLayout.minWidthRatio);
@@ -23,8 +19,6 @@ void main() {
   });
 
   test('the font slider range is clamped on this side too', () {
-    // `ClusterPanelGeometry.fontSp` pins the same two ends; the slider must not be able to send
-    // a value the native side would silently rewrite.
     expect(ClusterLayout.fontSp(2), ClusterLayout.minFontSp);
     expect(ClusterLayout.fontSp(400), ClusterLayout.maxFontSp);
     expect(ClusterLayout.fontSp(26), 26);
@@ -39,8 +33,36 @@ void main() {
     expect(ClusterLayout.motion('words'), ClusterLayout.motionWords);
     expect(ClusterLayout.motionEnabled('words'), isTrue);
     expect(ClusterLayout.motionEnabled('none'), isFalse);
-    expect(ClusterLayout.motionLabel('words'), '逐字动效');
-    expect(ClusterLayout.motionLabel('nope'), '无');
+    expect(ClusterLayout.motionLabel('words'), '波浪逐字');
+    expect(ClusterLayout.motionLabel('nope'), '省电静态');
+  });
+
+  test('safe margin, dual window sizing and legacy style migration match Java', () {
+    expect(ClusterLayout.safeMargin(0.01), ClusterLayout.minSafeMargin);
+    expect(ClusterLayout.safeMargin(0.5), ClusterLayout.maxSafeMargin);
+    expect(ClusterLayout.safeMargin(double.nan), ClusterLayout.defaultSafeMargin);
+    expect(ClusterLayout.lyricPanelWidth(1920, 0.20), 1152);
+    expect(ClusterLayout.lyricPanelWidth(1920, ClusterLayout.defaultSafeMargin), 960);
+    expect(ClusterLayout.defaultLyricY, lessThan(0.82));
+    expect(ClusterLayout.defaultTrafficY, greaterThan(0.16));
+    expect(ClusterLayout.featureTopSafe, 0.26);
+    expect(ClusterLayout.featureBottomSafe, 0.17);
+    expect(ClusterLayout.featureTopSafe + ClusterLayout.featureBottomSafe,
+        lessThan(0.5));
+    expect(ClusterLayout.lyricPanelHeight(720, navCompact: false), 95);
+    expect(ClusterLayout.lyricPanelHeight(720, navCompact: true), 73);
+
+    expect(ClusterLayout.normalizeStyle('plain'), ClusterLayout.stylePlain);
+    expect(ClusterLayout.normalizeStyle('pill'), ClusterLayout.styleTheme);
+    expect(ClusterLayout.normalizeStyle('glow'), ClusterLayout.styleTheme);
+    expect(ClusterLayout.normalizeStyle('theme'), ClusterLayout.styleTheme);
+
+    expect(ClusterLayout.normalizeTrafficScale('normal'), ClusterLayout.trafficNormal);
+    expect(ClusterLayout.normalizeTrafficScale('xlarge'), ClusterLayout.trafficXLarge);
+    expect(ClusterLayout.normalizeTrafficScale('bogus'), ClusterLayout.trafficLarge);
+    expect(ClusterLayout.trafficScaleFactor('normal'), closeTo(0.80, 1e-9));
+    expect(ClusterLayout.trafficScaleFactor('large'), closeTo(1.00, 1e-9));
+    expect(ClusterLayout.trafficScaleFactor('xlarge'), closeTo(1.22, 1e-9));
   });
 
   test('the stored ratio is the block centre, not its corner', () {
@@ -52,8 +74,8 @@ void main() {
       xRatio: 0.5,
       yRatio: 0.5,
     );
-    expect(origin.x, 480); // 960 - 480
-    expect(origin.y, 230); // 360 - 130
+    expect(origin.x, 480);
+    expect(origin.y, 230);
   });
 
   test('a panel cannot be pushed off the display', () {
@@ -127,7 +149,6 @@ void main() {
     );
     expect(large.height, closeTo(small.height * 2, 1e-6));
     expect(small.width, closeTo(480 * 0.94, 1e-6));
-    // Centre follows the ratio: 0.62 of the mock height.
     expect(small.left + small.width / 2, closeTo(240, 0.5));
     expect(small.top + small.height / 2, closeTo(180 * 0.62, 0.5));
   });

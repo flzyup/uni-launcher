@@ -144,20 +144,38 @@ class DesktopPageStackState extends State<DesktopPageStack>
   void didUpdateWidget(DesktopPageStack oldWidget) {
     super.didUpdateWidget(oldWidget);
     final target = _bounded(widget.page);
+    final tickerOn = TickerMode.valuesOf(context).enabled;
     if (oldWidget.effect != widget.effect ||
         _motionDisabled ||
+        !tickerOn ||
         (oldWidget.children.length != widget.children.length &&
             oldWidget.page != widget.page)) {
       _jump(target);
     } else if (oldWidget.page != widget.page && target != _toPage) {
       _settle(target);
+    } else if (!_dragging &&
+        !_moving &&
+        (target - _position.value).abs() > 0.01) {
+      // A previous settle can stall while tickers are off (HOME / overlay).
+      // Snap back to the committed page instead of leaving the workspace behind.
+      _jump(target);
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_motionDisabled) _jump(_bounded(widget.page));
+    final target = _bounded(widget.page);
+    if (_motionDisabled) {
+      _jump(target);
+      return;
+    }
+    if (!_dragging &&
+        TickerMode.valuesOf(context).enabled &&
+        (target - _position.value).abs() > 0.01 &&
+        !_animation.isAnimating) {
+      _jump(target);
+    }
   }
 
   void _jump(int target) {

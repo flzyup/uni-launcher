@@ -328,6 +328,8 @@ void main() {
     await t.pumpAndSettle();
     c.openSettings();
     await t.pumpAndSettle();
+    c.tab('wallpaper');
+    await t.pumpAndSettle();
     addTearDown(() async {
       await t.pumpWidget(const SizedBox.shrink());
       c.dispose();
@@ -349,6 +351,10 @@ void main() {
     }
     expect(find.byKey(const ValueKey('wallpaper-import')), findsOneWidget);
     await t.tap(find.byTooltip('关闭壁纸库'));
+    await t.pumpAndSettle();
+
+    // Palette swatches live on 主题外观; wallpaper entry lives on 壁纸屏保.
+    c.tab('appearance');
     await t.pumpAndSettle();
 
     // Palette swatches share identical accent color across all 3 skins while
@@ -386,6 +392,7 @@ void main() {
     c.setAppearance(
         c.appearance.copyWith(themeStyle: 'blueGlass', mode: 'light'),
         save: false);
+    c.tab('wallpaper');
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
         find.byKey(const ValueKey('wallpaper-setting-entry')), 200,
@@ -497,7 +504,7 @@ void main() {
 
         final s = SurfaceStyle.of(
             t.element(find.byType(AppearanceSettings)));
-        for (final label in ['日夜联动', '壁纸库']) {
+        for (final label in ['日夜联动']) {
           final txt = t.widget<Text>(find.text(label));
           expect(txt.style?.color, s.tintedText,
               reason: '$skin/$mode $label accent ink');
@@ -505,6 +512,16 @@ void main() {
               greaterThanOrEqualTo(4.5),
               reason: '$skin/$mode $label contrast');
         }
+        c.tab('wallpaper');
+        await t.pumpAndSettle();
+        final wallpaperInk = t.widget<Text>(find.text('壁纸库'));
+        expect(wallpaperInk.style?.color, s.tintedText,
+            reason: '$skin/$mode 壁纸库 accent ink');
+        expect(contrastRatio(wallpaperInk.style!.color!, s.contrastBase),
+            greaterThanOrEqualTo(4.5),
+            reason: '$skin/$mode 壁纸库 contrast');
+        c.tab('appearance');
+        await t.pumpAndSettle();
 
         if (skin == 'nocturne') {
           final styleDecor = t

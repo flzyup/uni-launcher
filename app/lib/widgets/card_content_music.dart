@@ -915,7 +915,7 @@ class _MusicCard extends StatelessWidget {
                             MarqueeText(
                                 key: const ValueKey('music-card-title'),
                                 data:
-                                    _mediaValue(state, 'title', l10n('午夜立交'), l10n('暂无播放')),
+                                    l10n(_mediaValue(state, 'title', l10n('午夜立交'), l10n('暂无播放'))),
                                 style: TextStyle(
                                     fontSize: titleSize,
                                     height: 1.2,

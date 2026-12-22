@@ -191,7 +191,8 @@ void main() {
       expect(t.takeException(), isNull);
     });
 
-    testWidgets('toggle and manual run send the exact actions', (t) async {
+    testWidgets('toggle sends enable and the leftover run button is gone',
+        (t) async {
       final (_, g) = await open(t);
       g.state['wirelessAdb'] = {
         'enabled': false,
@@ -205,10 +206,8 @@ void main() {
       await t.pumpAndSettle();
       expect(g.commands.last, containsPair('action', 'wireless-adb-enabled'));
       expect(g.commands.last, containsPair('enabled', true));
-      await reveal(t, find.byKey(const ValueKey('wireless-adb-run')));
-      await t.tap(find.byKey(const ValueKey('wireless-adb-run')));
-      await t.pumpAndSettle();
-      expect(g.commands.last, containsPair('action', 'wireless-adb-run'));
+      expect(find.byKey(const ValueKey('wireless-adb-run')), findsNothing);
+      expect(find.text('立即开启无线 adb'), findsNothing);
       expect(find.byKey(const ValueKey('plugin-wireless-adb')), findsNothing);
       expect(t.takeException(), isNull);
     });

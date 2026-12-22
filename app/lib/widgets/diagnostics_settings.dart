@@ -9,6 +9,7 @@ import '../theme/launcher_theme.dart';
 import '../widgets/choice_button.dart';
 import '../widgets/launcher_dialog.dart';
 import '../widgets/native_slice_builder.dart';
+import '../widgets/scroll_edge_fade.dart';
 import '../widgets/setting_block.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -187,13 +188,14 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
                     color: Colors.black.withValues(alpha: .34),
                     borderRadius: BorderRadius.circular(Design.dz(12)),
                     border: Border.all(color: s.text.withValues(alpha: .07))),
-                child: SingleChildScrollView(
-                    child: Text(l10n(_preview),
-                        style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: Design.dz(10.5),
-                            height: 1.6,
-                            color: s.muted)))),
+                child: ScrollEdgeFade(
+                    child: SingleChildScrollView(
+                        child: Text(l10n(_preview),
+                            style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: Design.dz(10.5),
+                                height: 1.6,
+                                color: s.muted))))),
           ],
           SizedBox(height: Design.dz(14)),
           DesignFieldLabel(l10n('磁盘余量')),
@@ -219,8 +221,10 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
                     l10n('全部日志文件，按超限后不超过 4 MB；超出了只在最新的一条写 summary 注明')))
           ]),
           SizedBox(height: Design.dz(9)),
-          _InfoCard('system/',
-              l10n('系统侧证据：/data/anr、lastanr、activity oom、dropbox 与 logcat 的 ANR / OOM / 崩溃事件，读不到的来源会在 summary 写明原因'))
+          _InfoCard(
+              'system/',
+              l10n(
+                  '系统侧证据：/data/anr、lastanr、activity oom、dropbox 与 logcat 的 ANR / OOM / 崩溃事件，读不到的来源会在 summary 写明原因'))
         ]));
   }
 }
@@ -229,6 +233,7 @@ class _DiagnosticsSettingsState extends State<DiagnosticsSettings> {
 /// 拿到某个旧文件路径；真正的 ZIP 在手机上点下载时才由车机即时打包。
 class _LanDiagnosticsCard extends StatefulWidget {
   final LauncherController controller;
+
   /// 开启服务前先确认能导出。Android 9 在导出时还会向公共目录写 zip，
   /// 没授权的话手机点下载只会收到 500。
   final Future<bool> Function() ensureStorage;
@@ -472,8 +477,7 @@ class _FixedLevel extends StatelessWidget {
                   style: TextStyle(
                       fontSize: Design.dz(13),
                       color: s.text.withValues(alpha: .82)))),
-          Icon(Icons.lock_outline_rounded,
-              size: Design.dz(14), color: s.muted)
+          Icon(Icons.lock_outline_rounded, size: Design.dz(14), color: s.muted)
         ]));
   }
 }

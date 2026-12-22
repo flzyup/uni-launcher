@@ -396,7 +396,8 @@ class _HeaderWeather extends StatelessWidget {
           size: Design.px(26),
           color: s.muted),
       SizedBox(width: Design.px(12)),
-      Text('${weather.city}  ${weather.temperature}° ${weather.description}',
+      Text(
+          '${l10n(weather.city)}  ${weather.temperature}° ${l10n(weather.description)}',
           style: TextStyle(color: s.muted, fontSize: Design.px(20))),
     ]);
   }

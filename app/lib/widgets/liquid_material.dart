@@ -372,7 +372,6 @@ class _LiquidMaterialState extends State<LiquidMaterial> {
                     s.liquidOpticsMotion &&
                     !nested &&
                     !widget.sheet &&
-                    !widget.dock &&
                     !MediaQuery.disableAnimationsOf(context);
                 final opticsScope =
                     motionActive ? LiquidOpticsScope.of(context) : null;
@@ -474,16 +473,72 @@ class LiquidOpticsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
+
+    // Shared light modulation source (same ambientPhase tick & swipe curve
+    // across desktop cards and the liquid dock): dynamic wallpapers add a
+    // gentle ambient shimmer, swipes glide the crest along the top bezel,
+    // and touch bends toward finger.
+    final double touchFactor = motionEnabled ? amount : 0.0;
+    final double phase = (motionEnabled ? ambientPhase?.value : null) ?? 0.0;
+    final double driftWave = ambientPhase != null && motionEnabled
+        ? (0.5 - 0.5 * math.cos(phase * 0.95))
+        : 0.0;
+    final double driftX = 0.16 * driftWave;
+    final double driftY = 0.035 * driftWave;
+    final double pos = (motionEnabled ? pagePosition?.value : null) ?? 0.0;
+    // Smooth periodic curve: 0 at every settled integer page, peaking at +1.0
+    // halfway through any swipe in either direction (no clamp deadzone or 0.5 jump).
+    final double swipeTravel = pagePosition != null && motionEnabled
+        ? (0.5 - 0.5 * math.cos(pos * 2 * math.pi))
+        : 0.0;
+    final double swipeShiftX = swipeTravel * 0.32;
+    final double swipeShiftY = swipeTravel * 0.04;
+    final double baseX = (0.06 + driftX + swipeShiftX).clamp(0.0, 0.42);
+    final double baseY = (0.0 + driftY + swipeShiftY).clamp(0.0, 0.12);
+
     if (fullBleed) {
       // Full-width docked bar: clean overhead glass horizon along the top edge
       // rather than vertical white lines down the left/right screen edges.
+      // When ambientPhase/pagePosition are active, the specular crest glides
+      // smoothly across the top edge in lockstep with desktop cards.
+      final hasMotion =
+          motionEnabled && (ambientPhase != null || pagePosition != null);
       final topAlpha = (dark ? .34 : .72) * rimScale;
-      canvas.drawLine(
-          const Offset(0, .5),
-          Offset(size.width, .5),
-          Paint()
-            ..strokeWidth = 1
-            ..color = Colors.white.withValues(alpha: topAlpha));
+      if (hasMotion) {
+        final peakX = size.width * baseX;
+        final crestRadius = math.max(size.height * 2.2, size.width * 0.46);
+        final List<Color> lineColors = dark
+            ? [
+                Colors.white.withValues(alpha: (.76 * rimScale).clamp(0.0, 1.0)),
+                const Color(0xFFD6EEFF).withValues(alpha: .42 * rimScale),
+                const Color(0xFFBEDEFF).withValues(alpha: .28 * rimScale),
+                Colors.white.withValues(alpha: .16 * rimScale),
+              ]
+            : [
+                Colors.white.withValues(alpha: (.96 * rimScale).clamp(0.0, 1.0)),
+                Colors.white.withValues(alpha: .76 * rimScale),
+                Colors.white.withValues(alpha: .54 * rimScale),
+                Colors.white.withValues(alpha: .40 * rimScale),
+              ];
+        canvas.drawLine(
+            const Offset(0, .5),
+            Offset(size.width, .5),
+            Paint()
+              ..strokeWidth = 1
+              ..shader = ui.Gradient.radial(
+                Offset(peakX, .5),
+                crestRadius,
+                lineColors,
+                const [0.0, 0.30, 0.65, 1.0],
+              ));
+      } else {
+        canvas.drawLine(
+            const Offset(0, .5),
+            Offset(size.width, .5),
+            Paint()
+              ..strokeWidth = 1
+              ..color = Colors.white.withValues(alpha: topAlpha));
+      }
       if (!dark) {
         canvas.drawLine(
             const Offset(0, 0),
@@ -504,29 +559,101 @@ class LiquidOpticsPainter extends CustomPainter {
                       .withValues(alpha: (dark ? .055 : .14) * rimScale),
                   Colors.transparent,
                 ]).createShader(Rect.fromLTWH(0, 1, size.width, sheenH)));
+      if (hasMotion) {
+        final peakX = size.width * baseX;
+        final sheenRadius = math.max(size.height * 2.0, size.width * 0.28);
+        canvas.drawRect(
+            Rect.fromLTWH(0, 1, size.width, sheenH),
+            Paint()
+              ..shader = ui.Gradient.radial(
+                Offset(peakX, 0),
+                sheenRadius,
+                [
+                  Colors.white
+                      .withValues(alpha: (dark ? .14 : .26) * rimScale),
+                  Colors.transparent,
+                ],
+              ));
+      }
       return;
     }
 
-    // Radial key light tightly anchored at top-left (~6% width, 0% height)
-    // so wide landscape cards (3:1) never brighten their lower-left edge or
-    // bottom-left corner; dynamic wallpapers add a gentle ambient shimmer,
-    // swipes glide the crest along the top bezel, and touch bends toward finger.
-    final double touchFactor = motionEnabled ? amount : 0.0;
-    final double phase = (motionEnabled ? ambientPhase?.value : null) ?? 0.0;
-    final double driftWave =
-        ambientPhase != null && motionEnabled ? (0.5 - 0.5 * math.cos(phase * 0.95)) : 0.0;
-    final double driftX = 0.16 * driftWave;
-    final double driftY = 0.035 * driftWave;
-    final double pos = (motionEnabled ? pagePosition?.value : null) ?? 0.0;
-    // Smooth periodic curve: 0 at every settled integer page, peaking at +1.0
-    // halfway through any swipe in either direction (no clamp deadzone or 0.5 jump).
-    final double swipeTravel = pagePosition != null && motionEnabled
-        ? (0.5 - 0.5 * math.cos(pos * 2 * math.pi))
-        : 0.0;
-    final double swipeShiftX = swipeTravel * 0.32;
-    final double swipeShiftY = swipeTravel * 0.04;
-    final double baseX = (0.06 + driftX + swipeShiftX).clamp(0.0, 0.42);
-    final double baseY = (0.0 + driftY + swipeShiftY).clamp(0.0, 0.12);
+    final edge = radius.toRRect(rect.deflate(.45));
+    final strokeW = 0.9 + amount * .32;
+    final scale = rimScale;
+    final isWideBar = !control && size.width > size.height * 6;
+    if (isWideBar) {
+      // Ultra-wide floating bar (e.g. ~1888x86 dock): draw a uniform hairline
+      // perimeter rim plus a wide horizontal specular crest gliding along the
+      // top bezel so it reads with the same proportional sheen as desktop cards
+      // without brightening the bottom rim.
+      final baseColor = dark
+          ? const Color(0xFFBEDEFF).withValues(alpha: .16 * scale)
+          : const Color(0xFF0F243C).withValues(alpha: .13 * scale);
+      canvas.drawRRect(
+          edge,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeW
+            ..color = baseColor);
+      final peakX = size.width *
+          (baseX + touchFactor * (point.dx - baseX) * 0.58);
+      final crestHalfW = math.max(size.height * 2.5, size.width * 0.24);
+      final peakAlpha = dark
+          ? ((0.82 + amount * .16) * scale).clamp(0.0, 1.0)
+          : ((0.96 + amount * .04) * scale).clamp(0.0, 1.0);
+      final midColor = dark
+          ? const Color(0xFFD6EEFF).withValues(alpha: .38 * scale)
+          : Colors.white.withValues(alpha: .54 * scale);
+      final endColor = dark
+          ? const Color(0xFFBEDEFF).withValues(alpha: .0)
+          : Colors.white.withValues(alpha: .0);
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(0, 0, size.width, size.height * 0.62));
+      canvas.drawRRect(
+          edge,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeW + 0.15
+            ..shader = ui.Gradient.linear(
+              Offset(peakX - crestHalfW, 0),
+              Offset(peakX + crestHalfW, 0),
+              [endColor, midColor, Colors.white.withValues(alpha: peakAlpha), midColor, endColor],
+              const [0.0, 0.24, 0.5, 0.76, 1.0],
+            ));
+      canvas.restore();
+      if (motionEnabled && (ambientPhase != null || pagePosition != null)) {
+        final sheenH = math.min(size.height * .28, 22.0);
+        canvas.save();
+        canvas.clipRRect(edge);
+        canvas.drawRect(
+            Rect.fromLTWH(0, 0, size.width, sheenH),
+            Paint()
+              ..shader = ui.Gradient.radial(
+                Offset(peakX, 0),
+                crestHalfW,
+                [
+                  Colors.white
+                      .withValues(alpha: (dark ? .14 : .26) * rimScale),
+                  Colors.transparent,
+                ],
+              ));
+        canvas.restore();
+      }
+      if (amount > 0) {
+        final touchCenter = Offset(size.width * point.dx, size.height * point.dy);
+        canvas.drawRRect(
+            edge,
+            Paint()
+              ..shader = ui.Gradient.radial(
+                  touchCenter, math.max(size.width, size.height) * .8, [
+                Colors.white.withValues(alpha: amount * .22),
+                Colors.transparent
+              ]));
+      }
+      return;
+    }
+
     final center = Offset(
       size.width * (baseX + touchFactor * (point.dx - baseX) * 0.58),
       size.height * (baseY + touchFactor * (point.dy - baseY) * 0.48),
@@ -535,10 +662,7 @@ class LiquidOpticsPainter extends CustomPainter {
       size.height * 0.96,
       math.min(size.width * 0.48, size.height * 1.15),
     );
-    final scale = rimScale;
 
-    final edge = radius.toRRect(rect.deflate(.45));
-    final strokeW = 0.9 + amount * .32;
     final List<Color> rimColors;
     if (dark) {
       final peak = ((control ? .68 : .76) + amount * .18) * scale;

@@ -5,6 +5,7 @@ import '../theme/design_tokens.dart';
 import '../theme/launcher_theme.dart';
 import 'choice_button.dart';
 import 'native_slice_builder.dart';
+import 'scroll_edge_fade.dart';
 import 'setting_block.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -51,7 +52,8 @@ class PluginSettings extends StatelessWidget {
         builder: (context, native) {
           final s = SurfaceStyle.of(context);
           final plugins = pluginsOf(native);
-          return ListView(
+          return ScrollEdgeFade(
+              child: ListView(
             key: const PageStorageKey('plugin-settings-scroll'),
             children: [
               SettingBlock(
@@ -80,7 +82,7 @@ class PluginSettings extends StatelessWidget {
                 ),
               ),
             ],
-          );
+          ));
         },
       );
 }
@@ -152,8 +154,8 @@ class _PluginTile extends StatelessWidget {
               shrink: true,
               selected: false,
               onPressed: onUninstall,
-              child: Text(l10n('卸载'),
-                  style: TextStyle(fontSize: Design.dz(13.5))),
+              child:
+                  Text(l10n('卸载'), style: TextStyle(fontSize: Design.dz(13.5))),
             )
           else
             ChoiceButton(
@@ -162,8 +164,8 @@ class _PluginTile extends StatelessWidget {
               shrink: true,
               selected: true,
               onPressed: onInstall,
-              child: Text(l10n('安装'),
-                  style: TextStyle(fontSize: Design.dz(13.5))),
+              child:
+                  Text(l10n('安装'), style: TextStyle(fontSize: Design.dz(13.5))),
             ),
         ],
       ),

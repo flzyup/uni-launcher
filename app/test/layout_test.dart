@@ -17,7 +17,7 @@ void main() {
   });
   test('radius accepts square corners and clamps range', () {
     expect(Appearance.fromJson({'radius': 0}).radius, 0);
-    expect(Appearance.fromJson({'radius': 99}).radius, 40);
+    expect(Appearance.fromJson({'radius': 99}).radius, 48);
     expect(Appearance.fromJson({'radius': -2}).radius, 0);
   });
   test('invalid accent and mode fall back to safe defaults', () {

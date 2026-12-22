@@ -30,7 +30,12 @@ import '../l10n/uni_l10n.dart';
 /// overlays. The showroom clock (time, weekday, and date) stays visible.
 class MinusOnePage extends StatefulWidget {
   final LauncherController controller;
-  const MinusOnePage({super.key, required this.controller});
+  final bool screensaverContentOnly;
+  const MinusOnePage({
+    super.key,
+    required this.controller,
+    this.screensaverContentOnly = false,
+  });
 
   @override
   State<MinusOnePage> createState() => _MinusOnePageState();
@@ -207,17 +212,20 @@ class _MinusOnePageState extends State<MinusOnePage> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     _controllerSlice = _sliceOf(c);
-    final editing = c.editing;
+    final editing = widget.screensaverContentOnly ? false : c.editing;
     final config = c.minusOne;
     final showroom = config.centerMode == MinusOneCenterMode.showroom;
-    final showStrip = config.items.isNotEmpty || editing;
+    final showStrip =
+        !widget.screensaverContentOnly && (config.items.isNotEmpty || editing);
     final s = SurfaceStyle.of(context);
     // 紧凑卡片占掉的高度。车模纹理要画到卡片后面，配置浮层仍停在卡片上方。
     // 零界外缘和条间距都是 0，车模只让出卡片本身的高度。
     final cardChromeInset = showroom && showStrip
         ? Design.px(158) + (s.zeroEdge ? 0 : Design.px(12) + Design.px(12))
         : 0.0;
-    final hidden = !editing && c.minusOneOverlaysHidden;
+    final hidden = widget.screensaverContentOnly
+        ? false
+        : (!editing && c.minusOneOverlaysHidden);
     final parentTicker = TickerMode.valuesOf(context).enabled;
     final guideAnchors = MinusOneGuideScope.maybeOf(context);
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
@@ -782,7 +790,9 @@ class _HeroSongPill extends StatelessWidget {
           SizedBox(width: Design.px(8)),
           Flexible(
             child: Text(
-              l10n(artist.isNotEmpty ? '$title · $artist' : title),
+              artist.isNotEmpty
+                  ? '${l10n(title)} · ${l10n(artist)}'
+                  : l10n(title),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -826,7 +836,7 @@ class _WallpaperLibraryPill extends StatelessWidget {
                     size: Design.px(20), color: s.accent),
                 SizedBox(width: Design.px(8)),
                 Text(
-                  '壁纸库',
+                  l10n('壁纸库'),
                   style: TextStyle(
                     fontSize: Design.px(18),
                     fontWeight: FontWeight.w500,
@@ -971,7 +981,7 @@ class _LyricOptionsPill extends StatelessWidget {
                   ),
                   SizedBox(width: Design.px(6)),
                   Text(
-                    '背景频谱',
+                    l10n('背景频谱'),
                     style: TextStyle(
                       fontSize: Design.px(16),
                       fontWeight:
@@ -1449,7 +1459,7 @@ class _EditableCompactSlot extends StatelessWidget {
                       UniIcon('move', color: s.accent, size: Design.px(16)),
                       SizedBox(width: Design.px(5)),
                       Text(
-                        '拖动',
+                        l10n('拖动'),
                         style: TextStyle(
                           fontSize: Design.px(12.5),
                           fontWeight: FontWeight.w500,
@@ -1596,7 +1606,7 @@ class _AddCompactSlot extends StatelessWidget {
               UniIcon('plus', size: Design.px(22), color: s.accent),
               SizedBox(width: Design.px(8)),
               Text(
-                '添加紧凑卡片',
+                l10n('添加紧凑卡片'),
                 style: TextStyle(
                   fontSize: Design.px(16),
                   fontWeight: FontWeight.w500,

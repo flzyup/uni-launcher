@@ -6,6 +6,7 @@ import 'glass_surface.dart';
 import 'choice_button.dart';
 import 'setting_block.dart';
 import 'navigation_options.dart';
+import 'scroll_edge_fade.dart';
 import 'steering_key_sheet.dart';
 import '../l10n/uni_l10n.dart';
 
@@ -45,141 +46,130 @@ class IntegrationSettings extends StatelessWidget {
     }
     final body =
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // 两块并排，等高。
-          IntrinsicHeight(
-              child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                Expanded(
-                    child: SettingBlock(
-                        title: l10n('导航播放器'),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              DesignFieldLabel(l10n('导航应用')),
-                              SizedBox(height: Design.dz(6)),
-                              _picker(context, s,
-                                  key: 'navigation-source',
-                                  action: 'select-navigation',
-                                  selected:
-                                      '${nav['preferredPackage'] ?? 'auto'}',
-                                  choices:
-                                      navigationOptions(controller, native)),
-                              SizedBox(height: Design.dz(6)),
-                              Align(
-                                  alignment: Alignment.centerRight,
-                                  child: DesignTextAction(l10n('打开导航应用'),
-                                      onPressed: () => controller
-                                          .command('launch-navigation'))),
-                              SizedBox(height: Design.dz(4)),
-                              SettingRow(
-                                  label: l10n('在地图卡片中显示导航'),
-                                  note: nav['reason'] is String &&
-                                          (nav['reason'] as String).isNotEmpty
-                                      ? l10n('${nav['reason']}')
-                                      : null,
-                                  trailing: DesignSwitch(
-                                      key: const ValueKey('embed-navigation'),
-                                      value: nav['enabled'] != false,
-                                      onChanged: (v) => controller.command(
-                                          'embed-navigation',
-                                          enabled: v))),
-                              SettingRow(
-                                  label: l10n('地图降分辨率渲染'),
-                                  note: l10n('提升翻页流畅度，画面略柔'),
-                                  trailing: DesignSwitch(
-                                      key: const ValueKey('map-texture-scale'),
-                                      value: prefs['mapTextureScale'] == true,
-                                      onChanged: (v) => controller.command(
-                                          'map-texture-scale',
-                                          enabled: v))),
-                              SettingRow(
-                                  label: l10n('隐藏导航卡片标题栏'),
-                                  divider: false,
-                                  trailing: DesignSwitch(
-                                      key: const ValueKey(
-                                          'navigation-card-title-hidden'),
-                                      value:
-                                          prefs['navigationCardTitleHidden'] !=
-                                              false,
-                                      onChanged: (v) => controller.command(
-                                          'navigation-card-title-hidden',
-                                          enabled: v)))
-                            ]))),
-                SizedBox(width: Design.dz(11.67)),
-                Expanded(
-                    child: SettingBlock(
-                        title: l10n('关联的音乐播放器'),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              DesignFieldLabel(l10n('音乐应用')),
-                              SizedBox(height: Design.dz(6)),
-                              _picker(context, s,
-                                  key: 'media-source',
-                                  action: 'select-player',
-                                  selected:
-                                      '${prefs['mediaPackage'] ?? 'auto'}',
-                                  choices: apps),
-                              SizedBox(height: Design.dz(6)),
-                              Align(
-                                  alignment: Alignment.centerRight,
-                                  child: DesignTextAction(l10n('打开关联播放器'),
-                                      onPressed: () =>
-                                          controller.command('launch-player'))),
-                              SizedBox(height: Design.dz(4)),
-                              SettingRow(
-                                  label: l10n('开机自动播放音乐'),
-                                  divider: false,
-                                  trailing: DesignSwitch(
-                                      key: const ValueKey(
-                                          'integration-auto-play'),
-                                      value: prefs['autoPlayMusic'] == true,
-                                      onChanged: (v) => controller.command(
-                                          'auto-play-music',
-                                          enabled: v))),
-                            ])))
-              ])),
-          SizedBox(height: Design.dz(11.67)),
-          // 第二块：媒体导航联动。
-          SettingBlock(
-              title: l10n('媒体导航联动'),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SettingRow(
-                        key: const ValueKey('steering-keys'),
-                        label: l10n('方向盘按键接管'),
-                        trailing:
-                            Row(mainAxisSize: MainAxisSize.min, children: [
-                          DesignTextAction(l10n('接管明细'),
+      // 两块并排，等高。
+      IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+            child: SettingBlock(
+                title: l10n('导航播放器'),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DesignFieldLabel(l10n('导航应用')),
+                      SizedBox(height: Design.dz(6)),
+                      _picker(context, s,
+                          key: 'navigation-source',
+                          action: 'select-navigation',
+                          selected: '${nav['preferredPackage'] ?? 'auto'}',
+                          choices: navigationOptions(controller, native)),
+                      SizedBox(height: Design.dz(6)),
+                      Align(
+                          alignment: Alignment.centerRight,
+                          child: DesignTextAction(l10n('打开导航应用'),
                               onPressed: () =>
-                                  showSteeringKeySheet(context, controller)),
-                          SizedBox(width: Design.dz(10)),
-                          DesignSwitch(
-                              key: const ValueKey('steering-keys-switch'),
-                              value: prefs['steeringKeysEnabled'] != false,
+                                  controller.command('launch-navigation'))),
+                      SizedBox(height: Design.dz(4)),
+                      SettingRow(
+                          label: l10n('在地图卡片中显示导航'),
+                          note: nav['reason'] is String &&
+                                  (nav['reason'] as String).isNotEmpty
+                              ? l10n('${nav['reason']}')
+                              : null,
+                          trailing: DesignSwitch(
+                              key: const ValueKey('embed-navigation'),
+                              value: nav['enabled'] != false,
                               onChanged: (v) => controller
-                                  .command('steering-keys', enabled: v))
-                        ])),
-                    SettingRow(
-                        key: const ValueKey('instrument-sync'),
-                        label: l10n('仪表显示桌面音乐'),
-                        divider: false,
-                        trailing: DesignSwitch(
-                            key: const ValueKey('instrument-sync-switch'),
-                            value: prefs['instrumentSyncEnabled'] != false,
-                            onChanged: (v) => controller
-                                .command('instrument-sync', enabled: v)))
-                  ])),
-          // 这里原来有一行「当前为演示模式；关闭演示数据后…」的强调色提示。
-          // 演示模式只在模拟器上默认开启，真机用户永远看不到；就算看到了也
-          // 帮不上忙（没有开关可点），还把这一页的底边顶出去一截。删掉。
-        ]);
+                                  .command('embed-navigation', enabled: v))),
+                      SettingRow(
+                          label: l10n('地图降分辨率渲染'),
+                          note: l10n('提升翻页流畅度，但会缩小高德可用布局区域'),
+                          trailing: DesignSwitch(
+                              key: const ValueKey('map-texture-scale'),
+                              value: prefs['mapTextureScale'] == true,
+                              onChanged: (v) => controller
+                                  .command('map-texture-scale', enabled: v))),
+                      SettingRow(
+                          label: l10n('隐藏导航卡片标题栏'),
+                          divider: false,
+                          trailing: DesignSwitch(
+                              key: const ValueKey(
+                                  'navigation-card-title-hidden'),
+                              value:
+                                  prefs['navigationCardTitleHidden'] != false,
+                              onChanged: (v) => controller.command(
+                                  'navigation-card-title-hidden',
+                                  enabled: v)))
+                    ]))),
+        SizedBox(width: Design.dz(11.67)),
+        Expanded(
+            child: SettingBlock(
+                title: l10n('关联的音乐播放器'),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DesignFieldLabel(l10n('音乐应用')),
+                      SizedBox(height: Design.dz(6)),
+                      _picker(context, s,
+                          key: 'media-source',
+                          action: 'select-player',
+                          selected: '${prefs['mediaPackage'] ?? 'auto'}',
+                          choices: apps),
+                      SizedBox(height: Design.dz(6)),
+                      Align(
+                          alignment: Alignment.centerRight,
+                          child: DesignTextAction(l10n('打开关联播放器'),
+                              onPressed: () =>
+                                  controller.command('launch-player'))),
+                      SizedBox(height: Design.dz(4)),
+                      SettingRow(
+                          label: l10n('开机自动播放音乐'),
+                          divider: false,
+                          trailing: DesignSwitch(
+                              key: const ValueKey('integration-auto-play'),
+                              value: prefs['autoPlayMusic'] == true,
+                              onChanged: (v) => controller
+                                  .command('auto-play-music', enabled: v))),
+                    ])))
+      ])),
+      SizedBox(height: Design.dz(11.67)),
+      // 第二块：媒体导航联动。
+      SettingBlock(
+          title: l10n('媒体导航联动'),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SettingRow(
+                key: const ValueKey('steering-keys'),
+                label: l10n('方向盘按键接管'),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  DesignTextAction(l10n('接管明细'),
+                      onPressed: () =>
+                          showSteeringKeySheet(context, controller)),
+                  SizedBox(width: Design.dz(10)),
+                  DesignSwitch(
+                      key: const ValueKey('steering-keys-switch'),
+                      value: prefs['steeringKeysEnabled'] != false,
+                      onChanged: (v) =>
+                          controller.command('steering-keys', enabled: v))
+                ])),
+            SettingRow(
+                key: const ValueKey('instrument-sync'),
+                label: l10n('仪表显示桌面音乐'),
+                divider: false,
+                trailing: DesignSwitch(
+                    key: const ValueKey('instrument-sync-switch'),
+                    value: prefs['instrumentSyncEnabled'] != false,
+                    onChanged: (v) =>
+                        controller.command('instrument-sync', enabled: v)))
+          ])),
+      // 这里原来有一行「当前为演示模式；关闭演示数据后…」的强调色提示。
+      // 演示模式只在模拟器上默认开启，真机用户永远看不到；就算看到了也
+      // 帮不上忙（没有开关可点），还把这一页的底边顶出去一截。删掉。
+    ]);
     if (!scrollable) return body;
-    return SingleChildScrollView(
-        key: const PageStorageKey('connection-settings-scroll'),
-        child: body);
+    return ScrollEdgeFade(
+        child: SingleChildScrollView(
+            key: const PageStorageKey('connection-settings-scroll'),
+            child: body));
   }
 
   /// sim `.dd`：46.67 高、12 圆角、白 12% 描边的下拉。
@@ -258,15 +248,16 @@ class DockRuntimeSettings extends StatelessWidget {
                 value is Map ? Map<String, dynamic>.from(value) : {};
             return SettingBlock(
                 title: l10n('原车连接'),
-                note: l10n('${mapOf(n['vehicle'])['reason'] ?? l10n('未连接原车服务')}'),
+                note:
+                    l10n('${mapOf(n['vehicle'])['reason'] ?? l10n('未连接原车服务')}'),
                 child: Row(children: [
-                        DesignSmallAction(l10n('刷新连接'),
-                            icon: Icons.refresh,
-                            onPressed: () => c.command('refresh')),
-                        SizedBox(width: Design.dz(11.67)),
-                        DesignSmallAction(l10n('授权媒体访问'),
-                            onPressed: () => c.command('media-access'))
-                      ]));
+                  DesignSmallAction(l10n('刷新连接'),
+                      icon: Icons.refresh,
+                      onPressed: () => c.command('refresh')),
+                  SizedBox(width: Design.dz(11.67)),
+                  DesignSmallAction(l10n('授权媒体访问'),
+                      onPressed: () => c.command('media-access'))
+                ]));
           });
 }
 
@@ -294,7 +285,8 @@ class RuntimeSettings extends StatelessWidget {
                         Row(children: [
                           Expanded(
                               child: Text(
-                                  l10n('${mapOf(n['vehicle'])['reason'] ?? l10n('未连接原车服务')}'),
+                                  l10n(
+                                      '${mapOf(n['vehicle'])['reason'] ?? l10n('未连接原车服务')}'),
                                   style: TextStyle(
                                       fontSize: Design.px(20),
                                       color: s.muted))),
@@ -312,7 +304,8 @@ class RuntimeSettings extends StatelessWidget {
                         DesignSwitchTile(
                             key: const ValueKey('global-dock'),
                             title: Text(l10n('全局底栏')),
-                            subtitle: Text(l10n(mapOf(n['globalDock'])['allowed'] == true
+                            subtitle: Text(l10n(
+                                mapOf(n['globalDock'])['allowed'] == true
                                     ? l10n('在其他应用中使用相同的首页、空调和音乐控制')
                                     : l10n('开启后需允许悬浮显示'))),
                             value: mapOf(n['globalDock'])['enabled'] == true,
@@ -321,9 +314,10 @@ class RuntimeSettings extends StatelessWidget {
                         DesignSwitchTile(
                             key: const ValueKey('system-navigation-hidden'),
                             title: Text(l10n('隐藏系统原有导航栏')),
-                            subtitle: Text(l10n(n['systemNavigationGranted'] == true
-                                ? l10n('关闭后恢复原有显示；独立于全局底栏设置')
-                                : l10n('需要系统授予导航栏管理权限'))),
+                            subtitle: Text(l10n(
+                                n['systemNavigationGranted'] == true
+                                    ? l10n('关闭后恢复原有显示；独立于全局底栏设置')
+                                    : l10n('需要系统授予导航栏管理权限'))),
                             value: n['systemNavigationHidden'] == true,
                             onChanged: n['systemNavigationGranted'] == true
                                 ? (v) => c.command('system-navigation-hidden',

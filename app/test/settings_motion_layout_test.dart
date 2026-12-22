@@ -36,8 +36,7 @@ void main() {
 
   void expectOneRow(WidgetTester t, List<String> keys) {
     final rects = [
-      for (final key in keys)
-        t.getRect(find.byKey(ValueKey(key))),
+      for (final key in keys) t.getRect(find.byKey(ValueKey(key))),
     ];
     for (final rect in rects) {
       expect(rect.top, closeTo(rects.first.top, .5), reason: '$keys 不在同一行');
@@ -81,6 +80,15 @@ void main() {
     final second =
         t.getRect(find.byKey(const ValueKey('spectrum-style-needles')));
     expect(second.top, greaterThan(first.bottom));
+    await t
+        .ensureVisible(find.byKey(const ValueKey('spectrum-style-capsules')));
+    await t.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('spectrum-style-capsules')), findsOneWidget);
+    final third =
+        t.getRect(find.byKey(const ValueKey('spectrum-style-capsules')));
+    expect(third.top, greaterThan(second.bottom));
+    expect(third.width, closeTo(first.width, .5));
     expect(t.takeException(), isNull);
   });
 
