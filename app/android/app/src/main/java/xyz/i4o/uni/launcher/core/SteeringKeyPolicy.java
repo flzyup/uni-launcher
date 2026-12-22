@@ -121,6 +121,24 @@ public final class SteeringKeyPolicy {
     }
 
     /**
+     * 判断桌面收到外部通道的媒体键动作时是否应主动转发给当前目标会话。
+     *
+     * <p>{@code "input"} 来自原车输入服务的被动旁路回调（ECARX 忽略返回值，仍会继续
+     * 将标准媒体键派发给系统的 Media Button Session）。当目标会话已声明
+     * {@code FLAG_HANDLES_MEDIA_BUTTONS} 且不依赖桌面私有广播旁路时，跳过冗余转发，
+     * 避免短按播停双触发或上下曲双跳。其余通道是系统直接投递给桌面的入口，照常处理。
+     */
+    public static boolean shouldForwardMediaAction(
+            String channel,
+            boolean hasTargetController,
+            boolean targetHandlesMediaButtons,
+            boolean targetRequiresDesktopRelay){
+        if(!"input".equals(channel))return true;
+        if(!hasTargetController||targetRequiresDesktopRelay)return true;
+        return !targetHandlesMediaButtons;
+    }
+
+    /**
      * 通道内不折叠（同一个键连续按两次是用户真的按了两次），
      * 只有**不同通道**在同一分组、窗口内先后到达时才折叠。
      */

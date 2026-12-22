@@ -553,7 +553,7 @@ public final class MediaAdapter {
             // 中控那颗圆键（带指纹）由 VHAL 注入 KEYCODE_HOME，被原车输入派发层截住；
             // 我们把它申请回来了，所以「回桌面」在这里落地，不进媒体动作。
             if(SteeringKeyPolicy.isHome(action)){xyz.i4o.uni.launcher.MainActivity.requestHomeFirst("input");return;}
-            onSteeringAction("input",action);
+            onSteeringAction("input",action,keyCode);
         });
         dim=new DimMediaBridge(context,new DimMediaBridge.Sink(){
             @Override public void onDimKey(String action){
@@ -1356,18 +1356,42 @@ public final class MediaAdapter {
      * 折叠成一步，然后立刻刷新桌面媒体控制的状态。
      */
     public boolean onSteeringAction(String channel,String action){
+        return onSteeringAction(channel,action,-1);
+    }
+    private boolean onSteeringAction(String channel,String action,int keyCode){
         // 方控到底从哪个通道来的、被识别成什么动作：区分「按键」和「滑动」只能靠这条。
-        UniLog.d(LogTags.MEDIA,"方控动作","channel",channel,"action",action);
+        UniLog.d(LogTags.MEDIA,"方控动作","channel",channel,"action",action,"keyCode",keyCode);
         if(!steeringEnabled)return false;
         // 桌面这一轮没在观察会话（Flutter 侧一个监听都没有）：按键只计数不执行。
         // 原车本来就会把这颗键路由给播放器，我们再动一次就成了双重动作；
         // 而按键通道本身是常驻的，不跟着会话生命周期反注册，所以这里必须挡住。
         if(!started){idleDrops++;return false;}
+        MediaController target=controller;
+        long targetFlags=sessionFlags(target);
+        boolean targetHandlesButtons=(targetFlags&MediaSession.FLAG_HANDLES_MEDIA_BUTTONS)!=0;
+        boolean targetRequiresRelay=target!=null&&KugouKeyRelay.PACKAGE.equals(target.getPackageName());
+        if(!SteeringKeyPolicy.shouldForwardMediaAction(
+                channel,target!=null,targetHandlesButtons,targetRequiresRelay)){
+            UniLog.skip(LogTags.MEDIA,"media/steering-input",
+                    "reason","target-handles-media-buttons",
+                    "action",action,"keyCode",keyCode,
+                    "source",target==null?"":target.getPackageName(),
+                    "flags",targetFlags);
+            return false;
+        }
         if(injectedEcho(action))return true;
         if(!steeringDedupe.accept(channel,action,SystemClock.elapsedRealtime()))return false;
         boolean accepted="play".equals(action)||"pause".equals(action)?setPlaying("play".equals(action)):command(action);
         changed.run();
         return accepted;
+    }
+    private static long sessionFlags(MediaController target){
+        if(target==null)return 0L;
+        try{
+            return target.getFlags();
+        }catch(RuntimeException unavailable){
+            return 0L;
+        }
     }
     /** 我们自己刚注入的键正在从别的通道回来：这一步已经做过了。 */
     private boolean injectedEcho(String action){

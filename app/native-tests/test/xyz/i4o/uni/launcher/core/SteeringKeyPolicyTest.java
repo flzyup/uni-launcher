@@ -39,6 +39,23 @@ public final class SteeringKeyPolicyTest {
     expect(!d.accept("input","",3000),"unmapped action never dispatches");
     d.reset();
     expect(d.accept("oem","toggle-play",3200),"reset clears the fold");
+    // 旁路 input 通道遇到声明了 FLAG_HANDLES_MEDIA_BUTTONS 的标准会话时不冗余转发。
+    expect(!SteeringKeyPolicy.shouldForwardMediaAction("input",true,true,false),
+        "input skips forwarding when target handles media buttons");
+    expect(SteeringKeyPolicy.shouldForwardMediaAction("input",true,false,false),
+        "input forwards when target does not handle media buttons");
+    expect(SteeringKeyPolicy.shouldForwardMediaAction("input",false,false,false),
+        "input forwards when there is no active target controller");
+    expect(SteeringKeyPolicy.shouldForwardMediaAction("input",true,true,true),
+        "input forwards when target requires desktop relay (e.g. kugou)");
+    expect(SteeringKeyPolicy.shouldForwardMediaAction("session",true,true,false),
+        "session channel always executes");
+    expect(SteeringKeyPolicy.shouldForwardMediaAction("oem",true,true,false),
+        "oem channel always executes");
+    expect(SteeringKeyPolicy.shouldForwardMediaAction("dim",true,true,false),
+        "dim channel always executes");
+    expect(SteeringKeyPolicy.shouldForwardMediaAction("window",true,true,false),
+        "window channel always executes");
     System.out.println("SteeringKeyPolicyTest passed");
   }
 }

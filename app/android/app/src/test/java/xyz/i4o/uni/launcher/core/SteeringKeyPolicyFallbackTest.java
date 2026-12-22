@@ -59,4 +59,16 @@ public class SteeringKeyPolicyFallbackTest {
         assertFalse(debounce.accept("input", "volume-up", 3_000));
         assertFalse(debounce.accept("input", "", 3_000));
     }
+
+    @Test
+    public void inputChannelSkipsStandardMediaButtonSessions() {
+        assertFalse(SteeringKeyPolicy.shouldForwardMediaAction("input", true, true, false));
+        assertTrue(SteeringKeyPolicy.shouldForwardMediaAction("input", true, false, false));
+        assertTrue(SteeringKeyPolicy.shouldForwardMediaAction("input", false, false, false));
+        assertTrue(SteeringKeyPolicy.shouldForwardMediaAction("input", true, true, true));
+        assertTrue(SteeringKeyPolicy.shouldForwardMediaAction("session", true, true, false));
+        assertTrue(SteeringKeyPolicy.shouldForwardMediaAction("oem", true, true, false));
+        assertTrue(SteeringKeyPolicy.shouldForwardMediaAction("dim", true, true, false));
+        assertTrue(SteeringKeyPolicy.shouldForwardMediaAction("window", true, true, false));
+    }
 }
