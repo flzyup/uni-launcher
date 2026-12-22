@@ -46,6 +46,7 @@ import xyz.i4o.uni.launcher.integration.TransferFileProvider;
 public final class WirelessAdb {
     public static final int PORT = 5555;
     public static final String BRIDGE_PACKAGE = "xyz.i4o.uni.adbbridge";
+    public static final String BRIDGE_RECEIVER = BRIDGE_PACKAGE + ".SetReceiver";
     public static final String BRIDGE_SERVICE = BRIDGE_PACKAGE + ".AdbBridgeService";
     public static final String BRIDGE_ACTIVITY = BRIDGE_PACKAGE + ".EnableActivity";
     public static final String BRIDGE_PERMISSION = "xyz.i4o.uni.adb.BRIDGE";
