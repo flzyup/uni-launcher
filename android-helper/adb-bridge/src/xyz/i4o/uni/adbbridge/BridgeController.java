@@ -5,7 +5,9 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Process;
+import android.os.UserManager;
 import android.provider.Settings;
 
 /**
@@ -14,6 +16,7 @@ import android.provider.Settings;
 public final class BridgeController {
     private static final String PREFS = "uni_adb_bridge";
     private static final String KEY_ENABLED = "enabled";
+    private static final String WRITE = "android.permission.WRITE_SECURE_SETTINGS";
     private static final ComponentName DEV_COMPONENT = new ComponentName(
             "com.android.settings",
             "com.android.settings.Settings$DevelopmentSettingsDashboardActivity");
@@ -24,12 +27,18 @@ public final class BridgeController {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_ENABLED, enabled)
-                .apply();
+                .commit();
     }
 
     public static boolean isSavedEnabled(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getBoolean(KEY_ENABLED, false);
+    }
+
+    /** Immediate heartbeat so the launcher can tell the plugin process actually started. */
+    public static void heartbeat(Context rawContext, String detail) {
+        Context context = rawContext.getApplicationContext();
+        writeStatus(context.getContentResolver(), "pending", detail == null ? "" : detail);
     }
 
     public static synchronized void apply(Context rawContext, boolean enabled) {
@@ -49,20 +58,29 @@ public final class BridgeController {
             return;
         }
 
-        if (Process.myUid() != Process.SYSTEM_UID) {
-            writeStatus(resolver, "blocked",
-                    "桥组件未运行在系统 UID 1000（uid=" + Process.myUid() + "），需平台证书签名");
+        String unsupported = support(context);
+        if (unsupported != null) {
+            writeStatus(resolver, "blocked", unsupported);
             return;
         }
 
+        writeStatus(resolver, "pending", "插件正在开启无线 ADB");
         try {
             debugSettings(context).enable();
             portSwitch(context).enable();
             boolean listening = AndroidAccess.waitForPort(true);
+            if (!listening) {
+                try {
+                    AndroidAccess.bounceUsb(context);
+                    listening = AndroidAccess.waitForPort(true);
+                } catch (Exception ignored) {
+                    listening = AndroidAccess.portOpen();
+                }
+            }
             if (listening) {
                 writeStatus(resolver, "ready", "");
             } else {
-                writeStatus(resolver, "pending", "已写入 5555 端口并重启 adbd，等待 5555 监听就绪");
+                writeStatus(resolver, "pending", "已写入 5555 端口并重启 adbd，但 5555 尚未监听");
             }
         } catch (Throwable error) {
             String msg = AndroidAccess.describe(error);
@@ -70,6 +88,25 @@ public final class BridgeController {
             String state = (error instanceof SecurityException || lower.contains("denied") || lower.contains("permission"))
                     ? "blocked" : "failed";
             writeStatus(resolver, state, msg);
+        }
+    }
+
+    private static String support(Context context) {
+        try {
+            if (Build.VERSION.SDK_INT != 28) return "本工具针对 Android 9";
+            if (Process.myUid() != Process.SYSTEM_UID) {
+                return "桥组件未运行在系统 UID 1000（uid=" + Process.myUid() + "），需平台证书签名";
+            }
+            if (context.checkSelfPermission(WRITE) != PackageManager.PERMISSION_GRANTED) {
+                return "缺少权限：" + WRITE;
+            }
+            UserManager users = (UserManager) context.getSystemService(Context.USER_SERVICE);
+            if (users != null && users.hasUserRestriction("no_debugging_features")) {
+                return "设备策略禁止开启调试";
+            }
+            return null;
+        } catch (Exception error) {
+            return AndroidAccess.describe(error);
         }
     }
 
@@ -119,9 +156,9 @@ public final class BridgeController {
                         .putString("dev", s.dev)
                         .putString("adb", s.adb)
                         .putInt("component", s.component)
-                        .apply();
+                        .commit();
             }
-            @Override public void clear() { prefs.edit().clear().apply(); }
+            @Override public void clear() { prefs.edit().clear().commit(); }
         };
         return new DebugSettings(backend, store);
     }
@@ -144,9 +181,9 @@ public final class BridgeController {
                 prefs.edit().putBoolean("saved", true)
                         .putString("service", v.service)
                         .putString("persist", v.persist)
-                        .apply();
+                        .commit();
             }
-            @Override public void clear() { prefs.edit().clear().apply(); }
+            @Override public void clear() { prefs.edit().clear().commit(); }
         };
         return new PortSwitch(backend, store);
     }

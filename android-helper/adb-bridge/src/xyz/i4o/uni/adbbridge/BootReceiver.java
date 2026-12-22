@@ -4,6 +4,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
+/**
+ * BOOT_COMPLETED is allowed to run work here. Android 9 blocks background
+ * {@code startService}, so boot still applies unified-adb's enable path
+ * directly instead of hopping through the service.
+ */
 public final class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(final Context context, Intent intent) {
@@ -13,6 +18,7 @@ public final class BootReceiver extends BroadcastReceiver {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
+                    BridgeController.heartbeat(context, "开机正在开启无线 ADB");
                     BridgeController.apply(context, true);
                 } finally {
                     result.finish();

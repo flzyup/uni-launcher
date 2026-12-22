@@ -1,8 +1,6 @@
 package xyz.i4o.uni.launcher.integration;
 
-import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.provider.Settings;
 import org.json.JSONObject;
@@ -75,20 +73,16 @@ public final class DebugBridge {
             UniLog.fail(LogTags.DEBUG,"debug/write","target","usb","enabled",enabled,"error",detail);
         }
     }
-    private static final String BRIDGE_PACKAGE="xyz.i4o.uni.adbbridge";
-    private static final String BRIDGE_RECEIVER="xyz.i4o.uni.adbbridge.SetReceiver";
-    private static final String BRIDGE_ACTION="xyz.i4o.uni.adb.SET";
     private boolean bridgeInstalled(){
         return xyz.i4o.uni.launcher.WirelessAdb.ensureBridgeInstalled(context);
     }
     private boolean delegateToBridge(boolean enabled)throws Exception{
         if(!bridgeInstalled())return false;
-        Intent intent=new Intent(BRIDGE_ACTION)
-            .setComponent(new ComponentName(BRIDGE_PACKAGE,BRIDGE_RECEIVER))
-            .putExtra("enabled",enabled)
-            .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
-        context.sendBroadcast(intent);
-        for(int i=0;i<24;i++){
+        if(!xyz.i4o.uni.launcher.WirelessAdb.invokeBridge(context, enabled)){
+            String bridgeDetail=Settings.Global.getString(context.getContentResolver(),"uni_adb_detail");
+            throw new IllegalStateException(bridgeDetail!=null&&!bridgeDetail.isEmpty()?bridgeDetail:"插件进程没有起来");
+        }
+        for(int i=0;i<56;i++){
             if(listening()==enabled){
                 detail="";
                 UniLog.done(LogTags.DEBUG,"debug/write","target","network","enabled",enabled,"port",enabled?"5555":"-1","route","bridge");

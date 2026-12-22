@@ -69,11 +69,25 @@ public final class AndroidAccess {
     }
 
     public static boolean waitForPort(boolean expected) throws InterruptedException {
-        for (int attempt = 0; attempt < 16; attempt++) {
+        for (int attempt = 0; attempt < 28; attempt++) {
             if (portOpen() == expected) return true;
             Thread.sleep(350);
         }
-        return false;
+        return portOpen() == expected;
+    }
+
+    /** ctl.restart 成功但 5555 仍未监听时，拔插一次 USB gadget 逼 adbd 重新读端口。 */
+    public static void bounceUsb(Context context) throws Exception {
+        if (context.checkSelfPermission("android.permission.MANAGE_USB") != 0) {
+            throw new SecurityException("缺少 MANAGE_USB");
+        }
+        long original = currentUsb(context);
+        try {
+            requestUsb(context, original == 4L ? 0L : 4L);
+            Thread.sleep(1500);
+        } finally {
+            requestUsb(context, original);
+        }
     }
 
     public static String describe(Throwable error) {

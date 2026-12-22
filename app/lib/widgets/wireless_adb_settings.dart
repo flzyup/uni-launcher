@@ -57,16 +57,12 @@ class WirelessAdbSettings extends StatelessWidget {
           };
           final detail = switch (state) {
             'ready' => '无线 ADB 已开启 · $port 端口监听 · adb connect $address',
-            'pending' => reason.isEmpty
-                ? '正在通过插件开启无线 ADB'
-                : '正在通过插件开启无线 ADB · $reason',
-            'blocked' || 'failed' =>
-              reason.isEmpty ? '系统没有允许修改调试端口' : reason,
-            'missing' => reason.isEmpty
-                ? '需先在桌面插件中安装无线 ADB 插件'
-                : reason,
+            'pending' =>
+              reason.isEmpty ? '正在通过插件开启无线 ADB' : '正在通过插件开启无线 ADB · $reason',
+            'blocked' || 'failed' => reason.isEmpty ? '系统没有允许修改调试端口' : reason,
+            'missing' => reason.isEmpty ? '需先在桌面插件中安装无线 ADB 插件' : reason,
             'off' => '打开开关后由插件自动开启无线 ADB，无需等待车机端口事先就绪',
-            _ => '打开后由插件写入调试端口并重启 adbd',
+            _ => '打开开关后由插件写入调试端口并重启 adbd',
           };
 
           return Padding(
@@ -81,62 +77,80 @@ class WirelessAdbSettings extends StatelessWidget {
                   await controller.command('wireless-adb-enabled', enabled: v);
                   if (!v) return;
                   final latest = controller.native.value['wirelessAdb'];
-                  final missing = latest is Map
-                      ? latest['bridge'] == false
-                      : !bridge;
+                  final missing =
+                      latest is Map ? latest['bridge'] == false : !bridge;
                   if (missing || !bridge) await _requirePlugin();
                 },
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      height: Design.dz(26),
-                      padding: EdgeInsets.symmetric(horizontal: Design.dz(10)),
-                      decoration: BoxDecoration(
-                        color: s.accent.withValues(alpha: .07),
-                        borderRadius: BorderRadius.circular(Design.dz(8)),
-                        border:
-                            Border.all(color: s.accent.withValues(alpha: .26)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: Design.dz(5),
-                            height: Design.dz(5),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            height: Design.dz(26),
+                            padding:
+                                EdgeInsets.symmetric(horizontal: Design.dz(10)),
                             decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: s.tintedText,
+                              color: s.accent.withValues(alpha: .07),
+                              borderRadius: BorderRadius.circular(Design.dz(8)),
+                              border: Border.all(
+                                  color: s.accent.withValues(alpha: .26)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: Design.dz(5),
+                                  height: Design.dz(5),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: s.tintedText,
+                                  ),
+                                ),
+                                SizedBox(width: Design.dz(6)),
+                                Flexible(
+                                  child: Text(
+                                    l10n('adb ${labels[state] ?? state} · $port 监听'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: Design.dz(12.5),
+                                      color: s.tintedText,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          SizedBox(width: Design.dz(6)),
-                          Text(
-                            'adb ${labels[state] ?? state} · $port 监听',
-                            style: TextStyle(
-                              fontSize: Design.dz(12.5),
-                              color: s.tintedText,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      if (attempts > 0) ...[
+                        SizedBox(width: Design.dz(12)),
+                        Text(
+                          l10n('已尝试 $attempts 次'),
+                          style: TextStyle(
+                              color: s.muted, fontSize: Design.dz(12.5)),
+                        ),
+                      ],
+                    ],
                   ),
                   if (!bridge || state == 'missing') ...[
                     SizedBox(height: Design.dz(10)),
                     Container(
-                      padding: EdgeInsets.fromLTRB(
-                          Design.dz(12), Design.dz(10), Design.dz(12), Design.dz(10)),
+                      padding: EdgeInsets.fromLTRB(Design.dz(12), Design.dz(10),
+                          Design.dz(12), Design.dz(10)),
                       decoration: BoxDecoration(
                         color: s.nocturne
                             ? s.text.withValues(alpha: .025)
                             : s.controlSurface,
                         borderRadius: BorderRadius.circular(Design.dz(12)),
                         border: Border.all(
-                            color: s.text.withValues(
-                                alpha: s.nocturne ? .07 : .09)),
+                            color: s.text
+                                .withValues(alpha: s.nocturne ? .07 : .09)),
                       ),
                       child: Row(
                         children: [
@@ -178,30 +192,6 @@ class WirelessAdbSettings extends StatelessWidget {
                       ),
                     ),
                   ],
-                  SizedBox(height: Design.dz(10)),
-                  Row(
-                    children: [
-                      if (attempts > 0)
-                        Text(
-                          '已尝试 $attempts 次',
-                          style: TextStyle(
-                              color: s.muted, fontSize: Design.dz(12.5)),
-                        ),
-                      const Spacer(),
-                      DesignTextAction(
-                        '立即开启无线 adb',
-                        key: const ValueKey('wireless-adb-run'),
-                        chevron: false,
-                        onPressed: () async {
-                          if (!bridge || state == 'missing') {
-                            await _requirePlugin();
-                            return;
-                          }
-                          await controller.command('wireless-adb-run');
-                        },
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),

@@ -57,6 +57,11 @@ public final class PortSwitch {
                     throw fallback;
                 }
             }
+            try {
+                backend.set(PERSIST, "5555");
+            } catch (Exception ignored) {
+                // persist 写失败时仍以 service 端口为准，下次开机再靠桥拉起。
+            }
             String effective = backend.get(SERVICE);
             if (effective.length() == 0) effective = backend.get(PERSIST);
             if (!"5555".equals(effective)) throw new IllegalStateException("端口回读不一致");

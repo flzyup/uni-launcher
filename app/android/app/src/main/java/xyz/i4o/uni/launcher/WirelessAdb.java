@@ -6,6 +6,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
@@ -34,20 +35,27 @@ import xyz.i4o.uni.launcher.integration.TransferFileProvider;
  * 开机自动启动无线 adb。
  *
  * 真正改端口的事不在这个进程里做——那需要 system 域（写 {@code service.adb.tcp.port}
- * 和 {@code ctl.restart}）。这里只负责：开机时按开关把请求发给同签名的小桥
- * {@code xyz.i4o.uni.adbbridge}（sharedUserId=android.uid.system），然后自己探测
- * 127.0.0.1:5555 并把桥写回的状态（Settings.Global 的 uni_adb_*）如实显示出来。
+ * 和 {@code ctl.restart}）。这里只负责：验收同签名插件
+ * {@code xyz.i4o.uni.adbbridge}（sharedUserId=android.uid.system，uid 1000），
+ * 用 Service / 跳板 Activity 把插件进程拉起来，再探测 127.0.0.1:5555，
+ * 并以插件回写的 {@code uni_adb_at} 心跳确认它真的跑过。
  *
- * 只在开关打开时动手；探测不到监听就 20 秒后重试，最多 6 次。
+ * 只在开关打开时动手；探测不到监听就继续重试。模拟器 qemu adbd 不会在
+ * 5555 上监听，确认后停止重试，避免反复重启 adbd。
  */
 public final class WirelessAdb {
     public static final int PORT = 5555;
     public static final String BRIDGE_PACKAGE = "xyz.i4o.uni.adbbridge";
-    public static final String BRIDGE_RECEIVER = BRIDGE_PACKAGE + ".SetReceiver";
-    private static final String ACTION_SET = "xyz.i4o.uni.adb.SET";
+    public static final String BRIDGE_SERVICE = BRIDGE_PACKAGE + ".AdbBridgeService";
+    public static final String BRIDGE_ACTIVITY = BRIDGE_PACKAGE + ".EnableActivity";
+    public static final String BRIDGE_PERMISSION = "xyz.i4o.uni.adb.BRIDGE";
+    public static final int BRIDGE_MIN_VERSION = 3;
     private static final String KEY_ENABLED = "bootWirelessAdb";
-    private static final int MAX_ATTEMPTS = 6;
+    private static final int FAST_ATTEMPTS = 6;
     private static final long RETRY_MS = 20000L;
+    private static final long SLOW_RETRY_MS = 60000L;
+    private static final long HEARTBEAT_WAIT_MS = 2000L;
+    private static final long PORT_WAIT_MS = 20000L;
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -104,6 +112,25 @@ public final class WirelessAdb {
         }
     }
 
+    /** 插件已装、版本够新，并且真正跑在 system uid 1000。 */
+    public static boolean isBridgeCurrent(Context context) {
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(BRIDGE_PACKAGE, 0);
+            if (info.versionCode < BRIDGE_MIN_VERSION) return false;
+            return bridgeUid(context) == android.os.Process.SYSTEM_UID;
+        } catch (Exception | LinkageError e) {
+            return false;
+        }
+    }
+
+    public static int bridgeUid(Context context) {
+        try {
+            return context.getPackageManager().getApplicationInfo(BRIDGE_PACKAGE, 0).uid;
+        } catch (Exception | LinkageError e) {
+            return -1;
+        }
+    }
+
     private static final Object BRIDGE_INSTALL_LOCK = new Object();
 
     /**
@@ -111,9 +138,9 @@ public final class WirelessAdb {
      * 必须在后台线程调用；返回最终是否已安装成功。
      */
     public static boolean ensureBridgeInstalled(Context context) {
-        if (isBridgeInstalled(context)) return true;
+        if (isBridgeCurrent(context)) return true;
         synchronized (BRIDGE_INSTALL_LOCK) {
-            if (isBridgeInstalled(context)) return true;
+            if (isBridgeCurrent(context)) return true;
             if (context.checkSelfPermission("android.permission.INSTALL_PACKAGES")
                     != PackageManager.PERMISSION_GRANTED) {
                 return false;
@@ -166,7 +193,7 @@ public final class WirelessAdb {
             } finally {
                 try { context.unregisterReceiver(receiver); } catch (RuntimeException ignored) {}
             }
-            return isBridgeInstalled(context);
+            return isBridgeCurrent(context);
         }
     }
 
@@ -184,7 +211,7 @@ public final class WirelessAdb {
         main.postDelayed(new Runnable() { public void run() { ensureOnce(false); } }, 3000);
     }
 
-    /** 设置页的「立即开启」。即使开机自启开关关闭，也执行一次尝试。 */
+    /** 开关打开后立刻让插件开启无线 ADB。 */
     public void ensureNow() {
         if (!bridgeInstalled()) {
             put("bridge", false);
@@ -218,7 +245,7 @@ public final class WirelessAdb {
     public void installBridge() {
         new Thread(new Runnable() {
             @Override public void run() {
-                if (isBridgeInstalled(context)) {
+                if (isBridgeCurrent(context)) {
                     main.post(new Runnable() {
                         @Override public void run() {
                             onPackagesChanged();
@@ -344,11 +371,15 @@ public final class WirelessAdb {
                         running = false;
                         emit();
                         int attempt = state.optInt("attempt", 0);
-                        boolean settled = "ready".equals(state.optString("state"))
-                                || "off".equals(state.optString("state"))
-                                || "missing".equals(state.optString("state"));
-                        if (!settled && attempt < MAX_ATTEMPTS && enabled())
-                            main.postDelayed(new Runnable() { public void run() { ensureOnce(false); } }, RETRY_MS);
+                        String cur = state.optString("state");
+                        boolean settled = "ready".equals(cur)
+                                || "off".equals(cur)
+                                || "missing".equals(cur)
+                                || ("failed".equals(cur) && emulatorQemu());
+                        if (!settled && enabled()) {
+                            long delay = attempt < FAST_ATTEMPTS ? RETRY_MS : SLOW_RETRY_MS;
+                            main.postDelayed(new Runnable() { public void run() { ensureOnce(false); } }, delay);
+                        }
                     }
                 });
             }
@@ -417,7 +448,7 @@ public final class WirelessAdb {
                 .invoke(null, key, value);
     }
 
-    /** 一轮：优先直写（uid 1000 时）→ 桥安装/问桥 → 探测端口 → 汇总状态。工作线程。 */
+    /** 一轮：验收插件 → 拉起进程 → 等心跳 → 探测端口。工作线程。 */
     private JSONObject attempt() {
         JSONObject out = new JSONObject();
         int attempt = state.optInt("attempt", 0) + 1;
@@ -427,31 +458,60 @@ public final class WirelessAdb {
                     "未安装无线 ADB 插件，请到桌面插件中安装",
                     attempt, false, false);
         }
+        if (!isBridgeCurrent(context)) {
+            if (context.checkSelfPermission("android.permission.INSTALL_PACKAGES")
+                    == PackageManager.PERMISSION_GRANTED) {
+                ensureBridgeInstalled(context);
+            }
+            if (!isBridgeCurrent(context)) {
+                int uid = bridgeUid(context);
+                String reason = uid > 0 && uid != android.os.Process.SYSTEM_UID
+                        ? "插件未运行在系统 UID 1000"
+                        : "请更新无线 ADB 插件";
+                return fill(out, "failed", reason, attempt, true, false);
+            }
+        }
+        if (context.checkSelfPermission(BRIDGE_PERMISSION)
+                != PackageManager.PERMISSION_GRANTED) {
+            return fill(out, "failed",
+                    "桌面尚未获得无线 ADB 插件调用权限，请重启桌面后重试",
+                    attempt, true, false);
+        }
 
-        boolean sent = request(true);
-        boolean listening = waitForPort(12000);
+        long before = bridgeAt();
+        boolean started = invokeBridge(context, true, before);
+        boolean listening = waitForPort(PORT_WAIT_MS);
         String bridgeState = globalString("uni_adb_state");
         String bridgeDetail = globalString("uni_adb_detail");
+        boolean beat = bridgeAt() > before;
 
         String stateValue;
         String reason;
-        if (listening) {
+        if (listening && beat) {
             stateValue = "ready";
             reason = "";
+        } else if (listening) {
+            // Port is already open from a previous session; still require a fresh heartbeat
+            // so a stale 5555 listener is not mistaken for this request succeeding.
+            stateValue = "pending";
+            reason = "5555 已监听，但插件没有回报本次开启结果";
         } else if ("blocked".equals(bridgeState) || "failed".equals(bridgeState)) {
             stateValue = bridgeState;
             reason = bridgeDetail;
-        } else if (!sent) {
+        } else if (!started || !beat) {
             stateValue = "failed";
-            reason = "桥组件没有响应（可能被系统限制后台广播）";
+            reason = "插件进程没有起来";
+        } else if (emulatorQemu()) {
+            stateValue = "failed";
+            reason = "插件已写入 5555 并重启 adbd，但这台模拟器的 adbd 走 qemu 通道，不会在 5555 端口监听";
         } else if (bridgeDetail != null && !bridgeDetail.isEmpty()) {
             stateValue = "pending";
             reason = bridgeDetail;
         } else {
             stateValue = "pending";
-            reason = "已通知无线 ADB 插件开启 " + PORT + " 端口";
+            reason = "已写入 5555 端口并重启 adbd，但 5555 尚未监听";
         }
-        return fill(out, stateValue, reason, attempt, true, listening);
+        return fill(out, stateValue, reason, attempt, true, listening && beat);
     }
 
     private JSONObject fill(JSONObject out, String stateValue, String reason,
@@ -471,19 +531,79 @@ public final class WirelessAdb {
         return out;
     }
 
-    /** 给桥发一条 SET 广播（同签名 signature 权限）。 */
+    /** 拉起插件进程：先 Service，失败再走跳板 Activity。不等待，避免卡住主线程。 */
     private boolean request(boolean on) {
+        boolean started = startBridgeService(context, on);
+        if (!started) started = startBridgeActivity(context, on);
+        return started;
+    }
+
+    /**
+     * 供桌面与 DebugBridge 共用。{@code beforeAt} 是调用前的 {@code uni_adb_at}；
+     * 传入 {@code Long.MIN_VALUE} 时只负责拉起，不等心跳。
+     */
+    public static boolean invokeBridge(Context context, boolean enabled, long beforeAt) {
+        Context app = context.getApplicationContext();
+        boolean started = startBridgeService(app, enabled);
+        if (beforeAt == Long.MIN_VALUE) return started || startBridgeActivity(app, enabled);
+        if (waitHeartbeat(app, beforeAt, HEARTBEAT_WAIT_MS)) return true;
+        started = startBridgeActivity(app, enabled) || started;
+        return waitHeartbeat(app, beforeAt, HEARTBEAT_WAIT_MS) || started;
+    }
+
+    public static boolean invokeBridge(Context context, boolean enabled) {
+        return invokeBridge(context, enabled, bridgeAt(context));
+    }
+
+    private static boolean startBridgeService(Context context, boolean enabled) {
         try {
-            Intent intent = new Intent(ACTION_SET);
-            intent.setComponent(new ComponentName(BRIDGE_PACKAGE, BRIDGE_RECEIVER));
-            intent.putExtra("enabled", on);
-            // 桥刚装好还处于 stopped 状态，不带这个标记的广播会被系统直接丢掉。
+            Intent intent = new Intent();
+            intent.setComponent(new ComponentName(BRIDGE_PACKAGE, BRIDGE_SERVICE));
+            intent.putExtra("enabled", enabled);
             intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
-            context.sendBroadcast(intent);
+            return context.startService(intent) != null;
+        } catch (Exception | LinkageError e) {
+            return false;
+        }
+    }
+
+    private static boolean startBridgeActivity(Context context, boolean enabled) {
+        try {
+            Intent intent = new Intent();
+            intent.setComponent(new ComponentName(BRIDGE_PACKAGE, BRIDGE_ACTIVITY));
+            intent.putExtra("enabled", enabled);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                    | Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            context.startActivity(intent);
             return true;
         } catch (Exception | LinkageError e) {
             return false;
         }
+    }
+
+    private long bridgeAt() {
+        return bridgeAt(context);
+    }
+
+    private static long bridgeAt(Context context) {
+        try {
+            String raw = Settings.Global.getString(context.getContentResolver(), "uni_adb_at");
+            if (raw == null || raw.isEmpty()) return 0L;
+            return Long.parseLong(raw);
+        } catch (Exception | LinkageError e) {
+            return 0L;
+        }
+    }
+
+    private static boolean waitHeartbeat(Context context, long beforeAt, long timeoutMs) {
+        long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (bridgeAt(context) > beforeAt) return true;
+            try { Thread.sleep(100); } catch (InterruptedException ignored) {}
+        }
+        return bridgeAt(context) > beforeAt;
     }
 
     private boolean waitForPort(long timeoutMs) {
@@ -493,6 +613,16 @@ public final class WirelessAdb {
             try { Thread.sleep(300); } catch (InterruptedException ignored) {}
         }
         return listening();
+    }
+
+    private boolean emulatorQemu() {
+        try {
+            if ("1".equals(reflectGet("ro.kernel.qemu"))) return true;
+            String hardware = reflectGet("ro.hardware");
+            return "ranchu".equals(hardware) || "goldfish".equals(hardware);
+        } catch (Exception | LinkageError ignored) {
+            return false;
+        }
     }
 
     private boolean listening() {
