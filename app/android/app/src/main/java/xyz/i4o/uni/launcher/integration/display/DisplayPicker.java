@@ -15,6 +15,9 @@ package xyz.i4o.uni.launcher.integration.display;
 public final class DisplayPicker {
     /** Nothing to paint on. */
     public static final int NONE = -1;
+    public static final String DESKTOP_MIRROR_NAME = "桌面镜像屏";
+    public static final String FEATURE_SCREEN_NAME = "UNI特色屏";
+    public static final String NAV_SURFACE_PREFIX = "UNI Live Navigation";
 
     private DisplayPicker() {
     }
@@ -62,6 +65,41 @@ public final class DisplayPicker {
             if (matches == 1) return match;
         }
         return NONE;
+    }
+
+    public static boolean isNavSurface(String name) {
+        String trimmed = name == null ? "" : name.trim();
+        return trimmed.regionMatches(true, 0, NAV_SURFACE_PREFIX, 0, NAV_SURFACE_PREFIX.length());
+    }
+
+    public static boolean isDesktopMirror(String name) {
+        return DESKTOP_MIRROR_NAME.equals(name == null ? "" : name.trim());
+    }
+
+    public static boolean isFeatureScreen(String name) {
+        return FEATURE_SCREEN_NAME.equals(name == null ? "" : name.trim());
+    }
+
+    public static boolean isUniVirtualScreen(String name) {
+        return isDesktopMirror(name) || isFeatureScreen(name);
+    }
+
+    /** Cluster picker lists UNI's feature screen and real panels (hides nav surface and desktop mirror). */
+    public static boolean listedForCluster(int id, String name) {
+        return id > 0 && !isNavSurface(name) && !isDesktopMirror(name);
+    }
+
+    /** Sort priority in the cluster picker: UNI feature screen is always first. */
+    public static int sortRank(String name) {
+        return isFeatureScreen(name) ? 0 : 1;
+    }
+
+    public static String migratedDisplayName(String savedName) {
+        if (savedName == null || savedName.trim().isEmpty()
+                || isNavSurface(savedName) || isDesktopMirror(savedName)) {
+            return FEATURE_SCREEN_NAME;
+        }
+        return savedName;
     }
 
     /** First presentation-capable secondary display, for the "pick for me" button. */

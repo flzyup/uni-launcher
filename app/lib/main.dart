@@ -5,6 +5,7 @@ import 'controller/launcher_controller.dart';
 import 'platform/adaptive_quality.dart';
 import 'platform/native_gateway.dart';
 import 'launcher_app.dart';
+import 'screens/feature_screen_app.dart';
 import 'screens/global_dock_app.dart';
 import 'screens/global_panel_app.dart';
 
@@ -58,6 +59,18 @@ Future<void> globalDockMain() async {
   );
   await controller.initialize();
   runApp(GlobalDockApp(controller: controller));
+}
+
+@pragma('vm:entry-point')
+Future<void> featureScreenMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  AdaptiveQuality.shared.start();
+  final controller = LauncherController(
+    AndroidGateway(),
+    overlaySurface: true,
+  );
+  await controller.initialize();
+  runApp(FeatureScreenApp(controller: controller));
 }
 
 @pragma('vm:entry-point')

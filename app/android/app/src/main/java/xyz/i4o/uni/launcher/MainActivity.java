@@ -15,6 +15,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Toast;
 import io.flutter.embedding.android.FlutterActivity;
+import io.flutter.embedding.android.RenderMode;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.EventChannel;
 import io.flutter.plugin.common.MethodChannel;
@@ -45,7 +46,11 @@ public final class MainActivity extends FlutterActivity {
     private static boolean bootRedirectEvaluated = false;
     /** 切走时抓下的最后一帧；切回时先贴上去，Flutter 画好再撤（见 installResumeSnapshot）。 */
     private android.widget.ImageView resumeSnapshot;
+    private android.widget.ImageView resumeSnapshotContent;
     private android.graphics.Bitmap snapshotBitmap;
+    private android.view.WindowManager snapshotWindows;
+    private long snapshotAtMs,snapshotHoldUntilMs,snapshotDeadlineMs;
+    private boolean snapshotOverlayAdded,snapshotFadingOut;
 
     /** 存储权限的请求码：导出诊断包要往公共目录写文件。 */
     private static final int REQUEST_STORAGE=4107;
@@ -95,7 +100,16 @@ public final class MainActivity extends FlutterActivity {
     /** 任何入口切往全屏导航前先关闭内嵌宿主可见态，阻止 verifyPlacement 把已迁回主屏的导航栈拉回虚拟屏。 */
     public static void hideEmbeddedNavigation(){
         MainActivity a=active.get();
-        if(a!=null)a.runOnUiThread(()->{if(a.mapHost!=null)a.mapHost.setVisible(false);});
+        if(a==null)return;
+        Runnable work=()->{
+            // Capture while the desktop is still on screen, before AMap covers it.
+            a.captureResumeSnapshot();
+            a.hideResumeSnapshotNow("leave-fullscreen");
+            a.coverMapReturn=true;
+            if(a.mapHost!=null)a.mapHost.setVisible(false);
+        };
+        if(android.os.Looper.getMainLooper().isCurrentThread())work.run();
+        else a.runOnUiThread(work);
     }
     /** 按键点击音总开关。
      *
@@ -409,6 +423,12 @@ public final class MainActivity extends FlutterActivity {
         if(engineWasWarm)channel.invokeMethod("rehost",null);
     }
 
+    @Override public RenderMode getRenderMode(){
+        // TextureView composites like a normal view, so the resume snapshot can
+        // cover Flutter. SurfaceView punches through and hid every previous cover.
+        return RenderMode.texture;
+    }
+
     @Override protected void onCreate(Bundle saved){
         StartupTrace.mark("onCreate");
         StartupTrace.install(this);
@@ -426,6 +446,7 @@ public final class MainActivity extends FlutterActivity {
         rt.scheduleBootLaunch();rt.scheduleWirelessAdb();
         // 歌词投屏是常驻窗口，进程被杀或车机重启后没有任何东西会把它带回来：开关会显示
         // 「已开启」而屏幕上什么都没有。启动时按已存的偏好重新拉起一次服务。
+        xyz.i4o.uni.launcher.integration.display.UniVirtualDisplayService.ensureStarted(this);
         if(xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.enabled(this))
             xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.refresh(this);
         // Lyric offset + cache policy, then the cache sweep on a worker: neither touches the
@@ -502,21 +523,71 @@ public final class MainActivity extends FlutterActivity {
         resumeSnapshot.setClickable(false);
         resumeSnapshot.setFocusable(false);
         resumeSnapshot.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        addContentView(resumeSnapshot,new android.view.ViewGroup.LayoutParams(
+        resumeSnapshotContent=new android.widget.ImageView(this);
+        resumeSnapshotContent.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        resumeSnapshotContent.setVisibility(android.view.View.GONE);
+        resumeSnapshotContent.setClickable(false);
+        resumeSnapshotContent.setFocusable(false);
+        resumeSnapshotContent.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addContentView(resumeSnapshotContent,new android.widget.FrameLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        // Overlay stays as a second cover above the dock and system bars.
+    }
+
+    private android.view.WindowManager snapshotWindowManager(){
+        if(snapshotWindows==null)
+            snapshotWindows=(android.view.WindowManager)getApplicationContext()
+                .getSystemService(WINDOW_SERVICE);
+        return snapshotWindows;
+    }
+
+    private void ensureSnapshotOverlay(){
+        if(resumeSnapshot==null||snapshotOverlayAdded)return;
+        int type=android.os.Build.VERSION.SDK_INT>=26
+            ?android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            :android.view.WindowManager.LayoutParams.TYPE_PHONE;
+        android.view.WindowManager.LayoutParams lp=new android.view.WindowManager.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            type,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                |android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                |android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                |android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                |android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            android.graphics.PixelFormat.TRANSLUCENT);
+        lp.gravity=android.view.Gravity.FILL;
+        lp.setTitle("UNI Resume Snapshot");
+        try{
+            snapshotWindowManager().addView(resumeSnapshot,lp);
+            snapshotOverlayAdded=true;
+        }catch(RuntimeException e){
+            UniLog.w(LogTags.APP,"切回快照窗口添加失败",e,"reason",e.getClass().getSimpleName());
+        }
     }
 
     /** 窗口还完整可见时抓帧；失败就当作没有快照，切回走原来的路径。 */
     private void captureResumeSnapshot(){
-        // 车机 Android 9（API 28）在含有 VirtualDisplay 地图与 Flutter 纹理合成的窗口上，
-        // PixelCopy 会触发底层 OpenGL 的 glReadPixels 报错 GL_INVALID_OPERATION (0x502)，
-        // 进而引发 libhwui assert 抛出 SIGABRT 崩溃。车机环境下跳过截图，回切依靠 Flutter 热引擎自然恢复。
-        if(android.os.Build.VERSION.SDK_INT<=28)return;
         if(resumeSnapshot==null)return;
+        if(coverMapReturn&&snapshotBitmap!=null&&!snapshotBitmap.isRecycled())return;
         final android.view.View root=getWindow().getDecorView();
         final int w=root.getWidth(),h=root.getHeight();
         if(w<=0||h<=0)return;
+        // 车机 Android 9（API 28）在含有 VirtualDisplay 地图与 Flutter 纹理合成的窗口上，
+        // PixelCopy 会触发底层 OpenGL 的 glReadPixels 报错 GL_INVALID_OPERATION (0x502)，
+        // 进而引发 libhwui assert 抛出 SIGABRT 崩溃。API 28 改走 SurfaceFlinger 截屏。
+        if(android.os.Build.VERSION.SDK_INT<=28){
+            // Fullscreen AMap covers the display before onPause; keep the desktop
+            // frame captured while the launcher was still visible.
+            // Fullscreen launch already captured the desktop. A later onPause
+            // screenshot sees AMap covering the display and would freeze that
+            // half-transition frame over the HOME return.
+            if(coverMapReturn&&snapshotBitmap!=null&&!snapshotBitmap.isRecycled())return;
+            if(snapshotBitmap!=null&&!snapshotBitmap.isRecycled()&&!hasWindowFocus())return;
+            captureResumeSnapshotApi28(root,w,h);
+            return;
+        }
         // PixelCopy 要求目标位图与源区域等尺寸，所以不能先缩小再抓；RGB_565 已经
         // 把这块从 8 MB 压到 4 MB，够用就行 —— 它只是一张过渡用的静态图。
         final android.graphics.Bitmap shot;
@@ -525,45 +596,200 @@ public final class MainActivity extends FlutterActivity {
         try{
             android.view.PixelCopy.request(getWindow(),shot,result->{
                 if(result!=android.view.PixelCopy.SUCCESS){shot.recycle();return;}
-                android.graphics.Bitmap previous=snapshotBitmap;
-                snapshotBitmap=shot;
-                if(previous!=null&&!previous.isRecycled())previous.recycle();
+                rememberSnapshot(shot);
             },new android.os.Handler(android.os.Looper.getMainLooper()));
         }catch(RuntimeException e){
             UniLog.w(LogTags.APP,"切回快照抓帧失败",e,"reason",e.getClass().getSimpleName());
         }
     }
 
-    private void showResumeSnapshot(){
+    private void captureResumeSnapshotApi28(android.view.View root,int w,int h){
+        android.graphics.Bitmap shot=null;
+        try{
+            xyz.i4o.uni.launcher.platform.HiddenApiCompat.tryExempt();
+            int[] loc=new int[2];
+            root.getLocationOnScreen(loc);
+            android.graphics.Rect crop=new android.graphics.Rect(loc[0],loc[1],loc[0]+w,loc[1]+h);
+            Class<?> surfaceControl=Class.forName("android.view.SurfaceControl");
+            try{
+                shot=(android.graphics.Bitmap)surfaceControl
+                    .getMethod("screenshot",android.graphics.Rect.class,int.class,int.class,int.class)
+                    .invoke(null,crop,w,h,0);
+            }catch(NoSuchMethodException missing){
+                shot=(android.graphics.Bitmap)surfaceControl
+                    .getMethod("screenshot",int.class,int.class)
+                    .invoke(null,w,h);
+            }
+        }catch(Throwable e){
+            UniLog.w(LogTags.APP,"切回快照抓帧失败",e,"reason",e.getClass().getSimpleName());
+        }
+        if(shot==null||shot.isRecycled()){
+            UniLog.w(LogTags.APP,"切回快照抓帧失败","reason","empty-bitmap");
+            return;
+        }
+        if(shot.getConfig()==android.graphics.Bitmap.Config.HARDWARE){
+            android.graphics.Bitmap copy=shot.copy(android.graphics.Bitmap.Config.ARGB_8888,false);
+            shot.recycle();
+            shot=copy;
+        }
+        if(shot==null)return;
+        rememberSnapshot(shot);
+        UniLog.i(LogTags.APP,"切回快照已抓取","w",shot.getWidth(),"h",shot.getHeight(),
+            "pixel",Integer.toHexString(shot.getPixel(shot.getWidth()/2,shot.getHeight()/2)));
+    }
+
+    /** Attach the overlay and upload the bitmap while the desktop is still
+     *  leaving, so HOME only has to flip the already-drawn cover to VISIBLE. */
+    private void prepareSnapshotOverlay(){
         if(resumeSnapshot==null||snapshotBitmap==null||snapshotBitmap.isRecycled())return;
+        ensureSnapshotOverlay();
+        if(!snapshotOverlayAdded)return;
         resumeSnapshot.setImageBitmap(snapshotBitmap);
-        resumeSnapshot.setVisibility(android.view.View.VISIBLE);
-        resumeSnapshot.bringToFront();
+        if(resumeSnapshot.getVisibility()!=android.view.View.VISIBLE)
+            resumeSnapshot.setVisibility(android.view.View.GONE);
+        if(resumeSnapshotContent!=null){
+            resumeSnapshotContent.setImageBitmap(snapshotBitmap);
+            if(resumeSnapshotContent.getVisibility()!=android.view.View.VISIBLE)
+                resumeSnapshotContent.setVisibility(android.view.View.GONE);
+        }
+    }
+
+    private void rememberSnapshot(android.graphics.Bitmap shot){
+        android.graphics.Bitmap previous=snapshotBitmap;
+        snapshotBitmap=shot;
+        snapshotAtMs=android.os.SystemClock.elapsedRealtime();
+        if(previous!=null&&!previous.isRecycled()&&previous!=shot){
+            applyBootCanvas();
+            previous.recycle();
+        }
+        prepareSnapshotOverlay();
+    }
+
+    public static void showResumeSnapshotNow(){
+        MainActivity host=active.get();
+        if(host==null)return;
+        if(android.os.Looper.getMainLooper().isCurrentThread())host.showResumeSnapshot();
+        else host.runOnUiThread(host::showResumeSnapshot);
+    }
+
+    private void cancelSnapshotFade(){
+        snapshotFadingOut=false;
+        if(resumeSnapshot!=null){
+            resumeSnapshot.animate().cancel();
+            resumeSnapshot.setAlpha(1f);
+        }
+        if(resumeSnapshotContent!=null){
+            resumeSnapshotContent.animate().cancel();
+            resumeSnapshotContent.setAlpha(1f);
+        }
+    }
+
+    private boolean coverMapReturn;
+    private void showResumeSnapshot(){
+        if(resumeSnapshot==null)return;
+        if(snapshotBitmap==null||snapshotBitmap.isRecycled())return;
+        cancelSnapshotFade();
+        try{
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.BitmapDrawable(getResources(),snapshotBitmap));
+        }catch(RuntimeException ignored){}
+        ensureSnapshotOverlay();
+        if(snapshotOverlayAdded){
+            resumeSnapshot.setImageBitmap(snapshotBitmap);
+            resumeSnapshot.setVisibility(android.view.View.VISIBLE);
+            resumeSnapshot.bringToFront();
+        }
+        if(resumeSnapshotContent!=null){
+            resumeSnapshotContent.setImageBitmap(snapshotBitmap);
+            resumeSnapshotContent.setVisibility(android.view.View.VISIBLE);
+            resumeSnapshotContent.bringToFront();
+        }
+        // Fullscreen map returns wait for the moved map task to render a fresh
+        // card frame; keep a bounded hold and a hard deadline so a stale frame
+        // never gets pinned indefinitely.
+        long now=android.os.SystemClock.elapsedRealtime();
+        long hold=coverMapReturn?600L:0L;
+        long maxHold=coverMapReturn?2400L:400L;
+        snapshotHoldUntilMs=now+hold;
+        snapshotDeadlineMs=now+maxHold;
         // 兜底：某些情况下 Flutter 不会再回调「UI 已显示」（比如它一直认为自己
         // 还在显示），到点就撤，免得静态图把界面永久盖住。
         resumeSnapshot.removeCallbacks(hideResumeSnapshot);
-        resumeSnapshot.postDelayed(hideResumeSnapshot,1200);
+        resumeSnapshot.postDelayed(hideResumeSnapshot,maxHold);
+        UniLog.i(LogTags.APP,"切回快照已贴上","w",snapshotBitmap.getWidth(),"h",snapshotBitmap.getHeight(),"hold",hold,"maxHold",maxHold);
+    }
+
+    private void hideResumeSnapshotNow(String reason){
+        if(resumeSnapshot==null)return;
+        resumeSnapshot.removeCallbacks(hideResumeSnapshot);
+        resumeSnapshot.removeCallbacks(recheckResumeSnapshot);
+        boolean overlayVisible=resumeSnapshot.getVisibility()==android.view.View.VISIBLE;
+        boolean contentVisible=resumeSnapshotContent!=null
+            &&resumeSnapshotContent.getVisibility()==android.view.View.VISIBLE;
+        if(!overlayVisible&&!contentVisible)return;
+        if(!"leave-fullscreen".equals(reason)&&!"onStop".equals(reason))coverMapReturn=false;
+        applyBootCanvas();
+        boolean immediate="leave-fullscreen".equals(reason)||"onStop".equals(reason);
+        if(immediate){
+            cancelSnapshotFade();
+            resumeSnapshot.setVisibility(android.view.View.GONE);
+            if(resumeSnapshotContent!=null)resumeSnapshotContent.setVisibility(android.view.View.GONE);
+            UniLog.d(LogTags.APP,"切回快照已撤下","reason",reason);
+            return;
+        }
+        if(snapshotFadingOut)return;
+        snapshotFadingOut=true;
+        final android.widget.ImageView overlay=resumeSnapshot;
+        final android.widget.ImageView content=resumeSnapshotContent;
+        final Runnable finishFade=()->{
+            snapshotFadingOut=false;
+            if(overlay!=null){overlay.setVisibility(android.view.View.GONE);overlay.setAlpha(1f);}
+            if(content!=null){content.setVisibility(android.view.View.GONE);content.setAlpha(1f);}
+        };
+        if(overlayVisible){
+            // Overlay covers the full screen above content; drop the duplicate
+            // in-activity copy so only a single alpha layer composites during fade.
+            if(content!=null){content.setVisibility(android.view.View.GONE);content.setAlpha(1f);}
+            overlay.animate().alpha(0f).setDuration(180L).withEndAction(finishFade).start();
+        }else if(contentVisible){
+            content.animate().alpha(0f).setDuration(180L).withEndAction(finishFade).start();
+        }
+        UniLog.d(LogTags.APP,"切回快照淡出","reason",reason);
     }
 
     private final Runnable hideResumeSnapshot=new Runnable(){
-        public void run(){
-            if(resumeSnapshot==null)return;
-            if(resumeSnapshot.getVisibility()!=android.view.View.VISIBLE)return;
-            resumeSnapshot.setVisibility(android.view.View.GONE);
-            UniLog.d(LogTags.APP,"切回快照已撤下","reason","fallback-timeout");
-        }
+        public void run(){hideResumeSnapshotNow("fallback-timeout");}
+    };
+
+    private final Runnable recheckResumeSnapshot=new Runnable(){
+        public void run(){resumeUiShown.onFlutterUiDisplayed();}
     };
 
     /** Flutter 真正画出这一帧之后才撤覆盖层，顺序不能反。 */
     private final io.flutter.embedding.engine.renderer.FlutterUiDisplayListener resumeUiShown=
         new io.flutter.embedding.engine.renderer.FlutterUiDisplayListener(){
             @Override public void onFlutterUiDisplayed(){
-                if(resumeSnapshot==null)return;
-                resumeSnapshot.removeCallbacks(hideResumeSnapshot);
-                if(resumeSnapshot.getVisibility()==android.view.View.VISIBLE){
-                    resumeSnapshot.setVisibility(android.view.View.GONE);
-                    UniLog.d(LogTags.APP,"切回快照已撤下","reason","first-frame");
+                if(resumeSnapshot==null||snapshotFadingOut)return;
+                boolean overlayVisible=resumeSnapshot.getVisibility()==android.view.View.VISIBLE;
+                boolean contentVisible=resumeSnapshotContent!=null
+                    &&resumeSnapshotContent.getVisibility()==android.view.View.VISIBLE;
+                if(!overlayVisible&&!contentVisible)return;
+                long now=android.os.SystemClock.elapsedRealtime();
+                long remainingDeadline=snapshotDeadlineMs-now;
+                if(remainingDeadline<=0L){
+                    hideResumeSnapshotNow("fallback-timeout");
+                    return;
                 }
+                long wait=snapshotHoldUntilMs-now;
+                boolean mapBlank=coverMapReturn&&mapHost!=null&&!mapHost.hasLiveFrame();
+                if(wait>0L||mapBlank){
+                    // Keep the hard deadline armed so a stalled map never pins
+                    // the stale snapshot indefinitely.
+                    resumeSnapshot.removeCallbacks(recheckResumeSnapshot);
+                    long retry=mapBlank?Math.min(120L,remainingDeadline):Math.min(wait,remainingDeadline);
+                    resumeSnapshot.postDelayed(recheckResumeSnapshot,Math.max(16L,retry));
+                    return;
+                }
+                hideResumeSnapshotNow("first-frame");
             }
             @Override public void onFlutterUiNoLongerDisplayed(){}
         };
@@ -859,7 +1085,12 @@ public final class MainActivity extends FlutterActivity {
         super.dump(prefix,fd,writer,args);
     }
 
-    private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_SHORT).show();}
+    private void toast(String text){Toast.makeText(this,UniCopy.t(this,text),Toast.LENGTH_SHORT).show();}
+
+    @Override protected void onRestart(){
+        showResumeSnapshot();
+        super.onRestart();
+    }
 
     @Override protected void onStart(){
         super.onStart();
@@ -886,15 +1117,17 @@ public final class MainActivity extends FlutterActivity {
     @Override protected void onPause(){
         if (wallpaperVideo != null) wallpaperVideo.setVisible(false);
         captureResumeSnapshot();
-        if(!isFinishing()&&!GlobalDockService.isSuspendedForCameraOrExternalHome()){
-            GlobalDockService.armTransitionShield(600L);
-        }
+        // Do NOT arm the transition shield blindly on onPause(): OEM translucent popups
+        // (e.g. XCSettings2 DriveModeActivity) pause HOME without going through UNI's app
+        // launcher. Explicit full-screen launches arm their own shield via armLaunchTransitionShield().
         if(mapHost==null||!mapHost.hasActiveVisibleMap()){
             LauncherVisibility.set(false);
             GlobalDockService.onHostVisibilityChanged();
         }
         if(mapHost!=null&&mapHost.interceptColdStartHijack()){
-            ui.postDelayed(this::bringSelfToFront,320);
+            ui.postDelayed(()->{
+                if(mapHost!=null&&mapHost.isEmbeddedMapTopOnDefault())bringSelfToFront();
+            },320);
         }
         super.onPause();
     }
@@ -923,12 +1156,15 @@ public final class MainActivity extends FlutterActivity {
             rt.removeListener(this);
         }
         if(mapHost!=null)mapHost.setVisible(false);
+        hideResumeSnapshotNow("onStop");
         TestFileLogger.i("UniLifecycle", "MainActivity onStop");
         if(showroomHost!=null)showroomHost.setHostVisible(false);
         if(getFlutterEngine()!=null){
             getFlutterEngine().getRenderer().removeIsDisplayingFlutterUiListener(resumeUiShown);
-            // 切去高德等第三方应用时主动通知渲染层整理非必要纹理缓存，把 4G 内存让给前台导航。
-            getFlutterEngine().getRenderer().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+            // Keep Flutter textures while a resume snapshot is covering the return path.
+            // TRIM_MEMORY_UI_HIDDEN drops those textures and makes the first HOME frame black.
+            if(snapshotBitmap==null||snapshotBitmap.isRecycled())
+                getFlutterEngine().getRenderer().onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
         }
         super.onStop();
         UniLog.enter(LogTags.APP,"launcher/onStop");
@@ -942,7 +1178,6 @@ public final class MainActivity extends FlutterActivity {
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
         if(focus){if(chrome!=null)chrome.apply();}
-        else if(!isFinishing()&&mapHost!=null)mapHost.reclaimVirtualDisplayFocus();
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev){
@@ -1002,6 +1237,7 @@ public final class MainActivity extends FlutterActivity {
             }
         }
         if(host==null){GlobalDockService.dismissPanelNow(via);return;}
+        host.showResumeSnapshot();
         host.bringSelfToFront();
         host.dispatchHomeFirst(via);
     }
@@ -1125,10 +1361,10 @@ public final class MainActivity extends FlutterActivity {
                 }
                 return;
             }
-            Toast.makeText(context,"未找到所选桌面应用",Toast.LENGTH_SHORT).show();
+            Toast.makeText(context,UniCopy.t(context,"未找到所选桌面应用"),Toast.LENGTH_SHORT).show();
         }catch(Throwable e){
             UniLog.w(LogTags.APP,"拉起目标桌面失败",e);
-            Toast.makeText(context,"打开桌面失败: "+e.getMessage(),Toast.LENGTH_SHORT).show();
+            Toast.makeText(context,UniCopy.t(context,"打开桌面失败: "+e.getMessage()),Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1220,6 +1456,10 @@ public final class MainActivity extends FlutterActivity {
         }
         lastHomeEvent="单击 ("+via+") → 回首屏";
         UniLog.event(LogTags.APP,"HOME 回首屏","channel",via,"at",lastHomeEventAtMs);
+        // Cover the black HOME transition before Flutter redraws. On the
+        // already-visible desktop this snapshot is the previous page, so it
+        // must not be held after Flutter switches to the default screen.
+        showResumeSnapshot();
         // 面板窗口（全部应用 / 最近任务 / 媒体 / 空调）是独立 overlay，压在 Activity
         // 之上；先直接收掉，不等 Dart 往返，否则用户看到的是「HOME 按了没反应」。
         GlobalDockService.dismissPanelNow("home");
@@ -1383,7 +1623,12 @@ public final class MainActivity extends FlutterActivity {
         UniLog.enter(LogTags.APP,"launcher/onDestroy");
         if(snapshotBitmap!=null&&!snapshotBitmap.isRecycled())snapshotBitmap.recycle();
         snapshotBitmap=null;
+        if(snapshotOverlayAdded&&resumeSnapshot!=null){
+            try{snapshotWindowManager().removeViewImmediate(resumeSnapshot);}catch(RuntimeException ignored){}
+            snapshotOverlayAdded=false;
+        }
         resumeSnapshot=null;
+        resumeSnapshotContent=null;
         if(wallpaperResult!=null){wallpaperResult.success(null);wallpaperResult=null;}
         if (wallpaperVideo != null) wallpaperVideo.setVisible(false);
         if(rt!=null)rt.removeListener(this);

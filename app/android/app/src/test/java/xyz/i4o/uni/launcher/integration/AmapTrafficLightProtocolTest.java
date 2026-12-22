@@ -97,4 +97,72 @@ public class AmapTrafficLightProtocolTest {
         assertFalse(lights.getJSONObject(3).getBoolean("directionVerified"));
         assertEquals(4,lights.length());
     }
+    @Test public void navigationGuidanceStateDistinguishesActiveRouteFromBrowsing()throws Exception{
+        assertEquals(Integer.valueOf(1),AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE",8)));
+        assertEquals(Integer.valueOf(1),AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE",10)));
+        assertEquals(Integer.valueOf(0),AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE",9)));
+        assertEquals(Integer.valueOf(0),AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE",11)));
+        assertEquals(Integer.valueOf(0),AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE",12)));
+        assertEquals(Integer.valueOf(0),AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE",4)));
+        assertNull(AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE",2)));
+        assertNull(AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE",39)));
+        assertNull(AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10019).put("EXTRA_STATE","8")));
+        assertEquals(Integer.valueOf(1),AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10001).put("ROUTE_REMAIN_DIS",1200)));
+        assertEquals(Integer.valueOf(1),AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10001).put("SEG_REMAIN_DIS",0)));
+        assertNull(AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",10001).put("ROUTE_REMAIN_DIS",-1)));
+        assertNull(AmapTrafficLightProtocol.navigationGuidanceState(
+            new JSONObject().put("KEY_TYPE",60073).put("dir",4)));
+    }
+
+    @Test public void parseGuidanceExtractsTurnByTurnFieldsAndRejectsInvalidData()throws Exception{
+        JSONObject valid=new JSONObject()
+            .put("KEY_TYPE",10001)
+            .put("ICON",2)
+            .put("SEG_REMAIN_DIS",320)
+            .put("ROUTE_REMAIN_DIS",12450)
+            .put("ROUTE_REMAIN_TIME",960)
+            .put("LIMITED_SPEED",80)
+            .put("NEXT_ROAD_NAME","  深南大道  ")
+            .put("CUR_ROAD_NAME","科技南路");
+        JSONObject parsed=AmapTrafficLightProtocol.parseGuidance(valid);
+        assertNotNull(parsed);
+        assertEquals(2,parsed.getInt("icon"));
+        assertEquals(320,parsed.getInt("segRemainDis"));
+        assertEquals(12450,parsed.getInt("routeRemainDis"));
+        assertEquals(960,parsed.getInt("routeRemainTime"));
+        assertEquals(80,parsed.getInt("limitedSpeed"));
+        assertEquals("深南大道",parsed.getString("nextRoadName"));
+        assertEquals("科技南路",parsed.getString("curRoadName"));
+
+        StringBuilder longRoad=new StringBuilder();
+        for(int i=0;i<80;i++)longRoad.append('路');
+        JSONObject truncated=AmapTrafficLightProtocol.parseGuidance(
+            new JSONObject().put("KEY_TYPE",10001).put("SEG_REMAIN_DIS",50).put("NEXT_ROAD_NAME",longRoad.toString()));
+        assertNotNull(truncated);
+        assertEquals(64,truncated.getString("nextRoadName").length());
+
+        // Rejects negative distances, unrelated KEY_TYPE, and out-of-range speed/icon
+        assertNull(AmapTrafficLightProtocol.parseGuidance(
+            new JSONObject().put("KEY_TYPE",60073).put("SEG_REMAIN_DIS",100)));
+        assertNull(AmapTrafficLightProtocol.parseGuidance(
+            new JSONObject().put("KEY_TYPE",10001).put("SEG_REMAIN_DIS",-1).put("ROUTE_REMAIN_DIS",-5)));
+        JSONObject clamped=AmapTrafficLightProtocol.parseGuidance(
+            new JSONObject().put("KEY_TYPE",10001).put("ROUTE_REMAIN_DIS",500).put("ICON",200).put("LIMITED_SPEED",0));
+        assertNotNull(clamped);
+        assertFalse(clamped.has("icon"));
+        assertFalse(clamped.has("limitedSpeed"));
+        assertEquals(500,clamped.getInt("routeRemainDis"));
+    }
 }

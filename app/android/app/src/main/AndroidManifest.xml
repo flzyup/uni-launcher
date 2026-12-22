@@ -17,12 +17,15 @@
   <uses-permission android:name="android.permission.INSTALL_PACKAGES"/>
   <uses-permission android:name="android.permission.DELETE_PACKAGES"/>
   <uses-permission android:name="android.permission.READ_FRAME_BUFFER"/>
+  <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT"/>
+  <uses-permission android:name="android.permission.CAPTURE_SECURE_VIDEO_OUTPUT"/>
   <uses-permission android:name="android.permission.ACTIVITY_EMBEDDING"/>
   <uses-permission android:name="android.permission.MANAGE_ACTIVITY_STACKS"/>
   <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW"/>
   <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL"/>
   <uses-permission android:name="android.car.permission.CAR_VENDOR_EXTENSION"/>
   <uses-permission android:name="android.car.permission.CAR_POWERTRAIN"/>
+  <uses-permission android:name="android.car.permission.CAR_ENGINE_DETAILED"/>
   <uses-permission android:name="ecarx.oem.permission.USER"/>
   <uses-permission android:name="ecarx.oem.permission.OPENAPI_MEDIACENTER_PERMISSION"/>
   <!-- 领克 05（IP753）没有亿咖通媒体中心（ecarx.xsf.mediacenter 被禁用），仪表媒体走
@@ -101,6 +104,7 @@
     <service android:name=".integration.MediaAccessService" android:label="UNI 媒体访问" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
     <service android:name=".GlobalDockService" android:exported="false"/>
     <service android:name=".integration.display.ClusterLyricsService" android:exported="false"/>
+    <service android:name=".integration.display.UniVirtualDisplayService" android:exported="false"/>
     <service android:name=".OtaBootService" android:exported="false"/>
     <receiver android:name=".OtaBootReceiver" android:exported="true">
       <intent-filter><action android:name="com.ecarx.intent.action.EAS_LAUNCH_BAT_3RD"/></intent-filter>

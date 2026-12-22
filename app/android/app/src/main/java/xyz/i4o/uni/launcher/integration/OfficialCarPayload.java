@@ -1,6 +1,9 @@
 package xyz.i4o.uni.launcher.integration;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /** Minimal reader for the audited GeelyProto.PublicAttrValue wire contract.
  * Tags: availability=1, format=2, status=3, int32_data=4 (sint32/ZigZag), double_data=5,
@@ -11,6 +14,7 @@ final class OfficialCarPayload {
     Integer availability, format, status, level;
     Number data;
     Long int32Wire;
+    List<Double> doubleArray;
 
     boolean active() { return availability != null && availability == 1; }
 
@@ -22,6 +26,10 @@ final class OfficialCarPayload {
         if (!(data instanceof Double)) return null;
         double v = data.doubleValue();
         return Double.isNaN(v) || Double.isInfinite(v) ? null : v;
+    }
+
+    List<Double> doubleArrayData() {
+        return doubleArray == null ? Collections.emptyList() : doubleArray;
     }
 
     static OfficialCarPayload parse(byte[] bytes) throws IOException {
@@ -62,6 +70,27 @@ final class OfficialCarPayload {
                 for (int i = 0; i < 8; i++) bits |= (bytes[c.position++] & 255L) << (8 * i);
                 result.data = Double.longBitsToDouble(bits);
                 result.int32Wire = null;
+            } else if (field == 7) {
+                // Tag 7 = double_array_data (either packed wire=2 or repeated fixed64 wire=1).
+                if (result.doubleArray == null) result.doubleArray = new ArrayList<>();
+                if (wire == 1) {
+                    c.require(8);
+                    long bits = 0;
+                    for (int i = 0; i < 8; i++) bits |= (bytes[c.position++] & 255L) << (8 * i);
+                    if (result.doubleArray.size() < 256) result.doubleArray.add(Double.longBitsToDouble(bits));
+                } else if (wire == 2) {
+                    long len = c.varint();
+                    if (len < 0 || len > bytes.length - c.position || (len % 8) != 0)
+                        throw new IOException("PA_DOUBLE_ARRAY");
+                    int count = (int) (len / 8);
+                    for (int j = 0; j < count; j++) {
+                        long bits = 0;
+                        for (int i = 0; i < 8; i++) bits |= (bytes[c.position++] & 255L) << (8 * i);
+                        if (result.doubleArray.size() < 256) result.doubleArray.add(Double.longBitsToDouble(bits));
+                    }
+                } else {
+                    throw new IOException("PA_WIRE");
+                }
             } else {
                 if (field == 6) {
                     if (wire != 2) throw new IOException("PA_WIRE");

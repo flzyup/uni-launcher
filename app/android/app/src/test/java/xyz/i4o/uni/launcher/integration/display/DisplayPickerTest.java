@@ -71,6 +71,23 @@ public final class DisplayPickerTest {
     }
 
     @Test
+    public void navSurfaceAndDesktopMirrorAreHiddenAndMigrateToFeatureScreen() {
+        assertEquals(true, DisplayPicker.isNavSurface("UNI Live Navigation 0"));
+        assertEquals(false, DisplayPicker.listedForCluster(2, "UNI Live Navigation 0"));
+        assertEquals(true, DisplayPicker.listedForCluster(1, "HDMI 屏幕"));
+        assertEquals(false, DisplayPicker.listedForCluster(3, "桌面镜像屏"));
+        assertEquals(true, DisplayPicker.listedForCluster(4, "UNI特色屏"));
+        assertEquals(0, DisplayPicker.sortRank("UNI特色屏"));
+        assertEquals(1, DisplayPicker.sortRank("HDMI 屏幕"));
+        assertEquals("UNI特色屏", DisplayPicker.migratedDisplayName("UNI Live Navigation 0"));
+        assertEquals("UNI特色屏", DisplayPicker.migratedDisplayName("桌面镜像屏"));
+        assertEquals("UNI特色屏", DisplayPicker.migratedDisplayName(""));
+        assertEquals("HDMI 屏幕", DisplayPicker.migratedDisplayName("HDMI 屏幕"));
+        assertEquals(true, DisplayPicker.isFeatureScreen("UNI特色屏"));
+        assertEquals(true, DisplayPicker.isDesktopMirror("桌面镜像屏"));
+    }
+
+    @Test
     public void rowsExplainThemselves() {
         assertEquals("仪表  ·  ID 2  ·  1920×720  ·  240 dpi",
                 DisplayPicker.label("仪表", 2, 1920, 720, 240));

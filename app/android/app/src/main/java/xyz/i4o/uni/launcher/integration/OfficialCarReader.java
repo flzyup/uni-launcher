@@ -652,6 +652,7 @@ public final class OfficialCarReader implements VehicleAdapter {
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             connectionEpoch.incrementAndGet();
+            OfficialClusterTelemetry.unregister();
             propertyManager = null;
             UniLog.w(LogTags.VEHICLE, "属性通道已断开", "component", String.valueOf(name));
             refreshSoon();
@@ -1140,6 +1141,10 @@ public final class OfficialCarReader implements VehicleAdapter {
             String pt = extraSensors.optString("powertrainType", "");
             if (!pt.isEmpty() && !"UNKNOWN".equals(pt)) state.put("powertrainType", pt);
             new OfficialHybridReader(propertyManager).appendTo(fields);
+            try {
+                new OfficialClusterTelemetry(propertyManager, sdkCar, androidCar).appendTo(fields);
+            } catch (Exception | LinkageError ignored) {
+            }
             OfficialGearReader gearReader = new OfficialGearReader(propertyManager);
             JSONObject gear = gearReader.read();
             JSONObject currentGear = gearReader.readCurrent();
@@ -1973,6 +1978,7 @@ public final class OfficialCarReader implements VehicleAdapter {
                     if (reader == null || reader == OfficialCarReader.this) iterator.remove();
                 }
             }
+            OfficialClusterTelemetry.unregister();
             try { if (androidCar != null) call(androidCar, "disconnect", NONE); }
             catch (Exception | LinkageError ignored) {}
             propertyManager = null;

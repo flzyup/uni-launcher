@@ -9,11 +9,11 @@ import io.flutter.embedding.engine.dart.DartExecutor;
 /** Application-scoped factory; engines share GPU/font/snapshot resources.
  * Owners still destroy their own engines. The group removes dead engines.
  */
-final class LauncherEngines {
+public final class LauncherEngines {
     private static FlutterEngineGroup group;
     private static int live;
     private LauncherEngines(){}
-    static synchronized FlutterEngine create(Context context,String entrypoint,boolean plugins){
+    public static synchronized FlutterEngine create(Context context,String entrypoint,boolean plugins){
         Context app=context.getApplicationContext();
         if(group==null)group=new FlutterEngineGroup(app);
         DartExecutor.DartEntrypoint dart="main".equals(entrypoint)?DartExecutor.DartEntrypoint.createDefault():

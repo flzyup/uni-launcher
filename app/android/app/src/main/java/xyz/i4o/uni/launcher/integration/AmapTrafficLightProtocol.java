@@ -72,6 +72,61 @@ public final class AmapTrafficLightProtocol {
         }catch(Exception ignored){return null;}
     }
 
+    /**
+     * Detect active turn-by-turn route guidance from AMap Auto standard broadcast extras.
+     * Returns 1 when guidance starts/is active, 0 when explicitly ended/exited, or null if unrelated.
+     * Cruise/map-browsing states do NOT return 1.
+     */
+    public static Integer navigationGuidanceState(JSONObject extras){
+        Integer keyType=integer(extras.opt("KEY_TYPE"));
+        if(Integer.valueOf(10019).equals(keyType)){
+            Integer state=integer(extras.opt("EXTRA_STATE"));
+            if(state==null)return null;
+            if(state==8||state==10)return 1;
+            if(state==9||state==11||state==12||state==4)return 0;
+            return null;
+        }
+        if(Integer.valueOf(10001).equals(keyType)){
+            Integer routeRemain=integer(extras.opt("ROUTE_REMAIN_DIS"));
+            Integer segRemain=integer(extras.opt("SEG_REMAIN_DIS"));
+            if((routeRemain!=null&&routeRemain>=0)||(segRemain!=null&&segRemain>=0))return 1;
+        }
+        return null;
+    }
+
+    /**
+     * Parse turn-by-turn guidance fields from AMap Auto standard broadcast
+     * ({@code KEY_TYPE = 10001}). Returns {@code null} for unrelated broadcasts.
+     */
+    public static JSONObject parseGuidance(JSONObject extras){
+        if(extras==null||!Integer.valueOf(10001).equals(integer(extras.opt("KEY_TYPE"))))return null;
+        Integer segRemain=integer(extras.opt("SEG_REMAIN_DIS"));
+        Integer routeRemain=integer(extras.opt("ROUTE_REMAIN_DIS"));
+        if((segRemain==null||segRemain<0)&&(routeRemain==null||routeRemain<0))return null;
+        JSONObject out=new JSONObject();
+        try{
+            Integer icon=integer(extras.opt("ICON"));
+            Integer routeTime=integer(extras.opt("ROUTE_REMAIN_TIME"));
+            Integer limitedSpeed=integer(extras.opt("LIMITED_SPEED"));
+            String nextRoad=cleanText(extras.opt("NEXT_ROAD_NAME"));
+            String curRoad=cleanText(extras.opt("CUR_ROAD_NAME"));
+            if(icon!=null&&icon>=0&&icon<=100)out.put("icon",icon);
+            if(segRemain!=null&&segRemain>=0)out.put("segRemainDis",segRemain);
+            if(routeRemain!=null&&routeRemain>=0)out.put("routeRemainDis",routeRemain);
+            if(routeTime!=null&&routeTime>=0)out.put("routeRemainTime",routeTime);
+            if(limitedSpeed!=null&&limitedSpeed>0&&limitedSpeed<=260)out.put("limitedSpeed",limitedSpeed);
+            if(!nextRoad.isEmpty())out.put("nextRoadName",nextRoad);
+            if(!curRoad.isEmpty())out.put("curRoadName",curRoad);
+        }catch(Exception ignored){}
+        return out.length()==0?null:out;
+    }
+
+    private static String cleanText(Object value){
+        if(!(value instanceof CharSequence))return "";
+        String s=value.toString().trim();
+        return s.length()>64?s.substring(0,64):s;
+    }
+
     private static JSONObject light(int direction,int status,Integer seconds,Integer wait,Integer show){
         JSONObject result=new JSONObject();try{
             result.put("rawDirection",direction).put("rawStatus",status)

@@ -28,6 +28,7 @@ public final class GlobalDockBootReceiver extends BroadcastReceiver {
                 }catch(Throwable ignored){}
             }
             GlobalDockService.ensureStarted(c);
+            xyz.i4o.uni.launcher.integration.display.UniVirtualDisplayService.ensureStarted(c);
         }
     }
     private static void scheduleDelayedChecks(Context c){

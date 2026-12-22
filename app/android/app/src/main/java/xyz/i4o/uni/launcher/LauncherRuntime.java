@@ -247,6 +247,17 @@ public final class LauncherRuntime {
         });
     }
 
+    /** Push an immediate snapshot so UNI特色屏 updates mode/theme without polling lag. */
+    public static void notifyFeatureScreenChanged(Context context){
+        LauncherRuntime current=instance;
+        if(current==null&&context!=null){
+            try{current=get(context);}catch(Throwable ignored){}
+        }
+        final LauncherRuntime target=current;
+        if(target==null)return;
+        main.post(target::publishImmediate);
+    }
+
     /**
      * Live subsystem states for the diagnostic package.
      *
@@ -482,6 +493,54 @@ public final class LauncherRuntime {
         });
     }
 
+    /** Read-only snapshot of live Amap traffic lights for the cluster overlay service. */
+    public JSONObject trafficLightsSnapshot(){
+        return onMain(()->{
+            try{return trafficLights.snapshot();}
+            catch(RuntimeException|LinkageError ignored){return new JSONObject();}
+        });
+    }
+
+    /** True when the selected navigation package still has a live process. */
+    public boolean isSelectedNavigationRunning(){
+        return onMain(()->{
+            try{return packageRunning(navigation.selected());}
+            catch(RuntimeException|LinkageError ignored){return true;}
+        });
+    }
+
+    /** Clear a guidance flag left behind after the nav app was closed or killed. */
+    public void clearStaleNavigation(){
+        onMain(()->{
+            try{trafficLights.clearNavigating("nav-app-gone");}
+            catch(RuntimeException|LinkageError ignored){}
+            return null;
+        });
+    }
+
+    private boolean packageRunning(String pkg){
+        if(pkg==null||pkg.isEmpty()||"auto".equals(pkg))return true;
+        android.app.ActivityManager am=(android.app.ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);
+        if(am==null)return true;
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> procs=am.getRunningAppProcesses();
+        if(procs==null||procs.isEmpty())return true;
+        boolean sawOther=false;
+        String self=context.getPackageName();
+        for(android.app.ActivityManager.RunningAppProcessInfo proc:procs){
+            if(proc==null||proc.processName==null)continue;
+            if(proc.processName.equals(pkg)||proc.processName.startsWith(pkg+":"))return true;
+            if(!proc.processName.equals(self)&&!proc.processName.startsWith(self+":"))sawOther=true;
+        }
+        // A filtered process list that only shows ourselves is not proof the nav app died.
+        return !sawOther;
+    }
+
+    /** Read-only day/night flag for cluster overlay anti-glare dimming. */
+    public boolean isNightMode(){
+        try{return dayNight!=null&&dayNight.isNight();}
+        catch(RuntimeException|LinkageError ignored){return false;}
+    }
+
     /** true means recognized, including input rejected by the original gates. */
     public boolean handle(JSONObject request)throws Exception{return callOnMain(()->handleOnMain(request));}
 
@@ -590,7 +649,7 @@ public final class LauncherRuntime {
 
     /** 从 savedDesign 里推出画布色：判断顺序照抄 Dart 的 Appearance.isDark。 */
     private static int designCanvasArgb(JSONObject preferences,boolean systemDark){
-        String style=preferences.optString("themeStyle","classic");
+        String style=preferences.optString("themeStyle","blueGlass");
         if("nocturne".equals(style))return 0xFF050607;
         String mode=preferences.optString("mode","system");
         boolean dark;
@@ -825,6 +884,7 @@ public final class LauncherRuntime {
         if(xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.enabled(context)){
             xyz.i4o.uni.launcher.integration.display.ClusterLyricsService.refresh(context);
         }
+        GlobalDockService.refreshLayout();
         publish();return true;
     }
     private boolean handleOnMain(JSONObject request)throws Exception{
@@ -887,6 +947,7 @@ public final class LauncherRuntime {
             publish();return true;
         }
         if("embed-navigation".equals(action)){prefs.edit().putBoolean("embedNavigation",request.optBoolean("enabled",true)).apply();publish();return true;}
+        if("screensaver-dock".equals(action)){GlobalDockService.setScreenSaverSuspended(request.optBoolean("enabled",false));return true;}
         if("map-texture-scale".equals(action)){prefs.edit().putBoolean("mapTextureScale",request.optBoolean("enabled",false)).apply();publish();return true;}
         if("navigation-card-title-hidden".equals(action)){prefs.edit().putBoolean("navigationCardTitleHidden",request.optBoolean("enabled",true)).apply();publish();return true;}
         // 按键点击音：默认开。原生把它翻成窗口的 setSoundEffectsEnabled ——
@@ -1518,7 +1579,7 @@ public final class LauncherRuntime {
     }
 
     private void toast(String text){
-        Toast t=Toast.makeText(context,text,Toast.LENGTH_SHORT);
+        Toast t=Toast.makeText(context,UniCopy.t(context,text),Toast.LENGTH_SHORT);
         int gap=Math.round(24f*context.getResources().getDisplayMetrics().density);
         int yOffset=Math.max(t.getYOffset(),xyz.i4o.uni.launcher.overlay.WorkspacePolicy.dockHeight(context,prefs)+gap);
         t.setGravity(android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL,0,yOffset);

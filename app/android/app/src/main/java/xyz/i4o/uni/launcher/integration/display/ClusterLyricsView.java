@@ -4,130 +4,155 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.os.Build;
+import android.text.Layout;
+import android.text.StaticLayout;
 import android.text.TextPaint;
-import android.text.TextUtils;
 import android.view.View;
 
+import xyz.i4o.uni.launcher.UniCopy;
 import xyz.i4o.uni.launcher.integration.lyrics.LyricCast;
 import xyz.i4o.uni.launcher.integration.lyrics.LyricTimeline;
 
 /**
- * The lyric rows painted onto a display that is not the launcher's own.
+ * Pure-lyrics wave overlay view painted on the instrument cluster display.
  *
- * <p>A plain {@link View} with a Canvas, not a Flutter surface: the cast window lives in another
- * display's window manager, and booting a second engine for three rows of text costs RAM and a
- * frame of latency for nothing. Everything drawn here is derived from the
- * {@link LyricTimeline.Cursor} at the sampled position, so the fill edge is the same one the
- * desktop card shows.
- *
- * <p>Typographic contract, all of it configurable from the settings page:
- *
+ * <p>Implements the finalized cluster design:
  * <ul>
- *   <li>the active line is the largest row and carries the sweep; the row above and the row
- *       below are dimmed and set smaller, which is what makes the panel read as a lyric pane
- *       instead of three equal lines of text;</li>
- *   <li>the swept edge is a gradient, not a hard cut: a hard edge looks like a rendering bug on
- *       a matte cluster panel, a feathered edge looks intentional;</li>
- *   <li>a document without word timing fills the whole line in the accent colour — a plain LRC
- *       knows nothing about syllables and faking a sweep makes the text crawl;</li>
- *   <li>the panel can be a translucent pill or bare text, and either way it sits on top of the
- *       factory cluster UI without hiding it;</li>
- *   <li>with no timeline the panel explains itself instead of drawing an empty box.</li>
+ *   <li>NO cover, title, artist or progress bar — 100% width dedicated to centered lyrics;</li>
+ *   <li>desktop-matched translucent glass card via {@link ClusterThemePalette} with synced corner
+ *       radius (or completely frameless when {@link #STYLE_PLAIN});</li>
+ *   <li>strong ~2.27x visual hierarchy: active line at {@code scale = 1.0}, prev/next rows shrunk
+ *       smoothly via {@code canvas.scale()} to {@code 0.44x} (zero fontSize jitter);</li>
+ *   <li>balanced automatic line wrapping via {@link StaticLayout} — NEVER truncates with ellipsis;</li>
+ *   <li>sequential multi-line soft karaoke sweep matching {@code SoftKaraokeLine._wrappedLine}
+ *       (-0.35 / +0.65 soft edge, neutral cool-white unsung glyphs at 0.42 alpha);</li>
+ *   <li>neutral cool-white distance-faded secondary rows (no muddy accent tint mixing);</li>
+ *   <li>dual-layer subtle active glow softened automatically in night anti-glare mode;</li>
+ *   <li>20% top &amp; bottom vertical fade mask matching {@code card_content_music.dart}'s
+ *       {@code ShaderMask(BlendMode.dstIn)}.</li>
  * </ul>
  */
 public final class ClusterLyricsView extends View {
-    /** Style: bare text, a translucent pill, or text with a stronger glow. */
+    /** Legacy style constants retained for source compatibility. */
     public static final int STYLE_PLAIN = 0;
     public static final int STYLE_PILL = 1;
     public static final int STYLE_GLOW = 2;
 
     private static final float EDGE_FEATHER = 0.36f;
+    private static final long TRANSITION_MS = 380L;
+    private static final float IDLE_SCALE = ClusterPanelGeometry.LYRIC_IDLE_SCALE;
+    private static final float LINE_HEIGHT_MULT = ClusterPanelGeometry.LYRIC_WRAP_LINE_HEIGHT;
+    private static final int NEUTRAL_RGB = 0x00F4F7FA;
+    private static final int UNSUNG_ALPHA = 0x6B; // ~0.42 alpha matching desktop
 
-    /** Smooth 360ms cubic ease-in-out line morph matching the music card's LyricsView. */
-    private static final long TRANSITION_MS = 360L;
-    /** Vertical travel of the transition, as a fraction of one row. */
-    private static final float TRANSITION_TRAVEL = 0.28f;
-
-    private final TextPaint basePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint accentPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint glowPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF backgroundRect = new RectF();
+    private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final PorterDuffXfermode dstIn = new PorterDuffXfermode(PorterDuff.Mode.DST_IN);
+    private final RectF cardRect = new RectF();
 
+    private ClusterThemePalette.Theme theme =
+            ClusterThemePalette.resolve(ClusterThemePalette.SKIN_NOCTURNE, "mint", "",
+                    ClusterThemePalette.DEFAULT_RADIUS);
+    private float density = 1f;
     private LyricCast.State state = LyricCast.State.EMPTY;
     private long nowMs;
-    private float textSizePx = 40f;
+    private float textSizePx = 38f;
     private int rows = ClusterPanelGeometry.DEFAULT_ROWS;
-    private int accent = 0xFF7FE3D4;
-    private int muted = 0xFF9FB4BB;
-    private int background = 0xB3000000;
+    private int accent = ClusterThemePalette.DEFAULT_ACCENT;
     private int style = STYLE_PILL;
-    private int motion = ClusterPanelGeometry.MOTION_NONE;
-    private Shader sweep;
+    private int motion = ClusterPanelGeometry.MOTION_FLOW;
+    private boolean frameless;
+    private boolean nightDim;
+    private boolean navCompact;
 
-    // Line transition bookkeeping. The incoming line is only animated when the active line
-    // actually changes, so the panel stays still while one line is being sung — a transition
-    // that re-ran every frame would be a permanent wobble.
-    private long lastLineKey = -1;
+    // Continuous wave scroll state (single-axis smooth advance, no wrap jump).
+    private long lastLineKey = Long.MIN_VALUE;
     private long transitionStartMs = Long.MIN_VALUE;
-    private String fromPrevious = "";
-    private String fromText = "";
-    private String fromThird = "";
-    private String lastPrevious = "";
+    private String prevFrom = "";
+    private String activeFrom = "";
+    private String nextFrom = "";
+    private String lastPrev = "";
     private String lastActive = "";
-    private String lastThird = "";
+    private String lastNext = "";
+
+    // Cached wrapped layouts (cleared whenever width or text size changes).
+    private int cachedWidth = -1;
+    private float cachedTextSize = -1f;
+    private String cachedActiveText = "";
+    private StaticLayout cachedActiveLayout;
+    private String cachedPrevText = "";
+    private StaticLayout cachedPrevLayout;
+    private String cachedNextText = "";
+    private StaticLayout cachedNextLayout;
+
+    // Cached vertical fade mask shader.
+    private int maskHeight = -1;
+    private Shader maskShader;
 
     public ClusterLyricsView(Context context) {
         super(context);
         Typeface typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-        basePaint.setTypeface(typeface);
+        textPaint.setTypeface(typeface);
         accentPaint.setTypeface(typeface);
-        basePaint.setTextAlign(Paint.Align.LEFT);
+        glowPaint.setTypeface(typeface);
+        textPaint.setTextAlign(Paint.Align.LEFT);
         accentPaint.setTextAlign(Paint.Align.LEFT);
+        glowPaint.setTextAlign(Paint.Align.LEFT);
+        maskPaint.setXfermode(dstIn);
         setWillNotDraw(false);
     }
 
-    /**
-     * @param textSizePx active-row text size, already converted to the target display's pixels
-     * @param rows       1..3 visible rows
-     * @param accent     已唱与当前行颜色
-     * @param muted      上一行、下一行、翻译颜色
-     * @param background 面板底色，alpha 为 0 时不画底
-     * @param style      {@link #STYLE_PLAIN} / {@link #STYLE_PILL} / {@link #STYLE_GLOW}
-     * @param motion     {@link ClusterPanelGeometry#MOTION_NONE} 或
-     *                   {@link ClusterPanelGeometry#MOTION_FLOW}
-     */
-    public void configure(float textSizePx, int rows, int accent, int muted, int background,
-                          int style, int motion) {
-        this.textSizePx = Math.max(10f, textSizePx);
-        this.rows = ClusterPanelGeometry.rows(rows);
+    /** Primary unified configuration matching the approved desktop-parity cluster design. */
+    public void configureUnified(ClusterThemePalette.Theme theme, float density,
+                                 float textSizePx, int accent, boolean frameless,
+                                 int motion, boolean nightDim, boolean navCompact) {
+        this.theme = theme != null ? theme : this.theme;
+        this.density = density > 0f ? density : 1f;
+        float nextSize = Math.max(14f, textSizePx);
+        if (Math.abs(nextSize - this.textSizePx) > 0.5f) {
+            this.textSizePx = nextSize;
+            clearLayoutCache();
+        }
         this.accent = accent;
-        this.muted = muted;
-        this.background = background;
-        this.style = style;
+        this.frameless = frameless;
+        this.style = frameless ? STYLE_PLAIN : STYLE_PILL;
         this.motion = motion == ClusterPanelGeometry.MOTION_FLOW
                 ? ClusterPanelGeometry.MOTION_FLOW
                 : ClusterPanelGeometry.MOTION_NONE;
+        this.nightDim = nightDim;
+        this.navCompact = navCompact;
         if (this.motion == ClusterPanelGeometry.MOTION_NONE) {
-            // Switching the effects off must not leave a half-finished transition on the glass.
             transitionStartMs = Long.MIN_VALUE;
         }
-        sweep = null;
         requestLayout();
         invalidate();
     }
 
-    /** Kept for callers that only know the style; effects stay off unless asked for. */
+    /** Legacy configuration overload retained for source compatibility. */
+    public void configure(float textSizePx, int rows, int accent, int muted, int background,
+                          int style, int motion) {
+        this.rows = ClusterPanelGeometry.rows(rows);
+        boolean plain = style == STYLE_PLAIN || (background >>> 24) == 0;
+        configureUnified(theme, density, textSizePx, accent, plain, motion, false, false);
+    }
+
     public void configure(float textSizePx, int rows, int accent, int muted, int background,
                           int style) {
         configure(textSizePx, rows, accent, muted, background, style,
                 ClusterPanelGeometry.MOTION_NONE);
     }
 
-    /** True when the panel needs a frame loop: only the effects mode is time driven. */
     public boolean animates() {
         return motion == ClusterPanelGeometry.MOTION_FLOW;
     }
@@ -137,18 +162,16 @@ public final class ClusterLyricsView extends View {
         this.nowMs = nowMs;
     }
 
-    /** Text size the layout should reserve for one row, in pixels. */
     public float rowHeightPx() {
-        return textSizePx * ClusterPanelGeometry.ROW_SPACING;
+        return textSizePx * LINE_HEIGHT_MULT;
     }
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        int height = Math.round(rowHeightPx() * rows);
-        if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
-            height = MeasureSpec.getSize(heightMeasureSpec);
-        }
+        int height = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
+                ? MeasureSpec.getSize(heightMeasureSpec)
+                : Math.max(1, Math.round(textSizePx * (navCompact ? 2.55f : 3.25f)));
         setMeasuredDimension(Math.max(1, width), Math.max(1, height));
     }
 
@@ -157,93 +180,408 @@ public final class ClusterLyricsView extends View {
         int width = getWidth();
         int height = getHeight();
         if (width <= 0 || height <= 0) return;
-        float rowHeight = height / (float) rows;
 
-        if (style != STYLE_PLAIN && (background >>> 24) != 0) drawPanelBackground(canvas, width, height);
-
-        LyricCast.State snapshot = state;
-        if (!snapshot.hasTimeline()) {
-            // Telling the driver "this source has no lyrics" while the catalog request is still
-            // in flight is a lie that lasts a frame. Say what is actually happening instead.
-            String reason;
-            if (snapshot.title.isEmpty()) reason = "等待播放";
-            else if (snapshot.playing) reason = "正在获取歌词";
-            else reason = "当前音源未提供歌词";
-            lastLineKey = -1;
-            transitionStartMs = Long.MIN_VALUE;
-            drawText(canvas, reason, 0, width, height, rowHeight, muted, 0.82f, 0.62f, null, 0f, false);
-            return;
+        // 1. Desktop-matched translucent glass plate (or pure transparent if frameless)
+        cardRect.set(0f, 0f, width, height);
+        if (!frameless) {
+            float radius = theme.radiusPx(density);
+            ClusterThemePalette.drawGlassCard(canvas, cardRect, radius, theme,
+                    accent, nightDim, fillPaint, strokePaint);
         }
 
+        // 2. Dynamic hero font size sized generously inside the compact strip
+        float heroSize = computeHeroSize(height);
+        float padX = Math.max(14f, Math.min(width * 0.045f, 26f * density));
+        int contentWidth = Math.max(16, Math.round(width - padX * 2f));
+        if (contentWidth != cachedWidth || Math.abs(heroSize - cachedTextSize) > 0.5f) {
+            cachedWidth = contentWidth;
+            cachedTextSize = heroSize;
+            clearLayoutCache();
+        }
+        textPaint.setTextSize(heroSize);
+        accentPaint.setTextSize(heroSize);
+        glowPaint.setTextSize(heroSize);
+
+        // Apply night anti-glare overall alpha on text stage only
+        int layerCount = canvas.saveLayer(0f, 0f, width, height, null);
+        try {
+            LyricCast.State snapshot = state;
+            if (!snapshot.hasTimeline()) {
+                lastLineKey = Long.MIN_VALUE;
+                transitionStartMs = Long.MIN_VALUE;
+                String reason;
+                if (snapshot.title.isEmpty()) reason = UniCopy.t(getContext(), "等待播放");
+                else if (snapshot.playing) reason = UniCopy.t(getContext(), "正在获取歌词");
+                else reason = UniCopy.t(getContext(), "当前音源未提供歌词");
+                drawCenteredLine(canvas, reason, contentWidth, width / 2f, height / 2f,
+                        0.76f, 0.56f, null, false, heroSize);
+            } else {
+                drawLyricStage(canvas, snapshot, width, height, contentWidth, heroSize);
+            }
+
+            // 3. Music-card identical vertical fade mask (20% top & 20% bottom via DST_IN)
+            drawVerticalFadeMask(canvas, width, height);
+        } finally {
+            canvas.restoreToCount(layerCount);
+        }
+    }
+
+    private void drawLyricStage(Canvas canvas, LyricCast.State snapshot,
+                                int width, int height, int contentWidth, float heroSize) {
         LyricTimeline.Cursor cursor = snapshot.cursorAt(nowMs);
         boolean effects = motion == ClusterPanelGeometry.MOTION_FLOW;
         long key = lineKey(cursor);
-        float progress = 1f;
+        float centerX = width / 2f;
+        float centerY = height / 2f;
+
         if (cursor.interlude) {
-            // During an interlude the cursor carries the line that just ended in previous
-            // (its own 	ext is empty by design), so this used to draw nothing at all.
-            String ended = !cursor.text.isEmpty() ? cursor.text : cursor.previous;
-            String upcoming = rows >= 2 ? cursor.next : "";
-            if (key != lastLineKey) {
-                if (effects && lastLineKey != -1 && nowMs >= 0) {
-                    transitionStartMs = nowMs;
-                }
-                lastLineKey = key;
+            String prev = !cursor.previous.isEmpty() ? cursor.previous : cursor.text;
+            String next = cursor.next;
+            float idleH = heroSize * IDLE_SCALE * LINE_HEIGHT_MULT;
+            float gap = Math.max(idleH * 1.45f, height * 0.28f);
+            if (prev != null && !prev.isEmpty()) {
+                drawCenteredLine(canvas, prev, contentWidth, centerX, centerY - gap,
+                        IDLE_SCALE, 0.36f, null, false, heroSize);
             }
-            if (effects && transitionStartMs != Long.MIN_VALUE) {
-                progress = Math.min(1f, (nowMs - transitionStartMs) / (float) TRANSITION_MS);
+            drawInterludeDots(canvas, centerX, centerY, heroSize);
+            if (next != null && !next.isEmpty()) {
+                drawCenteredLine(canvas, next, contentWidth, centerX, centerY + gap,
+                        IDLE_SCALE, 0.40f, null, false, heroSize);
             }
-            float eased = easeInOutCubic(progress);
-            drawInterludeRows(canvas, width, height, rowHeight, ended, upcoming,
-                    fadeIn(eased, effects), slide(eased, effects, rowHeight));
-            drawInterludeDots(canvas, width, height);
             return;
         }
 
-        String previous = rows >= 3 ? cursor.previous : "";
-        String active = cursor.text;
-        String third = rows >= 2
-                ? (!cursor.translation.isEmpty() ? cursor.translation : cursor.next)
-                : "";
-        float thirdAlpha = cursor.translation.isEmpty() ? 0.7f : 0.64f;
-        boolean wordSweep = effects && cursor.wordTimed;
+        String prev = cursor.previous == null ? "" : cursor.previous;
+        String active = cursor.text == null ? "" : cursor.text;
+        String next = cursor.next != null && !cursor.next.isEmpty()
+                ? cursor.next
+                : (cursor.translation == null ? "" : cursor.translation);
 
         if (key != lastLineKey) {
-            if (effects && lastLineKey != -1) transitionStartMs = nowMs;
-            fromPrevious = lastPrevious;
-            fromText = lastActive;
-            fromThird = lastThird;
+            if (effects && lastLineKey != Long.MIN_VALUE) {
+                transitionStartMs = nowMs;
+                prevFrom = lastPrev;
+                activeFrom = lastActive;
+                nextFrom = lastNext;
+            }
             lastLineKey = key;
         }
-        lastPrevious = previous;
+        lastPrev = prev;
         lastActive = active;
-        lastThird = third;
+        lastNext = next;
 
+        float eased = 1f;
         if (effects && transitionStartMs != Long.MIN_VALUE) {
-            progress = Math.min(1f, (nowMs - transitionStartMs) / (float) TRANSITION_MS);
-            if (progress < 1f) {
-                float eased = easeInOutCubic(progress);
-                // Outgoing line scales down slightly and slides upward while fading;
-                // incoming line eases in with the card's 360ms wave morph.
-                drawRows(canvas, width, height, rowHeight, fromPrevious, fromText, fromThird, null,
-                        1f - eased, -rowHeight * TRANSITION_TRAVEL * eased, 0.7f,
-                        1f - 0.22f * eased);
-                drawRows(canvas, width, height, rowHeight, previous, active, third,
-                        wordSweep ? cursor : null,
-                        fadeIn(eased, effects), slide(eased, effects, rowHeight), thirdAlpha,
-                        0.82f + 0.18f * eased);
-                return;
-            }
-            transitionStartMs = Long.MIN_VALUE;
+            float progress = Math.max(0f, Math.min(1f, (nowMs - transitionStartMs) / (float) TRANSITION_MS));
+            eased = easeInOutCubic(progress);
+            if (progress >= 1f) transitionStartMs = Long.MIN_VALUE;
         }
-        drawRows(canvas, width, height, rowHeight, previous, active, third,
-                wordSweep ? cursor : null, 1f, 0f, thirdAlpha, 1f);
+
+        StaticLayout activeLayout = activeLayout(active, contentWidth);
+        float activeH = Math.max(heroSize * LINE_HEIGHT_MULT, activeLayout.getHeight());
+        float idleH = heroSize * IDLE_SCALE * LINE_HEIGHT_MULT;
+        float breathing = navCompact ? 5f * density : 7f * density;
+        float gap = (activeH + idleH) * 0.52f + breathing;
+
+        if (eased < 1f) {
+            // Smooth wave transition matching LyricsView._miniWindow:
+            // Outgoing active line shrinks from 1.0 -> 0.44 and glides upward into prev slot;
+            // incoming line rises from next slot while swelling from 0.44 -> 1.0!
+            float outScale = IDLE_SCALE + (1f - IDLE_SCALE) * waveFactor(eased);
+            float outY = centerY - eased * gap;
+            float outAlpha = 0.85f * (1f - eased) + 0.40f * eased;
+            if (!activeFrom.isEmpty()) {
+                drawCenteredLine(canvas, activeFrom, contentWidth, centerX, outY,
+                        outScale, outAlpha, null, false, heroSize);
+            }
+
+            float inDist = 1f - eased;
+            float inScale = IDLE_SCALE + (1f - IDLE_SCALE) * waveFactor(inDist);
+            float inY = centerY + inDist * gap;
+            float inEmphasis = Math.max(0f, 1f - inDist);
+            drawActiveWrapped(canvas, activeLayout, active, centerX, inY, inScale,
+                    inEmphasis, effects && cursor.wordTimed ? cursor : null, heroSize);
+
+            if (!next.isEmpty()) {
+                float nextY = centerY + gap + inDist * (idleH + breathing);
+                drawCenteredLine(canvas, next, contentWidth, centerX, nextY,
+                        IDLE_SCALE, 0.42f * eased, null, false, heroSize);
+            }
+            if (!prevFrom.isEmpty()) {
+                float oldPrevY = centerY - gap - eased * (idleH + breathing);
+                drawCenteredLine(canvas, prevFrom, contentWidth, centerX, oldPrevY,
+                        IDLE_SCALE, 0.36f * (1f - eased), null, false, heroSize);
+            }
+            return;
+        }
+
+        // Steady state: prev (shrunk, neutral cool-white) / active (hero, auto-wrapped, sweep) / next (shrunk)
+        if (!prev.isEmpty()) {
+            drawStaticScaled(canvas, prevLayout(prev, contentWidth), centerX, centerY - gap,
+                    IDLE_SCALE, 0.40f);
+        }
+        drawActiveWrapped(canvas, activeLayout, active, centerX, centerY, 1f, 1f,
+                effects && cursor.wordTimed ? cursor : null, heroSize);
+        if (!next.isEmpty()) {
+            drawStaticScaled(canvas, nextLayout(next, contentWidth), centerX, centerY + gap,
+                    IDLE_SCALE, 0.42f);
+        }
     }
 
-    /** Identity of the active line, so a transition fires once per line and not once per frame. */
+    /** Compute hero text size so the active line pops ~2.27x larger while staying airy inside the compact bar. */
+    private float computeHeroSize(int height) {
+        float ratio = navCompact ? 0.315f : 0.295f;
+        float byHeight = height * ratio;
+        float byUser = textSizePx;
+        // Let user fontSp preference nudge size subtly while keeping compact card readable.
+        float blended = byHeight * 0.72f + byUser * 0.28f;
+        return Math.max(15f * density, Math.min(height * 0.36f, blended));
+    }
+
+    /**
+     * Draw the active wrapped line with dual-layer soft glow and sequential multi-line soft
+     * karaoke wipe matching {@code SoftKaraokeLine._wrappedLine}.
+     */
+    private void drawActiveWrapped(Canvas canvas, StaticLayout layout, String fullText,
+                                   float centerX, float centerY, float scale, float emphasis,
+                                   LyricTimeline.Cursor cursor, float heroSize) {
+        if (layout == null || fullText.isEmpty()) return;
+        float glowMul = nightDim ? 0.65f : 1.0f;
+        int dimMul = nightDim ? 228 : 255;
+        float lh = layout.getHeight();
+        float topY = centerY - lh / 2f;
+        float leftX = centerX - layout.getWidth() / 2f;
+
+        canvas.save();
+        canvas.translate(centerX, centerY);
+        canvas.scale(scale, scale);
+        canvas.translate(-centerX, -centerY);
+
+        boolean wordSweep = cursor != null && cursor.wordTimed;
+        int baseAlpha = scaleAlpha(wordSweep ? UNSUNG_ALPHA : 255, dimMul);
+        int baseColor = wordSweep
+                ? (baseAlpha << 24) | NEUTRAL_RGB
+                : (baseAlpha << 24) | (accent & 0x00FFFFFF);
+
+        // Draw base text (unsung cool-white 0.42 for word-timed, full accent for plain LRC)
+        textPaint.setColor(baseColor);
+        if (!wordSweep && emphasis > 0.2f) {
+            applyActiveDualGlow(textPaint, heroSize, emphasis * glowMul);
+        } else if (frameless) {
+            textPaint.setShadowLayer(Math.max(2f, heroSize * 0.14f), 0f, 1.5f, 0xB8000000);
+        } else {
+            textPaint.clearShadowLayer();
+        }
+        canvas.save();
+        canvas.translate(leftX, topY);
+        layout.draw(canvas);
+        canvas.restore();
+        textPaint.clearShadowLayer();
+
+        if (wordSweep) {
+            float sungChars = continuousSungCharPos(cursor, fullText);
+            if (sungChars > 0.01f) {
+                int lineCount = layout.getLineCount();
+                int sungAlpha = scaleAlpha(Math.round(255f * Math.max(0.45f, emphasis)), dimMul);
+                int solidAccent = (sungAlpha << 24) | (accent & 0x00FFFFFF);
+                int fadeEdge = accent & 0x00FFFFFF;
+
+                for (int line = 0; line < lineCount; line++) {
+                    int lStart = layout.getLineStart(line);
+                    int lEnd = layout.getLineEnd(line);
+                    if (sungChars <= lStart) break;
+
+                    float lLeft = leftX + layout.getLineLeft(line);
+                    float lRight = leftX + layout.getLineRight(line);
+                    float lTop = topY + layout.getLineTop(line) - 2f;
+                    float lBottom = topY + layout.getLineBottom(line) + 2f;
+                    float lBaseline = topY + layout.getLineBaseline(line);
+
+                    float lineProgress;
+                    if (sungChars >= lEnd) {
+                        lineProgress = 1f;
+                    } else {
+                        int wholeEnd = Math.min(lEnd, Math.max(lStart, (int) Math.floor(sungChars)));
+                        float frac = sungChars - wholeEnd;
+                        String donePart = fullText.substring(lStart, wholeEnd);
+                        float doneW = textPaint.measureText(donePart);
+                        float charW = 0f;
+                        if (wholeEnd < lEnd) {
+                            charW = textPaint.measureText(fullText.substring(wholeEnd, Math.min(lEnd, wholeEnd + 1)));
+                        }
+                        float lw = Math.max(1f, lRight - lLeft);
+                        lineProgress = Math.max(0f, Math.min(1f, (doneW + charW * frac) / lw));
+                    }
+
+                    String lineStr = fullText.substring(lStart, lEnd);
+                    float lw = Math.max(1f, lRight - lLeft);
+                    float wipeX = lLeft + lw * lineProgress;
+
+                    if (lineProgress >= 0.999f) {
+                        accentPaint.setShader(null);
+                        accentPaint.setColor(solidAccent);
+                        applyActiveDualGlow(accentPaint, heroSize, emphasis * glowMul);
+                        canvas.drawText(lineStr, lLeft, lBaseline, accentPaint);
+                    } else {
+                        float feather = Math.max(8f, heroSize * EDGE_FEATHER);
+                        float s0 = Math.max(lLeft, wipeX - feather * 0.35f);
+                        float s1 = Math.min(lRight + feather * 0.4f, wipeX + feather * 0.65f);
+                        if (s1 <= s0 + 1f) s1 = s0 + 1f;
+                        accentPaint.setColor(solidAccent);
+                        accentPaint.setShader(new LinearGradient(
+                                s0, 0f, s1, 0f, solidAccent, fadeEdge, Shader.TileMode.CLAMP));
+                        applyActiveDualGlow(accentPaint, heroSize, emphasis * glowMul);
+                        canvas.save();
+                        canvas.clipRect(lLeft - 2f, lTop, s1, lBottom);
+                        canvas.drawText(lineStr, lLeft, lBaseline, accentPaint);
+                        canvas.restore();
+                        accentPaint.setShader(null);
+                    }
+                    accentPaint.clearShadowLayer();
+                }
+            }
+        }
+        canvas.restore();
+    }
+
+    /** Dual-layer subtle glow approximating desktop's accent@0.38 r=22 + accent@0.14 r=5. */
+    private void applyActiveDualGlow(TextPaint paint, float heroSize, float strength) {
+        if (strength <= 0.05f) {
+            paint.clearShadowLayer();
+            return;
+        }
+        int alpha = Math.max(0, Math.min(255, Math.round(255f * 0.38f * strength)));
+        float radius = Math.max(3f, heroSize * 0.48f);
+        paint.setShadowLayer(radius, 0f, 0f, (alpha << 24) | (accent & 0x00FFFFFF));
+    }
+
+    private void drawStaticScaled(Canvas canvas, StaticLayout layout, float centerX, float centerY,
+                                  float scale, float alpha01) {
+        if (layout == null) return;
+        int dimMul = nightDim ? 226 : 255;
+        int a = scaleAlpha(Math.round(255f * Math.max(0f, Math.min(1f, alpha01))), dimMul);
+        textPaint.clearShadowLayer();
+        textPaint.setColor((a << 24) | NEUTRAL_RGB);
+        if (frameless) {
+            textPaint.setShadowLayer(2.5f, 0f, 1f, 0x99000000);
+        }
+        canvas.save();
+        canvas.translate(centerX, centerY);
+        canvas.scale(scale, scale);
+        canvas.translate(-layout.getWidth() / 2f, -layout.getHeight() / 2f);
+        layout.draw(canvas);
+        canvas.restore();
+        textPaint.clearShadowLayer();
+    }
+
+    private void drawCenteredLine(Canvas canvas, String text, int maxWidth, float centerX, float centerY,
+                                  float scale, float alpha01, LyricTimeline.Cursor cursor,
+                                  boolean unused, float heroSize) {
+        if (text == null || text.isEmpty()) return;
+        StaticLayout layout = buildBalancedLayout(text, maxWidth, 2);
+        drawStaticScaled(canvas, layout, centerX, centerY, scale, alpha01);
+    }
+
+    private void drawInterludeDots(Canvas canvas, float centerX, float centerY, float heroSize) {
+        float radius = Math.max(3f, heroSize * 0.12f);
+        float gap = radius * 3.8f;
+        float startX = centerX - gap;
+        double phase = (nowMs % 1400L) / 1400.0;
+        int rgb = accent & 0x00FFFFFF;
+        for (int i = 0; i < 3; i++) {
+            double offset = (phase + i * 0.18) % 1.0;
+            float pulse = (float) (0.40 + 0.60 * Math.abs(Math.sin(offset * Math.PI)));
+            dotPaint.setColor((Math.round(90 + 165 * pulse) << 24) | rgb);
+            canvas.drawCircle(startX + gap * i, centerY, radius * (0.78f + 0.32f * pulse), dotPaint);
+        }
+    }
+
+    /** Exact DST_IN vertical fade mask matching {@code card_content_music.dart:544-559}. */
+    private void drawVerticalFadeMask(Canvas canvas, int width, int height) {
+        if (height <= 0) return;
+        if (maskShader == null || maskHeight != height) {
+            maskHeight = height;
+            float edge = Math.min(ClusterPanelGeometry.LYRIC_FADE_EDGE_MAX,
+                    Math.max(0.14f, (20f * density) / height));
+            maskShader = new LinearGradient(
+                    0f, 0f, 0f, height,
+                    new int[]{0x00FFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x00FFFFFF},
+                    new float[]{0f, edge, 1f - edge, 1f},
+                    Shader.TileMode.CLAMP);
+            maskPaint.setShader(maskShader);
+        }
+        canvas.drawRect(0f, 0f, width, height, maskPaint);
+    }
+
+    // ---- balanced multi-line auto-wrap (ZERO ellipsis) ----
+
+    private StaticLayout activeLayout(String text, int width) {
+        if (cachedActiveLayout != null && text.equals(cachedActiveText)) return cachedActiveLayout;
+        cachedActiveText = text;
+        cachedActiveLayout = buildBalancedLayout(text, width, 2);
+        return cachedActiveLayout;
+    }
+
+    private StaticLayout prevLayout(String text, int width) {
+        if (cachedPrevLayout != null && text.equals(cachedPrevText)) return cachedPrevLayout;
+        cachedPrevText = text;
+        // Scale width up inversely so shrunk 0.44x lines span full card cleanly on 1 line when possible.
+        cachedPrevLayout = buildBalancedLayout(text, Math.round(width / IDLE_SCALE), 2);
+        return cachedPrevLayout;
+    }
+
+    private StaticLayout nextLayout(String text, int width) {
+        if (cachedNextLayout != null && text.equals(cachedNextText)) return cachedNextLayout;
+        cachedNextText = text;
+        cachedNextLayout = buildBalancedLayout(text, Math.round(width / IDLE_SCALE), 2);
+        return cachedNextLayout;
+    }
+
+    @SuppressWarnings("deprecation")
+    private StaticLayout buildBalancedLayout(String text, int maxWidth, int maxLines) {
+        int safeWidth = Math.max(16, maxWidth);
+        float fullW = textPaint.measureText(text);
+        int targetWidth = safeWidth;
+        if (fullW > safeWidth && maxLines >= 2) {
+            // Mirror LyricsView._miniWindow balanced two-line wrap width.
+            float balanced = fullW / 2f + textPaint.getTextSize() * 0.85f + 4f;
+            float minBalanced = Math.min(safeWidth, textPaint.getTextSize() * 4.5f);
+            targetWidth = Math.round(Math.max(minBalanced, Math.min(safeWidth, balanced)));
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return StaticLayout.Builder.obtain(text, 0, text.length(), textPaint, targetWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setLineSpacing(0f, LINE_HEIGHT_MULT)
+                    .setIncludePad(false)
+                    .setMaxLines(maxLines)
+                    .build();
+        }
+        return new StaticLayout(text, textPaint, targetWidth,
+                Layout.Alignment.ALIGN_CENTER, LINE_HEIGHT_MULT, 0f, false);
+    }
+
+    private void clearLayoutCache() {
+        cachedActiveLayout = null;
+        cachedPrevLayout = null;
+        cachedNextLayout = null;
+        cachedActiveText = "";
+        cachedPrevText = "";
+        cachedNextText = "";
+    }
+
+    private static float continuousSungCharPos(LyricTimeline.Cursor cursor, String fullText) {
+        String completed = cursor.completed == null ? "" : cursor.completed;
+        String word = cursor.currentWord == null ? "" : cursor.currentWord;
+        float progress = cursor.trailingWord
+                ? 1f
+                : Math.max(0f, Math.min(1f, cursor.wordProgressPermille / 1000f));
+        float pos = completed.length() + word.length() * progress;
+        return Math.max(0f, Math.min(fullText.length(), pos));
+    }
+
     private static long lineKey(LyricTimeline.Cursor cursor) {
-        if (cursor == null) return -1;
-        long key = cursor.lineStartMs * 31L + cursor.text.hashCode();
+        if (cursor == null) return Long.MIN_VALUE;
+        long key = cursor.lineStartMs * 31L + (cursor.text == null ? 0 : cursor.text.hashCode());
         return cursor.interlude ? key * 17L - 1L : key;
     }
 
@@ -252,277 +590,20 @@ public final class ClusterLyricsView extends View {
         return x < 0.5f ? 4f * x * x * x : 1f - (float) Math.pow(-2f * x + 2f, 3) / 2f;
     }
 
-    private static float fadeIn(float eased, boolean effects) {
-        if (!effects) return 1f;
-        return Math.max(0f, Math.min(1f, eased));
+    private static float waveFactor(float d) {
+        if (d <= 1f) return 1f - 0.82f * d;
+        if (d >= 2.2f) return 0f;
+        float t = (d - 1f) / 1.2f;
+        return 0.18f * (1f + (float) Math.cos(Math.PI * t)) / 2f;
     }
 
-    private static float slide(float eased, boolean effects, float rowHeight) {
-        if (!effects) return 0f;
-        return rowHeight * TRANSITION_TRAVEL * (1f - eased);
+    private static int scaleAlpha(int base, int mul255) {
+        return Math.max(0, Math.min(255, (base * mul255) / 255));
     }
 
-    /** One full panel of text, offset vertically and scaled in opacity/wave for the transition. */
-    private void drawRows(Canvas canvas, int width, int height, float rowHeight,
-                          String previous, String active, String third, LyricTimeline.Cursor cursor,
-                          float alpha, float dy, float thirdAlpha, float activeScale) {
-        if (rows >= 3 && previous != null && !previous.isEmpty()) {
-            drawText(canvas, previous, rowFor(-1), width, height, rowHeight, muted, 0.72f,
-                    0.5f * alpha, null, dy, false);
-        }
-        if (active != null && !active.isEmpty()) {
-            // Word-timed karaoke uses dimmed white for unsung syllables and sweeps accent over it,
-            // matching SoftKaraokeLine on the music card. Plain LRC draws whole line in accent.
-            boolean wordSweep = cursor != null && cursor.wordTimed;
-            int activeBaseColor = wordSweep ? 0xFFFFFFFF : accent;
-            float baseAlpha = wordSweep ? alpha * 0.44f : alpha;
-            drawText(canvas, active, rowFor(0), width, height, rowHeight, activeBaseColor,
-                    activeScale, baseAlpha, cursor, dy, true);
-        }
-        if (rows >= 2 && third != null && !third.isEmpty()) {
-            drawText(canvas, third, rowFor(1), width, height, rowHeight, muted, thirdAlpha,
-                    0.72f * alpha, null, dy, false);
-        }
-    }
-
-    private void drawInterludeRows(Canvas canvas, int width, int height, float rowHeight,
-                                   String ended, String upcoming, float alpha, float dy) {
-        if (rows >= 3 && ended != null && !ended.isEmpty()) {
-            drawText(canvas, ended, rowFor(0), width, height, rowHeight, muted, 0.74f,
-                    0.42f * alpha, null, dy, false);
-        }
-        if (rows >= 2 && upcoming != null && !upcoming.isEmpty()) {
-            drawText(canvas, upcoming, rowFor(1), width, height, rowHeight, muted, 0.7f,
-                    0.5f * alpha, null, dy, false);
-        }
-    }
-
-    /**
-     * Row index for a line offset, given how many rows are visible. Two rows means the active
-     * line is on top and the secondary line below it; three rows centres the active line.
-     */
-    private int rowFor(int offset) {
-        if (rows >= 3) return offset + 1;
-        if (rows == 2) return offset <= 0 ? 0 : 1;
-        return 0;
-    }
-
-    private void drawPanelBackground(Canvas canvas, int width, int height) {
-        // A stadium radius on a wide bar reads as a pill sitting on top of the cluster; a
-        // softer 30% corner reads as a plate that belongs to the screen.
-        float radius = Math.min(height * 0.30f, width * 0.02f);
-        backgroundPaint.setShader(null);
-        backgroundPaint.setColor(background);
-        backgroundRect.set(0, 0, width, height);
-        canvas.drawRoundRect(backgroundRect, radius, radius, backgroundPaint);
-        // A single soft highlight along the top edge keeps the pill from reading as a black bar.
-        backgroundPaint.setShader(new LinearGradient(0, 0, 0, height,
-                new int[]{(background & 0x00FFFFFF) | 0x14FFFFFF, 0x00000000},
-                new float[]{0f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(backgroundRect, radius, radius, backgroundPaint);
-        backgroundPaint.setShader(null);
-    }
-
-    /** Three dots for an instrumental section, half-period pulse so they never look frozen. */
-    private void drawInterludeDots(Canvas canvas, int width, int height) {
-        float radius = Math.max(2.5f, textSizePx * 0.07f);
-        float gap = radius * 3.4f;
-        // With a third row in use the dots sit on the middle row, not the vertical centre.
-        float centreY = rows >= 3 ? height * 0.5f : height * 0.34f;
-        float startX = width / 2f - gap;
-        double phase = (nowMs % 1400L) / 1400.0;
-        dotPaint.setColor(muted);
-        for (int i = 0; i < 3; i++) {
-            double offset = (phase + i * 0.18) % 1.0;
-            float pulse = (float) (0.45 + 0.55 * Math.abs(Math.sin(offset * Math.PI)));
-            dotPaint.setAlpha((int) (70 + 130 * pulse));
-            canvas.drawCircle(startX + gap * i, centreY, radius * (0.8f + 0.35f * pulse), dotPaint);
-        }
-    }
-
-    /**
-     * Draw one row: dimmed base text, then the sung prefix in the accent colour with a feathered
-     * leading edge. The prefix is a real string prefix, so {@link Paint#measureText} lands on the
-     * same glyph boundary the desktop card uses.
-     *
-     * @param dy vertical offset in pixels, used by the line transition; the clip follows it so a
-     *           sliding row never smears outside its own band
-     */
-    private void drawText(Canvas canvas, String text, int row, int width, int height,
-                          float rowHeight, int color, float scale, float alpha,
-                          LyricTimeline.Cursor cursor, float dy, boolean activeRow) {
-        if (text == null || text.isEmpty()) return;
-        float size = textSizePx * scale;
-        float maxWidth = width * 0.94f;
-        basePaint.setTextSize(size);
-        basePaint.setColor(color);
-        basePaint.setAlpha(clampAlpha(alpha));
-        if (activeRow && cursor == null) {
-            applyActiveShadow(basePaint, size);
-        } else {
-            applyShadow(basePaint, size, 0x99000000, 0.14f);
-        }
-
-        String shown = fit(basePaint, text, maxWidth);
-        float textWidth = width(basePaint, shown, size);
-        float left = Math.max(width * 0.03f, (width - textWidth) / 2f);
-        float baseline = rowHeight * row + rowHeight * 0.72f + dy;
-
-        canvas.drawText(shown, left, baseline, basePaint);
-
-        if (cursor == null || !cursor.wordTimed) return;
-
-        float sungWidth = continuousSungWidth(basePaint, cursor, shown, textWidth, size);
-        if (sungWidth <= 0.5f) return;
-
-        float feather = Math.max(8f, size * EDGE_FEATHER);
-        float sweepEnd = left + Math.min(textWidth + feather * 0.5f, sungWidth + feather * 0.65f);
-        float sweepStart = Math.max(left, left + sungWidth - feather * 0.35f);
-        if (sweepEnd <= sweepStart + 1f) sweepEnd = sweepStart + 1f;
-
-        accentPaint.setTextSize(size);
-        accentPaint.setColor(accent);
-        accentPaint.setAlpha(clampAlpha(alpha / 0.44f));
-        applyActiveShadow(accentPaint, size);
-
-        int solid = (accent & 0x00FFFFFF) | (clampAlpha(alpha / 0.44f) << 24);
-        int edge = (accent & 0x00FFFFFF);
-        sweep = new LinearGradient(sweepStart, 0, sweepEnd, 0,
-                solid, edge, Shader.TileMode.CLAMP);
-        accentPaint.setShader(sweep);
-        canvas.save();
-        canvas.clipRect(left - 2f, rowHeight * row - 2f + dy, sweepEnd,
-                rowHeight * (row + 1) + 2f + dy);
-        canvas.drawText(shown, left, baseline, accentPaint);
-        canvas.restore();
-        accentPaint.setShader(null);
-    }
-
-    private float continuousSungWidth(TextPaint paint, LyricTimeline.Cursor cursor,
-                                      String shown, float textWidth, float size) {
-        String completed = cursor.completed == null ? "" : cursor.completed;
-        String word = cursor.currentWord == null ? "" : cursor.currentWord;
-        float progress = cursor.trailingWord
-                ? 1f
-                : Math.max(0f, Math.min(1f, cursor.wordProgressPermille / 1000f));
-        if (completed.isEmpty() && (word.isEmpty() || progress <= 0.001f)) return 0f;
-        if (!shown.startsWith(completed)) return textWidth;
-        float doneW = width(paint, completed, size);
-        float wordW = word.isEmpty() ? 0f : width(paint, word, size);
-        return Math.min(textWidth, doneW + wordW * progress);
-    }
-
-    // ---- glyph cache ----
-
-    /**
-     * Advance width per (size, code point).
-     *
-     * <p>Every frame measured the same two strings of the same line up to three times — once to
-     * decide the ellipsis, once for the centring, once for the karaoke fill — and each measure
-     * walked the whole line. The panel redraws at 30 fps on a head unit whose CPU is already
-     * busy, so the measurement was a real share of the frame. Advances are cached per code point
-     * and summed for simple text; text that needs shaping (Arabic, Indic, Thai, Hebrew, any
-     * combining mark) keeps the real engine call, because summing isolated advances would break
-     * its joins.
-     */
-    private static final int ADVANCE_LIMIT = 4096;
-    private final java.util.HashMap<Long, Float> advanceCache = new java.util.HashMap<>();
-
-    private float width(TextPaint paint, String text, float size) {
-        if (text == null || text.isEmpty()) return 0f;
-        if (!simple(text)) return paint.measureText(text);
-        float total = 0f;
-        int index = 0;
-        while (index < text.length()) {
-            int codePoint = text.codePointAt(index);
-            index += Character.charCount(codePoint);
-            total += advance(paint, codePoint, size);
-        }
-        return total;
-    }
-
-    private float advance(TextPaint paint, int codePoint, float size) {
-        long key = ((long) Math.round(size * 4f) << 32) | (codePoint & 0xFFFFFFFFL);
-        Float cached = advanceCache.get(key);
-        if (cached != null) return cached;
-        float value = paint.measureText(new String(Character.toChars(codePoint)));
-        if (advanceCache.size() > ADVANCE_LIMIT) advanceCache.clear();
-        advanceCache.put(key, value);
-        return value;
-    }
-
-    /** True when per-code-point advances add up to the shaped width of the whole string. */
-    private static boolean simple(String text) {
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            if (cp < 0x0590) continue;
-            if (cp <= 0x05FF) return false;                        // Hebrew
-            if (cp >= 0x0600 && cp <= 0x08FF) return false;         // Arabic, Syriac, Thaana
-            if (cp >= 0x0900 && cp <= 0x0DFF) return false;         // Devanagari … Sinhala
-            if (cp >= 0x0E00 && cp <= 0x0EFF) return false;         // Thai, Lao
-            if (cp >= 0x1000 && cp <= 0x109F) return false;         // Myanmar
-            if (cp >= 0x1780 && cp <= 0x17FF) return false;         // Khmer
-            if (cp >= 0x1AB0 && cp <= 0x1AFF) return false;         // combining marks
-            if (cp >= 0xFB1D && cp <= 0xFEFF) return false;         // presentation forms
-            int type = Character.getType(cp);
-            if (type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Ellipsise with cached advances; falls back to the platform's shaped ellipsis. */
-    private String fit(TextPaint paint, String text, float maxWidth) {
-        if (width(paint, text, paint.getTextSize()) <= maxWidth) return text;
-        if (!simple(text)) {
-            return TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString();
-        }
-        String mark = "…";
-        float markWidth = width(paint, mark, paint.getTextSize());
-        float budget = Math.max(0f, maxWidth - markWidth);
-        StringBuilder out = new StringBuilder();
-        float used = 0f;
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            float advance = advance(paint, cp, paint.getTextSize());
-            if (used + advance > budget) break;
-            used += advance;
-            out.appendCodePoint(cp);
-        }
-        return out.append(mark).toString();
-    }
-
-    private void applyActiveShadow(TextPaint paint, float size) {
-        if (style == STYLE_PLAIN) {
-            paint.clearShadowLayer();
-            return;
-        }
-        int haloAlpha = style == STYLE_GLOW ? 0x99000000 : 0x48000000;
-        float radiusRatio = style == STYLE_GLOW ? 0.34f : 0.20f;
-        paint.setShadowLayer(Math.max(2f, size * radiusRatio), 0f, 0f,
-                (accent & 0x00FFFFFF) | haloAlpha);
-    }
-
-    private void applyShadow(TextPaint paint, float size, int color, float radiusRatio) {
-        if (style == STYLE_PLAIN) {
-            paint.clearShadowLayer();
-            return;
-        }
-        paint.setShadowLayer(Math.max(1f, size * radiusRatio), 0, size * 0.05f, color);
-    }
-
-    private static int clampAlpha(float alpha) {
-        int value = Math.round(255 * Math.max(0f, Math.min(1f, alpha)));
-        return Math.max(0, Math.min(255, value));
-    }
-
-    /** Diagnostics for the settings panel: what this window is currently showing. */
     public String describe() {
         LyricCast.State snapshot = state;
-        return "rows=" + rows + " px=" + Math.round(textSizePx)
+        return "px=" + Math.round(textSizePx)
                 + " track=" + snapshot.title + " hasTimeline=" + snapshot.hasTimeline();
     }
 }

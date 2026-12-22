@@ -1,9 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uni_launcher/model/cluster_layout.dart';
 import 'package:uni_launcher/platform/cluster_lyrics.dart';
 
-/// The cast control surface: a channel in, configuration out. The native side owns the
-/// window on the other display; this only verifies the contract is carried faithfully.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('xyz.i4o.uni.launcher/platform');
@@ -48,7 +47,21 @@ void main() {
             'widthRatio': 0.86,
             'rows': 3,
             'accent': 0xFF8CC8FF,
-            'style': 'glow',
+            'style': 'glow', // legacy value should migrate to 'theme'
+            'showTrafficLight': true,
+            'showLyrics': true,
+            'safeMargin': 0.22,
+            'lyricYRatio': 0.88,
+            'trafficYRatio': 0.10,
+            'trafficScale': 'xlarge',
+            'navCompact': false,
+            'nightDim': true,
+            'forceDimSwitch': true,
+            'showDesktopBackground': true,
+            'dimGateReport': '已请求常开副屏通道',
+            'desktopSkin': 'blueGlass',
+            'desktopSkinLabel': '液态玻璃',
+            'desktopRadius': 24.0,
             'report': '已投射 · 仪表 · ID 2',
             'track': '底牌',
             'artist': '框框',
@@ -64,6 +77,12 @@ void main() {
             'displayName': '${args['displayName']}',
             'fontSp': (args['fontSp'] as num).toDouble(),
             'solidBackground': args['solidBackground'] == true,
+            'style': '${args['style']}',
+            'showTrafficLight': args['showTrafficLight'] == true,
+            'showLyrics': args['showLyrics'] == true,
+            'safeMargin': (args['safeMargin'] as num).toDouble(),
+            'trafficScale': '${args['trafficScale']}',
+            'forceDimSwitch': args['forceDimSwitch'] == true,
             'report': '已投射 · 仪表 · ID 2',
           };
       }
@@ -83,68 +102,66 @@ void main() {
     expect(rows.last.width, 1920);
   });
 
-  test('status() surfaces the native report, which is how a failed attach is explained',
-      () async {
+  test('status() migrates legacy style and surfaces unified 2-window fields', () async {
     final status = await const ClusterLyrics().status();
     expect(status.enabled, isTrue);
     expect(status.displayId, 2);
-    expect(status.report, contains('已投射'));
-  });
-
-  test('status() carries placement, style and what the cast is being fed', () async {
-    final status = await const ClusterLyrics().status();
-    expect(status.xRatio, closeTo(0.34, 1e-9));
-    expect(status.yRatio, closeTo(0.72, 1e-9));
-    expect(status.widthRatio, closeTo(0.86, 1e-9));
-    expect(status.rows, 3);
-    expect(status.accent, 0xFF8CC8FF);
-    expect(status.style, 'glow');
-    expect(status.lyricLines, 38);
+    expect(status.style, ClusterLayout.styleTheme);
+    expect(status.showTrafficLight, isTrue);
+    expect(status.showLyrics, isTrue);
+    expect(status.safeMargin, closeTo(0.22, 1e-9));
+    expect(status.lyricYRatio, closeTo(0.88, 1e-9));
+    expect(status.trafficYRatio, closeTo(0.10, 1e-9));
+    expect(status.trafficScale, ClusterLayout.trafficXLarge);
+    expect(status.navCompact, isFalse);
+    expect(status.nightDim, isTrue);
+    expect(status.forceDimSwitch, isTrue);
+    expect(status.showDesktopBackground, isTrue);
+    expect(status.dimGateReport, contains('已请求'));
+    expect(status.desktopSkin, 'blueGlass');
+    expect(status.desktopRadius, closeTo(24.0, 1e-9));
     expect(status.lyricSummary, contains('网易云音乐'));
     expect(status.lyricSummary, contains('38'));
   });
 
-  test('apply() carries the whole placement so the preview and the panel agree',
-      () async {
+  test('apply() carries the full 2-window configuration to the native service', () async {
     const client = ClusterLyrics();
     await client.apply(
       display: const ClusterDisplay(id: 2, name: '仪表', label: '仪表  ·  ID 2'),
-      fontSp: 44,
-      xRatio: 0.22,
-      yRatio: 0.31,
-      widthRatio: 0.7,
-      rows: 2,
+      fontSp: 40,
       accent: 0xFFFFC46B,
       style: 'plain',
       solidBackground: false,
+      showTrafficLight: true,
+      showLyrics: true,
+      safeMargin: 0.18,
+      lyricYRatio: 0.86,
+      trafficYRatio: 0.11,
+      trafficScale: 'normal',
+      navCompact: true,
+      nightDim: false,
+      forceDimSwitch: true,
+      showDesktopBackground: true,
     );
     final sent = calls.last.arguments as Map;
-    expect(sent['xRatio'], 0.22);
-    expect(sent['yRatio'], 0.31);
-    expect(sent['widthRatio'], 0.7);
-    expect(sent['rows'], 2);
+    expect(sent['fontSp'], 40);
     expect(sent['accent'], 0xFFFFC46B);
     expect(sent['style'], 'plain');
-    expect(sent['fontSp'], 44);
     expect(sent['solidBackground'], isFalse);
+    expect(sent['showTrafficLight'], isTrue);
+    expect(sent['showLyrics'], isTrue);
+    expect(sent['safeMargin'], closeTo(0.18, 1e-9));
+    expect(sent['lyricYRatio'], closeTo(0.86, 1e-9));
+    expect(sent['trafficYRatio'], closeTo(0.11, 1e-9));
+    expect(sent['trafficScale'], 'normal');
+    expect(sent['navCompact'], isTrue);
+    expect(sent['nightDim'], isFalse);
+    expect(sent['forceDimSwitch'], isTrue);
+    expect(sent['showDesktopBackground'], isTrue);
   });
 
-  test('apply() sends the name + id pair and turns the cast off with a null display',
-      () async {
+  test('apply() turns the cast off with a null display', () async {
     const client = ClusterLyrics();
-    final on = await client.apply(
-      display: const ClusterDisplay(id: 2, name: '仪表', label: '仪表  ·  ID 2'),
-      fontSp: 30,
-      solidBackground: false,
-    );
-    expect(on.enabled, isTrue);
-    final sent = calls.last.arguments as Map;
-    expect(sent['enabled'], isTrue);
-    expect(sent['displayId'], 2);
-    expect(sent['displayName'], '仪表');
-    expect(sent['fontSp'], 30);
-    expect(sent['solidBackground'], isFalse);
-
     final off = await client.apply();
     expect(off.enabled, isFalse);
     expect((calls.last.arguments as Map)['enabled'], isFalse);

@@ -109,6 +109,9 @@ final class OneOsContract {
         new Spec("engineCoolantTemperature", GeelyOneOsProperties.ENGINE_COOLANT_TEMP, Carrier.SENSOR, Reading.FLOAT, null, -60, 200),
         new Spec("engineOilPercent", GeelyOneOsProperties.ENGINE_OIL_PERC, Carrier.SENSOR, Reading.FLOAT, "%", 0, 100),
         new Spec("ambientTemperature", GeelyOneOsProperties.AMBIENT_TEMPERATURE, Carrier.SENSOR, Reading.FLOAT, null, -60, 80),
+        new Spec("rpm", GeelyOneOsProperties.ENGINE_RPM, Carrier.SENSOR, Reading.FLOAT, "rpm", 0, 10000),
+        new Spec("throttlePosition", GeelyOneOsProperties.ACCELERATOR_DEPTH, Carrier.SENSOR, Reading.FLOAT, "%", 0, 100),
+        new Spec("brakeDepth", GeelyOneOsProperties.BRAKE_DEPTH, Carrier.SENSOR, Reading.FLOAT, "%", 0, 100),
         // ICarInfo, not ISensor. Same int as IGNITION_STATE; the carrier keeps them apart.
         new Spec("fuelCapacity", GeelyOneOsProperties.FLT_INFO_FUEL_CAPACITY, Carrier.INFO, Reading.FLOAT, "L", 0, 200)
     };

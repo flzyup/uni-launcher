@@ -26,6 +26,9 @@ final class GeelyOneOsProperties {
     static final int ENGINE_COOLANT_TEMP = 1052416;
     static final int ENGINE_OIL_PERC = 1059840;
     static final int AMBIENT_TEMPERATURE = 1051392;
+    static final int ENGINE_RPM = 1050880;
+    static final int BRAKE_DEPTH = 1053440;
+    static final int ACCELERATOR_DEPTH = 1053696;
     static final int CAR_MODE = 2102272;
     static final int SAFE_BELT_DRIVER = 2101760;
 

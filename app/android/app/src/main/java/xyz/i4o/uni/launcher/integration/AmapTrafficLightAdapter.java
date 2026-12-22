@@ -23,9 +23,15 @@ public final class AmapTrafficLightAdapter {
     private final Runnable changed;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private JSONArray lights=new JSONArray();
+    private JSONObject guidance;
+    private long guidanceUpdatedAt=-1;
     private boolean started;
     private String sourcePackage="",protocol="",reason="waiting";
-    private long receivedAt=-1,sequence;
+    private long receivedAt=-1,sequence,navigatingUpdatedAt=-1;
+    private boolean navigating;
+    // Kill/close often drops the end-of-guidance broadcast. 45s without a nav
+    // heartbeat is enough to treat guidance as gone without fighting a live route.
+    private static final long NAV_STATE_TTL_MS=45_000L;
     // 仅用于日志：一个红绿灯周期（同一组方向/灯色）只记一次。倒计时每秒递减，
     // 逐帧打印会把日志文件刷满。
     private String cycleKey="",cycleChannel="",cycleDetail="";
@@ -52,16 +58,37 @@ public final class AmapTrafficLightAdapter {
     public void stop(){
         if(started){context.unregisterReceiver(receiver);started=false;}
         clear("waiting");
+        clearNavigating("listener-stopped");
         UniLog.i(LogTags.TRAFFIC,"红绿灯广播监听已停止","package",sourcePackage);
     }
     public void navigationChanged(){
         String next=selected.get();if(next.equals(sourcePackage))return;
-        clear("waiting");sourcePackage=next;
+        clear("waiting");
+        clearNavigating("nav-app-changed");
+        sourcePackage=next;
         UniLog.i(LogTags.TRAFFIC,"红绿灯来源导航应用已切换","package",next);
     }
     private void clear(String why){
         closeCycle(why);
         handler.removeCallbacks(expire);lights=new JSONArray();protocol="";reason=why;receivedAt=-1;sequence++;
+    }
+    /** Drop a stuck guidance flag when the nav process is gone or broadcasts stop. */
+    public void clearNavigating(String why){
+        if(!navigating&&guidance==null)return;
+        navigating=false;
+        guidance=null;
+        guidanceUpdatedAt=-1;
+        navigatingUpdatedAt=SystemClock.elapsedRealtime();
+        UniLog.i(LogTags.TRAFFIC,"导航引导状态变化","navigating",false,"reason",why);
+        changed.run();
+    }
+    private boolean isNavigatingActive(){
+        if(!navigating)return false;
+        if(navigatingUpdatedAt>=0&&SystemClock.elapsedRealtime()-navigatingUpdatedAt>NAV_STATE_TTL_MS){
+            navigating=false;
+            return false;
+        }
+        return true;
     }
     private void expireSignal(){clear("expired");changed.run();}
     private void receive(Intent intent){
@@ -81,8 +108,30 @@ public final class AmapTrafficLightAdapter {
             if(!cruise){
                 Bundle extras=intent.getExtras();if(extras==null){skipBroadcast(intent,"广播没有 extras");return;}
                 JSONObject raw=new JSONObject();
-                for(String key:new String[]{"KEY_TYPE","dir","trafficLightStatus","redLightCountDownSeconds","waitRound","greenLightLastSecond"}){
+                for(String key:new String[]{"KEY_TYPE","EXTRA_STATE","ROUTE_REMAIN_DIS","SEG_REMAIN_DIS","ROUTE_REMAIN_TIME","ICON","LIMITED_SPEED","dir","trafficLightStatus","redLightCountDownSeconds","waitRound","greenLightLastSecond"}){
                     Object v=extras.get(key);if(v instanceof Number)raw.put(key,v);
+                }
+                for(String key:new String[]{"NEXT_ROAD_NAME","CUR_ROAD_NAME"}){
+                    Object v=extras.get(key);if(v instanceof CharSequence)raw.put(key,v.toString());
+                }
+                Integer navState=AmapTrafficLightProtocol.navigationGuidanceState(raw);
+                if(navState!=null){
+                    boolean nextNav=navState==1;
+                    boolean navChanged=nextNav!=navigating;
+                    navigating=nextNav;
+                    navigatingUpdatedAt=SystemClock.elapsedRealtime();
+                    if(!nextNav){guidance=null;guidanceUpdatedAt=-1;}
+                    if(navChanged){
+                        UniLog.i(LogTags.TRAFFIC,"导航引导状态变化","navigating",navigating,"keyType",raw.opt("KEY_TYPE"),"extraState",raw.opt("EXTRA_STATE"));
+                        changed.run();
+                    }
+                }
+                JSONObject parsedGuidance=AmapTrafficLightProtocol.parseGuidance(raw);
+                if(parsedGuidance!=null){
+                    String prevJson=guidance==null?"":guidance.toString();
+                    guidance=parsedGuidance;
+                    guidanceUpdatedAt=SystemClock.elapsedRealtime();
+                    if(!parsedGuidance.toString().equals(prevJson))changed.run();
                 }
                 incoming=AmapTrafficLightProtocol.standard(raw);channel="standard";
             }else{
@@ -214,10 +263,15 @@ public final class AmapTrafficLightAdapter {
         JSONObject result=new JSONObject();try{
             long age=receivedAt<0?0:Math.max(0,SystemClock.elapsedRealtime()-receivedAt);
             boolean available=receivedAt>=0&&age<TTL_MS&&lights.length()>0;
+            boolean navActive=isNavigatingActive();
+            boolean guidanceFresh=navActive&&guidance!=null&&guidanceUpdatedAt>=0
+                &&SystemClock.elapsedRealtime()-guidanceUpdatedAt<=NAV_STATE_TTL_MS;
             result.put("available",available).put("reason",receivedAt>=0&&!available?"expired":reason)
                 .put("package",sourcePackage).put("protocol",protocol).put("sequence",sequence)
                 .put("ageMs",age).put("ttlMs",TTL_MS).put("enumVerified",false)
+                .put("navigating",navActive)
                 .put("lights",available?new JSONArray(lights.toString()):new JSONArray());
+            if(guidanceFresh)result.put("guidance",new JSONObject(guidance.toString()));
         }catch(Exception ignored){}return result;
     }
 }
