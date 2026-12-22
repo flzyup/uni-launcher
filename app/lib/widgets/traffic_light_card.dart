@@ -269,7 +269,8 @@ class _TrafficLightCardState extends State<TrafficLightCard>
                       Expanded(child: body),
                     ]));
       return Semantics(
-          label: '${l10n(widget.title)}，${data.demo ? '示例数据' : widget.sourceLabel}',
+          label:
+              '${l10n(widget.title)}，${data.demo ? l10n('示例数据') : widget.sourceLabel}',
           child: content);
     });
   }

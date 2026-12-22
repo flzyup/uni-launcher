@@ -96,7 +96,7 @@ public final class LogTools {
 
     /** 提示。 */
     public static void toast(Context context, String message) {
-        Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+        Toast.makeText(context, xyz.i4o.uni.launcher.UniCopy.t(context, message), Toast.LENGTH_LONG).show();
     }
 
     /** 清空日志。 */

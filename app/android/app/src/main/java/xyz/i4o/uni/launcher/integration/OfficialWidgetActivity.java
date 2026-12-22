@@ -14,6 +14,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.List;
+import xyz.i4o.uni.launcher.UniCopy;
 import xyz.i4o.uni.launcher.log.LogTags;
 import xyz.i4o.uni.launcher.log.UniLog;
 
@@ -52,21 +53,21 @@ public final class OfficialWidgetActivity extends Activity {
         root.setPadding(padding, padding, padding, padding);
         setContentView(root);
         Button back = new Button(this);
-        back.setText("‹ 返回桌面");
+        back.setText(UniCopy.t(this, "‹ 返回桌面"));
         back.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { finish(); }
         });
         root.addView(back);
         TextView boundary = new TextView(this);
-        boundary.setText("原车" + catalog.label(type) + "兼容视图 · 内容由原车应用提供");
+        boundary.setText(UniCopy.t(this, "原车" + catalog.label(type) + "兼容视图 · 内容由原车应用提供"));
         root.addView(boundary);
         openApp = new Button(this);
-        openApp.setText("打开原车" + catalog.label(type) + "应用");
+        openApp.setText(UniCopy.t(this, "打开原车" + catalog.label(type) + "应用"));
         openApp.setOnClickListener(new View.OnClickListener() {
           public void onClick(View v) {
             if (!apps.launchOfficial(type)) {
                 updateAppEntry();
-                appStatus.setText("原车应用当前无法启动，请检查安装、启用状态和权限。");
+                appStatus.setText(UniCopy.t(OfficialWidgetActivity.this, "原车应用当前无法启动，请检查安装、启用状态和权限。"));
             }
           }
         });
@@ -77,7 +78,7 @@ public final class OfficialWidgetActivity extends Activity {
         status.setTextSize(20);
         root.addView(status);
         retry = new Button(this);
-        retry.setText("重试原厂卡片");
+        retry.setText(UniCopy.t(this, "重试原厂卡片"));
         retry.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { if (pendingRequest == 0) { updateAppEntry(); prepare(null); } }
         });
@@ -98,10 +99,10 @@ public final class OfficialWidgetActivity extends Activity {
             failed |= "unavailable".equals(state);
         }
         openApp.setEnabled(available);
-        appStatus.setText(available ? "可直接打开原车应用，独立于卡片授权。"
+        appStatus.setText(UniCopy.t(this, available ? "可直接打开原车应用，独立于卡片授权。"
             : failed ? "无法检查原车应用，请稍后重试。"
             : installed ? "原车应用已安装，但没有可访问的启动入口或已被停用。"
-            : "未安装对应原车应用；此处不使用演示数据。");
+            : "未安装对应原车应用；此处不使用演示数据。"));
     }
 
     private void prepare(Bundle saved) {
@@ -210,7 +211,7 @@ public final class OfficialWidgetActivity extends Activity {
         message("原车卡片独立显示，桌面摘要尚未同步。");
     }
 
-    private void message(String text) { status.setText(text); }
+    private void message(String text) { status.setText(UniCopy.t(this, text)); }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);

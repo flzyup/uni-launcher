@@ -24,6 +24,24 @@ void main() {
     expect(l10n('星期六'), 'Saturday');
     expect(l10n('第 2 页'), 'Page 2');
     expect(l10n('最近按键：OK'), 'Last key: OK');
+    expect(l10n('主题外观'), 'Theme Appearance');
+    expect(l10n('壁纸屏保'), 'Wallpaper & Screensaver');
+    expect(l10n('屏保模式'), 'Screensaver');
+    expect(l10n('视频'), 'Video');
+    expect(l10n('3分钟'), '3 min');
+    expect(l10n('12月19日 Saturday'), '12/19 Saturday');
+    expect(l10n('负一屏纯净'), 'Clean Minus One');
+    expect(l10n('暂无播放'), 'Nothing playing');
+    expect(l10n('等待媒体会话'), 'Waiting for a media session');
+    expect(l10n('等待媒体播放'), 'Waiting for playback');
+    expect(l10n('示例数据'), 'Sample data');
+    expect(l10n('未启用'), 'Not enabled');
+    expect(l10n('桌面缓存'), 'Launcher cache');
+    expect(l10n('等待地图容器就绪'), 'Waiting for the map container');
+    expect(l10n('车辆演示数据'), 'Vehicle demo data');
+    expect(l10n('33 个应用'), '33 apps');
+    expect(l10n('已投射 · HDMI · ID 2 · 尚未拿到曲目'),
+        'Projected · HDMI · ID 2 · No track yet');
   });
 
   testWidgets('visible text follows a system language change', (tester) async {
@@ -31,8 +49,7 @@ void main() {
     await tester.pumpWidget(SystemLocaleScope(
         child: Builder(
             builder: (context) => const Directionality(
-                textDirection: TextDirection.ltr,
-                child: _Sample()))));
+                textDirection: TextDirection.ltr, child: _Sample()))));
     expect(find.text('壁纸库'), findsOneWidget);
 
     tester.platformDispatcher.localesTestValue = const [Locale('en', 'US')];
